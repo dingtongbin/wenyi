@@ -55,6 +55,9 @@ struct ComponentRuntime {
   uint64_t next_subscription = 1;
   uint64_t next_animation = 1;
   uint64_t next_stable_id = 1;
+  // Latched once any node owns ComponentData. When false, the post-layout
+  // component sync passes can skip walking the scene entirely.
+  bool has_components = false;
   uint32_t dispatch_depth = 0;
   wy_node dispatching_target = 0;
   /* Pointer interaction state owned by the core input path. */

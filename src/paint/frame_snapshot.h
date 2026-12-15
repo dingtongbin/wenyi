@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "wenyi/wenyi.h"
@@ -233,14 +235,169 @@ struct PaintView3D {
 };
 
 struct PaintCommand {
-  PaintCommandKind kind = PaintCommandKind::kRect;
-  PaintRect rect = {};
-  PaintView3D view3d = {};
-  PaintPath path = {};
-  PaintImage image = {};
-  PaintText text = {};
-  PaintClip clip = {};
-  PaintLayer layer = {};
+  PaintCommandKind kind = PaintCommandKind::kPath;
+  union {
+    PaintRect rect;
+    PaintView3D view3d;
+    PaintPath path;
+    PaintImage image;
+    PaintText text;
+    PaintClip clip;
+    PaintLayer layer;
+  };
+
+  // The default state owns an empty path payload so legacy callers that tag
+  // PaintCommandKind::kPath before filling fields keep a valid active member.
+  // Hot snapshot emission uses the explicit kind constructor to construct only
+  // the active payload instead of zero-initializing every variant.
+  PaintCommand() { new (&path) PaintPath(); }
+  explicit PaintCommand(PaintCommandKind command_kind) : kind(command_kind) { Construct(kind); }
+  ~PaintCommand() { Destroy(); }
+  PaintCommand(const PaintCommand& other) : kind(other.kind) { ConstructFrom(other); }
+  PaintCommand(PaintCommand&& other) noexcept : kind(other.kind) { MoveFrom(other); }
+  PaintCommand& operator=(const PaintCommand& other) {
+    if (this == &other) {
+      return *this;
+    }
+    Destroy();
+    kind = PaintCommandKind::kRect;
+    new (&rect) PaintRect();
+    ConstructFrom(other);
+    kind = other.kind;
+    return *this;
+  }
+  PaintCommand& operator=(PaintCommand&& other) noexcept {
+    if (this == &other) {
+      return *this;
+    }
+    Destroy();
+    kind = other.kind;
+    MoveFrom(other);
+    return *this;
+  }
+
+ private:
+  void Construct(PaintCommandKind command_kind) {
+    switch (command_kind) {
+      case PaintCommandKind::kRect:
+        new (&rect) PaintRect();
+        break;
+      case PaintCommandKind::kView3D:
+        new (&view3d) PaintView3D();
+        break;
+      case PaintCommandKind::kPath:
+        new (&path) PaintPath();
+        break;
+      case PaintCommandKind::kImage:
+        new (&image) PaintImage();
+        break;
+      case PaintCommandKind::kText:
+        new (&text) PaintText();
+        break;
+      case PaintCommandKind::kPushClipRect:
+      case PaintCommandKind::kPushClipPath:
+        new (&clip) PaintClip();
+        break;
+      case PaintCommandKind::kPushLayer:
+      case PaintCommandKind::kPopLayer:
+        new (&layer) PaintLayer();
+        break;
+      case PaintCommandKind::kPopClip:
+        new (&rect) PaintRect();
+        break;
+    }
+  }
+
+  void Destroy() noexcept {
+    switch (kind) {
+      case PaintCommandKind::kRect:
+      case PaintCommandKind::kPopClip:
+        rect.~PaintRect();
+        break;
+      case PaintCommandKind::kView3D:
+        view3d.~PaintView3D();
+        break;
+      case PaintCommandKind::kPath:
+        path.~PaintPath();
+        break;
+      case PaintCommandKind::kImage:
+        image.~PaintImage();
+        break;
+      case PaintCommandKind::kText:
+        text.~PaintText();
+        break;
+      case PaintCommandKind::kPushClipRect:
+      case PaintCommandKind::kPushClipPath:
+        clip.~PaintClip();
+        break;
+      case PaintCommandKind::kPushLayer:
+      case PaintCommandKind::kPopLayer:
+        layer.~PaintLayer();
+        break;
+    }
+  }
+
+  void ConstructFrom(const PaintCommand& other) {
+    switch (other.kind) {
+      case PaintCommandKind::kRect:
+        new (&rect) PaintRect(other.rect);
+        break;
+      case PaintCommandKind::kView3D:
+        new (&view3d) PaintView3D(other.view3d);
+        break;
+      case PaintCommandKind::kPath:
+        new (&path) PaintPath(other.path);
+        break;
+      case PaintCommandKind::kImage:
+        new (&image) PaintImage(other.image);
+        break;
+      case PaintCommandKind::kText:
+        new (&text) PaintText(other.text);
+        break;
+      case PaintCommandKind::kPushClipRect:
+      case PaintCommandKind::kPushClipPath:
+        new (&clip) PaintClip(other.clip);
+        break;
+      case PaintCommandKind::kPushLayer:
+      case PaintCommandKind::kPopLayer:
+        new (&layer) PaintLayer(other.layer);
+        break;
+      case PaintCommandKind::kPopClip:
+        new (&rect) PaintRect(other.rect);
+        break;
+    }
+  }
+
+  void MoveFrom(PaintCommand& other) noexcept {
+    switch (other.kind) {
+      case PaintCommandKind::kRect:
+        new (&rect) PaintRect(other.rect);
+        break;
+      case PaintCommandKind::kView3D:
+        new (&view3d) PaintView3D(std::move(other.view3d));
+        break;
+      case PaintCommandKind::kPath:
+        new (&path) PaintPath(std::move(other.path));
+        break;
+      case PaintCommandKind::kImage:
+        new (&image) PaintImage(other.image);
+        break;
+      case PaintCommandKind::kText:
+        new (&text) PaintText(std::move(other.text));
+        break;
+      case PaintCommandKind::kPushClipRect:
+      case PaintCommandKind::kPushClipPath:
+        new (&clip) PaintClip(std::move(other.clip));
+        break;
+      case PaintCommandKind::kPushLayer:
+      case PaintCommandKind::kPopLayer:
+        new (&layer) PaintLayer(other.layer);
+        break;
+      case PaintCommandKind::kPopClip:
+        new (&rect) PaintRect(other.rect);
+        break;
+    }
+  }
 };
 
 // Immutable CPU frame consumed by software and GPU presenters. The scene tree is

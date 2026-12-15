@@ -419,6 +419,7 @@ wy_status wy_node_set_style(wy_context* ctx, wy_node id, const wy_style* style) 
     return WY_OK;
   }
   node->style = next;
+  wenyi::RefreshPaintFlags(*node);
   if (layout_changed) {
     wenyi::MarkDirty(ctx, id);
   } else {

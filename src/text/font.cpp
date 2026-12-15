@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -693,7 +694,198 @@ bool ReadFontFile(const std::string& path, std::vector<uint8_t>* out) {
 
 }  // namespace
 
+constexpr size_t kMaxLayoutCacheEntries = 1024;
+constexpr size_t kLayoutOptionBytes = sizeof(float) * 5 + sizeof(int32_t) + sizeof(bool);
+
+struct LayoutCacheKey {
+  std::string text;
+  std::array<uint8_t, kLayoutOptionBytes> options{};
+};
+
+struct LayoutCacheKeyView {
+  std::string_view text;
+  const uint8_t* options = nullptr;
+};
+
+uint64_t MixLayoutWord(uint64_t hash, uint64_t word) {
+  const uint64_t mixed = (word ^ (word >> 29)) * 0x9e3779b97f4a7c15ull;
+  hash ^= mixed;
+  hash = (hash << 27) | (hash >> 37);
+  return hash * 5 + 0x52dce729ull;
+}
+
+uint64_t HashLayoutBytes(uint64_t hash, const uint8_t* data, size_t size) {
+  hash ^= static_cast<uint64_t>(size) * 0x9e3779b97f4a7c15ull;
+  uint64_t lane = hash ^ 0xbf58476d1ce4e5b9ull;
+  while (size >= 16) {
+    uint64_t first = 0;
+    uint64_t second = 0;
+    std::memcpy(&first, data, sizeof(first));
+    std::memcpy(&second, data + sizeof(first), sizeof(second));
+    hash = MixLayoutWord(hash, first);
+    lane = MixLayoutWord(lane, second);
+    data += 16;
+    size -= 16;
+  }
+  if (size >= 8) {
+    uint64_t word = 0;
+    std::memcpy(&word, data, sizeof(word));
+    hash = MixLayoutWord(hash, word);
+    data += sizeof(word);
+    size -= sizeof(word);
+  }
+  if (size > 0) {
+    uint64_t tail = 0;
+    std::memcpy(&tail, data, size);
+    lane = MixLayoutWord(lane, tail);
+  }
+  return hash ^ ((lane << 29) | (lane >> 35));
+}
+
+size_t HashLayoutKey(std::string_view text, const uint8_t* options) {
+  uint64_t hash = HashLayoutBytes(0xcbf29ce484222325ull,
+                                  reinterpret_cast<const uint8_t*>(text.data()), text.size());
+  hash = HashLayoutBytes(hash, options, kLayoutOptionBytes);
+  return static_cast<size_t>(hash);
+}
+
+struct LayoutCacheKeyHash {
+  using is_transparent = void;
+  size_t operator()(const LayoutCacheKey& key) const {
+    return HashLayoutKey(key.text, key.options.data());
+  }
+  size_t operator()(const LayoutCacheKeyView& key) const {
+    return HashLayoutKey(key.text, key.options);
+  }
+};
+
+struct LayoutCacheKeyEqual {
+  using is_transparent = void;
+  bool operator()(const LayoutCacheKey& a, const LayoutCacheKey& b) const {
+    return a.options == b.options && a.text == b.text;
+  }
+  bool operator()(const LayoutCacheKey& a, const LayoutCacheKeyView& b) const {
+    return std::memcmp(a.options.data(), b.options, kLayoutOptionBytes) == 0 &&
+           std::string_view(a.text) == b.text;
+  }
+  bool operator()(const LayoutCacheKeyView& a, const LayoutCacheKey& b) const {
+    return (*this)(b, a);
+  }
+};
+
+std::array<uint8_t, kLayoutOptionBytes> MakeLayoutOptionBytes(const TextLayoutOptions& options) {
+  std::array<uint8_t, kLayoutOptionBytes> bytes{};
+  size_t offset = 0;
+  const auto append = [&](const auto& value) {
+    std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    offset += sizeof(value);
+  };
+  append(options.size);
+  append(options.line_height);
+  append(options.letter_spacing);
+  append(options.max_width);
+  append(options.pixel_scale);
+  append(options.wrap);
+  append(options.ellipsis);
+  return bytes;
+}
+
+struct ThreadMeasureSlot {
+  std::string text;
+  std::array<uint8_t, kLayoutOptionBytes> options{};
+  uint64_t hash = 0;
+  uint64_t font_serial = 0;
+  float width = 0.0f;
+  float height = 0.0f;
+  bool used = false;
+};
+
+// Small per-thread metrics cache in front of the shared mutex-protected layout
+// cache. Layout reflows call MeasureText for the same runs on every pass, so a
+// flat open-addressed lookup avoids the shared lock, node-based hash map and
+// LRU list splice on the hot path. Entries remain valid for the lifetime of one
+// immutable Font instance, identified by its unique serial.
+struct ThreadMeasureCache {
+  static constexpr size_t kSlots = 1024;
+  std::array<ThreadMeasureSlot, kSlots> slots;
+  size_t count = 0;
+};
+
+ThreadMeasureCache* ThreadMeasureCacheForThread() {
+  thread_local std::unique_ptr<ThreadMeasureCache> cache;
+  if (cache == nullptr) {
+    try {
+      cache = std::make_unique<ThreadMeasureCache>();
+    } catch (...) {
+      return nullptr;
+    }
+  }
+  return cache.get();
+}
+
+bool FindThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_serial,
+                       std::string_view utf8,
+                       const std::array<uint8_t, kLayoutOptionBytes>& options,
+                       TextLayoutMetrics* out) {
+  size_t index = static_cast<size_t>(hash) & (ThreadMeasureCache::kSlots - 1);
+  for (size_t probe = 0; probe < ThreadMeasureCache::kSlots; ++probe) {
+    const ThreadMeasureSlot& slot = cache->slots[index];
+    if (!slot.used) {
+      return false;
+    }
+    if (slot.hash == hash && slot.font_serial == font_serial && slot.options == options &&
+        slot.text.size() == utf8.size() &&
+        std::memcmp(slot.text.data(), utf8.data(), utf8.size()) == 0) {
+      *out = TextLayoutMetrics{slot.width, slot.height};
+      return true;
+    }
+    index = (index + 1) & (ThreadMeasureCache::kSlots - 1);
+  }
+  return false;
+}
+
+void StoreThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_serial,
+                        std::string_view utf8,
+                        const std::array<uint8_t, kLayoutOptionBytes>& options,
+                        const TextLayoutMetrics& metrics) {
+  if (cache->count >= (ThreadMeasureCache::kSlots * 3) / 4) {
+    for (ThreadMeasureSlot& slot : cache->slots) {
+      slot.used = false;
+      slot.text.clear();
+    }
+    cache->count = 0;
+  }
+  size_t index = static_cast<size_t>(hash) & (ThreadMeasureCache::kSlots - 1);
+  for (size_t probe = 0; probe < ThreadMeasureCache::kSlots; ++probe) {
+    ThreadMeasureSlot& slot = cache->slots[index];
+    if (!slot.used) {
+      try {
+        slot.text.assign(utf8.data(), utf8.size());
+      } catch (...) {
+        return;
+      }
+      slot.options = options;
+      slot.hash = hash;
+      slot.font_serial = font_serial;
+      slot.width = metrics.width;
+      slot.height = metrics.height;
+      slot.used = true;
+      ++cache->count;
+      return;
+    }
+    if (slot.hash == hash && slot.font_serial == font_serial && slot.options == options &&
+        slot.text.size() == utf8.size() &&
+        std::memcmp(slot.text.data(), utf8.data(), utf8.size()) == 0) {
+      slot.width = metrics.width;
+      slot.height = metrics.height;
+      return;
+    }
+    index = (index + 1) & (ThreadMeasureCache::kSlots - 1);
+  }
+}
+
 struct Font::Impl {
+  uint64_t serial = 0;
   std::vector<uint8_t> data;
   stbtt_fontinfo info{};
   bool valid = false;
@@ -707,13 +899,25 @@ struct Font::Impl {
   mutable std::unordered_map<std::string, std::vector<ShapedGlyph>> shape_cache;
   struct LayoutCacheEntry {
     std::shared_ptr<const TextLayout> layout;
-    std::list<std::string>::iterator order;
+    std::list<LayoutCacheKey>::iterator order;
   };
-  mutable std::unordered_map<std::string, LayoutCacheEntry> layout_cache;
+  mutable std::unordered_map<LayoutCacheKey, LayoutCacheEntry, LayoutCacheKeyHash,
+                             LayoutCacheKeyEqual>
+      layout_cache;
   // Recency order for the bounded layout cache. Documentation pages contain
   // hundreds of distinct text/width pairs, so clearing the whole cache on
   // overflow would re-shape the entire page on every layout pass.
-  mutable std::list<std::string> layout_cache_order;
+  mutable std::list<LayoutCacheKey> layout_cache_order;
+
+  // Caller must hold cache_mutex.
+  void InsertLayout(LayoutCacheKey&& key, const std::shared_ptr<const TextLayout>& layout) const {
+    while (layout_cache.size() >= kMaxLayoutCacheEntries && !layout_cache_order.empty()) {
+      layout_cache.erase(layout_cache_order.back());
+      layout_cache_order.pop_back();
+    }
+    layout_cache_order.push_front(key);
+    layout_cache.emplace(std::move(key), LayoutCacheEntry{layout, layout_cache_order.begin()});
+  }
 #if defined(WY_HAVE_FREETYPE)
   const FreeTypeApi* api = nullptr;
   FT_Library library = nullptr;
@@ -740,6 +944,8 @@ struct Font::Impl {
 
 Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_paths)
     : impl_(std::make_unique<Impl>()) {
+  static std::atomic<uint64_t> next_font_serial{1};
+  impl_->serial = next_font_serial.fetch_add(1, std::memory_order_relaxed);
   impl_->data = std::move(data);
   if (!impl_->data.empty()) {
     const int stb_offset = stbtt_GetFontOffsetForIndex(impl_->data.data(), 0);
@@ -1463,26 +1669,15 @@ std::shared_ptr<const TextLayout> Font::LayoutTextShared(std::string_view utf8,
   // A documentation page easily exceeds a few hundred unique text runs. Keep a
   // bounded LRU instead of clearing the whole cache: clearing on overflow makes
   // every later lookup miss and turns one layout pass into full re-shaping.
-  constexpr size_t kMaxLayoutCacheEntries = 1024;
   const bool cacheable = utf8.size() <= kMaxCachedTextBytes;
-  std::string key;
+  std::array<uint8_t, kLayoutOptionBytes> option_bytes{};
   if (cacheable) {
-    key.assign(utf8.data(), utf8.size());
-    key.push_back('\0');
-    const auto append = [&key](const void* data, size_t size) {
-      key.append(static_cast<const char*>(data), size);
-    };
-    append(&options.size, sizeof(options.size));
-    append(&options.line_height, sizeof(options.line_height));
-    append(&options.letter_spacing, sizeof(options.letter_spacing));
-    append(&options.max_width, sizeof(options.max_width));
-    append(&options.pixel_scale, sizeof(options.pixel_scale));
-    append(&options.wrap, sizeof(options.wrap));
-    append(&options.ellipsis, sizeof(options.ellipsis));
+    option_bytes = MakeLayoutOptionBytes(options);
   }
   std::lock_guard<std::mutex> lock(impl_->cache_mutex);
   if (cacheable) {
-    const auto found = impl_->layout_cache.find(key);
+    const LayoutCacheKeyView view{utf8, option_bytes.data()};
+    const auto found = impl_->layout_cache.find(view);
     if (found != impl_->layout_cache.end()) {
       impl_->layout_cache_order.splice(impl_->layout_cache_order.begin(), impl_->layout_cache_order,
                                        found->second.order);
@@ -1492,14 +1687,10 @@ std::shared_ptr<const TextLayout> Font::LayoutTextShared(std::string_view utf8,
   std::shared_ptr<const TextLayout> layout =
       std::make_shared<TextLayout>(BuildTextLayout(utf8, options));
   if (cacheable) {
-    while (impl_->layout_cache.size() >= kMaxLayoutCacheEntries &&
-           !impl_->layout_cache_order.empty()) {
-      impl_->layout_cache.erase(impl_->layout_cache_order.back());
-      impl_->layout_cache_order.pop_back();
-    }
-    impl_->layout_cache_order.push_front(key);
-    impl_->layout_cache.emplace(std::move(key),
-                                Impl::LayoutCacheEntry{layout, impl_->layout_cache_order.begin()});
+    LayoutCacheKey key;
+    key.text.assign(utf8.data(), utf8.size());
+    key.options = option_bytes;
+    impl_->InsertLayout(std::move(key), layout);
   }
   return layout;
 }
@@ -1510,11 +1701,56 @@ TextLayout Font::LayoutText(std::string_view utf8, const TextLayoutOptions& opti
 }
 
 TextLayoutMetrics Font::MeasureText(std::string_view utf8, const TextLayoutOptions& options) const {
-  const std::shared_ptr<const TextLayout> layout = LayoutTextShared(utf8, options);
-  if (layout == nullptr) {
+  if (impl_ == nullptr || utf8.empty() || options.size <= 0.0f) {
     return {};
   }
-  return TextLayoutMetrics{layout->width, layout->height};
+  constexpr size_t kMaxCachedTextBytes = 2048;
+  const bool cacheable = utf8.size() <= kMaxCachedTextBytes;
+  std::array<uint8_t, kLayoutOptionBytes> option_bytes{};
+  uint64_t hash = 0;
+  ThreadMeasureCache* thread_cache = nullptr;
+  if (cacheable) {
+    option_bytes = MakeLayoutOptionBytes(options);
+    hash = HashLayoutKey(utf8, option_bytes.data());
+    thread_cache = ThreadMeasureCacheForThread();
+    if (thread_cache != nullptr) {
+      TextLayoutMetrics cached;
+      if (FindThreadMeasure(thread_cache, hash, impl_->serial, utf8, option_bytes, &cached)) {
+        return cached;
+      }
+    }
+  }
+  TextLayoutMetrics metrics;
+  {
+    std::lock_guard<std::mutex> lock(impl_->cache_mutex);
+    if (cacheable) {
+      const LayoutCacheKeyView view{utf8, option_bytes.data()};
+      const auto found = impl_->layout_cache.find(view);
+      if (found != impl_->layout_cache.end()) {
+        impl_->layout_cache_order.splice(impl_->layout_cache_order.begin(),
+                                         impl_->layout_cache_order, found->second.order);
+        const TextLayout& layout = *found->second.layout;
+        metrics = TextLayoutMetrics{layout.width, layout.height};
+        if (thread_cache != nullptr) {
+          StoreThreadMeasure(thread_cache, hash, impl_->serial, utf8, option_bytes, metrics);
+        }
+        return metrics;
+      }
+    }
+    std::shared_ptr<const TextLayout> layout =
+        std::make_shared<TextLayout>(BuildTextLayout(utf8, options));
+    metrics = TextLayoutMetrics{layout->width, layout->height};
+    if (cacheable) {
+      LayoutCacheKey key;
+      key.text.assign(utf8.data(), utf8.size());
+      key.options = option_bytes;
+      impl_->InsertLayout(std::move(key), layout);
+    }
+  }
+  if (thread_cache != nullptr) {
+    StoreThreadMeasure(thread_cache, hash, impl_->serial, utf8, option_bytes, metrics);
+  }
+  return metrics;
 }
 
 TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions& options) const {

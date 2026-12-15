@@ -1389,6 +1389,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       style.background = data->background_set ? data->background : wy_color{0x76, 0x76, 0x76, 0xFF};
       fill->style = style;
       fill->style.struct_size = sizeof(fill->style);
+      wenyi::RefreshPaintFlags(*fill);
       wenyi::MarkDirty(lookup.ctx, data->fill_node);
     }
   }
@@ -1426,6 +1427,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       style.background.a = static_cast<uint8_t>(static_cast<float>(style.background.a) * alpha);
       dot_node->style = style;
       dot_node->style.struct_size = sizeof(dot_node->style);
+      wenyi::RefreshPaintFlags(*dot_node);
       // Spinner dots are absolutely positioned and animate opacity only. This is
       // a paint-only update: invalidating layout here would make a 28x28
       // animation dirty the whole frame.
@@ -1460,6 +1462,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       }
       thumb->style = style;
       thumb->style.struct_size = sizeof(thumb->style);
+      wenyi::RefreshPaintFlags(*thumb);
       wenyi::MarkDirty(lookup.ctx, data->thumb_node);
     }
   }
@@ -1506,6 +1509,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
         indicator->style.border_color = edge;
         indicator->style.border_width[0] = indicator->style.border_width[1] =
             indicator->style.border_width[2] = indicator->style.border_width[3] = 1.0f;
+        wenyi::RefreshPaintFlags(*indicator);
         wenyi::MarkPaintDirty(lookup.ctx, data->indicator_node);
       }
       if (mark != nullptr && mark->visible != (checked && !mixed)) {
@@ -1530,6 +1534,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       if (indicator->style.background.r != ring.r || indicator->style.background.g != ring.g ||
           indicator->style.background.b != ring.b) {
         indicator->style.background = ring;
+        wenyi::RefreshPaintFlags(*indicator);
         wenyi::MarkPaintDirty(lookup.ctx, data->indicator_node);
       }
       if (dot != nullptr) {
@@ -1542,6 +1547,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
         if (dot->style.background.r != ink.r || dot->style.background.g != ink.g ||
             dot->style.background.b != ink.b) {
           dot->style.background = ink;
+          wenyi::RefreshPaintFlags(*dot);
           wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
         }
       }
@@ -1567,6 +1573,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
         changed = true;
       }
       if (changed) {
+        wenyi::RefreshPaintFlags(*track);
         wenyi::MarkDirty(lookup.ctx, data->track_node);
       }
       return;
@@ -1592,6 +1599,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       if (fill->style.background.r != fill_color.r || fill->style.background.g != fill_color.g ||
           fill->style.background.b != fill_color.b) {
         fill->style.background = fill_color;
+        wenyi::RefreshPaintFlags(*fill);
         wenyi::MarkPaintDirty(lookup.ctx, data->fill_node);
       }
       if (thumb != nullptr) {
@@ -1599,6 +1607,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
         if (thumb->style.background.r != ink.r || thumb->style.background.g != ink.g ||
             thumb->style.background.b != ink.b) {
           thumb->style.background = ink;
+          wenyi::RefreshPaintFlags(*thumb);
           wenyi::MarkPaintDirty(lookup.ctx, data->thumb_node);
         }
       }
@@ -3697,13 +3706,14 @@ double NormalizedAt(const wenyi::ComponentAnimation& animation, double elapsed_m
 namespace wenyi {
 
 bool SyncListMaterializations(wy_context* ctx) {
-  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
+      !ctx->app.components->has_components) {
     return false;
   }
   std::vector<wy_node> lists;
   try {
     ctx->nodes.ForEach([&](Node& node) {
-      const ComponentData* data = DataFor(ctx, node.id);
+      const ComponentData* data = node.extras != nullptr ? node.extras->component.get() : nullptr;
       if (data != nullptr && data->type_id == WY_TYPE_LIST && node.visible &&
           node.style.display != WY_DISPLAY_NONE) {
         lists.push_back(node.id);
@@ -4174,6 +4184,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
           text_style.flex_shrink = 0.0f;
           editor_text->style = text_style;
           editor_text->style.struct_size = sizeof(editor_text->style);
+          wenyi::RefreshPaintFlags(*editor_text);
         }
       }
       lookup.data->caret = 0;

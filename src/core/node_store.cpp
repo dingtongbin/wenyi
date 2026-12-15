@@ -11,53 +11,8 @@
 
 namespace wenyi {
 
-Node* NodeStore::At(uint32_t index) {
-  if (index >= next_index_) {
-    return nullptr;
-  }
-  const uint32_t block = index / kBlockSize;
-  const uint32_t offset = index % kBlockSize;
-  if (block >= blocks_.size() || blocks_[block] == nullptr) {
-    return nullptr;
-  }
-  return &blocks_[block][offset];
-}
-
-const Node* NodeStore::At(uint32_t index) const { return const_cast<NodeStore*>(this)->At(index); }
-
 wy_node NodeStore::MakeHandle(uint32_t index, uint32_t generation) const {
   return (static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index + 1);
-}
-
-bool NodeStore::Decode(wy_node handle, uint32_t* index, uint32_t* generation) const {
-  if (handle == 0) {
-    return false;
-  }
-  const uint32_t raw_index = static_cast<uint32_t>(handle & 0xffffffffu);
-  const uint32_t raw_generation = static_cast<uint32_t>(handle >> 32);
-  if (raw_index == 0 || raw_generation == 0) {
-    return false;
-  }
-  *index = raw_index - 1;
-  *generation = raw_generation;
-  return true;
-}
-
-Node* NodeStore::Get(wy_node handle) {
-  uint32_t index = 0;
-  uint32_t generation = 0;
-  if (!Decode(handle, &index, &generation)) {
-    return nullptr;
-  }
-  Node* node = At(index);
-  if (node == nullptr || !node->alive || node->generation != generation) {
-    return nullptr;
-  }
-  return node;
-}
-
-const Node* NodeStore::Get(wy_node handle) const {
-  return const_cast<NodeStore*>(this)->Get(handle);
 }
 
 wy_node NodeStore::Create(wy_node parent, wy_node_kind kind, const wy_style* style) {
@@ -94,6 +49,7 @@ wy_node NodeStore::Create(wy_node parent, wy_node_kind kind, const wy_style* sty
     node->style = *style;
     node->style.struct_size = sizeof(node->style);
   }
+  RefreshPaintFlags(*node);
   node->id = MakeHandle(index, node->generation);
   ++alive_;
 

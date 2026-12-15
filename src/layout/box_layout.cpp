@@ -166,7 +166,13 @@ float IntrinsicContentHeight(wy_context* ctx, Node* node, float available_w, boo
   return result;
 }
 
+thread_local wy_context* g_layout_font_ctx = nullptr;
+thread_local const Font* g_layout_default_font = nullptr;
+
 const Font* ResolveLayoutFont(wy_context* ctx, wy_font handle) {
+  if (handle == 0 && ctx == g_layout_font_ctx && g_layout_default_font != nullptr) {
+    return g_layout_default_font;
+  }
   return ResolveContextFont(ctx, handle);
 }
 
@@ -556,6 +562,9 @@ void ArrangeNode(wy_context* ctx, Node* node, float x, float y, float border_w, 
   }
 
   node->layout = wy_rect{x, y, std::max(0.0f, border_w), std::max(0.0f, border_h)};
+  if (node->children.empty()) {
+    return;
+  }
   const Edges padding = Padding(node->style);
   const Edges border = Border(node->style);
   const float content_x = x + border.left + padding.left;
@@ -586,8 +595,12 @@ void LayoutTree(wy_context* ctx, float viewport_width, float viewport_height) {
   if (root == nullptr) {
     return;
   }
+  g_layout_font_ctx = ctx;
+  g_layout_default_font = ResolveContextFont(ctx, 0);
   ArrangeNode(ctx, root, 0.0f, 0.0f, std::max(0.0f, viewport_width),
               std::max(0.0f, viewport_height));
+  g_layout_font_ctx = nullptr;
+  g_layout_default_font = nullptr;
 }
 
 }  // namespace wenyi

@@ -142,6 +142,9 @@ ComponentData* EnsureComponentData(wy_context* ctx, wy_node id) {
       node->extras = std::make_unique<NodeExtras>();
     }
     node->extras->component = std::make_unique<ComponentData>();
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->has_components = true;
+    }
   } catch (...) {
     SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "component state allocation failed",
                        WY_DOMAIN_MEMORY, 1, 2, "component.ensure_state");
@@ -653,6 +656,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
     // primitive fields this API owns are updated.
     node->style.opacity = data.opacity;
     node->style.cursor = data.cursor;
+    RefreshPaintFlags(*node);
     MarkPaintDirty(ctx, id);
     return;
   } else {
@@ -662,6 +666,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   node->style.opacity = data.opacity;
   node->style.cursor = data.cursor;
   ApplyIntrinsicStyle(ctx, id, data);
+  RefreshPaintFlags(*node);
   MarkDirty(ctx, id);
 }
 
@@ -888,6 +893,7 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         static_cast<float>(data.border_width);
     SetRadius(style.border_radius, static_cast<float>(data.border_radius));
   }
+  RefreshPaintFlags(*node);
 }
 
 namespace {
@@ -1508,19 +1514,21 @@ void SyncInputCaretMetrics(wy_context* ctx) {
 }
 
 void SyncScrollViewports(wy_context* ctx) {
-  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
+      !ctx->app.components->has_components) {
     return;
   }
-  std::vector<wy_node> stack;
-  stack.push_back(SceneRoot(ctx));
+  Node* root = ctx->nodes.Get(SceneRoot(ctx));
+  if (root == nullptr) {
+    return;
+  }
+  thread_local std::vector<Node*> stack;
+  stack.clear();
+  stack.push_back(root);
   while (!stack.empty()) {
-    const wy_node id = stack.back();
+    Node* node = stack.back();
     stack.pop_back();
-    Node* node = FindNode(ctx, id);
-    if (node == nullptr) {
-      continue;
-    }
-    ComponentData* data = DataFor(ctx, id);
+    ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
     if (data != nullptr && data->type_id == WY_TYPE_SCROLL_AREA) {
       double content_extent = 0.0;
       for (wy_node child : node->children) {
@@ -1550,8 +1558,11 @@ void SyncScrollViewports(wy_context* ctx) {
         data->scroll_applied_offset = data->offset;
       }
     }
-    for (wy_node child : node->children) {
-      stack.push_back(child);
+    for (wy_node child_id : node->children) {
+      Node* child = ctx->nodes.Get(child_id);
+      if (child != nullptr) {
+        stack.push_back(child);
+      }
     }
   }
 }
@@ -1653,11 +1664,12 @@ void SyncTextEditorScroll(wy_context* ctx, wy_node id, ComponentData& data, bool
 }
 
 void SyncTextEditorViewports(wy_context* ctx) {
-  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid ||
+      ctx->app.components == nullptr || !ctx->app.components->has_components) {
     return;
   }
   ctx->nodes.ForEach([&](Node& node) {
-    ComponentData* data = DataFor(ctx, node.id);
+    ComponentData* data = node.extras != nullptr ? node.extras->component.get() : nullptr;
     if (data == nullptr) {
       return;
     }

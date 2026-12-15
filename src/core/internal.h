@@ -362,40 +362,55 @@ struct NodeExtras {
   std::string a11y_description;
 };
 
+// Compact style summary cached on each node. The wy_style layout is public, so
+// its paint-relevant fields span several cache lines; the snapshot walker uses
+// this summary to reject plain or invisible nodes without touching wy_style.
+inline constexpr uint32_t kNodePaintDisplayVisible = 1u << 0;
+inline constexpr uint32_t kNodePaintLayer = 1u << 1;
+inline constexpr uint32_t kNodePaintBackground = 1u << 2;
+inline constexpr uint32_t kNodePaintBorder = 1u << 3;
+inline constexpr uint32_t kNodePaintStateClean = 1u << 4;
+inline constexpr uint32_t kNodePaintIdentityTransform = 1u << 5;
+inline constexpr uint32_t kNodePaintClipChildren = 1u << 6;
+
 struct Node {
+  // Hot traversal and paint-query fields are packed into the first cache
+  // lines. Per-node passes (dirty resets, layout and snapshot walking) then
+  // touch one cache line instead of striding across the full node record.
   wy_node id = 0;
   wy_node parent = 0;
   uint32_t generation = 1;
   bool alive = false;
-  std::vector<wy_node> children;
+  bool dirty = true;
+  bool visible = true;
+  bool enabled = true;
+  bool focused = false;
+  bool antialias = true;
 
   wy_node_kind kind = WY_NODE_BOX;
+  wy_lazy_policy lazy_policy = WY_LAZY_NORMAL;
+  uint32_t paint_flags = 0;
+  std::vector<wy_node> children;
+  wy_rect layout = {};
+  std::unique_ptr<NodeExtras> extras;
+
   wy_style style = {};
   wy_text_style text_style = {};
   std::string text;
 
-  bool visible = true;
-  bool enabled = true;
-  bool focused = false;
-  bool dirty = true;
-  bool antialias = true;
   int32_t a11y_role = WY_A11Y_ROLE_NONE;
   uint32_t a11y_flags = 0;
   int32_t a11y_input_scope = WY_INPUT_SCOPE_TEXT;
   float a11y_value_min = 0.0f;
   float a11y_value_max = 0.0f;
   float a11y_value_now = 0.0f;
-
-  wy_lazy_policy lazy_policy = WY_LAZY_NORMAL;
   float lazy_margin = 0.0f;
   float estimated_width = 0.0f;
   float estimated_height = 0.0f;
 
-  wy_rect layout = {};
   wy_texture texture = 0;
   wy_rect image_src = {};
   uint8_t image_fit = 0;
-  std::unique_ptr<NodeExtras> extras;
 
   NodeExtras& Extras() {
     if (!extras) {
@@ -432,6 +447,40 @@ struct Node {
 
 // Keep the empty-node footprint inside the 100k-node / 64 MB acceptance budget.
 static_assert(sizeof(Node) <= 512, "Node grew past the 100k-node memory budget");
+
+// Called after every write to Node::style. The cached flags mirror only the
+// paint decisions made directly from style fields; visibility remains on Node.
+inline void RefreshPaintFlags(Node& node) {
+  const wy_style& style = node.style;
+  uint32_t flags = 0;
+  if (style.display != WY_DISPLAY_NONE && style.opacity > 0.0f) {
+    flags |= kNodePaintDisplayVisible;
+  }
+  if (style.opacity < 0.999f || style.blur_radius > 0.0f || style.shadow_color.a != 0 ||
+      style.blend_mode != WY_BLEND_SRC_OVER) {
+    flags |= kNodePaintLayer;
+  }
+  if (style.background.a != 0) {
+    flags |= kNodePaintBackground;
+  }
+  if (style.border_color.a != 0) {
+    flags |= kNodePaintBorder;
+  }
+  if (style.opacity == 1.0f && style.blur_radius == 0.0f && style.shadow_color.r == 0 &&
+      style.shadow_color.g == 0 && style.shadow_color.b == 0 && style.shadow_color.a == 0 &&
+      style.shadow_offset_x == 0.0f && style.shadow_offset_y == 0.0f && style.shadow_blur == 0.0f &&
+      style.blend_mode == WY_BLEND_SRC_OVER) {
+    flags |= kNodePaintStateClean;
+  }
+  if (style.transform[0] == 1.0f && style.transform[1] == 0.0f && style.transform[2] == 0.0f &&
+      style.transform[3] == 1.0f && style.transform[4] == 0.0f && style.transform[5] == 0.0f) {
+    flags |= kNodePaintIdentityTransform;
+  }
+  if (style.overflow_x != WY_OVERFLOW_VISIBLE || style.overflow_y != WY_OVERFLOW_VISIBLE) {
+    flags |= kNodePaintClipChildren;
+  }
+  node.paint_flags = flags;
+}
 
 // Platform-neutral accessibility projection of the retained tree. Native
 // bridges consume this snapshot on their own thread instead of walking
@@ -546,8 +595,20 @@ class NodeStore {
   NodeStore(const NodeStore&) = delete;
   NodeStore& operator=(const NodeStore&) = delete;
 
-  Node* Get(wy_node handle);
-  const Node* Get(wy_node handle) const;
+  Node* Get(wy_node handle) {
+    uint32_t index = 0;
+    uint32_t generation = 0;
+    if (!Decode(handle, &index, &generation)) {
+      return nullptr;
+    }
+    Node* node = At(index);
+    if (node == nullptr || !node->alive || node->generation != generation) {
+      return nullptr;
+    }
+    return node;
+  }
+
+  const Node* Get(wy_node handle) const { return const_cast<NodeStore*>(this)->Get(handle); }
   wy_node Create(wy_node parent, wy_node_kind kind, const wy_style* style);
   void Destroy(wy_node handle);
   void Clear();
@@ -562,20 +623,48 @@ class NodeStore {
 
   template <typename Fn>
   void ForEach(Fn&& fn) {
-    for (uint32_t index = 0; index < next_index_; ++index) {
-      Node* node = At(index);
-      if (node != nullptr && node->alive) {
-        fn(*node);
+    uint32_t remaining = next_index_;
+    for (const std::unique_ptr<Node[]>& block : blocks_) {
+      if (remaining == 0 || block == nullptr) {
+        if (remaining > kBlockSize) {
+          remaining -= kBlockSize;
+        } else {
+          remaining = 0;
+        }
+        continue;
+      }
+      const uint32_t count = remaining < kBlockSize ? remaining : kBlockSize;
+      remaining -= count;
+      Node* base = block.get();
+      for (uint32_t offset = 0; offset < count; ++offset) {
+        Node& node = base[offset];
+        if (node.alive) {
+          fn(node);
+        }
       }
     }
   }
 
   template <typename Fn>
   void ForEach(Fn&& fn) const {
-    for (uint32_t index = 0; index < next_index_; ++index) {
-      const Node* node = At(index);
-      if (node != nullptr && node->alive) {
-        fn(*node);
+    uint32_t remaining = next_index_;
+    for (const std::unique_ptr<Node[]>& block : blocks_) {
+      if (remaining == 0 || block == nullptr) {
+        if (remaining > kBlockSize) {
+          remaining -= kBlockSize;
+        } else {
+          remaining = 0;
+        }
+        continue;
+      }
+      const uint32_t count = remaining < kBlockSize ? remaining : kBlockSize;
+      remaining -= count;
+      const Node* base = block.get();
+      for (uint32_t offset = 0; offset < count; ++offset) {
+        const Node& node = base[offset];
+        if (node.alive) {
+          fn(node);
+        }
       }
     }
   }
@@ -583,10 +672,33 @@ class NodeStore {
  private:
   static constexpr uint32_t kBlockSize = 256;
 
-  Node* At(uint32_t index);
-  const Node* At(uint32_t index) const;
+  Node* At(uint32_t index) {
+    if (index >= next_index_) {
+      return nullptr;
+    }
+    const uint32_t block = index / kBlockSize;
+    const uint32_t offset = index % kBlockSize;
+    if (block >= blocks_.size() || blocks_[block] == nullptr) {
+      return nullptr;
+    }
+    return &blocks_[block][offset];
+  }
+
+  const Node* At(uint32_t index) const { return const_cast<NodeStore*>(this)->At(index); }
   wy_node MakeHandle(uint32_t index, uint32_t generation) const;
-  bool Decode(wy_node handle, uint32_t* index, uint32_t* generation) const;
+  bool Decode(wy_node handle, uint32_t* index, uint32_t* generation) const {
+    if (handle == 0) {
+      return false;
+    }
+    const uint32_t raw_index = static_cast<uint32_t>(handle & 0xffffffffu);
+    const uint32_t raw_generation = static_cast<uint32_t>(handle >> 32);
+    if (raw_index == 0 || raw_generation == 0) {
+      return false;
+    }
+    *index = raw_index - 1;
+    *generation = raw_generation;
+    return true;
+  }
 
   std::vector<std::unique_ptr<Node[]>> blocks_;
   std::vector<uint32_t> free_;

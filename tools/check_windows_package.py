@@ -94,6 +94,8 @@ def main() -> int:
     platform = cache_value(cache, "CMAKE_GENERATOR_PLATFORM")
     build_type = cache_value(cache, "CMAKE_BUILD_TYPE")
     multi_config = cache_value(cache, "CMAKE_CONFIGURATION_TYPES") is not None
+    cxx_flags = cache_value(cache, "CMAKE_CXX_FLAGS")
+    exe_linker_flags = cache_value(cache, "CMAKE_EXE_LINKER_FLAGS")
 
     if work_dir.exists():
         shutil.rmtree(work_dir)
@@ -135,6 +137,10 @@ def main() -> int:
         configure.extend(["-G", generator])
     if platform:
         configure.extend(["-A", platform])
+    if cxx_flags:
+        configure.append(f"-DCMAKE_CXX_FLAGS={cxx_flags}")
+    if exe_linker_flags:
+        configure.append(f"-DCMAKE_EXE_LINKER_FLAGS={exe_linker_flags}")
     if run(configure, ROOT, env) != 0:
         print("consumer configure failed", file=sys.stderr)
         return 1

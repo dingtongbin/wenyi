@@ -376,7 +376,7 @@ struct Node {
   bool focused = false;
   bool dirty = true;
   bool antialias = true;
-  wy_a11y_role a11y_role = WY_A11Y_ROLE_NONE;
+  int32_t a11y_role = WY_A11Y_ROLE_NONE;
   uint32_t a11y_flags = 0;
   int32_t a11y_input_scope = WY_INPUT_SCOPE_TEXT;
   float a11y_value_min = 0.0f;

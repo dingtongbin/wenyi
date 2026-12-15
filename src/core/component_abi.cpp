@@ -35,9 +35,7 @@ wy_status Fail(wy_context* ctx, wy_status status, const char* message, int32_t c
 
 // Runtime-value role assignment keeps the pre-freeze registry roles 14..17 out
 // of a compile-time enum-range diagnostic while preserving the numeric ABI.
-void AssignA11yRole(wenyi::Node* node, int32_t role) {
-  node->a11y_role = static_cast<wy_a11y_role>(role);
-}
+void AssignA11yRole(wenyi::Node* node, int32_t role) { node->a11y_role = role; }
 
 bool IsRoot(const wy_context* ctx, wy_node id) { return ctx != nullptr && ctx->nodes.IsRoot(id); }
 
@@ -805,7 +803,7 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       if (!IntegerValue(value, &role) || role < 0 || role > 17) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "a11y role is invalid", 27, operation);
       }
-      node->a11y_role = static_cast<wy_a11y_role>(role);
+      node->a11y_role = static_cast<int32_t>(role);
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
     }
@@ -3970,7 +3968,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     return WY_ERR_OUT_OF_MEMORY;
   }
   lookup.data->type_id = desc->type_id;
-  lookup.node->a11y_role = static_cast<wy_a11y_role>(desc->a11y_role);
+  lookup.node->a11y_role = desc->a11y_role;
   lookup.node->a11y_flags = desc->a11y_flags;
   if (desc->text_style != nullptr) {
     lookup.node->text_style = *desc->text_style;
@@ -5486,7 +5484,7 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
     case WY_QUERY_A11Y: {
       wy_a11y_info info = {};
       info.struct_size = sizeof(info);
-      info.role = static_cast<int32_t>(lookup.node->a11y_role);
+      info.role = lookup.node->a11y_role;
       info.flags = lookup.node->a11y_flags;
       info.name = lookup.node->a11y_name.c_str();
       info.description = lookup.node->a11y_description.c_str();
@@ -6090,7 +6088,7 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
     if (info->role < 0 || info->role > 17) {
       return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "a11y role is invalid", 27, "component.set_a11y");
     }
-    node->a11y_role = static_cast<wy_a11y_role>(info->role);
+    node->a11y_role = info->role;
     node->a11y_flags = info->flags;
     try {
       if (info->name != nullptr) {
@@ -6129,7 +6127,7 @@ wy_status WY_CALL wy_component_get_a11y(wy_context* ctx, wy_component component,
   }
   wy_a11y_info temp = {};
   temp.struct_size = sizeof(wy_a11y_info);
-  temp.role = static_cast<int32_t>(lookup.node->a11y_role);
+  temp.role = lookup.node->a11y_role;
   temp.flags = lookup.node->a11y_flags;
   temp.name = lookup.node->a11y_name.c_str();
   temp.description = lookup.node->a11y_description.c_str();

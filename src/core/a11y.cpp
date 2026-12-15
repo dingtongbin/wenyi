@@ -93,7 +93,7 @@ wy_status wy_node_set_a11y(wy_context* ctx, wy_node node_id, const wy_a11y_info*
   }
   const uint32_t previous_flags = node->a11y_flags;
   const int32_t previous_scope = node->a11y_input_scope;
-  node->a11y_role = static_cast<wy_a11y_role>(info->role);
+  node->a11y_role = info->role;
   node->a11y_flags = info->flags;
   node->a11y_input_scope = info->input_scope;
   node->a11y_value_min = info->value_min;
@@ -189,7 +189,7 @@ void EmitIncludedNode(const wy_context& ctx, const Node& node, wy_node included_
   entry.node = node.id;
   entry.parent = included_parent;
   entry.kind = node.kind;
-  entry.role = static_cast<int32_t>(node.a11y_role);
+  entry.role = node.a11y_role;
   entry.flags = node.a11y_flags;
   entry.name = SnapshotName(node);
   entry.description = node.a11y_description;

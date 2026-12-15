@@ -403,36 +403,50 @@ inline Result<void> FailVoid(wy_app* app, wy_status status, const char* operatio
   return Result<void>(Status(status), AppError(app, status, operation));
 }
 
-struct CallbackArenaState {
-  std::mutex mutex;
-  std::vector<std::function<void()>> cleanups;
+using CallbackArenaState = std::pair<std::mutex, std::vector<std::function<void()>>>;
+using CallbackArenaStorage = std::shared_ptr<CallbackArenaState>;
+using CallbackArena = std::weak_ptr<CallbackArenaState>;
 
-  ~CallbackArenaState() noexcept {
+inline CallbackArenaStorage MakeCallbackArena() {
+  return CallbackArenaStorage(new CallbackArenaState(), [](CallbackArenaState* state) noexcept {
+    if (state == nullptr) {
+      return;
+    }
     std::vector<std::function<void()>> pending;
     {
-      std::lock_guard<std::mutex> lock(mutex);
-      pending.swap(cleanups);
+      std::lock_guard<std::mutex> lock(state->first);
+      pending.swap(state->second);
     }
     for (auto& cleanup : pending) {
+      try {
+        if (cleanup) {
+          cleanup();
+        }
+      } catch (...) {
+      }
+    }
+    delete state;
+  });
+}
+
+inline void RetainCallback(const CallbackArena& arena, std::function<void()> cleanup) {
+  if (!cleanup) {
+    return;
+  }
+  if (auto state = arena.lock()) {
+    try {
+      std::lock_guard<std::mutex> lock(state->first);
+      state->second.push_back(std::move(cleanup));
+    } catch (...) {
       try {
         cleanup();
       } catch (...) {
       }
     }
-  }
-};
-
-using CallbackArena = std::shared_ptr<CallbackArenaState>;
-
-inline CallbackArena MakeCallbackArena() { return std::make_shared<CallbackArenaState>(); }
-
-inline void RetainCallback(const CallbackArena& arena, std::function<void()> cleanup) {
-  if (!arena || !cleanup) {
     return;
   }
   try {
-    std::lock_guard<std::mutex> lock(arena->mutex);
-    arena->cleanups.push_back(std::move(cleanup));
+    cleanup();
   } catch (...) {
   }
 }
@@ -1206,7 +1220,7 @@ class App {
   }
 
   wy_app* app_ = nullptr;
-  detail::CallbackArena arena_;
+  detail::CallbackArenaStorage arena_;
 };
 
 // ----- Inline resource methods ---------------------------------------------

@@ -13,7 +13,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   const uint32_t width = 1 + (data[0] % 64);
   const uint32_t height = 1 + (data[1] % 64);
   const uint32_t stride = width * 4;
-  if (static_cast<uint64_t>(stride) * height > size) {
+  if (static_cast<uint64_t>(stride) * height + 16u > size) {
     return 0;
   }
   wy_config config = {};

@@ -83,6 +83,16 @@ if(WY_BUILD_FUZZERS)
       # only the libFuzzer harnesses. The library carries the counters, so its
       # consumers must resolve the __sanitizer_cov_* entry points as well.
     endif()
+  elseif(WIN32)
+    # LLVM's Windows libFuzzer runtime is built with the static CRT.  Match it
+    # so the linker sees one consistent RuntimeLibrary while keeping the
+    # coverage-guided fuzz targets usable on Windows Clang without ASan.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    add_compile_options(
+      -fno-omit-frame-pointer -g
+      -fsanitize=fuzzer-no-link
+      -fsanitize-coverage=inline-8bit-counters,pc-table,trace-cmp)
+    set(WY_FUZZ_EXTRA_LINK_FLAGS -fsanitize=fuzzer)
   else()
     add_compile_options(
       -fno-omit-frame-pointer -g

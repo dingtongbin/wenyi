@@ -48,7 +48,9 @@ using diag::JsonValue;
 using diag::JsonWriter;
 
 constexpr uint64_t kMaxBundleBytes = 64u * 1024u * 1024u;
+#if defined(_WIN32)
 constexpr uint32_t kMaxStackFrames = 128;
+#endif
 constexpr size_t kMaxCrashBytes = 256u * 1024u;
 constexpr uint64_t kMaxCrashMinidumpBytes = 16u * 1024u * 1024u;
 constexpr const char* kCrashArtifactName = "crash.json";

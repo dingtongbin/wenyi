@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.automation.v1.schema.json",
+  "title": "wenyi semantic automation v1",
+  "description": "Version 1 automation query and invoke documents. Automation identity is independent of localized text and coordinates; actions are delivered through the component action/event path.",
+  "type": "object",
+  "required": ["schema", "schema_version", "kind", "category"],
+  "properties": {
+    "schema": { "enum": ["wenyi.automation.query", "wenyi.automation.result"] },
+    "schema_version": { "const": 1 },
+    "kind": { "const": "automation" },
+    "category": { "enum": ["query", "invoke"] }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/query" },
+    { "$ref": "#/$defs/result" }
+  ],
+  "$defs": {
+    "rect": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" }, { "type": "number" },
+        { "type": "number" }, { "type": "number" }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "action": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "automation_node": {
+      "type": "object",
+      "required": [
+        "automation_id", "node", "role", "name", "description", "bounds",
+        "enabled", "visible", "focused", "redacted", "value", "state",
+        "component", "actions"
+      ],
+      "properties": {
+        "automation_id": {
+          "type": "string",
+          "description": "Stable application-provided debug name, or node-<id>; duplicate debug names get #<node-id>."
+        },
+        "node": { "type": "integer", "minimum": 0 },
+        "role": {
+          "type": "string",
+          "description": "Normalized a11y role or component type, for example button, text_input, list_item."
+        },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "bounds": { "$ref": "#/$defs/rect" },
+        "enabled": { "type": "boolean" },
+        "visible": { "type": "boolean" },
+        "focused": { "type": "boolean" },
+        "redacted": { "type": "boolean" },
+        "value": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "enum": ["none", "string", "number", "boolean"] },
+            "text": { "type": "string" },
+            "number": { "type": "number" },
+            "boolean": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "state": {
+          "type": "object",
+          "required": [
+            "hovered", "pressed", "checked", "selected", "open", "expanded",
+            "read_only", "editable", "active", "secure", "focusable"
+          ],
+          "properties": {
+            "hovered": { "type": "boolean" },
+            "pressed": { "type": "boolean" },
+            "checked": { "type": "boolean" },
+            "selected": { "type": "boolean" },
+            "open": { "type": "boolean" },
+            "expanded": { "type": "boolean" },
+            "read_only": { "type": "boolean" },
+            "editable": { "type": "boolean" },
+            "active": { "type": "boolean" },
+            "secure": { "type": "boolean" },
+            "focusable": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "component": {
+          "type": "object",
+          "required": ["present"],
+          "properties": {
+            "present": { "type": "boolean" },
+            "type_id": { "type": "integer", "minimum": 0 },
+            "type": { "type": "string" },
+            "stable_id": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/action" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "required": ["schema", "schema_version", "kind", "category", "query", "matches", "count", "matched_total", "truncated"],
+      "properties": {
+        "schema": { "const": "wenyi.automation.query" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "automation" },
+        "category": { "const": "query" },
+        "query": {
+          "type": "object",
+          "required": ["automation_id", "role", "name", "limit"],
+          "properties": {
+            "automation_id": { "type": "string" },
+            "role": { "type": "string" },
+            "name": { "type": "string" },
+            "limit": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        },
+        "matches": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/automation_node" }
+        },
+        "count": { "type": "integer", "minimum": 0 },
+        "matched_total": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "category", "automation_id",
+        "node", "action", "status", "result", "truncated"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.automation.result" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "automation" },
+        "category": { "const": "invoke" },
+        "automation_id": { "type": "string" },
+        "node": { "type": "integer", "minimum": 0 },
+        "action": { "$ref": "#/$defs/action" },
+        "status": {
+          "type": "object",
+          "required": ["code", "name"],
+          "properties": {
+            "code": { "type": "integer" },
+            "name": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string" }
+          },
+          "additionalProperties": true
+        },
+        "truncated": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

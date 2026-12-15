@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+//
+// Negative boundary fixture: real raw calls must still be rejected. The
+// comment and string decoys must never be reported as code.
+const char* kDocumentationDecoy =
+    "wy_box_create wy_text_create wy_node_set_style Theme set_theme Density";
+
+void RawNodeCalls(wy_context* context, wy_node parent) {
+  wy_box_create(context, parent, nullptr);
+  wy_text_create(context, parent, "raw", nullptr);
+  wy_node_set_style(context, parent, nullptr);
+}

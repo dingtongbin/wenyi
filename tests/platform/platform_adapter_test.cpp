@@ -1,0 +1,514 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "adapters/platform_adapter.h"
+#include "adapters/platform_registry.h"
+#include "core/internal.h"
+#include "test_harness.h"
+#include "wenyi/wenyi.h"
+
+#if defined(WY_HAVE_SDL3)
+#include <SDL3/SDL.h>
+#endif
+
+namespace {
+
+class FakePlatformAdapter final : public wenyi::PlatformAdapter {
+ public:
+  FakePlatformAdapter(std::string id, bool available) : id_(std::move(id)), available_(available) {}
+
+  const char* id() const override { return id_.c_str(); }
+  wenyi::PlatformKind kind() const override { return wenyi::PlatformKind::kNone; }
+  bool available() const override { return available_; }
+
+  bool initialize() override { return true; }
+  void shutdown() override {}
+
+  void* create_window(const wenyi::PlatformWindowDesc& /*desc*/) override { return nullptr; }
+  void destroy_window(void* /*window*/) override {}
+  void set_window_title(void* /*window*/, const char* /*title*/) override {}
+  void show_window(void* /*window*/, bool /*show*/) override {}
+  void maximize_window(void* /*window*/) override {}
+  void set_fullscreen(void* /*window*/, bool /*fullscreen*/) override {}
+  bool window_surface(void* /*window*/, wenyi::PlatformSurface* /*out*/) override { return false; }
+  bool window_dpi(void* /*window*/, wenyi::PlatformDpi* /*out*/) override { return false; }
+  bool window_minimized(void* /*window*/) override { return false; }
+  void minimize_window(void* /*window*/) override {}
+  void restore_window(void* /*window*/) override {}
+  uint32_t window_count() const override { return 0; }
+  void* window_at(uint32_t /*index*/) const override { return nullptr; }
+  uint32_t display_count() const override { return 0; }
+  bool display_info(uint32_t /*index*/, wenyi::PlatformDisplayInfo* /*out*/) const override {
+    return false;
+  }
+  bool window_display(void* /*window*/, wenyi::PlatformDisplayInfo* /*out*/) const override {
+    return false;
+  }
+
+  bool poll_event(void* /*window*/, wenyi::PlatformEvent* /*out*/) override { return false; }
+
+  bool start_text_input(void* /*window*/, int32_t /*input_scope*/, bool /*secure*/) override {
+    return false;
+  }
+  void stop_text_input(void* /*window*/) override {}
+  bool text_input_active(void* /*window*/) override { return false; }
+  bool set_text_input_area(void* /*window*/, const wenyi::PlatformImeRect& /*rect*/,
+                           int32_t /*cursor*/) override {
+    return false;
+  }
+
+ private:
+  std::string id_;
+  bool available_;
+};
+
+std::unique_ptr<wenyi::PlatformAdapter> MakeFakeA() {
+  return std::make_unique<FakePlatformAdapter>("fake-a", true);
+}
+
+std::unique_ptr<wenyi::PlatformAdapter> MakeFakeB() {
+  return std::make_unique<FakePlatformAdapter>("fake-b", true);
+}
+
+std::unique_ptr<wenyi::PlatformAdapter> MakeUnavailable() {
+  return std::make_unique<FakePlatformAdapter>("unavailable", false);
+}
+
+void TestRegistry() {
+  {
+    wenyi::PlatformAdapterRegistry registry;
+    WY_TEST_CHECK(registry.Register("fake", &MakeFakeA));
+    WY_TEST_CHECK(registry.Contains("fake"));
+    WY_TEST_CHECK(registry.size() == std::size_t{1});
+    auto adapter = registry.Create("fake");
+    WY_TEST_CHECK(adapter != nullptr);
+    WY_TEST_CHECK(std::string_view(adapter->id()) == "fake-a");
+  }
+
+  {
+    wenyi::PlatformAdapterRegistry registry;
+    WY_TEST_CHECK(registry.Register("fake", &MakeFakeA));
+    WY_TEST_CHECK(!registry.Register("fake", &MakeFakeB));
+    WY_TEST_CHECK(registry.size() == std::size_t{1});
+    auto adapter = registry.Create("fake");
+    WY_TEST_CHECK(adapter != nullptr);
+    WY_TEST_CHECK(std::string_view(adapter->id()) == "fake-a");
+  }
+
+  {
+    wenyi::PlatformAdapterRegistry registry;
+    WY_TEST_CHECK(!registry.Contains("missing"));
+    WY_TEST_CHECK(registry.Create("missing") == nullptr);
+    WY_TEST_CHECK(!registry.Register("", &MakeFakeA));
+    WY_TEST_CHECK(!registry.Register("nullfactory", nullptr));
+    WY_TEST_CHECK(registry.Create("") == nullptr);
+    WY_TEST_CHECK(registry.size() == std::size_t{0});
+  }
+
+  {
+    wenyi::PlatformAdapterRegistry registry;
+    WY_TEST_CHECK(registry.Register("unavailable", &MakeUnavailable));
+    WY_TEST_CHECK(registry.Register("fake-a", &MakeFakeA));
+    WY_TEST_CHECK(registry.Register("fake-b", &MakeFakeB));
+    auto adapter = registry.CreateAuto();
+    WY_TEST_CHECK(adapter != nullptr);
+    WY_TEST_CHECK(std::string_view(adapter->id()) == "fake-a");
+  }
+
+  {
+    wenyi::PlatformAdapterRegistry registry;
+    WY_TEST_CHECK(registry.CreateAuto() == nullptr);
+  }
+
+  const wenyi::PlatformAdapterRegistry& builtin = wenyi::BuiltinPlatformAdapterRegistry();
+  WY_TEST_CHECK(builtin.Contains("headless"));
+#if defined(WY_HAVE_SDL3)
+  WY_TEST_CHECK(builtin.Contains("sdl3"));
+#endif
+  auto headless = wenyi::SelectPlatformAdapter(true);
+  WY_TEST_CHECK(headless != nullptr);
+  if (headless != nullptr) {
+    WY_TEST_CHECK(std::string_view(headless->id()) == "headless");
+    WY_TEST_CHECK(headless->kind() == wenyi::PlatformKind::kNone);
+  }
+  auto desktop = wenyi::SelectPlatformAdapter(false);
+  WY_TEST_CHECK(desktop != nullptr);
+  if (desktop != nullptr) {
+#if defined(WY_HAVE_SDL3)
+    WY_TEST_CHECK(std::string_view(desktop->id()) == "sdl3");
+#else
+    WY_TEST_CHECK(std::string_view(desktop->id()) == "headless");
+#endif
+  }
+}
+
+void TestHeadlessContract() {
+  auto adapter = wenyi::BuiltinPlatformAdapterRegistry().Create("headless");
+  WY_TEST_CHECK(adapter != nullptr);
+  if (adapter == nullptr) {
+    return;
+  }
+  WY_TEST_CHECK(adapter->initialize());
+  wenyi::PlatformDpi dpi;
+  WY_TEST_CHECK(!adapter->window_surface(nullptr, nullptr));
+  WY_TEST_CHECK(!adapter->window_dpi(nullptr, &dpi));
+  WY_TEST_CHECK(adapter->create_window(wenyi::PlatformWindowDesc{}) == nullptr);
+  WY_TEST_CHECK(!adapter->poll_event(nullptr, nullptr));
+  adapter->shutdown();
+}
+
+void TestContextSelection() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 64;
+  config.height = 64;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx != nullptr) {
+    WY_TEST_CHECK(ctx->platform != nullptr);
+    WY_TEST_CHECK(ctx->platform_id == "headless");
+    wy_context_destroy(ctx);
+  }
+
+  config.headless = 0;
+  ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx != nullptr) {
+    WY_TEST_CHECK(ctx->platform != nullptr);
+    WY_TEST_CHECK(!ctx->platform_id.empty());
+    wy_context_destroy(ctx);
+  }
+}
+
+#if defined(WY_HAVE_SDL3)
+int TestSdl3Lifecycle() {
+  auto adapter = wenyi::BuiltinPlatformAdapterRegistry().Create("sdl3");
+  if (adapter == nullptr) {
+    return 77;
+  }
+  if (!adapter->initialize()) {
+    std::printf("sdl3 platform test skipped: SDL video unavailable\n");
+    return 77;
+  }
+
+  wenyi::PlatformWindowDesc desc;
+  desc.title = "wenyi platform adapter test";
+  desc.width = 320;
+  desc.height = 200;
+  desc.resizable = true;
+  desc.high_dpi = true;
+  void* window = adapter->create_window(desc);
+  if (window == nullptr) {
+    adapter->shutdown();
+    std::printf("sdl3 platform test skipped: window unavailable\n");
+    return 77;
+  }
+
+  bool ok = true;
+  const char* failed_step = nullptr;
+  auto check = [&](bool condition, const char* step) {
+    if (!condition && failed_step == nullptr) {
+      failed_step = step;
+    }
+    ok = ok && condition;
+    return condition;
+  };
+
+  wenyi::PlatformSurface surface;
+  check(adapter->window_surface(window, &surface) && surface.window == window &&
+            surface.width > 0 && surface.height > 0,
+        "window_surface");
+  wenyi::PlatformDpi dpi;
+  check(adapter->window_dpi(window, &dpi) && dpi.scale > 0.0f && dpi.pixel_width > 0 &&
+            dpi.pixel_height > 0,
+        "window_dpi");
+
+  check(adapter->start_text_input(window, WY_INPUT_SCOPE_PASSWORD, true), "start_text_input");
+  check(adapter->text_input_active(window), "text_input_active");
+  wenyi::PlatformImeRect caret;
+  caret.x = 10.0f;
+  caret.y = 20.0f;
+  caret.width = 4.0f;
+  caret.height = 24.0f;
+  check(adapter->set_text_input_area(window, caret, 0), "set_text_input_area");
+  adapter->stop_text_input(window);
+
+  adapter->minimize_window(window);
+  check(adapter->window_minimized(window), "window_minimized");
+  adapter->restore_window(window);
+
+  SDL_Window* sdl_window = static_cast<SDL_Window*>(window);
+  wenyi::PlatformEvent pending;
+  while (adapter->poll_event(window, &pending)) {
+  }
+
+  SDL_Event text_event = {};
+  text_event.type = SDL_EVENT_TEXT_INPUT;
+  text_event.text.windowID = SDL_GetWindowID(sdl_window);
+  text_event.text.text = "ime";
+  check(SDL_PushEvent(&text_event) != 0, "push_text_event");
+  bool saw_text = false;
+  wenyi::PlatformEvent event;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kTextInput && event.text == "ime") {
+      saw_text = true;
+      break;
+    }
+  }
+  check(saw_text, "poll_text_event");
+
+  SDL_Event quit_event = {};
+  quit_event.type = SDL_EVENT_QUIT;
+  check(SDL_PushEvent(&quit_event) != 0, "push_quit_event");
+  bool saw_quit = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kQuit) {
+      saw_quit = true;
+      break;
+    }
+  }
+  check(saw_quit, "poll_quit_event");
+
+  // Keyboard normalization: SDL special key codes map onto the WY_KEY_*
+  // contract, modifier variants collapse onto WY_MOD_*, and repeat is carried.
+  SDL_Event left_event = {};
+  left_event.type = SDL_EVENT_KEY_DOWN;
+  left_event.key.windowID = SDL_GetWindowID(sdl_window);
+  left_event.key.key = SDLK_LEFT;
+  left_event.key.mod = SDL_KMOD_LSHIFT;
+  left_event.key.repeat = true;
+  check(SDL_PushEvent(&left_event) != 0, "push_left_event");
+  bool saw_left = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kKeyDown && event.key == WY_KEY_LEFT &&
+        event.modifiers == WY_MOD_SHIFT && event.repeat) {
+      saw_left = true;
+    }
+  }
+  check(saw_left, "normalize_left_key");
+
+  // Function keys have explicit public values above the Unicode range so app
+  // shortcuts survive normalization.
+  SDL_Event function_event = {};
+  function_event.type = SDL_EVENT_KEY_DOWN;
+  function_event.key.windowID = SDL_GetWindowID(sdl_window);
+  function_event.key.key = SDLK_F5;
+  check(SDL_PushEvent(&function_event) != 0, "push_function_key");
+  bool saw_function = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kKeyDown && event.key == WY_KEY_F5) {
+      saw_function = true;
+    }
+  }
+  check(saw_function, "normalize_function_key");
+
+  // A dead key or unmapped special key has no semantic key code; it must not be
+  // forwarded as key 0. Composed text arrives later as a text-input event.
+  SDL_Event dead_event = {};
+  dead_event.type = SDL_EVENT_KEY_DOWN;
+  dead_event.key.windowID = SDL_GetWindowID(sdl_window);
+  dead_event.key.key = SDLK_UNKNOWN;
+  check(SDL_PushEvent(&dead_event) != 0, "push_dead_key");
+  SDL_Event dead_text = {};
+  dead_text.type = SDL_EVENT_TEXT_INPUT;
+  dead_text.text.windowID = SDL_GetWindowID(sdl_window);
+  dead_text.text.text = "e";
+  check(SDL_PushEvent(&dead_text) != 0, "push_dead_composed_text");
+  bool saw_dead_key = false;
+  bool saw_dead_text = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kKeyDown && event.key == WY_KEY_UNKNOWN) {
+      saw_dead_key = true;
+    }
+    if (event.type == wenyi::PlatformEventType::kTextInput && event.text == "e") {
+      saw_dead_text = true;
+    }
+  }
+  check(!saw_dead_key, "drop_dead_key");
+  check(saw_dead_text, "dead_key_composed_text");
+
+  // Pointer identity/class, pen pressure and touch normalization.
+  SDL_Event motion = {};
+  motion.type = SDL_EVENT_MOUSE_MOTION;
+  motion.motion.windowID = SDL_GetWindowID(sdl_window);
+  motion.motion.which = 42;
+  motion.motion.x = 12.0f;
+  motion.motion.y = 34.0f;
+  check(SDL_PushEvent(&motion) != 0, "push_motion");
+  bool saw_motion = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerMove && event.pointer_id == 42 &&
+        event.pointer_type == wenyi::PlatformPointerType::kMouse) {
+      saw_motion = true;
+    }
+  }
+  check(saw_motion, "normalize_mouse_pointer");
+
+  // Wheel normalization: SDL y is positive away from the user while the
+  // platform/app convention is browser-like (positive dy scrolls down).
+  // One notch becomes one visible logical-pixel step, and precise fractional
+  // values survive instead of being rounded to whole ticks.
+  SDL_Event wheel_event = {};
+  wheel_event.type = SDL_EVENT_MOUSE_WHEEL;
+  wheel_event.wheel.windowID = SDL_GetWindowID(sdl_window);
+  wheel_event.wheel.which = 7;
+  wheel_event.wheel.x = 1.0f;
+  wheel_event.wheel.y = 1.0f;
+  wheel_event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+  wheel_event.wheel.mouse_x = 40.0f;
+  wheel_event.wheel.mouse_y = 50.0f;
+  check(SDL_PushEvent(&wheel_event) != 0, "push_wheel_event");
+  bool saw_wheel = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerWheel) {
+      saw_wheel = true;
+      check(event.dx > 47.99f && event.dx < 48.01f, "normalize_wheel_x");
+      check(event.dy < -47.99f && event.dy > -48.01f, "normalize_wheel_y");
+      check(event.x > 39.99f && event.x < 40.01f, "normalize_wheel_position_x");
+      check(event.y > 49.99f && event.y < 50.01f, "normalize_wheel_position_y");
+      break;
+    }
+  }
+  check(saw_wheel, "poll_wheel_event");
+
+  SDL_Event precise_wheel = {};
+  precise_wheel.type = SDL_EVENT_MOUSE_WHEEL;
+  precise_wheel.wheel.windowID = SDL_GetWindowID(sdl_window);
+  precise_wheel.wheel.which = 7;
+  precise_wheel.wheel.x = 0.5f;
+  precise_wheel.wheel.y = -0.25f;
+  precise_wheel.wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
+  check(SDL_PushEvent(&precise_wheel) != 0, "push_precise_wheel_event");
+  bool saw_precise_wheel = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerWheel) {
+      saw_precise_wheel = true;
+      check(event.dx < -23.99f && event.dx > -24.01f, "normalize_flipped_wheel_x");
+      check(event.dy < -11.99f && event.dy > -12.01f, "normalize_precise_wheel_y");
+      break;
+    }
+  }
+  check(saw_precise_wheel, "poll_precise_wheel_event");
+
+  SDL_Event pen_axis = {};
+  pen_axis.type = SDL_EVENT_PEN_AXIS;
+  pen_axis.paxis.windowID = SDL_GetWindowID(sdl_window);
+  pen_axis.paxis.which = 9;
+  pen_axis.paxis.axis = SDL_PEN_AXIS_PRESSURE;
+  pen_axis.paxis.value = 0.6f;
+  check(SDL_PushEvent(&pen_axis) != 0, "push_pen_axis");
+  SDL_Event pen_down = {};
+  pen_down.type = SDL_EVENT_PEN_DOWN;
+  pen_down.ptouch.windowID = SDL_GetWindowID(sdl_window);
+  pen_down.ptouch.which = 9;
+  pen_down.ptouch.x = 8.0f;
+  pen_down.ptouch.y = 9.0f;
+  pen_down.ptouch.down = true;
+  check(SDL_PushEvent(&pen_down) != 0, "push_pen_down");
+  bool saw_pen = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerDown &&
+        event.pointer_type == wenyi::PlatformPointerType::kPen && event.pointer_id == 9 &&
+        event.pressure > 0.59f && event.pressure < 0.61f) {
+      saw_pen = true;
+    }
+  }
+  check(saw_pen, "normalize_pen_pressure");
+
+  int logical_width = 0;
+  int logical_height = 0;
+  check(SDL_GetWindowSize(sdl_window, &logical_width, &logical_height) && logical_width > 0 &&
+            logical_height > 0,
+        "window_logical_size");
+  SDL_Event finger = {};
+  finger.type = SDL_EVENT_FINGER_DOWN;
+  finger.tfinger.windowID = SDL_GetWindowID(sdl_window);
+  finger.tfinger.fingerID = 3;
+  finger.tfinger.x = 0.5f;
+  finger.tfinger.y = 0.25f;
+  finger.tfinger.pressure = 0.8f;
+  check(SDL_PushEvent(&finger) != 0, "push_finger");
+  bool saw_finger = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerDown &&
+        event.pointer_type == wenyi::PlatformPointerType::kTouch && event.pointer_id == 4 &&
+        event.pressure > 0.79f && event.pressure < 0.81f &&
+        event.x > static_cast<float>(logical_width) * 0.49f &&
+        event.x < static_cast<float>(logical_width) * 0.51f &&
+        event.y > static_cast<float>(logical_height) * 0.24f &&
+        event.y < static_cast<float>(logical_height) * 0.26f) {
+      saw_finger = true;
+    }
+  }
+  check(saw_finger, "normalize_touch_pointer");
+
+  SDL_Event pinch = {};
+  pinch.type = SDL_EVENT_PINCH_UPDATE;
+  pinch.pinch.windowID = SDL_GetWindowID(sdl_window);
+  pinch.pinch.scale = 1.5f;
+  check(SDL_PushEvent(&pinch) != 0, "push_pinch");
+  bool saw_pinch = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kGesture &&
+        event.gesture == wenyi::PlatformGesture::kPinch && event.gesture_scale > 1.49f) {
+      saw_pinch = true;
+    }
+  }
+  check(saw_pinch, "normalize_pinch_gesture");
+
+  check(adapter->set_cursor(window, WY_CURSOR_IBEAM), "set_cursor");
+  check(adapter->set_cursor(window, WY_CURSOR_HAND), "set_cursor_hand");
+  check(adapter->set_pointer_capture(window, true), "capture_on");
+  check(adapter->set_pointer_capture(window, false), "capture_off");
+  const uint32_t input_caps = adapter->input_capabilities();
+  check((input_caps & WY_INPUT_CAP_TOUCH) != 0 && (input_caps & WY_INPUT_CAP_PEN) != 0 &&
+            (input_caps & WY_INPUT_CAP_GESTURE) != 0 && (input_caps & WY_INPUT_CAP_CURSOR) != 0,
+        "input_capabilities");
+
+  adapter->destroy_window(window);
+
+  // Surface-loss style recreation: a destroyed window must be replaceable
+  // without re-initializing the adapter.
+  void* recreated = adapter->create_window(desc);
+  check(recreated != nullptr, "recreate_window");
+  if (recreated != nullptr) {
+    wenyi::PlatformSurface recreated_surface;
+    check(adapter->window_surface(recreated, &recreated_surface) &&
+              recreated_surface.window == recreated && recreated_surface.width > 0,
+          "recreate_surface");
+    adapter->destroy_window(recreated);
+  }
+
+  adapter->shutdown();
+  if (!ok) {
+    std::fprintf(stderr, "sdl3 platform lifecycle failed at: %s\n",
+                 failed_step != nullptr ? failed_step : "unknown");
+  }
+  return ok ? 0 : 1;
+}
+#endif
+
+}  // namespace
+
+int main() {
+  TestRegistry();
+  TestHeadlessContract();
+  TestContextSelection();
+
+#if defined(WY_HAVE_SDL3)
+  const int sdl_status = TestSdl3Lifecycle();
+  if (sdl_status != 0) {
+    return sdl_status;
+  }
+#endif
+
+  return wenyi_test::Failures() == 0 ? 0 : 1;
+}

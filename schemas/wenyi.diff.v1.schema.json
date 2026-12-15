@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.diff.v1.schema.json",
+  "title": "wenyi structured JSON diff and image diff",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/structured" },
+    { "$ref": "#/$defs/image" }
+  ],
+  "$defs": {
+    "structured": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "equal", "change_count",
+        "emitted_changes", "truncated", "before_sha256", "after_sha256",
+        "changes"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.diff" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "structured" },
+        "equal": { "type": "boolean" },
+        "change_count": { "type": "integer", "minimum": 0 },
+        "emitted_changes": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" },
+        "before_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "after_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind", "before", "after"],
+            "properties": {
+              "path": { "type": "string" },
+              "kind": { "enum": ["changed", "added", "removed", "length"] },
+              "before": {},
+              "after": {}
+            }
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "source", "available", "tolerance",
+        "equal", "max_error", "mean_error", "diff_pixels",
+        "large_error_pixels", "before_sha256", "after_sha256",
+        "differences", "truncated"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.image.diff" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "image" },
+        "source": { "enum": ["memory", "bmp"] },
+        "available": { "type": "boolean" },
+        "width": { "type": ["integer", "null"], "minimum": 0 },
+        "height": { "type": ["integer", "null"], "minimum": 0 },
+        "tolerance": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "equal": { "type": "boolean" },
+        "max_error": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "mean_error": { "type": "number", "minimum": 0, "maximum": 255 },
+        "diff_pixels": { "type": "integer", "minimum": 0 },
+        "large_error_pixels": { "type": "integer", "minimum": 0 },
+        "before_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "after_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["x", "y", "before", "after", "max_channel_error"],
+            "properties": {
+              "x": { "type": "integer", "minimum": 0 },
+              "y": { "type": "integer", "minimum": 0 },
+              "before": { "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 },
+              "after": { "type": "array", "items": { "type": "integer" }, "minItems": 4, "maxItems": 4 },
+              "max_channel_error": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "truncated": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -1,0 +1,1349 @@
+{
+  "schema": 1,
+  "standard_version": "0.1.0",
+  "product_version": "0.1.0",
+  "standard_doc": "docs/ACCEPTANCE.md",
+  "tiers": {
+    "G0": "Local development gate",
+    "G1": "Merge gate",
+    "G2": "Release-candidate gate",
+    "G3": "Sustained release gate"
+  },
+  "budgets": {
+    "gpu2d_global_mean_error": 6.0,
+    "gpu2d_p99_error": 192,
+    "gpu2d_mismatch_gt32": 0.02,
+    "gpu2d_filled_region_mean": 8.0,
+    "gpu2d_thin_region_mean": 16.0,
+    "damage_area_ratio": 0.5,
+    "present_readbacks": 0,
+    "present_downloads": 0,
+    "present_frames": 60,
+    "present_resizes": 3,
+    "layout_10k_p50_ms": 3.0,
+    "raster_1080_first_us": 120000,
+    "raster_1080_cached_p99_us": 20000,
+    "present_p99_us": 50000,
+    "perf_max_regression_ratio": 0.2,
+    "empty_100k_memory_mb": 64,
+    "tile_cache_desktop_mb": 64,
+    "tile_cache_mobile_mb": 32,
+    "typical_draw_calls": 300
+  },
+  "platforms": [
+    {
+      "id": "windows-x64-vulkan",
+      "status": "pass",
+      "test": "wenyi_gpu_surface_acceptance"
+    },
+    {
+      "id": "windows-x64-d3d12",
+      "status": "pass",
+      "test": "wenyi_gpu_2d_acceptance_d3d12"
+    },
+    {
+      "id": "linux-x64-vulkan",
+      "status": "not-wired",
+      "reason": "Release-scoped, not deferred: Linux x64 Vulkan build/test/present is release-blocking. No Linux adapter, cross-platform CI job or device evidence exists; PLATFORM-002 remains partial for the Windows-hosted subset only.",
+      "release": true
+    },
+    {
+      "id": "macos-arm64-metal",
+      "status": "not-wired",
+      "reason": "2D release scope, not deferred: macOS/iOS Metal 2D build/test/present is release-blocking. No Cocoa/UIKit adapter, Metal/MSL 2D backend or host/simulator evidence exists. Metal 3D is deferred under METAL-002 and is not a current release blocker.",
+      "release": true
+    },
+    {
+      "id": "ios-arm64-metal",
+      "status": "not-wired",
+      "reason": "2D release scope, not deferred: macOS/iOS Metal 2D build/test/present is release-blocking. No Cocoa/UIKit adapter, Metal/MSL 2D backend or host/simulator evidence exists. Metal 3D is deferred under METAL-002 and is not a current release blocker.",
+      "release": true
+    },
+    {
+      "id": "android-arm64-vulkan",
+      "status": "not-wired",
+      "reason": "Release-scoped, not deferred: Android arm64 Vulkan build/test/emulator/device evidence is release-blocking. No Android adapter or device evidence exists.",
+      "release": true
+    },
+    {
+      "id": "harmonyos-arm64-vulkan",
+      "status": "not-wired",
+      "reason": "Release-scoped, not deferred: HarmonyOS arm64 Vulkan build/test/device evidence is release-blocking. No HarmonyOS adapter or device evidence exists.",
+      "release": true
+    }
+  ],
+  "backends": [
+    {
+      "id": "software",
+      "status": "pass",
+      "test": "wenyi_golden"
+    },
+    {
+      "id": "gpu-vulkan-2d",
+      "status": "pass",
+      "test": "wenyi_gpu_2d_acceptance"
+    },
+    {
+      "id": "gpu-vulkan-present",
+      "status": "pass",
+      "test": "wenyi_gpu_surface_acceptance"
+    },
+    {
+      "id": "gpu-vulkan-3d",
+      "status": "not-wired",
+      "test": null,
+      "release": false,
+      "reason": "Legacy Windows Vulkan View3D regression row only. The public wy_view3d_* exports and the wenyi_gpu_3d_acceptance target were removed from the app surface. This is not current product 3D support and is not release-blocking. The future 3D backend matrix is deferred with D3-002 after 2D excellence."
+    },
+    {
+      "id": "gpu-d3d12",
+      "status": "pass",
+      "test": "wenyi_gpu_2d_acceptance_d3d12"
+    },
+    {
+      "id": "gpu-metal",
+      "status": "not-wired",
+      "reason": "Release-scoped, not deferred for 2D: Metal 2D is part of the all-platform 2D release scope and no Metal/MSL 2D implementation or evidence exists. Metal 3D is deferred under METAL-002 and is not a current release blocker.",
+      "release": true
+    }
+  ],
+  "requirements": [
+    {
+      "id": "API-001",
+      "title": "App C header is the only app-facing public API and the three-tier surface is locked",
+      "tier": "G1",
+      "owner": "api",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_api_freeze",
+      "command": "ctest --preset dev -R wenyi_api_freeze",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "include/wenyi/wenyi_platform.h",
+        "include/wenyi/wenyi_backend.h",
+        "abi/wenyi.api.lock.json"
+      ]
+    },
+    {
+      "id": "API-002",
+      "title": "All frozen C symbols link",
+      "tier": "G1",
+      "owner": "api",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_api_symbols",
+      "command": "ctest --preset dev -R wenyi_api_symbols",
+      "evidence": [
+        "tests/abi/api_symbols.cpp"
+      ]
+    },
+    {
+      "id": "API-003",
+      "title": "C++ wrapper stays a thin C ABI projection",
+      "tier": "G1",
+      "owner": "api",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_abi",
+      "command": "ctest --preset dev -R wenyi_abi",
+      "evidence": [
+        "include/wenyi/wenyi.hpp",
+        "tests/unit/test_abi.cpp"
+      ]
+    },
+    {
+      "id": "ABI-001",
+      "title": "64-bit public struct layout is frozen",
+      "tier": "G1",
+      "owner": "abi",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_api_freeze",
+      "command": "python tools/check_api_freeze.py --layout-probe build/dev/wenyi_layout_probe.exe",
+      "evidence": [
+        "tests/abi/layout_probe.cpp",
+        "abi/wenyi.api.txt"
+      ]
+    },
+    {
+      "id": "ABI-002",
+      "title": "32-bit public struct layout is separately frozen",
+      "tier": "G2",
+      "owner": "abi",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_api_freeze_32",
+      "command": "python tools/check_layout_32.py",
+      "evidence": [
+        "abi/README.md",
+        "abi/wenyi.api.lock.json",
+        "tools/check_layout_32.py"
+      ]
+    },
+    {
+      "id": "ABI-003",
+      "title": "Version macros, wy_version(), lock and package versions agree",
+      "tier": "G1",
+      "owner": "abi",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_abi",
+      "command": "ctest --preset dev -R wenyi_abi",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "tests/unit/test_abi.cpp",
+        "abi/wenyi.api.lock.json"
+      ]
+    },
+    {
+      "id": "ABI-004",
+      "title": "App/platform/backend C ABI tiers are physically split and the app header carries no OS/GPU or foreign-tier declarations",
+      "tier": "G1",
+      "owner": "abi",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_public_headers",
+      "command": "ctest --preset dev -R \"wenyi_public_headers|wenyi_acceptance_matrix\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "include/wenyi/wenyi_platform.h",
+        "include/wenyi/wenyi_backend.h",
+        "tools/check_public_headers.py",
+        "abi/wenyi.api.lock.json",
+        "docs/ABI.md"
+      ]
+    },
+    {
+      "id": "ABI-005",
+      "title": "64-bit and 32-bit layouts, all three C tiers share one machine-checked lock with symbol linkage",
+      "tier": "G1",
+      "owner": "abi",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_api_freeze",
+      "command": "ctest --preset dev -R \"wenyi_api_freeze|wenyi_api_symbols|wenyi_abi\" --output-on-failure",
+      "evidence": [
+        "abi/wenyi.api.lock.json",
+        "abi/wenyi.api.txt",
+        "tests/abi/layout_probe.cpp",
+        "tests/abi/api_symbols.cpp",
+        "tools/check_api_freeze.py",
+        "tools/check_layout_32.py"
+      ]
+    },
+    {
+      "id": "RENDER-001",
+      "title": "Software renderer is deterministic and covered by a golden loop",
+      "tier": "G1",
+      "owner": "renderer",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_golden",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium_reference\"",
+      "evidence": [
+        "tests/golden/test_golden.cpp",
+        "tests/golden/baseline/golden_640x480.rgba",
+        "tests/golden/reference/chromium_640x480.png"
+      ]
+    },
+    {
+      "id": "RENDER-002",
+      "title": "GPU 2D matches software at 640x480, 1280x720 and 1920x1080 with transforms, emoji and committed reference crops",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_2d_acceptance",
+      "command": "ctest --preset dev -R \"wenyi_gpu_2d_acceptance(_d3d12)?\" --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_2d_acceptance.cpp",
+        "tests/gpu/reference",
+        "docs/GPU_AUDIT.md"
+      ]
+    },
+    {
+      "id": "RENDER-007",
+      "title": "Display P3, 10-bit and HDR10 output",
+      "tier": "G2",
+      "owner": "renderer/color",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_hdr_output",
+      "command": "ctest --preset dev -R \"wenyi_gpu_output_color_space_acceptance|wenyi_hdr_output\"",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/W7C_REPORT.md",
+        "docs/DESIGN.md",
+        "docs/adr/0007-output-and-sanitizer-standards.md",
+        "docs/BLOCKERS.md",
+        "docs/GPU_AUDIT.md",
+        "src/render/gpu/gpu_surface.cpp",
+        "src/render/gpu/shaders/gpu2d_v2_output.frag",
+        "tests/unit/test_output_color_space.cpp",
+        "tests/gpu/gpu_output_color_space_acceptance.cpp",
+        "tests/gpu/windows_color_space_probe.cpp",
+        "tests/gpu/hdr_output_gate.cpp",
+        "tests/gpu/hdr_output_pixel_acceptance.cpp"
+      ],
+      "reason": "Per-backend matrix on the current Windows host, revalidated by W7B (build/dev/w7_evidence/color_space_ctest.log, windows_color_space_probe.log) and W7C (build/dev/w7c_evidence/windows_color_space_probe.log, color_space_{auto,vulkan,d3d12}.log): SDR present passes on Vulkan and D3D12; D3D12 negotiates/presents HDR10 PQ and reports WY_RENDER_CAP_HDR10 only while attached; Vulkan HDR10 composition is not-wired on this host (SDL3's Vulkan swapchain exposes no HDR10 composition), so the presentation gate skips 77 and the capability matrix records hdr10=not-wired with no capability bit; Display P3 is not-wired on every backend until a real P3 surface path exists (explicit requests return WY_ERR_UNSUPPORTED); HLG is unsupported. Both backends pass the offscreen PQ/BT.2020 conversion pixel gate. The matrix gate writes build/debug/color_space/{auto,vulkan,d3d12}.json. A direct Win32 window probe with the Vulkan loader (VK_EXT_swapchain_colorspace enabled, no SDL3 involvement) has no HDR10_ST2084, DISPLAY_P3, or EXTENDED_SRGB_LINEAR swapchain surface; it enumerates four unique 8-bit B8G8R8A8/R8G8B8A8 SRGB_NONLINEAR pairs across five physical devices. A DXGI 1.6 R10G10B10A2 swapchain probe reports HDR10 present support on the Intel Iris Xe output, no scRGB support, no P3 color-space enum, and 8-bit sRGB (not P3) display primaries. RENDER-007 stays partial because this host has no P3/Vulkan-HDR10 capability and the backend lacks a real P3 output path; the gate is not weakened."
+    },
+    {
+      "id": "RENDER-008",
+      "title": "Scaled tile borders and retained layer rasters are scale-safe and pixel-equal",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_scaled_partial_acceptance",
+      "command": "ctest --preset dev -R \"wenyi_gpu_(scaled_partial|layer_cache|tile_composition)_acceptance(_d3d12)?\" --output-on-failure",
+      "evidence": [
+        "src/render/gpu/gpu_tile.cpp",
+        "src/render/gpu/gpu_tile.h",
+        "src/render/gpu/gpu_frame_compiler.cpp",
+        "src/render/gpu/gpu_surface.cpp",
+        "src/render/gpu/shaders/gpu2d_v2_tile.frag",
+        "tests/gpu/gpu_scaled_partial_acceptance.cpp",
+        "tests/gpu/gpu_tile_composition_acceptance.cpp",
+        "tests/gpu/gpu_layer_cache_acceptance.cpp",
+        "build/dev/scaled_partial_evidence_vulkan.json",
+        "build/dev/scaled_partial_evidence_d3d12.json"
+      ],
+      "reason": "The persistent 256x256 device-pixel tile cache carries a one-pixel replicate border and a per-command content hash, and a scaled swapchain composes those tiles through the border-aware shader so linear filtering at a tile seam samples real neighbor pixels. wenyi_gpu_scaled_partial_acceptance presents a 512x200 frame into 1.5x (768x300) and 2x (1024x400) swapchains: an unchanged present reuses both tiles, a content change confined to tile 0 invalidates exactly one tile (1 hit/1 miss) and still presents through the tile compositor with zero full-frame presents, and both the scaled tile output and the incrementally retained frame match a clean reference render with zero mismatched channels. The same test records damage-scoped tile hashing: the first frame hashes 2 tiles, the unchanged present performs no tile sync (0 hashes), and the one-tile change hashes 1 tile; a 1024x768 stress frame (12 tiles, 145 commands) uses 208 command/tile references instead of 1740 for its first full frame and 16 references / 1 hashed tile for a one-tile change (1 miss, 11 hits). wenyi_gpu_tile_composition_acceptance keeps the 1:1 direct tile and scaled full-frame pixel comparisons plus the transient budget. wenyi_gpu_layer_cache_acceptance keeps a shadowed layer texture across whole-device-pixel translations and 1.5x/2x device scales, reports 6 hits / 0 misses for a warmed six-layer rebuild and 5 hits / 1 miss with one changed layer, and its new partial-effect case (180x120 card with opacity 0.8, blur 6, shadow offset (2,3)/blur 4 and overflow hidden; widened child bar crossing the clip edge) rebuilds a 35,100-pixel layer target for 11,880 damaged pixels and matches a clean full render byte-for-byte (max channel difference 0; the pre-fix damage-bounded path produced 2514 mismatched channels, max 71). A whole-device-pixel panel translation on a partial-damage frame (one damage rectangle) reports one retained-layer hit and also matches a clean render. Damage-driven rebuilds do not populate the retained-layer cache, which kept the scenario demo at 8.96 MB / 8 entries and 50.2 MB total GPU memory instead of 64.4 MB / 27 entries and 105.6 MB. Both Vulkan and D3D12 pass all three tests."
+    },
+    {
+      "id": "RENDER-003",
+      "title": "RenderBackend adapters expose a uniform capability contract",
+      "tier": "G1",
+      "owner": "renderer",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_backend_capability",
+      "command": "ctest --preset dev -R \"wenyi_backend_capability(_d3d12)?|wenyi_c_render_backend_contract\"",
+      "evidence": [
+        "src/render/render_backend.h",
+        "tests/unit/test_backend.cpp",
+        "tests/render/backend_capability_conformance.cpp",
+        "tests/adapters/c_render_backend_test.cpp",
+        "include/wenyi/wenyi_backend.h"
+      ],
+      "reason": "Every declared renderer bit (2D, path fill/stroke, gradient, clip, layer, blur, shadow, image, text, View3D) now has an isolated software-vs-GPU pixel case with a content assertion and an untouched-background assertion; PRESENT is exercised on the GPU surface path. The View3D bit covers the existing legacy View3D subset only; it is not D3-001 and does not claim mandatory 3D compliance. The C backend v2 contract test covers software capture and accelerated display-list/present/lifecycle with a recording fake; a real accelerated C backend remains not-wired. HDR10 is surface-dependent and stays under RENDER-007."
+    },
+    {
+      "id": "RENDER-004",
+      "title": "Windows 2D backend matrix runs the same scene on software, Vulkan and D3D12",
+      "tier": "G3",
+      "owner": "renderer",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_2d_acceptance",
+      "command": "ctest --preset dev -R \"wenyi_gpu_2d_acceptance(_d3d12)?\"",
+      "evidence": [
+        "tests/gpu/gpu_2d_acceptance.cpp",
+        "src/render/gpu/gpu2d_shaders_dxil.h"
+      ],
+      "reason": "Scoped to the verified Windows 2D subset: the same deterministic scene is compared against the software reference on Vulkan/SPIR-V and D3D12/DXIL. Metal is explicitly outside this gate and is not a pass claim; METAL-001 and the gpu-metal backend row are release-blocking not-wired entries for Metal 2D. Metal 3D is deferred under METAL-002 and is not a current blocker."
+    },
+    {
+      "id": "RENDER-005",
+      "title": "Renderer performance, draw calls and memory have p50/p99 budgets",
+      "tier": "G2",
+      "owner": "renderer",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_bench_raster",
+      "command": "ctest --preset dev -R \"wenyi_bench_layout|wenyi_bench_raster|wenyi_gpu_surface_acceptance\"",
+      "evidence": [
+        "tests/bench/layout_bench.cpp",
+        "tests/bench/raster_bench.cpp",
+        "tests/gpu/gpu_surface_acceptance.cpp",
+        "tests/gpu/gpu_2d_acceptance.cpp"
+      ]
+    },
+    {
+      "id": "RENDER-006",
+      "title": "Windows Vulkan/D3D12 View3D legacy 2D-scene subset regression: color, depth, ID, readback and pick match (not product 3D support)",
+      "tier": "G3",
+      "owner": "renderer/3d",
+      "status": "not-wired",
+      "release": false,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "src/render/gpu/gpu_view3d_impl.inc"
+      ],
+      "reason": "Legacy Windows Vulkan/D3D12 View3D regression source remains internal only; the public wy_view3d_* exports and the wenyi_gpu_3d_acceptance/wenyi_view3d_demo targets were removed from the app surface. This is NOT current product 3D support and NOT a current 3D release gate. Future enterprise 3D remains deferred under D3-001/D3-002/METAL-002/ANIM-002 until after 2D excellence."
+    },
+    {
+      "id": "PRESENT-001",
+      "title": "Real SDL3 window presents 60 frames, survives three resizes, and reuses retained frames",
+      "tier": "G2",
+      "owner": "platform/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_surface_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_surface_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_surface_acceptance.cpp"
+      ]
+    },
+    {
+      "id": "PRESENT-002",
+      "title": "Production present has zero readbacks/downloads and no UI-thread GPU idle wait",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_surface_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_surface_acceptance --output-on-failure",
+      "evidence": [
+        "src/render/gpu/gpu_renderer.cpp",
+        "tests/gpu/gpu_surface_acceptance.cpp",
+        "include/wenyi/wenyi.h"
+      ]
+    },
+    {
+      "id": "PRESENT-003",
+      "title": "Minimize/restore, device loss and surface loss recover without crash or hang",
+      "tier": "G2",
+      "owner": "platform/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_lifecycle_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_lifecycle_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_lifecycle_acceptance.cpp",
+        "src/render/gpu/gpu_renderer.cpp"
+      ]
+    },
+    {
+      "id": "PRESENT-004",
+      "title": "Every official Windows UI uses framework windows/events and presents real frames",
+      "tier": "G2",
+      "owner": "platform/window",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_official_ui_smoke",
+      "command": "ctest --preset dev -R \"wenyi_official_ui_smoke|wenyi_official_ui_conformance\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "src/core/window.cpp",
+        "examples/canvas_2d/main.cpp",
+        "examples/cpp_client_demo/main.cpp",
+        "tests/platform/official_ui_smoke_test.cpp",
+        "tools/check_official_ui_conformance.py"
+      ],
+      "reason": "Every currently official Windows UI uses framework windows/events and presents real frames. The legacy view3d_demo was removed with the legacy 3D app exports; it is not an official current UI or a 3D support claim."
+    },
+    {
+      "id": "DAMAGE-001",
+      "title": "Localized damage output is byte-identical to a clean full render",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_damage_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_damage_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_damage_acceptance.cpp"
+      ]
+    },
+    {
+      "id": "DAMAGE-002",
+      "title": "Persistent GPU tile cache, multiple damage rects and tile metrics",
+      "tier": "G3",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_damage_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_damage_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_damage_acceptance.cpp",
+        "src/render/gpu/gpu_tile.cpp"
+      ]
+    },
+    {
+      "id": "DAMAGE-003",
+      "title": "Damage margins cover effects, clips, layers, text and images",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_damage_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_damage_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_damage_acceptance.cpp",
+        "src/paint/frame_analysis.cpp"
+      ]
+    },
+    {
+      "id": "DAMAGE-004",
+      "title": "Disjoint damage rectangles and per-tile hit/miss metrics are accepted",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_damage_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_damage_acceptance --output-on-failure",
+      "evidence": [
+        "tests/gpu/gpu_damage_acceptance.cpp"
+      ]
+    },
+    {
+      "id": "TEXT-001",
+      "title": "HarfBuzz shaping, CJK fallback, font loading and glyph cache are covered",
+      "tier": "G2",
+      "owner": "text",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_core",
+      "command": "ctest --preset dev -R \"wenyi_core|wenyi_windows_font_corpus|wenyi_windows_font_corpus_installed|wenyi_bundled_fonts|wenyi_windows_font_corpus_deterministic\"",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "src/text/font.cpp",
+        "tests/unit/test_core.cpp",
+        "tests/platform/windows_font_corpus.cpp",
+        "tools/check_bundled_fonts.py",
+        "tools/check_font_corpus_determinism.py",
+        "assets/fonts/FONT_LICENSES.md",
+        "assets/fonts/SHA256SUMS",
+        "assets/fonts/NotoSansSC-Corpus.ttf",
+        "assets/fonts/NotoSansArabic-Corpus.ttf",
+        "assets/fonts/NotoEmoji-Corpus.ttf",
+        "assets/fonts/corpus"
+      ],
+      "reason": "Core shaping, CJK fallback and font loading exist. wenyi_windows_font_corpus renders CJK, Arabic RTL, symbols/emoji and mixed text from bundled OFL fonts under assets/fonts, verifies font and sample-text SHA-256 digests, and writes deterministic frame.bmp/corpus.json evidence without requiring installed simhei/tahoma/segoe fonts; the installed-font path is the separate wenyi_windows_font_corpus_installed fallback test, and wenyi_windows_font_corpus_deterministic reruns the corpus and requires identical font/region/frame evidence. W7B re-verified check_bundled_fonts.py (3 fonts, 3 licenses, 4 texts, 10 checksums) and check_font_corpus_determinism.py (runs=2, regions=5, mode=bundled, byte-identical frames; build/dev/w7_evidence/font_corpus_determinism.log). TEXT-001 stays partial and is a release blocker: the executed corpus gate is Windows-only and there is no Linux/macOS/iOS/Android/HarmonyOS corpus or system-font-fallback evidence. Windows evidence is explicit; it is not cross-platform corpus execution."
+    },
+    {
+      "id": "TEXT-002",
+      "title": "ICU, bidi, line breaking and ellipsis",
+      "tier": "G2",
+      "owner": "text/platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_core",
+      "command": "ctest --preset dev -R \"wenyi_core|wenyi_gpu_2d_acceptance\"",
+      "evidence": [
+        "src/text/font.cpp",
+        "src/layout/box_layout.cpp",
+        "src/render/software/software_text.cpp",
+        "src/render/gpu/gpu_frame_compiler.cpp",
+        "tests/unit/test_text_layout.inc",
+        "tests/gpu/gpu_2d_acceptance.cpp"
+      ]
+    },
+    {
+      "id": "VEC-001",
+      "title": "Device-space curve flattening and R8 glyph atlas with subpixel phases",
+      "tier": "G2",
+      "owner": "renderer/gpu/text",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_vector_text_acceptance",
+      "command": "ctest --preset dev -R \"wenyi_gpu_vector_text_acceptance\" --output-on-failure",
+      "evidence": [
+        "src/render/gpu/gpu_draw_geometry.cpp",
+        "src/render/gpu/gpu_draw_geometry.h",
+        "src/render/gpu/gpu_draw_list.cpp",
+        "src/render/gpu/gpu_glyph_atlas.cpp",
+        "src/render/gpu/shaders/gpu2d_v2_glyph.frag",
+        "src/text/font.cpp",
+        "tests/gpu/gpu_vector_text_acceptance.cpp",
+        "docs/PERFORMANCE.md"
+      ]
+    },
+    {
+      "id": "TEXT-003",
+      "title": "Platform IME candidate window integration",
+      "tier": "G2",
+      "owner": "text/platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_windows_ime_capture",
+      "command": "set WENYI_NATIVE_IME_CAPTURE=1 && ctest --preset dev -R \"wenyi_windows_ime_capture|wenyi_ime_candidates|wenyi_window_contract|wenyi_platform_adapter\" && set WENYI_IME_CANDIDATE_LIST=1 && ctest --preset dev -R wenyi_windows_ime_candidate_list",
+      "reason": "Native Windows IME evidence is recorded. The opt-in wenyi_windows_ime_capture gate focuses a real wenyi Input in an SDL window, composes pinyin through the installed Microsoft Pinyin IME, commits 你好, writes the core event stream and captures the native candidate window. The separate opt-in wenyi_windows_ime_candidate_list gate sets SDL_HINT_IME_IMPLEMENTED_UI to composition,candidates and captured 7 WY_EVENT_TEXT_CANDIDATES events (6 candidate lists plus the focus/clear update) with candidate_count=9, the full candidate array and selected candidate 1 你好; that hint suppresses the native candidate window, so the two evidence runs stay separate. W6 adds secure/password/input-scope suppression, focus-loss composition/candidate clearing, focus-regain restart, and pointer-consistent letterbox/DPI caret mapping; wenyi_ime_candidates and wenyi_window_contract are the deterministic gates.",
+      "evidence": [
+        "docs/DESIGN.md",
+        "docs/STATUS.md",
+        "src/core/events.cpp",
+        "src/adapters/sdl3/sdl3_platform_adapter.cpp",
+        "tests/unit/test_ime_candidates.cpp",
+        "tests/platform/platform_adapter_test.cpp",
+        "tests/platform/window_test.cpp",
+        "tests/platform/windows_ime_capture.cpp",
+        "tests/platform/reference/windows_ime_candidate.png",
+        "tests/platform/reference/windows_ime_committed.png",
+        "tests/platform/reference/windows_ime_events.jsonl",
+        "tests/platform/reference/windows_ime_candidate_list.jsonl",
+        "tests/platform/reference/windows_ime_candidate_list_events.jsonl"
+      ]
+    },
+    {
+      "id": "TEXT-004",
+      "title": "Windows system theme and font-provider evidence accompanies a deterministic bundled-font corpus",
+      "tier": "G2",
+      "owner": "text/platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_windows_theme_font",
+      "command": "ctest --preset dev -R \"wenyi_windows_theme_font|wenyi_windows_font_corpus|wenyi_bundled_fonts\" --output-on-failure",
+      "evidence": [
+        "tests/platform/windows_theme_font_test.cpp",
+        "tests/platform/windows_font_corpus.cpp",
+        "tools/check_bundled_fonts.py",
+        "tools/check_font_corpus_determinism.py",
+        "assets/fonts/FONT_LICENSES.md",
+        "assets/fonts/SHA256SUMS",
+        "docs/STATUS.md"
+      ],
+      "reason": "Windows-scoped. The gate cross-checks the adapter theme/high-contrast/reduced-motion snapshot against Win32 policy, verifies font_dir plus system fallback discovery and the explicit color-emoji not-wired state, and runs the bundled CJK/Arabic/emoji corpus with a separate deterministic rerun. Cross-platform corpus execution remains release-blocking under TEXT-001."
+    },
+    {
+      "id": "A11Y-001",
+      "title": "Core a11y metadata, focus traversal, actions and JSON tree",
+      "tier": "G1",
+      "owner": "core/a11y",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_core",
+      "command": "ctest --preset dev -R wenyi_core",
+      "evidence": [
+        "src/core/a11y.cpp",
+        "tests/unit/test_core.cpp"
+      ]
+    },
+    {
+      "id": "A11Y-002",
+      "title": "Windows UI Automation accessibility bridge",
+      "tier": "G2",
+      "owner": "platform/a11y",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_windows_uia",
+      "command": "ctest --preset dev -R \"wenyi_a11y_bridge|wenyi_a11y_win32|wenyi_windows_uia\"",
+      "evidence": [
+        "src/platform/win32/a11y_win32.cpp",
+        "src/adapters/sdl3/sdl3_platform_adapter.cpp",
+        "src/core/a11y.cpp",
+        "src/core/window.cpp",
+        "tests/platform/a11y_bridge_test.cpp",
+        "tests/platform/a11y_win32_test.cpp",
+        "tests/platform/windows_uia_test.cpp",
+        "examples/cpp_client_demo/main.cpp"
+      ]
+    },
+    {
+      "id": "ZOOM-001",
+      "title": "Layout viewport, device scale, page zoom and pinch zoom are separate scale contracts",
+      "tier": "G2",
+      "owner": "core",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_zoom_scale",
+      "command": "ctest --preset dev -R wenyi_zoom_scale --output-on-failure",
+      "evidence": [
+        "tests/platform/zoom_scale_test.cpp",
+        "tests/platform/window_test.cpp",
+        "tests/platform/a11y_bridge_test.cpp",
+        "tests/platform/windows_window_lifecycle_test.cpp",
+        "include/wenyi/wenyi.h",
+        "src/core/context.cpp",
+        "src/core/events.cpp",
+        "src/core/a11y.cpp",
+        "src/paint/frame_snapshot.cpp",
+        "src/render/software/software_tile.cpp",
+        "src/render/gpu/gpu_tile.cpp",
+        "docs/PERFORMANCE.md"
+      ],
+      "reason": "DPI-only changes keep the reflowed layout viewport and increment layout_skips instead of layout_passes; page zoom reflows layout and scroll geometry; pinch zoom is transform-only. Paint, input mapping, IME area/caret, a11y bounds, retained software tiles and GPU tiles key on the combined device x page x pinch scale. Evidence covers 1.0/1.5/2.0 DPI, page 0.5x/1x/2x, pinch 1.5x/2x, real software pixels, fake-window IME/input mapping, a11y bounds, BMP widget captures and the real Windows surface lifecycle."
+    },
+    {
+      "id": "PLATFORM-001",
+      "title": "Windows x64 build/test/present path",
+      "tier": "G2",
+      "owner": "platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_gpu_surface_acceptance",
+      "command": "ctest --preset dev -R wenyi_gpu_surface_acceptance",
+      "evidence": [
+        "tests/gpu/gpu_surface_acceptance.cpp",
+        "tests/gpu/gpu_lifecycle_acceptance.cpp",
+        "tests/platform/a11y_bridge_test.cpp",
+        "tests/platform/a11y_win32_test.cpp",
+        "tests/platform/windows_uia_test.cpp",
+        "tests/platform/windows_input_test.cpp",
+        "tests/platform/window_test.cpp",
+        "tests/platform/platform_services_test.cpp"
+      ]
+    },
+    {
+      "id": "PLATFORM-002",
+      "title": "Linux x64 build/test/present path",
+      "tier": "G2",
+      "owner": "platform",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_core",
+      "command": "ctest --preset dev",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        ".github/workflows/ci.yml"
+      ],
+      "reason": "Release-blocking and only partially evidenced: Linux dev/werror/cpp20/shared jobs are configured in CI, but the local ctest command is a Windows-hosted core test and there is no Linux x64 adapter, surface/present run or recorded Linux device artifact. W7B performed no Linux adapter work; non-Windows adapters, IME/a11y/font and GPU present evidence remain not-wired; the Linux platform matrix row is not-wired."
+    },
+    {
+      "id": "PLATFORM-003",
+      "title": "macOS build/test/present path",
+      "tier": "G2",
+      "owner": "platform",
+      "status": "not-wired",
+      "release": true,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/ACCEPTANCE.md"
+      ],
+      "reason": "Release-blocking, not deferred: no Cocoa adapter, macOS window/surface/present run or Metal/MSL backend evidence exists. The macOS platform and gpu-metal rows are not-wired; Windows evidence cannot satisfy this gate."
+    },
+    {
+      "id": "PLATFORM-004",
+      "title": "iOS/Android/HarmonyOS device and emulator matrix",
+      "tier": "G3",
+      "owner": "platform/mobile",
+      "status": "not-wired",
+      "release": true,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/ACCEPTANCE.md"
+      ],
+      "reason": "Release-blocking, not deferred: no iOS/Android/HarmonyOS adapter, simulator/emulator/device run or mobile GPU 2D/3D evidence exists. The corresponding platform rows are not-wired and block release."
+    },
+    {
+      "id": "WIN-001",
+      "title": "Windows x64 adapter capability matrix covers window/display/DPI, multi-window, input/IME, UIA accessibility, clipboard/drop/dialogs, theme/fonts and software/GPU present groups",
+      "tier": "G2",
+      "owner": "platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_windows_compat_matrix",
+      "command": "ctest --preset dev -R \"wenyi_windows_compat_matrix|wenyi_windows_window_lifecycle|wenyi_window_two|wenyi_multiwindow|wenyi_windows_custom_chrome|wenyi_windows_input|wenyi_ime_candidates|wenyi_platform_services|wenyi_windows_uia|wenyi_windows_theme_font|wenyi_gpu_surface_acceptance\" --output-on-failure",
+      "evidence": [
+        "tests/platform/windows_compat_matrix_test.cpp",
+        "tests/platform/windows_window_lifecycle_test.cpp",
+        "tests/platform/window_test.cpp",
+        "tests/platform/multiwindow_test.cpp",
+        "tests/platform/windows_custom_chrome_test.cpp",
+        "tests/platform/windows_input_test.cpp",
+        "tests/unit/test_ime_candidates.cpp",
+        "tests/platform/windows_ime_capture.cpp",
+        "tests/platform/platform_services_test.cpp",
+        "tests/platform/windows_uia_test.cpp",
+        "tests/platform/windows_theme_font_test.cpp",
+        "tests/gpu/gpu_surface_acceptance.cpp",
+        "docs/adr/0011-permanent-c-abi/README.md",
+        "docs/COMPATIBILITY.md",
+        "docs/STATUS.md"
+      ],
+      "reason": "Windows-scoped closure. The matrix gate creates a real SDL3 software window and asserts the declared render/input/service/font bits and software present; one-context multi-window is covered by wenyi_multiwindow and the real two-window lifecycle path; custom chrome by wenyi_windows_custom_chrome; IME composition/candidate contract by wenyi_ime_candidates and the opt-in native capture by TEXT-003; GPU present by wenyi_gpu_surface_acceptance. Non-Windows adapters remain not-wired in the platform matrix and are not claimed by this gate."
+    },
+    {
+      "id": "WIN-002",
+      "title": "Windows x64 adapter passes shared fake contracts plus real platform evidence and returns WY_ERR_UNSUPPORTED for missing services",
+      "tier": "G2",
+      "owner": "platform",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_c_platform_adapter_fake",
+      "command": "ctest --preset dev -R \"wenyi_c_platform_adapter|wenyi_window_contract|wenyi_platform_services\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_platform.h",
+        "tests/platform/c_platform_adapter_test.cpp",
+        "tests/platform/window_test.cpp",
+        "tests/platform/platform_services_test.cpp",
+        "tests/platform/windows_ime_capture.cpp",
+        "docs/COMPATIBILITY.md"
+      ],
+      "reason": "Windows-scoped closure: fake adapter contract tests plus real SDL3 window/service evidence, including the explicit WY_ERR_UNSUPPORTED paths for adapters without clipboard, dialogs or file-drop support. Non-Windows adapters are not covered and remain not-wired."
+    },
+    {
+      "id": "PERF-001",
+      "title": "10k-node layout stays below 3 ms p50 on the reference desktop",
+      "tier": "G1",
+      "owner": "layout",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_bench_layout",
+      "command": "ctest --preset dev -R wenyi_bench_layout",
+      "evidence": [
+        "tests/bench/layout_bench.cpp"
+      ]
+    },
+    {
+      "id": "PERF-002",
+      "title": "Raster/present p99, draw calls and GPU memory have hard budgets",
+      "tier": "G2",
+      "owner": "renderer",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_bench_raster",
+      "command": "ctest --preset dev -R \"wenyi_bench_raster|wenyi_bench_present|wenyi_gpu_surface_acceptance|wenyi_gpu_2d_acceptance\"",
+      "evidence": [
+        "tests/bench/raster_bench.cpp",
+        "tests/bench/present_bench.cpp",
+        "tests/gpu/gpu_surface_acceptance.cpp",
+        "tests/gpu/gpu_2d_acceptance.cpp",
+        "docs/PERFORMANCE.md"
+      ]
+    },
+    {
+      "id": "PERF-005",
+      "title": "Every performance claim records hardware, display, present mode, workload, p50/p95/p99 and stage split",
+      "tier": "G2",
+      "owner": "renderer",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_bench_present",
+      "command": "ctest --preset dev -R \"wenyi_bench_layout|wenyi_bench_raster|wenyi_bench_present\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "src/core/surface.cpp",
+        "src/render/gpu/gpu_renderer.cpp",
+        "tests/bench/layout_bench.cpp",
+        "tests/bench/raster_bench.cpp",
+        "tests/bench/present_bench.cpp",
+        "tests/bench/perf_support.h",
+        "docs/PERFORMANCE.md"
+      ],
+      "reason": "The harness writes machine-readable artifacts with CPU/GPU stage separation and per-mode present p50/p95/p99. GPU timestamp queries are not-wired because SDL3 3.4 exposes no command-buffer timestamp API; the capability bit and gpu_timing_valid are explicitly clear and the artifact records gpu_timing=not-wired instead of a fabricated GPU duration."
+    },
+    {
+      "id": "PERF-004",
+      "title": "Present modes are capability-negotiated with a bounded frames-in-flight queue and max_fps deadline pacing",
+      "tier": "G2",
+      "owner": "renderer/gpu",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_present_mode_contract",
+      "command": "ctest --preset dev -R \"wenyi_present_mode_contract|wenyi_gpu_present_mode\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi.h",
+        "src/core/surface.cpp",
+        "src/render/gpu/gpu_renderer.cpp",
+        "tests/adapters/present_mode_contract_test.cpp",
+        "tests/gpu/gpu_present_mode_acceptance.cpp",
+        "tests/bench/present_bench.cpp",
+        "docs/PERFORMANCE.md"
+      ],
+      "reason": "The contract gate verifies default/explicit mode inheritance, unsupported-mode WY_ERR_UNSUPPORTED, the per-surface frames-in-flight bound and max_fps pacing. Real surface gates pass DEFAULT/VSYNC/IMMEDIATE on Vulkan and MAILBOX/IMMEDIATE on D3D12; Vulkan MAILBOX is reported unsupported on this host and skips 77 rather than pretending to support it."
+    },
+    {
+      "id": "PERF-003",
+      "title": "100k empty nodes stay below 64 MB; tile cache obeys hard caps",
+      "tier": "G2",
+      "owner": "core/renderer",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_memory_acceptance",
+      "command": "ctest --preset dev -R wenyi_memory_acceptance",
+      "evidence": [
+        "tests/bench/memory_acceptance.cpp",
+        "src/render/gpu/gpu_tile.cpp",
+        "src/core/internal.h"
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "title": "Windows ASan, UBSan and MSVC ASan report zero defects",
+      "tier": "G2",
+      "owner": "build/ci",
+      "status": "pass",
+      "release": true,
+      "test": null,
+      "command": "ctest --preset asan && ctest --preset ubsan && ctest --test-dir build/msvc-asan2 -C RelWithDebInfo",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        "docs/SANITIZERS.md",
+        "docs/adr/0007-output-and-sanitizer-standards.md"
+      ]
+    },
+    {
+      "id": "SEC-004",
+      "title": "ThreadSanitizer race detection on Linux CI",
+      "tier": "G2",
+      "owner": "build/ci",
+      "status": "partial",
+      "release": true,
+      "test": null,
+      "command": "ctest --preset tsan",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        ".github/workflows/ci.yml",
+        "docs/SANITIZERS.md"
+      ],
+      "reason": "Release-blocking and only partially evidenced: ThreadSanitizer has no supported Windows runtime, so no TSan run exists on the current Windows host (W7B confirmed no TSan execution is possible here). The Linux CI tsan preset is configured, but there is no recorded cross-platform TSan result. The race-detection standard is not delayed; Windows-only sanitizer evidence does not satisfy it."
+    },
+    {
+      "id": "SEC-002",
+      "title": "Untrusted path/UTF-8/font/image/event inputs have coverage-guided fuzzing",
+      "tier": "G2",
+      "owner": "verification",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_fuzz_coverage",
+      "command": "cmake --preset fuzz && cmake --build --preset fuzz --target wenyi_fuzz_text wenyi_fuzz_path wenyi_fuzz_events wenyi_fuzz_image wenyi_fuzz_api && python tools/run_fuzz_gate.py --build-dir build/fuzz --out-dir build/fuzz/gate --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1",
+      "reason": "libFuzzer + compiler SanitizerCoverage runs the public-API targets with fixed seeds/budget and requires non-zero inline-8bit counters, cov/ft and executed units; any crash, sanitizer report or timeout fails. The framework itself is instrumented. The default MinGW/MSVC dev configuration has no usable libFuzzer runtime and records an explicit 77 skip; the Clang fuzz preset and the Linux/Windows fuzz CI jobs run the measured gate.",
+      "evidence": [
+        "tests/fuzz/fuzz_text.cpp",
+        "tests/fuzz/fuzz_path.cpp",
+        "tests/fuzz/fuzz_events.cpp",
+        "tests/fuzz/fuzz_image.cpp",
+        "tests/fuzz/fuzz_api.cpp",
+        "tests/fuzz/fuzz_smoke.cpp",
+        "tools/run_fuzz_gate.py",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "SEC-003",
+      "title": "Dependency licenses, SPDX, runtime boundary and supply-chain review",
+      "tier": "G1",
+      "owner": "build/security",
+      "status": "pass",
+      "release": false,
+      "test": "wenyi_spdx",
+      "command": "ctest --preset dev -R \"wenyi_spdx|wenyi_runtime_dependencies\"",
+      "evidence": [
+        "tools/check_spdx.py",
+        "tools/check_runtime_dependencies.py",
+        "docs/DEPENDENCIES.md"
+      ]
+    },
+    {
+      "id": "CI-001",
+      "title": "Warnings-as-errors passes every supported preset",
+      "tier": "G2",
+      "owner": "build/ci",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_abi",
+      "command": "ctest --preset werror",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        ".github/workflows/ci.yml"
+      ],
+      "reason": "Release-blocking and only partially evidenced. W7B closed the Windows local matrix: dev (RelWithDebInfo), werror (WY_WARNINGS_AS_ERRORS=ON) and cpp20 presets each rebuilt and ran the full 124-test suite (118 pass, 6 designed skips, 0 fail, exit 0) with the fixed debug-overhead benchmark; evidence in build/dev/w7_evidence/{ctest_dev_run1,ctest_dev_run2,ctest_werror,ctest_cpp20}.log. The gate remains partial because warnings-as-errors has not passed Linux/macOS/mobile/GPU and other compiler presets; Windows-only evidence is explicit and does not satisfy the cross-platform standard."
+    },
+    {
+      "id": "CI-002",
+      "title": "clang-format and clang-tidy are hard gates",
+      "tier": "G2",
+      "owner": "build/ci",
+      "status": "pass",
+      "release": true,
+      "test": null,
+      "command": "clang-format --dry-run --Werror; clang-tidy -p build/dev",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        "AI_POLICY.md"
+      ]
+    },
+    {
+      "id": "CI-003",
+      "title": "Windows/Linux/macOS and mobile CI matrix",
+      "tier": "G2",
+      "owner": "build/ci",
+      "status": "partial",
+      "release": true,
+      "test": null,
+      "command": "ctest --preset dev",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        ".github/workflows/ci.yml"
+      ],
+      "reason": "Release-blocking, not deferred. W7B recorded the complete local Windows dev/werror/cpp20 matrix (124 tests each, exit 0) and unchanged Windows official UI/debug/MCP/package evidence, but the CI matrix still configures only partial Windows/Linux/macOS jobs without the full platform/GPU/mobile matrix and no executed cross-platform CI run is recorded as release evidence. Windows-only local CI evidence does not satisfy this gate; the gate remains partial."
+    },
+    {
+      "id": "REL-001",
+      "title": "Committed visual goldens, Chromium offline reference and diff artifacts",
+      "tier": "G2",
+      "owner": "verification",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_golden",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium_reference\"",
+      "evidence": [
+        "tests/golden/test_golden.cpp",
+        "tests/golden/baseline/golden_640x480.rgba",
+        "tests/golden/reference/chromium_640x480.png",
+        "tools/check_chromium_reference.py"
+      ]
+    },
+    {
+      "id": "REL-003",
+      "title": "GPU package is relocatable and free of build-machine absolute paths",
+      "tier": "G2",
+      "owner": "packaging",
+      "status": "pass",
+      "release": true,
+      "test": null,
+      "command": "cmake -S tests/package/consumer -B build/consumer -DCMAKE_PREFIX_PATH=build/install-gpu-reloc",
+      "evidence": [
+        "cmake/wenyiConfig.cmake.in",
+        "CMakeLists.txt"
+      ]
+    },
+    {
+      "id": "REL-004",
+      "title": "32-bit ABI decision and lock are complete",
+      "tier": "G3",
+      "owner": "abi",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_api_freeze_32",
+      "command": "python tools/check_layout_32.py",
+      "evidence": [
+        "abi/README.md",
+        "abi/wenyi.api.lock.json",
+        "tools/check_layout_32.py"
+      ]
+    },
+    {
+      "id": "METAL-001",
+      "title": "Metal/MSL 2D backend on macOS/iOS with shader compilation, 2D pixel parity, present and device-loss evidence",
+      "tier": "G3",
+      "owner": "renderer/metal",
+      "status": "not-wired",
+      "release": true,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/ABI.md",
+        "docs/ACCEPTANCE.md",
+        "docs/STATUS.md",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "Metal 2D is part of the all-platform 2D release scope and remains release-blocking. No Metal/MSL 2D backend, shader compilation, 2D pixel parity, present or device-loss evidence exists, and Windows Vulkan/D3D12 results cannot substitute. Metal 3D is deferred under METAL-002 and is not a current release blocker."
+    },
+    {
+      "id": "METAL-002",
+      "title": "Future enterprise Metal/MSL 3D backend and 3D resource/pick/animation evidence (deferred, not current release)",
+      "tier": "G3",
+      "owner": "renderer/metal/3d",
+      "status": "not-wired",
+      "release": false,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/ABI.md",
+        "docs/ACCEPTANCE.md",
+        "docs/STATUS.md",
+        "docs/GPU_AUDIT.md",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not a current release blocker. Metal 3D is not current product support. The current Metal 2D backend requirement stays release-blocking under METAL-001; this future row reactivates with D3-002 after 2D excellence."
+    },
+    {
+      "id": "D3-001",
+      "title": "Future enterprise 3D: first-class wenyi_3d.h, View3D type 26, 3D resources, picking, animation and integration (deferred, not current release)",
+      "tier": "G2",
+      "owner": "api/3d",
+      "status": "not-wired",
+      "release": false,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/README.md",
+        "docs/STATUS.md",
+        "docs/ACCEPTANCE.md",
+        "include/wenyi/wenyi.h",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not current 3D support and not a current release blocker. The current release is 2D only. This gate reactivates only after 2D reaches an excellent production state across the release matrix. It tracks the future wenyi_3d.h tier, reserved View3D type 26, app-owned 3D resources, picking, animation and layout/focus/input/a11y/multi-window integration. The required 2D-side extension reservations are gated now by EXT-001. The existing Windows Vulkan/D3D12 View3D subset is not evidence for this future gate, and no current release may claim 3D support."
+    },
+    {
+      "id": "D3-002",
+      "title": "Future enterprise 3D backend/platform matrix across Vulkan, D3D12 and Metal on all release platforms (deferred, not current release)",
+      "tier": "G3",
+      "owner": "renderer/3d",
+      "status": "not-wired",
+      "release": false,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/ACCEPTANCE.md",
+        "docs/STATUS.md",
+        "docs/ABI.md",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not a current release blocker. The current release is 2D only. Cross-backend/cross-platform 3D resources, resize/DPI, device-loss, picking and animation are future work after 2D excellence. Only a legacy Windows Vulkan/D3D12 View3D subset exists; it is not current product 3D support. EXT-001 preserves the 2D-side type/range, header, capability, resource and schema extension points needed to add this tier without breaking the current ABI."
+    },
+    {
+      "id": "ANIM-001",
+      "title": "Native 2D component animation and extension-ready shared animation core (3D animation deferred to ANIM-002)",
+      "tier": "G2",
+      "owner": "core/animation",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_cabi_animation",
+      "command": "ctest -R wenyi_cabi_animation --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_components.h",
+        "src/core/component_abi.cpp",
+        "src/core/component_runtime.cpp",
+        "tests/cabi/test_cabi_animation.cpp",
+        "tests/cabi/test_cabi_conformance.cpp",
+        "tests/cabi/test_cabi_types.cpp",
+        "CMakeLists.txt",
+        "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "docs/STATUS.md"
+      ],
+      "reason": "Dedicated wenyi_cabi_animation executes the seven exported 2D animation calls: wy_animation_create/destroy/play/pause/stop/seek/get_info with copied timeline keys, owner-thread frame advance through wy_context_frame/wy_window_frame, delay/iteration/direction/fill, numeric/color interpolation/easing, reduced-motion end-state behavior, target-destroy invalidation, queryable state and the target-component WY_COMPONENT_EVENT_ANIMATION_COMPLETED lifecycle event. The wenyi_cabi_conformance 27-card matrix also exercises animation playback and reduced-motion end state. Future 3D animation remains deferred under ANIM-002 and is not claimed."
+    },
+    {
+      "id": "ANIM-002",
+      "title": "Future enterprise 3D transform, camera and material animation tier (deferred, not current release)",
+      "tier": "G2",
+      "owner": "core/animation/3d",
+      "status": "not-wired",
+      "release": false,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/README.md",
+        "docs/STATUS.md",
+        "docs/ACCEPTANCE.md",
+        "docs/adr/0011-permanent-c-abi/component.schema.json"
+      ],
+      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not a current release blocker. 3D transform/camera/material animation is not current product support. The current 2D animation core (ANIM-001) must reserve timeline, transform and capability extension points so this tier can be added after 2D excellence without breaking the current ABI."
+    },
+    {
+      "id": "CABI-001",
+      "title": "Generic component C runtime creates, destroys and controls the current 25 component types, with a reserved extension slot for future View3D type 26",
+      "tier": "G2",
+      "owner": "api/components",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_cabi_conformance",
+      "command": "ctest -R wenyi_cabi_conformance --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_components.h",
+        "src/core/component_abi.cpp",
+        "src/core/component_registry_data.h",
+        "tests/cabi/test_cabi_slice1.cpp",
+        "tests/cabi/test_cabi_types.cpp",
+        "tests/cabi/test_cabi_conformance.cpp",
+        "CMakeLists.txt",
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "docs/adr/0011-permanent-c-abi/component.schema.json",
+        "docs/STATUS.md"
+      ],
+      "reason": "wenyi_cabi_conformance executes the complete 27-card / 220-interaction matrix (203 required plus 17 additional observed interactions) and writes a deterministic JSONL trace, covering all 25 current 2D types, generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 200-symbol app ABI remains 152 core + 48 component with zero extra exports. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+    },
+    {
+      "id": "CABI-002",
+      "title": "Component communication uses Property, Event, Action and Query C calls with subscribe/unsubscribe and no Qt signals",
+      "tier": "G2",
+      "owner": "api/components",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_cabi_communication",
+      "command": "ctest -R wenyi_cabi_communication --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_components.h",
+        "include/wenyi/wenyi_app.h",
+        "src/core/component_abi.cpp",
+        "src/core/component_runtime.cpp",
+        "tests/cabi/test_cabi_slice1.cpp",
+        "tests/cabi/test_cabi_types.cpp",
+        "tests/cabi/test_cabi_communication.cpp",
+        "tests/cabi/test_cabi_conformance.cpp",
+        "CMakeLists.txt",
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "docs/STATUS.md"
+      ],
+      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 25 current types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 200-symbol app ABI or 123 runtime / 51 diagnostics tiers. The 220-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
+    },
+    {
+      "id": "CABI-003",
+      "title": "Versioned content registry and introspection API for ABI identity, the current 25 types, reserved future View3D type 26 metadata, properties/events/actions/queries, capabilities and schema",
+      "tier": "G2",
+      "owner": "api/registry",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_cabi_registry",
+      "command": "ctest -R \"wenyi_cabi_registry|wenyi_cabi_registry_drift\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_components.h",
+        "src/core/component_registry.cpp",
+        "src/core/component_registry_data.h",
+        "tests/cabi/test_cabi_slice1.cpp",
+        "tests/cabi/test_cabi_types.cpp",
+        "tests/cabi/test_cabi_registry.cpp",
+        "tools/check_component_registry_drift.py",
+        "tools/check_cabi_contract.py",
+        "CMakeLists.txt",
+        "docs/adr/0011-permanent-c-abi/component.schema.json",
+        "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "docs/ABI.md"
+      ],
+      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 25 live type metadata records, reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 27-card / 203-required / 220-observed matrix inventory, schema selfcheck totals, and the 200 app / 48 component / 123 app_runtime / 51 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+    },
+    {
+      "id": "CABI-004",
+      "title": "Static contract gate rejects component-theme ABI and IR/VDOM/JSON/XML/YAML/QML/template DSL/TypeScript/Vue/Qt-signal public design",
+      "tier": "G2",
+      "owner": "api/contract",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_cabi_contract",
+      "command": "python tools/check_cabi_contract.py",
+      "evidence": [
+        "tools/check_cabi_contract.py",
+        "tests/cabi/fixtures/negative_theme.h",
+        "tests/cabi/fixtures/negative_qml.h",
+        "tests/cabi/fixtures/negative_signal.h",
+        "tests/cabi/fixtures/negative_3d.h",
+        "tests/cabi/fixtures/positive_allowed.h",
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols, live wy3d_/WY_TYPE_VIEW3D, a non-25 type set, invalid style IDs and stale generated registry metadata. It now also enforces one app surface of exactly 200 exports (152 core + 48 component), a separate 26-function diagnostics tier that cannot leak into the app list, and no legacy wy_view3d_/mesh/material/instance/camera export in app. Negative fixtures for theme/QML/signal/3D and a positive allowlist fixture are wired as wenyi_cabi_contract."
+    },
+    {
+      "id": "WIN-003",
+      "title": "One-app multi-window Windows/SDL3 app-level subset is verified",
+      "tier": "G2",
+      "owner": "platform/window",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_multiwindow",
+      "command": "ctest --preset dev -R \"wenyi_multiwindow|wenyi_window_two\" --output-on-failure",
+      "evidence": [
+        "tests/platform/multiwindow_test.cpp",
+        "tests/platform/window_test.cpp",
+        "docs/ABI.md"
+      ],
+      "reason": "Windows/SDL3 subset only: wenyi_multiwindow covers three live windows on one context, independent scene roots/layout, event routing, DPI/IME, parent/modal policy and native titlebar hit regions; wenyi_window_two covers the real two-window lifecycle path. Non-Windows multi-window is not claimed and remains WIN-005 not-wired."
+    },
+    {
+      "id": "WIN-004",
+      "title": "Custom titlebar/chrome Windows/SDL3 subset is verified",
+      "tier": "G2",
+      "owner": "platform/window",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_windows_custom_chrome",
+      "command": "ctest --preset dev -R \"wenyi_windows_custom_chrome\" --output-on-failure",
+      "evidence": [
+        "tests/platform/windows_custom_chrome_test.cpp",
+        "tests/platform/multiwindow_test.cpp",
+        "docs/ABI.md"
+      ],
+      "reason": "Windows/SDL3 subset only: wenyi_windows_custom_chrome checks native HTCAPTION/resize/client hit-testing, DWM work-area maximize, two live custom windows and native-titlebar fallback; wenyi_multiwindow covers native titlebar hit regions. Non-Windows custom chrome remains WIN-005 not-wired."
+    },
+    {
+      "id": "WIN-005",
+      "title": "Cross-platform multi-window and custom titlebar/chrome on Linux, macOS, iOS, Android and HarmonyOS",
+      "tier": "G3",
+      "owner": "platform/window",
+      "status": "not-wired",
+      "release": true,
+      "test": null,
+      "command": null,
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/ACCEPTANCE.md",
+        "docs/ABI.md",
+        "docs/STATUS.md",
+        "acceptance/enterprise.json"
+      ],
+      "reason": "Only the Windows/SDL3 multi-window and custom-chrome subset has evidence. X11/Wayland, Cocoa and mobile window/chrome adapters, native resize/snap/system-menu equivalents, per-window DPI/IME/focus/present and titlebar a11y are not wired on any non-Windows platform. WIN-003/WIN-004 do not imply this gate."
+    },
+    {
+      "id": "DIAG-001",
+      "title": "Separate diagnostics C ABI tier for inspector, capture, AI replay/diff, bundles and external MCP tooling",
+      "tier": "G2",
+      "owner": "diagnostics",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_inspector_flow",
+      "command": "ctest --preset dev -R \"wenyi_diagnostics|wenyi_debug_control|wenyi_debug_cli|wenyi_debug_crash_selftest|wenyi_bench_debug_overhead|wenyi_inspector_pipe|wenyi_inspector_flow|wenyi_mcp\" --output-on-failure",
+      "evidence": [
+        "docs/W7_ACCEPTANCE.md",
+        "docs/W7C_REPORT.md",
+        "tests/unit/test_diagnostics.cpp",
+        "tests/unit/test_debug_control.cpp",
+        "tests/bench/debug_overhead_bench.cpp",
+        "tests/platform/inspector_flow_test.cpp",
+        "tests/platform/inspector_pipe_test.cpp",
+        "tests/platform/mcp_stdio_test.cpp",
+        "src/core/inspector.cpp",
+        "tools/inspector/inspector_client.cpp",
+        "tools/wenyi_debug/main.cpp",
+        "tools/wenyi-mcp/server.cpp",
+        "docs/MCP.md",
+        "docs/DIAGNOSTICS_SCHEMA.md",
+        "docs/ABI.md"
+      ],
+      "reason": "The separate diagnostics tier exists as include/wenyi/wenyi_diagnostics.h ABI 0.1.0 with 51 functions, schema 1 and debug protocol 1. W5A/W5B core/runtime snapshots, semantic automation, deterministic waits, owner-thread control, replay/recording, AI CLI/JSONL, console and real-window inspector frontends, structured diff/BMP compare, redacted bundles and module-relative stack/error context are live. W5D adds expanded runtime checkpoint v2, DbgHelp/PDB symbolization and installed Windows crash handler/bounded crash.json/bundle linkage/CLI crash selftest, explicit secret annotation + live/strict redaction, versioned bounded message/task history records and framework debug-session lease/takeover. W6 adds the optional external local-stdio MCP bridge (no MCP symbol/state/transport in the 200 app, 123 runtime or 51 diagnostics locks). W7B fixed the disabled-overhead benchmark methodology (warmup, isolated rigs, 15 paired alternating AB/BA batches, median aggregation; thresholds unchanged) and verified 10/10 runs plus repeat-until-fail:5, 1.82-2.30 ns/hook, 0 allocations, stable pointer 0.62-0.69, commit 0.999-1.027, store 0.45-0.51 ratios (build/dev/w7_evidence/debug_overhead_stability.json). W7B also regenerated debug CLI selftest, crash selftest, 33-artifact bundle hash verification for three bundles, MCP 3418-check audit/redaction smoke, inspector pipe/flow, and real-window scene evidence (build/dev/w7_evidence/). W7C adds expanded checkpoint/restore schema v3 for serializable existing scene/style/layout/router/window/bus/component-2d state with explicit rejection of topology recreation/callback-owned/native/volatile state and non-mutation tests, opt-in bounded Windows minidump (`WENYI_CRASH_MINIDUMP=1`, `crash.dmp`, 16 MiB cap, never bundled, truthful PDB/module-relative symbol policy), and real canvas boxes/tree/overdraw inspector views validated by distinct real-window BMP captures and palette pixels (build/dev/w7c_evidence/; docs/W7C_REPORT.md). Full dev/werror/cpp20 suites remain 124 tests: 118 pass, 6 designed skips, 0 fail; API freeze/layout x64+x86 remain 200 app / 123 runtime / 51 diagnostics with no header/lock change. DBG-001..011 and DBG-MCP-001..006 pass at the Windows local-tooling level. DIAG-001 remains partial for the cross-process runtime message transport contract (exact owner-thread registration/serialization/security design blocker documented in docs/W7C_REPORT.md; not faked), private-PDB/symbol-server acquisition (MinGW exe has no PDB; local DbgHelp system symbols + honest module-relative fallback only), and cross-platform debug evidence DBG-012 (explicitly excluded from this Windows program and not passed); full native-resource/topology recreation is explicitly rejected/non-restorable by design and not claimed. The gate is not weakened."
+    },
+    {
+      "id": "REL-005",
+      "title": "Permanent-ABI freeze and current 2D release contract (future 3D explicitly out of current scope)",
+      "tier": "G3",
+      "owner": "release",
+      "status": "pass",
+      "release": true,
+      "test": "wenyi_api_freeze",
+      "command": "ctest --preset dev -R \"wenyi_api_freeze|wenyi_api_freeze_32|wenyi_api_symbols|wenyi_abi|wenyi_cabi_|wenyi_c_header_c99\" --output-on-failure",
+      "evidence": [
+        "docs/adr/0011-permanent-c-abi/FREEZE_0_3.md",
+        "docs/W7_ACCEPTANCE.md",
+        "docs/ABI.md",
+        "docs/adr/0011-permanent-c-abi/FUNCTION_BUDGET.md",
+        "docs/adr/0011-permanent-c-abi/FINAL_200_COMPOSITION.md",
+        "docs/STATUS.md",
+        "docs/ACCEPTANCE.md",
+        "acceptance/enterprise.json",
+        "abi/wenyi.api.lock.json",
+        "abi/wenyi.api.txt",
+        "include/wenyi/wenyi.h",
+        "include/wenyi/wenyi_components.h",
+        "include/wenyi/wenyi_app.h",
+        "include/wenyi/wenyi_diagnostics.h"
+      ],
+      "reason": "W7B completed the permanent-ABI freeze review in docs/adr/0011-permanent-c-abi/FREEZE_0_3.md (2026-12-15). The frozen 0.1.0 contract is 200 app exports (152 core + 48 component), 123 app-runtime exports at ABI 0.1.0, 51 diagnostics exports at ABI 0.1.0, 1 platform 0.1.0 export and 1 backend 0.1.0 export, with 15 legacy 3D exports removed and future wenyi_3d.h/type-26 reserved only. The review resolves the previously open decisions: app lifecycle/task/timer/subscription routes stay in the wenyi_app.h 0.1.0 runtime tier instead of changing the 200 app surface; wy_node_on_event is retained as a frozen legacy 2D compatibility export while new code uses wy_component_subscribe/unsubscribe; the 15 node helpers remain exports and seven descriptor initializers remain inline; only the modern C++ client is shipped and wenyi.hpp is a frozen header-only convenience layer; diagnostics keep the separate 51-function 0.1.0 tier with MCP external to every C ABI. W7B verification: check_api_freeze x64 and x86 reports 200 app (152+48), 123 runtime, 51 diagnostics, 1 platform, 1 backend, 7 headers; wenyi_api_symbols, wenyi_abi, wenyi_c_header_c99, component registry drift, CABI contract, 3D extension reservation, W7A 220-interaction conformance, full dev/werror/cpp20 124-test runs and Windows official UI/debug/MCP/package evidence pass. No lock/layout/symbol changed in W7B. REL-005 closes the ABI freeze contract only: remaining strict blockers (RENDER-007, TEXT-001, PLATFORM-002..004, non-Windows platform rows, METAL-001/gpu-metal, WIN-005, SEC-004, CI-001, CI-003, DIAG-001) are explicit release blockers; no release, cross-platform or complete-debuggability claim is made while --strict is red."
+    },
+    {
+      "id": "EXT-001",
+      "title": "3D extension preservation: current 2D ABI, type/range, header namespace, capability, resource/scene and schema rules reserve future enterprise 3D without breaking 2D",
+      "tier": "G2",
+      "owner": "architecture/release",
+      "status": "pass",
+      "release": true,
+      "test": null,
+      "command": "python tools/check_3d_extension_reservation.py",
+      "evidence": [
+        "tools/check_3d_extension_reservation.py",
+        "acceptance/enterprise.json",
+        "docs/adr/0011-permanent-c-abi/component.schema.json",
+        "include/wenyi/wenyi.h",
+        "include/wenyi/wenyi_backend.h",
+        "docs/ABI.md",
+        "docs/ARCHITECTURE.md",
+        "docs/ACCEPTANCE.md",
+        "docs/adr/0011-permanent-c-abi/README.md"
+      ],
+      "reason": "Executable static gate (tools/check_3d_extension_reservation.py) verifies that the current 2D architecture reserves future 3D without changing the current ABI: current public types are exactly 25 with View3D type 26 reserved; component/property/event/action/query ranges include future 3D slots; the future wenyi_3d.h header and wy3d_ symbol namespace are separate and not installed; WY_NODE_VIEW3D/WY_RENDER_CAP_VIEW3D/WY_BACKEND_COMMAND_VIEW3D capability hooks exist; the app ABI lock remains 200 symbols with no future 3D symbols; opaque mesh/material/instance resource and per-window View3D scene extension paths remain; schema/version rules are additive; and deferred 3D gates/backends are release:false while current 2D gates remain release-blocking. The checker does not pass on prose alone."
+    }
+  ]
+}

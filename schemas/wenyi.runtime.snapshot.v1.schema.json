@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.runtime.snapshot.v1.schema.json",
+  "title": "wenyi application-runtime snapshot v1",
+  "description": "Version 1 application-runtime diagnostic snapshot envelope. The snapshot reads the same AppStore/component/page/router/window/message/task graph that services the runtime C ABI, including bounded message/task history rings (including versioned history records), timer/clock state, page loaders/error boundaries/view state/scopes and component scene/boundary state. Runtime documents also carry a redaction mode and may emit redacted value markers for annotated secret or strict-mode values.",
+  "type": "object",
+  "required": ["schema", "schema_version", "kind", "category", "available", "truncated", "data"],
+  "properties": {
+    "schema": { "const": "wenyi.runtime.snapshot" },
+    "schema_version": { "const": 1 },
+    "kind": { "const": "runtime" },
+    "category": {
+      "enum": [
+        "stores", "selectors", "bindings", "components", "pages",
+        "router", "windows", "messages", "tasks"
+      ]
+    },
+    "category_id": { "type": "integer", "minimum": 0, "maximum": 8 },
+    "available": { "const": true },
+    "limits": {
+      "type": "object",
+      "required": ["items", "text_bytes"],
+      "properties": {
+        "items": { "type": "integer", "minimum": 1 },
+        "text_bytes": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "app": { "$ref": "#/$defs/app" },
+    "data": { "type": "object" },
+    "truncated": { "type": "boolean" }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "category": { "const": "stores" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["commit_sequence", "transaction", "slice_count", "slices"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "selectors" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["selectors"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "bindings" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["bindings"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "components" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["definitions", "instances"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "pages" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["pages"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "router" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["navigating", "routes", "app_stack", "window_stacks", "modal_stack", "window_targets"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "windows" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["windows"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "messages" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["dispatch", "counters", "subscriptions", "queue", "requests", "unavailable"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "tasks" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["pumping", "running", "counters", "queue", "tasks", "unavailable"] } } }
+    }
+  ],
+  "$defs": {
+    "app": {
+      "type": "object",
+      "required": [
+        "abi_major", "abi_minor", "abi_revision", "alive",
+        "owner_thread_recorded", "last_status", "last_status_name",
+        "last_operation", "last_error"
+      ],
+      "properties": {
+        "abi_major": { "type": "integer", "minimum": 1 },
+        "abi_minor": { "type": "integer", "minimum": 0 },
+        "abi_revision": { "type": "integer", "minimum": 0 },
+        "alive": { "type": "boolean" },
+        "owner_thread_recorded": { "type": "boolean" },
+        "last_status": { "type": "integer" },
+        "last_status_name": { "type": "string" },
+        "last_operation": { "type": "string" },
+        "last_error": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "required": ["key", "name", "kind", "kind_name", "flags"],
+      "properties": {
+        "key": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string" },
+        "kind": { "type": "integer", "minimum": 0 },
+        "kind_name": { "type": "string" },
+        "flags": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "value": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "navigation_stack": {
+      "type": "object",
+      "required": ["size", "index", "back_depth", "forward_count", "entries"],
+      "properties": {
+        "size": { "type": "integer", "minimum": 0 },
+        "index": { "type": "integer", "minimum": 0 },
+        "back_depth": { "type": "integer", "minimum": 0 },
+        "forward_count": { "type": "integer", "minimum": 0 },
+        "entries": { "type": "array" }
+      },
+      "additionalProperties": false
+    },
+    "unavailable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "reason"],
+        "properties": {
+          "field": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

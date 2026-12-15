@@ -1,0 +1,1094 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "core/debug_control.h"
+#include "core/resource_store.h"
+#include "paint/frame_analysis.h"
+#include "paint/frame_snapshot.h"
+#include "render/render_backend.h"
+#include "text/font.h"
+#include "text/font_provider.h"
+#include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+
+namespace wenyi {
+
+class PlatformAdapter;
+struct AppRuntime;
+
+constexpr size_t kMaxPublicStringBytes = 1u << 20;
+constexpr uint32_t kMaxImeCandidates = 256;
+constexpr uint8_t kDefaultFramesInFlight = 2;
+constexpr uint8_t kMaxFramesInFlight = 3;
+
+inline bool ValidPresentMode(int32_t mode) {
+  return mode >= WY_PRESENT_MODE_DEFAULT && mode <= WY_PRESENT_MODE_IMMEDIATE;
+}
+
+// Stage durations are persisted as saturating 32-bit microseconds. Saturating
+// instead of wrapping keeps a stalled frame visible as a large stage value.
+inline uint32_t TimingMicros(std::chrono::steady_clock::duration duration) {
+  const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
+  return static_cast<uint32_t>(
+      std::min<int64_t>(std::max<int64_t>(micros, 0), std::numeric_limits<uint32_t>::max()));
+}
+
+inline uint64_t TimingMicros64(std::chrono::steady_clock::duration duration) {
+  const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
+  return static_cast<uint64_t>(std::max<int64_t>(micros, 0));
+}
+
+// Bounded C-string scan for public optional strings. The API contract requires
+// NUL termination, but malformed pointers must not turn into unbounded reads.
+inline size_t BoundedCStringLength(const char* value, size_t limit = kMaxPublicStringBytes) {
+  if (value == nullptr) {
+    return 0;
+  }
+  const void* end = std::memchr(value, '\0', limit + 1);
+  if (end == nullptr) {
+    return limit + 1;
+  }
+  return static_cast<size_t>(static_cast<const char*>(end) - value);
+}
+
+enum class CanvasCommandType : int32_t {
+  kBeginPath = 0,
+  kMoveTo,
+  kLineTo,
+  kQuadTo,
+  kCubicTo,
+  kClose,
+  kRect,
+  kCircle,
+  kEllipse,
+  kFill,
+  kFillGradient,
+  kStroke,
+  kClip,
+  kDrawImage,
+  kDrawText,
+  kSave,
+  kRestore,
+  kSetTransform,
+  kConcatTransform,
+  kSetOpacity,
+  kSetBlend,
+  kSetBlur,
+  kSetShadow,
+};
+
+struct CanvasCommand {
+  CanvasCommandType type = CanvasCommandType::kMoveTo;
+  float x[6] = {};
+  wy_rect rect = {};
+  wy_rect dst = {};
+  wy_rect src = {};
+  float radius = 0.0f;
+  float radius_y = 0.0f;
+  wy_color color = {};
+  wy_color tint = {};
+  wy_color shadow_color = {};
+  wy_fill_rule rule = WY_FILL_NONZERO;
+  wy_stroke stroke = {};
+  std::vector<float> dash;
+  int32_t gradient_type = WY_GRADIENT_LINEAR;
+  int32_t gradient_spread = WY_GRADIENT_PAD;
+  wy_point gradient_start = {};
+  wy_point gradient_end = {};
+  float gradient_radius = 0.0f;
+  float gradient_angle = 0.0f;
+  std::vector<wy_gradient_stop> gradient_stops;
+  wy_texture texture = 0;
+  wy_image_filter image_filter = WY_IMAGE_NEAREST;
+  std::string text;
+  wy_text_style text_style = {};
+  wy_point text_pos = {};
+  Affine2D transform;
+  std::vector<PathVerb> shape_verbs;
+  uint32_t clip_depth = 0;
+  float opacity = 1.0f;
+  int32_t blend_mode = WY_BLEND_SRC_OVER;
+  float blur = 0.0f;
+  float shadow_offset_x = 0.0f;
+  float shadow_offset_y = 0.0f;
+  float shadow_blur = 0.0f;
+};
+
+struct CanvasState {
+  Affine2D transform;
+  float opacity = 1.0f;
+  int32_t blend = WY_BLEND_SRC_OVER;
+  float blur = 0.0f;
+  wy_color shadow_color = {};
+  float shadow_offset_x = 0.0f;
+  float shadow_offset_y = 0.0f;
+  float shadow_blur = 0.0f;
+  uint32_t clip_depth = 0;
+};
+
+struct EventHook {
+  uint32_t mask = 0;
+  wy_event_fn fn = nullptr;
+  void* user = nullptr;
+};
+
+struct DebugEvent {
+  int32_t type = WY_EVENT_CUSTOM;
+  wy_node target = 0;
+  float x = 0.0f;
+  float y = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  int32_t button = 0;
+  int32_t pointer_id = 0;
+  float pressure = 0.0f;
+  int32_t key = 0;
+  uint32_t modifiers = 0;
+  int32_t selection_start = 0;
+  int32_t selection_end = 0;
+  int32_t composition_start = 0;
+  int32_t composition_end = 0;
+  int32_t a11y_action = 0;
+  float a11y_value = 0.0f;
+  int32_t candidate_count = 0;
+  int32_t selected_candidate = -1;
+  std::vector<std::string> candidate_items;
+  std::vector<std::string> paths;
+  bool repeat = false;
+  int32_t pointer_type = WY_POINTER_TYPE_UNKNOWN;
+  int32_t gesture = WY_GESTURE_PINCH;
+  float gesture_scale = 1.0f;
+  std::string text;
+  double timestamp = 0.0;
+};
+
+struct ComponentSlotRecord {
+  uint32_t slot_id = 0;
+  std::string name;
+  wy_node child = 0;
+};
+
+struct TextEditSnapshot {
+  std::string text;
+  int32_t caret = 0;
+  int32_t selection_start = 0;
+  int32_t selection_end = 0;
+};
+
+// Per-component state. It is allocated only for nodes created through the
+// generic component runtime (and lazily for scene roots), so raw Canvas/Image
+// nodes keep the empty-tree memory budget.
+struct ComponentData {
+  uint32_t type_id = 0;
+  uint32_t flags = 0;
+  uint64_t stable_id = 0;
+  uint64_t style_scope = 0;
+  int32_t cursor = 0;
+  float opacity = 1.0f;
+  std::string tooltip;
+  bool has_explicit_style = false;
+  std::optional<wy_style> explicit_style;
+  std::optional<wy_style> state_styles[8]; /* index == WY_STYLE_STATE_* */
+  uint32_t applied_style_state = 0;
+  wy_node text_node = 0; /* Button/Input/TextArea/Badge painted text child */
+  std::string text;      /* authoritative clear text for text-like types */
+  std::string placeholder;
+  std::string composition_text;
+  std::vector<std::string> candidates;
+  int32_t selected_candidate = -1;
+  int32_t max_length = 0;
+  int32_t caret = 0;
+  int32_t selection_start = 0;
+  int32_t selection_end = 0;
+  int32_t composition_start = 0;
+  int32_t composition_end = 0;
+  bool read_only = false;
+  bool secure = false;
+  bool multiline = false;
+  bool accept_tab = false;
+  bool ime_active = false;
+  bool pressed = false;
+  bool hovered = false;
+  bool can_undo = false;
+  bool can_redo = false;
+  bool editing = false;
+  wy_rect caret_rect = {};
+  wy_rect ime_area = {};
+  /* Internal paint scroll of an Input/TextArea text child. The applied values
+   * track the translation already present in the child layout so every edit
+   * applies only the delta. */
+  float text_scroll_x = 0.0f;
+  float text_scroll_y = 0.0f;
+  float text_scroll_applied_x = 0.0f;
+  float text_scroll_applied_y = 0.0f;
+  uint64_t text_scroll_layout_pass = UINT64_MAX;
+
+  /* Boolean/choice state shared by the action and overlay families. */
+  bool checked = false;
+  bool indeterminate = false;
+  bool selected = false;
+  bool open = false;
+  bool active = false;
+  bool focus_trap = false;
+  bool modal = false;
+  bool close_on_escape = false;
+  bool close_on_backdrop = false;
+  bool last_accepted = false;
+  bool dragging = false;
+  bool expanded = false;
+  bool editable = false;
+  bool vertical = false;
+
+  /* Numeric/scroll/list state. */
+  double value = 0.0;
+  double min_value = 0.0;
+  double max_value = 1.0;
+  double step = 1.0;
+  double progress = 0.0;
+  int64_t count = 0;
+  int64_t max_count = 0;
+  double size = 0.0;
+  double thickness = 1.0;
+  double offset = 0.0;
+  double max_offset = 0.0;
+  bool max_offset_set = false;
+  /* ScrollArea post-layout transform bookkeeping. */
+  double scroll_applied_offset = 0.0;
+  uint64_t scroll_layout_pass = UINT64_MAX;
+  double viewport_extent = 0.0;
+  double content_extent = 0.0;
+  double item_height = 0.0;
+  int64_t item_count = 0;
+  int64_t selected_index = -1;
+  int64_t overscan = 0;
+  bool variable_height = false;
+  bool recycle = false;
+  int32_t orientation = 0;
+  int64_t queue_count = 0;
+  int64_t queue_max = 0;
+  int64_t duration_ms = 0;
+  int64_t delay_ms = 0;
+  int64_t remaining_ms = 0;
+  double tick_accum_ms = 0.0;
+  int64_t group_id = 0;
+  int64_t radio_group = 0;
+
+  /* Overlay/focus/layout state. */
+  wy_component anchor = 0;
+  wy_component return_focus = 0;
+  wy_component focus_scope = 0;
+  std::string title;
+  std::string message;
+  std::string description;
+  std::string confirm_label;
+  std::string cancel_label;
+  uint64_t icon_handle = 0;
+  double gap = 0.0;
+  wy_insets padding = {};
+  wy_insets margin = {};
+  wy_color background = {};
+  wy_color border_color = {};
+  double border_width = 0.0;
+  double border_radius = 0.0;
+  int32_t align_items = 0;
+  int32_t justify_content = 0;
+  bool padding_set = false;
+  bool margin_set = false;
+  bool background_set = false;
+  bool border_set = false;
+
+  /* Composition slots keep slot identity for creation-time composition. */
+  std::vector<ComponentSlotRecord> slots;
+  /* FocusScope/Modal registered descendants; empty means discover from tree. */
+  std::vector<wy_component> focusables;
+
+  /* List data provider and bounded materialized rows. */
+  bool has_provider = false;
+  wy_data_provider provider = {};
+  wy_data_text_fn text_provider = nullptr;
+  std::vector<std::string> items;
+  std::vector<wy_node> item_nodes;
+  int64_t first_materialized = -1;
+  int64_t last_materialized = -1;
+
+  /* Input/TextArea bounded edit history. */
+  std::vector<TextEditSnapshot> undo_stack;
+  std::vector<TextEditSnapshot> redo_stack;
+  /* Stable backing store for one computed borrowed output string. */
+  std::string borrowed_string;
+
+  /* Internal visual children for the feedback/overlay families. */
+  wy_node fill_node = 0;
+  wy_node thumb_node = 0;
+  /* Internal control indicators: checkbox/radio box, its check/dot mark, and
+   * the toggle/range track. They are plain nodes, not components, so the
+   * native control keeps the whole hit area. */
+  wy_node indicator_node = 0;
+  wy_node mark_node = 0;
+  wy_node mark_alt_node = 0;
+  wy_node face_node = 0;
+  wy_node track_node = 0;
+  wy_node title_node = 0;
+  wy_node message_node = 0;
+  std::vector<wy_node> spinner_dots;
+};
+
+// Cold node payloads are allocated only for nodes that use them. A 100k-node
+// empty tree must stay under the 64 MB acceptance budget, so View3D, canvas,
+// instance, component and event-hook state does not live in every Node.
+struct NodeExtras {
+  wy_view3d_desc view3d = {};
+  std::vector<wy_instance> view3d_instances;
+  std::vector<CanvasCommand> canvas;
+  std::vector<EventHook> event_hooks;
+  std::unique_ptr<ComponentData> component;
+};
+
+struct Node {
+  wy_node id = 0;
+  wy_node parent = 0;
+  uint32_t generation = 1;
+  bool alive = false;
+  std::vector<wy_node> children;
+
+  wy_node_kind kind = WY_NODE_BOX;
+  wy_style style = {};
+  wy_text_style text_style = {};
+  std::string text;
+  std::string debug_name;
+
+  bool visible = true;
+  bool enabled = true;
+  bool focused = false;
+  bool dirty = true;
+  bool antialias = true;
+  wy_a11y_role a11y_role = WY_A11Y_ROLE_NONE;
+  uint32_t a11y_flags = 0;
+  int32_t a11y_input_scope = WY_INPUT_SCOPE_TEXT;
+  float a11y_value_min = 0.0f;
+  float a11y_value_max = 0.0f;
+  float a11y_value_now = 0.0f;
+  std::string a11y_name;
+  std::string a11y_description;
+
+  wy_lazy_policy lazy_policy = WY_LAZY_NORMAL;
+  float lazy_margin = 0.0f;
+  float estimated_width = 0.0f;
+  float estimated_height = 0.0f;
+
+  wy_rect layout = {};
+  wy_texture texture = 0;
+  wy_rect image_src = {};
+  uint8_t image_fit = 0;
+  std::unique_ptr<NodeExtras> extras;
+
+  NodeExtras& Extras() {
+    if (!extras) {
+      extras = std::make_unique<NodeExtras>();
+    }
+    return *extras;
+  }
+
+  const NodeExtras& Extras() const {
+    static const NodeExtras kEmpty;
+    return extras ? *extras : kEmpty;
+  }
+};
+
+// Keep the empty-node footprint inside the 100k-node / 64 MB acceptance budget.
+static_assert(sizeof(Node) <= 640, "Node grew past the 100k-node memory budget");
+
+// Platform-neutral accessibility projection of the retained tree. Native
+// bridges consume this snapshot on their own thread instead of walking
+// wy_context, which is UI-thread confined. The definition is private to
+// src/core/a11y.cpp; other modules use the accessors below so platform code
+// never depends on core internals.
+struct A11ySnapshot;
+struct A11ySnapshotNode;
+
+struct MeshResource {
+  std::vector<wy_vertex> vertices;
+  std::vector<uint32_t> indices;
+};
+
+struct TextureResource {
+  std::vector<uint8_t> rgba;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+  wy_texture_format format = WY_TEXTURE_RGBA8_UNORM;
+};
+
+struct MaterialResource {
+  wy_material_model model = WY_MATERIAL_UNLIT;
+  wy_color base_color = {255, 255, 255, 255};
+  wy_texture base_texture = 0;
+  bool cull_backfaces = true;
+};
+
+struct InstanceResource {
+  wy_mesh mesh = 0;
+  wy_material material = 0;
+  float transform[16] = {};
+};
+
+struct Buffer {
+  std::string data;
+};
+
+struct Image {
+  std::vector<uint8_t> rgba;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+};
+
+// Per-tile software raster cache. Entries are immutable once published and are
+// keyed by the deterministic content hash of every command that can affect the
+// tile. The renderer may replace an entry only after a new tile is complete.
+struct CachedTile {
+  uint64_t hash = 0;
+  bool valid = false;
+  bool empty = true;
+  std::vector<uint8_t> rgba;
+};
+
+struct TileCache {
+  int width = 0;
+  int height = 0;
+  int tile_size = 0;
+  int margin = 0;
+  // Combined device x page x pinch scale generation. A scale change makes every
+  // retained tile stale even when the physical target size is unchanged.
+  uint64_t scale_epoch = 0;
+  std::vector<CachedTile> entries;
+};
+
+// Software-backend retained command analysis. `analysis` describes the frame
+// currently stored in `wy_context::software_image`; the next present can then
+// compute exact command damage and repaint only the changed rectangles instead
+// of every 256x256 tile that happens to contain a changed command.
+struct SoftwareFrameState {
+  std::vector<CommandAnalysis> analysis;
+  bool valid = false;
+  uint64_t frame_id = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  wy_color clear_color = {};
+  uint64_t scale_epoch = 0;
+  uint64_t content_generation = 0;
+  float content_offset_x = 0.0f;
+  float content_offset_y = 0.0f;
+  uint32_t debug_flags = 0;
+  // Diagnostics for deterministic tests: whether the last software frame used
+  // command damage, how much area it covered, and how many draw commands (and
+  // text commands) were actually replayed.
+  bool last_exact_damage = false;
+  // True when the software framebuffer is known to match this frame without a
+  // raster pass. Only command-damage frames opt into skipping the platform
+  // present; legacy tile-only frames keep their historical present behavior.
+  bool skip_present = false;
+  uint32_t last_damage_rects = 0;
+  uint64_t last_damage_pixels = 0;
+  uint32_t last_damage_draws = 0;
+  uint32_t last_damage_texts = 0;
+};
+
+class NodeStore {
+ public:
+  static constexpr uint32_t kInvalidIndex = 0xffffffffu;
+
+  NodeStore() = default;
+  NodeStore(const NodeStore&) = delete;
+  NodeStore& operator=(const NodeStore&) = delete;
+
+  Node* Get(wy_node handle);
+  const Node* Get(wy_node handle) const;
+  wy_node Create(wy_node parent, wy_node_kind kind, const wy_style* style);
+  void Destroy(wy_node handle);
+  void Clear();
+
+  wy_node Root() const { return root_; }
+  // True when `handle` is one of the scene roots. A shared store holds one root
+  // per framework window plus the default context scene root.
+  bool IsRoot(wy_node handle) const {
+    return std::find(roots_.begin(), roots_.end(), handle) != roots_.end();
+  }
+  uint32_t AliveCount() const { return alive_; }
+
+  template <typename Fn>
+  void ForEach(Fn&& fn) {
+    for (uint32_t index = 0; index < next_index_; ++index) {
+      Node* node = At(index);
+      if (node != nullptr && node->alive) {
+        fn(*node);
+      }
+    }
+  }
+
+  template <typename Fn>
+  void ForEach(Fn&& fn) const {
+    for (uint32_t index = 0; index < next_index_; ++index) {
+      const Node* node = At(index);
+      if (node != nullptr && node->alive) {
+        fn(*node);
+      }
+    }
+  }
+
+ private:
+  static constexpr uint32_t kBlockSize = 256;
+
+  Node* At(uint32_t index);
+  const Node* At(uint32_t index) const;
+  wy_node MakeHandle(uint32_t index, uint32_t generation) const;
+  bool Decode(wy_node handle, uint32_t* index, uint32_t* generation) const;
+
+  std::vector<std::unique_ptr<Node[]>> blocks_;
+  std::vector<uint32_t> free_;
+  std::vector<wy_node> roots_;
+  uint32_t next_index_ = 0;
+  wy_node root_ = 0;
+  uint32_t alive_ = 0;
+};
+
+}  // namespace wenyi
+
+struct wy_context {
+  // The immutable application runtime. The first (public) context owns it; a
+  // window-scoped scene view references the same object. `owned_app` stays null
+  // for a scene view.
+  std::unique_ptr<wenyi::AppRuntime> owned_app;
+  wenyi::AppRuntime& app;
+  // Shared services exposed through references so the existing scene-oriented
+  // implementation keeps one spelling for application-owned state.
+  wenyi::NodeStore& nodes;
+  wenyi::ResourceStore<wenyi::MeshResource>& meshes;
+  wenyi::ResourceStore<wenyi::TextureResource>& textures;
+  wenyi::ResourceStore<wenyi::MaterialResource>& materials;
+  wenyi::ResourceStore<wenyi::InstanceResource>& instances;
+  wenyi::ResourceStore<std::shared_ptr<wenyi::Font>>& fonts;
+  wy_font& default_font;
+  wenyi::FontProvider& font_provider;
+  wy_system_theme& system_theme;
+  bool& system_theme_valid;
+  std::unique_ptr<wenyi::RenderBackend>& backend;
+  std::unique_ptr<wenyi::RenderBackend>& fallback_backend;
+  std::unique_ptr<wenyi::PlatformAdapter>& platform;
+  std::string& gpu_driver;
+  std::string& font_dir;
+  std::string& requested_platform;
+  std::string& requested_backend;
+  std::string& platform_id;
+  std::string& backend_id;
+  bool& null_renderer;
+  bool& gpu;
+  bool& gpu_requested;
+  bool& quit;
+  bool owns_app = false;
+
+  // Per-scene/window state. The root, layout viewport, scale model, focus,
+  // hover, IME and a11y bridge belong to exactly one window. A context without
+  // a window still owns an independent scene for legacy and embedder use.
+  wy_config config = {};
+  wy_node scene_root = 0;
+  // Scale model. `layout_width/height` is the reflowed layout viewport in
+  // layout units; `device_scale` maps layout units to physical pixels at page
+  // zoom 1; `page_zoom` reflows (layout units shrink as zoom grows);
+  // `pinch_zoom` is transform-only and never reflows. `render_scale` is the
+  // combined device x page x pinch factor used by paint, input, IME and a11y.
+  int32_t layout_width = 0;
+  int32_t layout_height = 0;
+  float device_scale = 1.0f;
+  float page_zoom = 1.0f;
+  float pinch_zoom = 1.0f;
+  float render_scale = 1.0f;
+  bool layout_valid = false;
+  // Cumulative evidence counters exposed through wy_context_get_scale_info.
+  uint64_t layout_passes = 0;
+  uint64_t layout_skips = 0;
+  uint64_t scale_epoch = 0;
+  uint64_t tile_cache_resets = 0;
+  // Persistent software frame buffer. Reusing it lets the tile cache update
+  // only damaged tiles instead of allocating, clearing and copying the whole
+  // frame on every present.
+  wenyi::Image software_image;
+  int32_t output_color_space = WY_OUTPUT_COLOR_SPACE_SDR_SRGB;
+  bool hdr_active = false;
+  int32_t pixel_width = 0;
+  int32_t pixel_height = 0;
+  int32_t window_logical_width = 0;
+  int32_t window_logical_height = 0;
+  // Window events arrive in physical pixels and the scene is converted through
+  // render_scale (device x page x pinch); SDL3 on Windows reports high-DPI
+  // window coordinates in physical pixels.
+  bool window_pixel_coordinates = false;
+  float content_offset_x = 0.0f;
+  float content_offset_y = 0.0f;
+  bool ime_area_valid = false;
+  wy_rect ime_area = {};
+  float ime_caret_x = 0.0f;
+  bool text_input_running = false;
+  std::unique_ptr<wenyi::FrameSnapshot> frame;
+  wy_window* window = nullptr;
+  void* native_window = nullptr;
+  // Per-window opt-in native accessibility bridge. Null when accessibility is
+  // not enabled; the platform adapter owns the native provider.
+  void* a11y_bridge = nullptr;
+  // Last pointer position in scene coordinates and the node under the pointer.
+  // Hover enter/leave is synthesized from this state so platform events and the
+  // deterministic injectors share one pointer semantic.
+  wy_node hover_node = 0;
+  float pointer_x = 0.0f;
+  float pointer_y = 0.0f;
+  int32_t pointer_id = 0;
+  int32_t pointer_type = WY_POINTER_TYPE_UNKNOWN;
+  int32_t cursor_shape = WY_CURSOR_AUTO;
+  bool pointer_capture = false;
+  uint64_t frame_index = 0;
+  // Frame delta supplied to wy_context_frame for deterministic animation and
+  // replay recording. Commit-only callers report 0.
+  double debug_frame_dt = 0.0;
+  bool dirty = false;
+  bool frame_requested = false;
+  bool gpu_frame = false;
+  bool software_fallback_active = false;
+  // Optional max_fps pacing deadline. Stored as steady-clock nanoseconds so the
+  // core header does not depend on <chrono>.
+  bool pacing_valid = false;
+  uint64_t pacing_next_ns = 0;
+  uint32_t debug_flags = 0;
+  // Process-unique scene identity. The GPU device is shared by every window, so
+  // a raw pointer is not enough: allocator reuse can make a new scene look like
+  // the previous owner. The serial forces a full GPU rebase on every real scene
+  // switch.
+  uint64_t serial = 0;
+  uint64_t content_generation = 0;
+  wenyi::TileCache tile_cache;
+  wenyi::SoftwareFrameState software_frame;
+  std::vector<wy_rect> damage_rects;
+  wy_node focused = 0;
+  std::vector<wenyi::DebugEvent> events;
+  std::string last_error;
+  std::string last_error_operation;
+  wy_status last_error_status = WY_OK;
+  int32_t last_error_domain = 0;
+  int32_t last_error_code = 0;
+  int32_t last_error_severity = 2;
+  uint64_t last_error_detail = 0;
+  wy_frame_stats stats = {};
+  wy_present_stats present_stats = {};
+  // Opt-in live inspector transport. `inspector_pipe` is a Windows pipe
+  // handle; other platforms leave it null. Only the application context
+  // initializes the transport.
+  void* inspector_pipe = nullptr;
+  std::string inspector_name;
+  std::string inspector_pending;
+  bool inspector_connected = false;
+  bool inspector_servicing = false;
+  // Public application runtime created on this context, if any. The inspector
+  // and AI protocol need it to route runtime snapshots/control commands; it is
+  // an opaque private link and never enters a public ABI.
+  void* app_handle = nullptr;
+
+  // The application context constructor owns a fresh AppRuntime. A window scene
+  // view borrows an existing runtime and a shared NodeStore.
+  wy_context();
+  wy_context(wenyi::AppRuntime& shared, wy_node root);
+  // Defined in context.cpp so the platform adapter type stays complete at the
+  // point where the owned adapter is destroyed.
+  ~wy_context();
+};
+
+namespace wenyi {
+
+// True when a runtime binding whose source value is explicitly annotated
+// secret targets this native node, so core snapshots redact derived text.
+bool NodePropertySecretBound(const wy_context* ctx, wy_node node);
+
+// The retained scene root for this context/window. A window-scoped scene always
+// has its own root; the fallback keeps a freshly created context valid before
+// its first root is published.
+inline wy_node SceneRoot(const wy_context* ctx) {
+  if (ctx == nullptr) {
+    return 0;
+  }
+  return ctx->scene_root != 0 ? ctx->scene_root : ctx->nodes.Root();
+}
+
+}  // namespace wenyi
+
+struct wy_canvas {
+  wy_context* ctx = nullptr;
+  wy_node node = 0;
+  bool active = false;
+  wenyi::CanvasState state;
+  std::vector<wenyi::CanvasState> stack;
+};
+
+struct wy_buffer {
+  wenyi::Buffer impl;
+};
+
+struct wy_image {
+  wenyi::Image impl;
+};
+
+namespace wenyi {
+
+struct ComponentRuntime;
+
+// Application-owned runtime shared by every framework window. The public
+// wy_context created by wy_context_create owns one AppRuntime; a window created
+// on that context receives a window-scoped scene view that references this
+// runtime. GPU device/backend, fonts and font resources, the resource cache,
+// platform services (clipboard/dialogs/theme), and the window list therefore
+// live exactly once per application.
+//
+// Scene state is intentionally not part of AppRuntime: roots, layout, scale,
+// focus, hover, IME and accessibility bridges are per window.
+struct AppRuntime {
+  std::string gpu_driver;
+  std::string font_dir;
+  std::string requested_platform;
+  std::string requested_backend;
+  std::string platform_id;
+  std::string backend_id;
+  NodeStore nodes;
+  ResourceStore<MeshResource> meshes;
+  ResourceStore<TextureResource> textures;
+  ResourceStore<MaterialResource> materials;
+  ResourceStore<InstanceResource> instances;
+  ResourceStore<std::shared_ptr<Font>> fonts;
+  wy_font default_font = 0;
+  FontProvider font_provider;
+  wy_system_theme system_theme = {};
+  bool system_theme_valid = false;
+  std::unique_ptr<RenderBackend> backend;
+  std::unique_ptr<RenderBackend> fallback_backend;
+  std::unique_ptr<PlatformAdapter> platform;
+  std::vector<wy_window*> windows;
+  bool gpu = false;
+  bool gpu_requested = false;
+  bool null_renderer = false;
+  bool quit = false;
+  uint64_t next_serial = 1;
+  // Owner thread for the generic component runtime. The context constructor
+  // records it; window scene views share the same application runtime.
+  std::thread::id owner_thread;
+  std::unique_ptr<ComponentRuntime> components;
+  // Shared cooperative debug control. Window scenes borrow the application
+  // runtime, so pause/step/breakpoints are application-wide. Debug code is a
+  // compact state object allocated once with the runtime; snapshots stay
+  // zero-work when no command or breakpoint is active.
+  std::unique_ptr<DebugControl> debug;
+  // Diagnostics live redaction mode (default or strict), owned by the context
+  // application runtime and mirrored into an attached application runtime.
+  uint32_t redaction_mode = 0;
+  // Defined in context.cpp so the owned adapter/backend complete types are
+  // visible at the point of destruction.
+  ~AppRuntime();
+};
+
+Node* FindNode(wy_context* ctx, wy_node id);
+const Node* FindNode(const wy_context* ctx, wy_node id);
+// Hit-tests the scene while undoing per-node paint transforms, so translated
+// ScrollView content and other transformed subtrees target the visible node.
+wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y);
+void MarkDirty(wy_context* ctx, wy_node id);
+// Marks the retained paint as stale without invalidating layout. Style changes
+// that only affect painting (color, radius, opacity, transform, shadow, clip,
+// z-order) must not force a full text-layout pass.
+void MarkPaintDirty(wy_context* ctx, wy_node id);
+// Marks the retained layout as stale. Layout-affecting mutations (style, text,
+// tree shape, font resources, layout viewport) call this; DPI-only scale
+// changes deliberately do not.
+void InvalidateLayout(wy_context* ctx);
+
+// Painted text box of a native text input. The internal text child owns the real
+// text origin (inside the host border and padding) and the wrap width, so caret,
+// selection and IME painting must use those values instead of the host box.
+struct InputTextBox {
+  const Node* text_node = nullptr;
+  wy_text_style style = {};
+  wy_rect origin = {};
+  float width = 0.0f;
+  bool valid = false;
+};
+
+inline InputTextBox ResolveInputTextBox(const wy_context* ctx, const Node& node,
+                                        const ComponentData& data) {
+  InputTextBox box;
+  if (ctx == nullptr || data.text_node == 0) {
+    return box;
+  }
+  const Node* text_node = FindNode(ctx, data.text_node);
+  if (text_node == nullptr) {
+    return box;
+  }
+  box.text_node = text_node;
+  box.style = text_node->text_style;
+  if (box.style.size <= 0.0f) {
+    box.style = node.text_style;
+  }
+  if (box.style.size <= 0.0f) {
+    box.style.size = 14.0f; /* mirrors the internal text-child fallback */
+  }
+  box.origin =
+      wy_rect{text_node->layout.x, text_node->layout.y, text_node->layout.w, text_node->layout.h};
+  if (text_node->layout.h <= 0.0f) {
+    // An empty field has a zero-height text child. Derive the first line box
+    // from the host content box so the caret still sits where text will appear:
+    // single-line inputs center the line, text areas start at the top.
+    const float line_height =
+        box.style.line_height > 0.0f ? box.style.line_height : box.style.size * 1.2f;
+    const float inner_top = node.layout.y + node.style.border_width[0] + node.style.padding[0];
+    const float inner_height = node.layout.h - node.style.border_width[0] -
+                               node.style.border_width[2] - node.style.padding[0] -
+                               node.style.padding[2];
+    float origin_y = inner_top;
+    if (node.style.display == WY_DISPLAY_ROW && inner_height > 0.0f) {
+      origin_y += std::max(0.0f, (inner_height - line_height) * 0.5f);
+    }
+    box.origin.y = origin_y;
+  }
+  box.width = text_node->layout.w > 0.0f ? text_node->layout.w : node.layout.w;
+  box.valid = true;
+  return box;
+}
+
+// Field content box: selection and IME geometry clip here so they never paint
+// over the host border or padding, and scrolled content has one viewport.
+inline wy_rect InputContentViewport(const Node& node) {
+  const float left = node.style.border_width[3] + node.style.padding[3];
+  const float top = node.style.border_width[0] + node.style.padding[0];
+  const float right = node.style.border_width[1] + node.style.padding[1];
+  const float bottom = node.style.border_width[2] + node.style.padding[2];
+  return wy_rect{node.layout.x + left, node.layout.y + top,
+                 std::max(0.0f, node.layout.w - left - right),
+                 std::max(0.0f, node.layout.h - top - bottom)};
+}
+
+inline float InputLineHeight(const wy_text_style& style) {
+  return style.line_height > 0.0f ? style.line_height : style.size * 1.2f;
+}
+
+// Caret bar geometry inside one text line. The painted glyphs sit on a baseline
+// `size` below the line top, so the bar is a glyph-height bar aligned to that
+// baseline instead of the full (possibly very tall) line box.
+inline float InputCaretTopOffset(const wy_text_style& style) {
+  return std::min(InputLineHeight(style) * 0.5f, style.size * 0.2f);
+}
+
+inline float InputCaretBarHeight(const wy_text_style& style) {
+  return std::min(InputLineHeight(style), style.size * 1.2f);
+}
+
+// Display string for a text input: typed text plus the live IME composition
+// inserted at the caret, or the placeholder when nothing is typed. Secure input
+// is masked by the caller after this step.
+inline std::string ComposeInputDisplayText(const ComponentData& data) {
+  std::string shown;
+  try {
+    shown = data.text;
+    if (!data.composition_text.empty()) {
+      size_t offset = static_cast<size_t>(
+          std::clamp<int32_t>(data.caret, 0, static_cast<int32_t>(shown.size())));
+      while (offset > 0 && offset < shown.size() &&
+             (static_cast<unsigned char>(shown[offset]) & 0xC0u) == 0x80u) {
+        --offset;
+      }
+      shown.insert(offset, data.composition_text);
+    }
+    if (shown.empty()) {
+      shown = data.placeholder;
+    }
+  } catch (...) {
+    shown.clear();
+  }
+  return shown;
+}
+
+// Applies the internal horizontal/vertical scroll of a text editor. The text
+// child is translated as a post-layout paint offset; `reveal_caret` scrolls the
+// minimum amount needed to keep the caret inside the field viewport. Defined in
+// component_runtime.cpp.
+void SyncTextEditorScroll(wy_context* ctx, wy_node id, ComponentData& data, bool reveal_caret);
+
+// Recomputes the reported caret rectangle and IME candidate area from the live
+// text layout without touching the scroll offset. Used by both the normal
+// refresh path and wheel scrolling.
+inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
+  const InputTextBox box = ResolveInputTextBox(ctx, node, data);
+  if (!box.valid) {
+    return;
+  }
+  wy_text_caret caret = {};
+  caret.struct_size = sizeof(caret);
+  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &box.style,
+                       box.width, box.style.wrap, data.caret, &caret) != WY_OK) {
+    return;
+  }
+  const float height = InputCaretBarHeight(box.style);
+  const float top = InputCaretTopOffset(box.style);
+  data.caret_rect = wy_rect{box.origin.x + caret.x, box.origin.y + caret.y + top, 1.0f, height};
+  // The IME candidate window must stay anchored to the visible field. With
+  // horizontal scrolling the text origin can sit left of the content box, so
+  // clamp the reported line area to the inner viewport.
+  const float inner_left = node.layout.x + node.style.border_width[3] + node.style.padding[3];
+  const float inner_right =
+      node.layout.x + node.layout.w - node.style.border_width[1] - node.style.padding[1];
+  const float area_width = std::max(0.0f, std::min(box.width, inner_right - inner_left));
+  const float area_x =
+      std::clamp(box.origin.x, inner_left, std::max(inner_left, inner_right - area_width));
+  data.ime_area = wy_rect{area_x, box.origin.y + caret.y, area_width, height};
+}
+
+// Recomputes the reported caret rectangle and IME candidate area from the live
+// text layout. Called after caret/selection edits and when a text input is
+// focused so platform IME windows and caret queries agree with painting. The
+// scroll is updated first so the metrics follow the painted text origin.
+inline void RefreshInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
+  if (ctx != nullptr && ctx->layout_valid) {
+    SyncTextEditorScroll(ctx, node.id, data, true);
+  }
+  MeasureInputCaretMetrics(ctx, node, data);
+}
+void FocusNode(wy_context* ctx, wy_node id);
+void SetError(wy_context* ctx, wy_status status, std::string_view message) noexcept;
+void SetStructuredError(wy_context* ctx, wy_status status, std::string_view message, int32_t domain,
+                        int32_t code, int32_t severity, std::string_view operation) noexcept;
+wy_node CreateNode(wy_context* ctx, wy_node parent, wy_node_kind kind, const wy_style* style);
+void DestroyNode(wy_context* ctx, wy_node id);
+// Invalidates component subscriptions whose target is in the subtree being
+// destroyed through the legacy node API as well as the component API.
+void InvalidateComponentSubtree(wy_context* ctx, wy_node id);
+// Advances every playing 2D component animation by `dt` seconds. Called by
+// wy_context_frame/wy_window_frame before commit; owner-thread only.
+void AdvanceAnimations(wy_context* ctx, double dt);
+bool IsDescendant(const wy_context* ctx, wy_node ancestor, wy_node node);
+std::string DumpTree(const wy_context* ctx);
+std::string DumpDisplayList(wy_context* ctx);
+std::string DumpEvents(const wy_context* ctx);
+std::string DumpA11y(const wy_context* ctx);
+
+// Allocates a public wy_buffer for a diagnostic document. Shared by the core
+// and application-runtime diagnostics tiers; caller owns the returned buffer.
+wy_status MakeDiagnosticBuffer(std::string&& text, wy_buffer** out);
+
+// Refreshes the cached system theme from the selected adapter. Returns true
+// when the platform route was available and the snapshot was written.
+bool RefreshSystemTheme(wy_context* ctx);
+// Creates (or returns) the provider-backed default font resource.
+wy_font EnsureContextDefaultFont(wy_context* ctx);
+// Resolves an explicit font handle, or the context's provider-backed default
+// when handle is 0. Never returns null; falls back to the embedded face.
+const Font* ResolveContextFont(wy_context* ctx, wy_font handle);
+
+// Opt-in live JSON-lines inspector. Initialization is best-effort and controlled
+// by WENYI_INSPECTOR_PIPE; Tick must run on the UI thread.
+void InspectorInitialize(wy_context* ctx);
+void InspectorTick(wy_context* ctx);
+void InspectorShutdown(wy_context* ctx);
+
+// Creates a window-scoped scene view over the application runtime. The caller
+// owns the returned context and must destroy it with DestroyWindowScene after
+// detaching its window. `app` must be the public application context.
+wy_context* CreateWindowScene(wy_context* app, int32_t logical_width, int32_t logical_height,
+                              int32_t pixel_width, int32_t pixel_height, float device_scale);
+// Destroys a window scene and its retained node subtree. The application
+// runtime, shared resources and other windows are untouched.
+void DestroyWindowScene(wy_context* scene);
+
+// Creates a public presentation surface bound to a platform-native surface.
+// `platform_window` is the adapter's window handle used for IME/events; it may
+// differ from the backend native surface handle. The caller owns the returned
+// surface and must destroy it before the context.
+wy_status CreateSurfaceForWindow(wy_context* ctx, void* native_window, void* native_display,
+                                 void* platform_window, int32_t width, int32_t height,
+                                 int32_t present_mode, wy_surface** out);
+// Resolves the effective present mode: an explicit request wins, otherwise the
+// context default applies. A GPU DEFAULT request resolves to VSYNC; the
+// platform software path keeps DEFAULT so the adapter can use its own policy.
+int32_t ResolvePresentMode(const wy_context* ctx, int32_t requested, bool gpu);
+uint32_t ResolveMaxFramesInFlight(const wy_context* ctx);
+// VSYNC/DEFAULT present is display-paced, so the effective queue is one frame;
+// MAILBOX/IMMEDIATE use the configured bound for throughput.
+uint32_t ResolveEffectiveFramesInFlight(const wy_context* ctx, int32_t present_mode);
+// Updates presentation size after a framework-window resize/DPI change without
+// reinterpreting the logical scene size.
+void ResizeSurfaceSize(wy_surface* surface, int32_t width, int32_t height);
+// Destroys the framework-owned window of a context, if any. Used by the context
+// destructor so an app that forgets wy_window_destroy does not leak a window.
+void DestroyContextWindow(wy_context* ctx);
+
+// Builds the deterministic accessibility projection used by native bridges.
+// Must be called on the UI thread. `origin_x`/`origin_y` is the screen-space
+// origin of the content surface in physical pixels; layout is scaled by the
+// context display scale. Nodes excluded from the accessibility tree (hidden,
+// invisible, display:none) and their subtrees are omitted.
+std::shared_ptr<const A11ySnapshot> BuildA11ySnapshot(const wy_context* ctx, float origin_x,
+                                                      float origin_y);
+
+// Opt-in native accessibility bridge lifecycle. Attach returns false when the
+// selected platform has no native bridge; detach is idempotent. Sync rebuilds
+// the platform snapshot; notify functions also sync before raising focus or
+// structure events. All functions are UI-thread only.
+bool A11yAttach(wy_context* ctx, void* native_window);
+void A11yDetach(wy_context* ctx);
+void A11ySync(wy_context* ctx);
+void A11yNotifyFocus(wy_context* ctx, wy_node node);
+void A11yNotifyStructure(wy_context* ctx, wy_node node);
+// Read-only context values needed by native bridges. wy_context is opaque
+// outside core; these accessors keep platform code from including core state.
+float A11yContextContentOffsetX(const wy_context* ctx);
+float A11yContextContentOffsetY(const wy_context* ctx);
+wy_node A11yContextFocused(const wy_context* ctx);
+
+wy_node A11ySnapshotRoot(const A11ySnapshot& snapshot);
+size_t A11ySnapshotSize(const A11ySnapshot& snapshot);
+const A11ySnapshotNode* A11ySnapshotAt(const A11ySnapshot& snapshot, size_t index);
+const A11ySnapshotNode* FindA11ySnapshotNode(const A11ySnapshot& snapshot, wy_node node);
+
+wy_node A11yNodeHandle(const A11ySnapshotNode& node);
+wy_node A11yNodeParent(const A11ySnapshotNode& node);
+wy_node_kind A11yNodeKind(const A11ySnapshotNode& node);
+int32_t A11yNodeRole(const A11ySnapshotNode& node);
+uint32_t A11yNodeFlags(const A11ySnapshotNode& node);
+std::string_view A11yNodeName(const A11ySnapshotNode& node);
+std::string_view A11yNodeDescription(const A11ySnapshotNode& node);
+wy_rect A11yNodeBounds(const A11ySnapshotNode& node);
+float A11yNodeValue(const A11ySnapshotNode& node);
+float A11yNodeMinimum(const A11ySnapshotNode& node);
+float A11yNodeMaximum(const A11ySnapshotNode& node);
+bool A11yNodeEnabled(const A11ySnapshotNode& node);
+bool A11yNodeFocused(const A11ySnapshotNode& node);
+bool A11yNodeFocusable(const A11ySnapshotNode& node);
+bool A11yNodeVisible(const A11ySnapshotNode& node);
+size_t A11yNodeChildCount(const A11ySnapshotNode& node);
+const A11ySnapshotNode* A11yNodeChild(const A11ySnapshot& snapshot, const A11ySnapshotNode& node,
+                                      size_t index);
+
+// C ABI helpers shared by the thin entry points.
+bool ValidStruct(const void* data, size_t size);
+bool Finite(float value);
+bool ValidateStyle(const wy_style& style);
+bool ValidateTextStyle(const wy_text_style& style);
+bool ValidateCamera(const wy_camera& camera);
+bool ValidateTransform(const float transform[16]);
+
+}  // namespace wenyi

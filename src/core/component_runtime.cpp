@@ -1,0 +1,1966 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "core/component_runtime.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <iterator>
+#include <limits>
+#include <thread>
+
+namespace wenyi {
+namespace {
+
+ComponentRuntime& EmptyRuntime() {
+  static ComponentRuntime empty;
+  return empty;
+}
+
+bool ContainsEmbeddedNul(const char* data, uint32_t len) {
+  return data != nullptr && len != 0 && std::memchr(data, '\0', len) != nullptr;
+}
+
+// Strict UTF-8 validation for new ABI inputs. This deliberately rejects
+// overlong forms, surrogate code points and values above U+10FFFF.
+bool ValidUtf8Bytes(const char* data, uint32_t len) {
+  const auto* bytes = reinterpret_cast<const unsigned char*>(data);
+  uint32_t index = 0;
+  while (index < len) {
+    const unsigned char first = bytes[index];
+    if (first < 0x80) {
+      ++index;
+      continue;
+    }
+    uint32_t continuation = 0;
+    uint32_t code_point = 0;
+    if ((first & 0xE0u) == 0xC0u) {
+      continuation = 1;
+      code_point = first & 0x1Fu;
+      if (code_point < 0x2u) {
+        return false;
+      }
+    } else if ((first & 0xF0u) == 0xE0u) {
+      continuation = 2;
+      code_point = first & 0x0Fu;
+    } else if ((first & 0xF8u) == 0xF0u) {
+      continuation = 3;
+      code_point = first & 0x07u;
+      if (code_point > 0x4u) {
+        return false;
+      }
+    } else {
+      return false;
+    }
+    if (index + continuation >= len) {
+      return false;
+    }
+    for (uint32_t step = 1; step <= continuation; ++step) {
+      const unsigned char byte = bytes[index + step];
+      if ((byte & 0xC0u) != 0x80u) {
+        return false;
+      }
+      code_point = (code_point << 6u) | (byte & 0x3Fu);
+    }
+    if ((continuation == 2 && code_point < 0x800u) ||
+        (continuation == 3 && code_point < 0x10000u) ||
+        (code_point >= 0xD800u && code_point <= 0xDFFFu) || code_point > 0x10FFFFu) {
+      return false;
+    }
+    index += continuation + 1;
+  }
+  return true;
+}
+
+uint64_t TimestampMicros() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
+}
+
+uint32_t ActiveStyleState(const Node& node, const ComponentData& data) {
+  if (data.selected_candidate >= 0) {
+    return 6;
+  }
+  if (node.focused) {
+    return 5;
+  }
+  if (!node.enabled) {
+    return 4;
+  }
+  if (data.pressed) {
+    return 3;
+  }
+  if (data.hovered) {
+    return 2;
+  }
+  return 1;
+}
+
+}  // namespace
+
+ComponentRuntime& Runtime(wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return EmptyRuntime();
+  }
+  return *ctx->app.components;
+}
+
+const ComponentRuntime& Runtime(const wy_context* ctx) {
+  return Runtime(const_cast<wy_context*>(ctx));
+}
+
+bool IsOwnerThread(const wy_context* ctx) {
+  return ctx != nullptr && ctx->app.owner_thread == std::this_thread::get_id();
+}
+
+wy_status RequireOwnerThread(wy_context* ctx, std::string_view operation) {
+  if (ctx == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (!IsOwnerThread(ctx)) {
+    // Do not touch the owner-thread error string from a foreign thread; the
+    // status alone is the safe cross-thread result. The caller can query
+    // wy_context_is_owner_thread and retry on the owner thread.
+    (void)operation;
+    return WY_ERR_WRONG_THREAD;
+  }
+  return WY_OK;
+}
+
+ComponentData* EnsureComponentData(wy_context* ctx, wy_node id) {
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return nullptr;
+  }
+  if (node->extras && node->extras->component) {
+    return node->extras->component.get();
+  }
+  try {
+    if (!node->extras) {
+      node->extras = std::make_unique<NodeExtras>();
+    }
+    node->extras->component = std::make_unique<ComponentData>();
+  } catch (...) {
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "component state allocation failed",
+                       WY_DOMAIN_MEMORY, 1, 2, "component.ensure_state");
+    return nullptr;
+  }
+  ComponentData& data = *node->extras->component;
+  data.stable_id = Runtime(ctx).next_stable_id++;
+  if (ctx->nodes.IsRoot(id)) {
+    data.type_id = 1;
+  }
+  return &data;
+}
+
+ComponentData* DataFor(wy_context* ctx, wy_node id) {
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr || !node->extras) {
+    return nullptr;
+  }
+  return node->extras->component.get();
+}
+
+const ComponentData* DataFor(const wy_context* ctx, wy_node id) {
+  return DataFor(const_cast<wy_context*>(ctx), id);
+}
+
+uint32_t TypeFor(const wy_context* ctx, wy_node id) {
+  const ComponentData* data = DataFor(ctx, id);
+  if (data != nullptr && data->type_id != 0) {
+    return data->type_id;
+  }
+  if (ctx != nullptr && ctx->nodes.IsRoot(id)) {
+    return 1;
+  }
+  return 0;
+}
+
+std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root) {
+  std::vector<wy_node> result;
+  const Node* node = FindNode(ctx, root);
+  if (node == nullptr) {
+    return result;
+  }
+  try {
+    result.push_back(root);
+    for (wy_node child : node->children) {
+      std::vector<wy_node> nested = CollectSubtree(ctx, child);
+      result.insert(result.end(), nested.begin(), nested.end());
+    }
+  } catch (...) {
+    result.clear();
+  }
+  return result;
+}
+
+void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>& nodes) {
+  if (ctx == nullptr || nodes.empty()) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  for (ComponentSubscription& subscription : runtime.subscriptions) {
+    if (!subscription.active) {
+      continue;
+    }
+    if (std::find(nodes.begin(), nodes.end(), subscription.target) != nodes.end()) {
+      subscription.active = false;
+    }
+  }
+}
+
+void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes) {
+  if (ctx == nullptr || nodes.empty() || ctx->app.components == nullptr) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  for (ComponentAnimation& animation : runtime.animations) {
+    if (!animation.active) {
+      continue;
+    }
+    if (std::find(nodes.begin(), nodes.end(), animation.target) != nodes.end()) {
+      animation.active = false;
+    }
+  }
+}
+
+void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return;
+  }
+  const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
+  InvalidateSubtreeSubscriptions(ctx, subtree);
+  InvalidateSubtreeAnimations(ctx, subtree);
+}
+
+bool EventClassFor(uint32_t event_id, uint32_t* out_class) {
+  const auto* entry = FindEvent(event_id);
+  if (entry == nullptr) {
+    return false;
+  }
+  if (out_class != nullptr) {
+    *out_class = entry->event_class;
+  }
+  return true;
+}
+
+const char* EventNameFor(uint32_t event_id) {
+  const auto* entry = FindEvent(event_id);
+  return entry == nullptr ? "" : entry->name;
+}
+
+void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
+                            const wy_value* payload, const std::string* text,
+                            const std::vector<std::string>* strings, int32_t index,
+                            uint64_t modifiers) {
+  if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx)) {
+    return;
+  }
+  uint32_t event_class = 0;
+  if (!EventClassFor(event_id, &event_class)) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (runtime.subscriptions.empty()) {
+    return;
+  }
+
+  wy_component_event event = {};
+  event.struct_size = WY_COMPONENT_EVENT_MIN_SIZE;
+  event.event_id = event_id;
+  event.event_class = event_class;
+  event.phase = 1;
+  event.target = target;
+  event.current_target = target;
+  event.timestamp_us = TimestampMicros();
+  event.modifiers = modifiers;
+  if (payload != nullptr) {
+    event.payload = *payload;
+  } else {
+    event.payload.struct_size = WY_VALUE_MIN_SIZE;
+    event.payload.kind = WY_VALUE_NONE;
+  }
+  if (text != nullptr) {
+    event.text.len = static_cast<uint32_t>(text->size());
+    event.text.flags = WY_STR_BORROWED;
+    event.text.data = text->data();
+  }
+
+  std::vector<wy_str> borrowed_strings;
+  if (strings != nullptr) {
+    borrowed_strings.reserve(strings->size());
+    for (const std::string& item : *strings) {
+      wy_str value = {};
+      value.len = static_cast<uint32_t>(item.size());
+      value.flags = WY_STR_BORROWED;
+      value.data = item.data();
+      borrowed_strings.push_back(value);
+    }
+    event.strings = borrowed_strings.empty() ? nullptr : borrowed_strings.data();
+    event.string_count = static_cast<uint32_t>(borrowed_strings.size());
+  }
+  event.index = index;
+
+  std::vector<uint64_t> snapshot;
+  snapshot.reserve(runtime.subscriptions.size());
+  for (const ComponentSubscription& subscription : runtime.subscriptions) {
+    if (!subscription.active || subscription.target != target) {
+      continue;
+    }
+    if ((subscription.class_mask & (UINT64_C(1) << event_class)) == 0) {
+      continue;
+    }
+    if (subscription.event_id != 0 && subscription.event_id != event_id) {
+      continue;
+    }
+    snapshot.push_back(subscription.id);
+  }
+  if (snapshot.empty()) {
+    return;
+  }
+
+  const uint32_t previous_depth = runtime.dispatch_depth;
+  const wy_node previous_target = runtime.dispatching_target;
+  ++runtime.dispatch_depth;
+  runtime.dispatching_target = target;
+  for (uint64_t id : snapshot) {
+    ComponentSubscription* subscription = nullptr;
+    for (ComponentSubscription& candidate : runtime.subscriptions) {
+      if (candidate.id == id && candidate.active) {
+        subscription = &candidate;
+        break;
+      }
+    }
+    if (subscription == nullptr) {
+      continue;
+    }
+    int32_t decision = WY_EVENT_CONTINUE;
+    try {
+      decision = subscription->fn(subscription->user, &event);
+    } catch (...) {
+      SetStructuredError(ctx, WY_ERR_INVALID_STATE, "component callback threw an exception",
+                         WY_DOMAIN_COMPONENT, 1, 2, "component.dispatch");
+      decision = WY_EVENT_STOP;
+    }
+    if (decision != WY_EVENT_CONTINUE) {
+      break;
+    }
+  }
+  runtime.dispatch_depth = previous_depth;
+  runtime.dispatching_target = previous_target;
+}
+
+bool ComponentEventIdForRaw(int32_t raw_type, uint32_t* out_id) {
+  if (out_id == nullptr) {
+    return false;
+  }
+  switch (raw_type) {
+    case WY_EVENT_POINTER_DOWN:
+      *out_id = WY_COMPONENT_EVENT_POINTER_DOWN;
+      return true;
+    case WY_EVENT_POINTER_UP:
+      *out_id = WY_COMPONENT_EVENT_POINTER_UP;
+      return true;
+    case WY_EVENT_POINTER_MOVE:
+      *out_id = WY_COMPONENT_EVENT_POINTER_MOVE;
+      return true;
+    case WY_EVENT_POINTER_ENTER:
+      *out_id = WY_COMPONENT_EVENT_POINTER_ENTER;
+      return true;
+    case WY_EVENT_POINTER_LEAVE:
+      *out_id = WY_COMPONENT_EVENT_POINTER_LEAVE;
+      return true;
+    case WY_EVENT_POINTER_CANCEL:
+      *out_id = WY_COMPONENT_EVENT_POINTER_CANCEL;
+      return true;
+    case WY_EVENT_WHEEL:
+      *out_id = WY_COMPONENT_EVENT_WHEEL;
+      return true;
+    case WY_EVENT_GESTURE:
+      *out_id = WY_COMPONENT_EVENT_GESTURE;
+      return true;
+    case WY_EVENT_KEY_DOWN:
+      *out_id = WY_COMPONENT_EVENT_KEY_DOWN;
+      return true;
+    case WY_EVENT_KEY_UP:
+      *out_id = WY_COMPONENT_EVENT_KEY_UP;
+      return true;
+    case WY_EVENT_TEXT_INPUT:
+      *out_id = WY_COMPONENT_EVENT_TEXT_INPUT;
+      return true;
+    case WY_EVENT_TEXT_EDITING:
+      *out_id = WY_COMPONENT_EVENT_TEXT_EDITING;
+      return true;
+    case WY_EVENT_TEXT_CANDIDATES:
+      *out_id = WY_COMPONENT_EVENT_TEXT_CANDIDATES;
+      return true;
+    case WY_EVENT_FILE_DROP:
+      *out_id = WY_COMPONENT_EVENT_FILE_DROP;
+      return true;
+    case WY_EVENT_DRAG_ENTER:
+      *out_id = WY_COMPONENT_EVENT_DRAG_ENTER;
+      return true;
+    case WY_EVENT_DRAG_OVER:
+      *out_id = WY_COMPONENT_EVENT_DRAG_OVER;
+      return true;
+    case WY_EVENT_DRAG_LEAVE:
+      *out_id = WY_COMPONENT_EVENT_DRAG_LEAVE;
+      return true;
+    case WY_EVENT_A11Y_ACTION:
+      *out_id = WY_COMPONENT_EVENT_A11Y_ACTION;
+      return true;
+    default:
+      return false;
+  }
+}
+
+namespace {
+
+bool FocusedInputIsSecure(const wy_context* ctx) {
+  const Node* node = ctx == nullptr ? nullptr : FindNode(ctx, ctx->focused);
+  if (node == nullptr) {
+    return false;
+  }
+  if ((node->a11y_flags & WY_A11Y_SECURE) != 0) {
+    return true;
+  }
+  return node->a11y_input_scope == WY_INPUT_SCOPE_PASSWORD ||
+         node->a11y_input_scope == WY_INPUT_SCOPE_PASSWORD_VISIBLE ||
+         node->a11y_input_scope == WY_INPUT_SCOPE_PIN;
+}
+
+wy_value RawPayload(const wy_event& raw) {
+  wy_value payload = wy_value_zero();
+  switch (raw.type) {
+    case WY_EVENT_POINTER_DOWN:
+    case WY_EVENT_POINTER_UP:
+    case WY_EVENT_POINTER_MOVE:
+    case WY_EVENT_POINTER_ENTER:
+    case WY_EVENT_POINTER_LEAVE:
+    case WY_EVENT_POINTER_CANCEL:
+    case WY_EVENT_WHEEL:
+    case WY_EVENT_GESTURE:
+    case WY_EVENT_FILE_DROP:
+    case WY_EVENT_DRAG_ENTER:
+    case WY_EVENT_DRAG_OVER:
+    case WY_EVENT_DRAG_LEAVE:
+      payload.kind = WY_VALUE_RECT;
+      payload.rect = wy_rect{raw.x, raw.y, raw.dx, raw.dy};
+      return payload;
+    case WY_EVENT_KEY_DOWN:
+    case WY_EVENT_KEY_UP:
+      payload.kind = WY_VALUE_I64;
+      payload.i64 = raw.key;
+      return payload;
+    case WY_EVENT_A11Y_ACTION:
+      payload.kind = WY_VALUE_I64;
+      payload.i64 = raw.a11y_action;
+      return payload;
+    default:
+      return payload;
+  }
+}
+
+}  // namespace
+
+bool DispatchComponentRawEvent(wy_context* ctx, wy_node target, wy_node current_target,
+                               uint32_t phase, const wy_event& raw) {
+  if (ctx == nullptr || target == 0 || current_target == 0 || !IsOwnerThread(ctx)) {
+    return false;
+  }
+  uint32_t event_id = 0;
+  if (!ComponentEventIdForRaw(raw.type, &event_id)) {
+    return false;
+  }
+  uint32_t event_class = 0;
+  if (!EventClassFor(event_id, &event_class)) {
+    return false;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (runtime.subscriptions.empty()) {
+    return false;
+  }
+
+  wy_component_event event = {};
+  event.struct_size = WY_COMPONENT_EVENT_MIN_SIZE;
+  event.event_id = event_id;
+  event.event_class = event_class;
+  event.phase = phase;
+  event.target = target;
+  event.current_target = current_target;
+  event.timestamp_us = TimestampMicros();
+  event.modifiers = raw.modifiers;
+  event.payload = RawPayload(raw);
+  event.pointer_x = raw.x;
+  event.pointer_y = raw.y;
+  event.delta_x = raw.dx;
+  event.delta_y = raw.dy;
+  event.pressure = raw.pressure;
+  event.gesture_scale = raw.gesture_scale;
+  event.pointer_id = raw.pointer_id;
+  event.pointer_type = raw.pointer_type;
+  event.button = raw.button;
+  event.key = raw.key;
+  event.repeat = raw.repeat != 0 ? 1u : 0u;
+  event.gesture = raw.gesture;
+  event.selection_start = raw.selection_start;
+  event.selection_end = raw.selection_end;
+  event.composition_start = raw.composition_start;
+  event.composition_end = raw.composition_end;
+  event.candidate_count = raw.candidate_count;
+  event.selected_candidate = raw.selected_candidate;
+  event.index = raw.selected_candidate;
+  event.flags |= WY_COMPONENT_EVENT_FLAG_RAW_INPUT;
+  if (raw.repeat != 0) {
+    event.flags |= WY_COMPONENT_EVENT_FLAG_REPEAT;
+  }
+  if (event_class == WY_EVENT_CLASS_INPUT_TEXT && FocusedInputIsSecure(ctx)) {
+    event.flags |= WY_COMPONENT_EVENT_FLAG_SECURE;
+  }
+  if (raw.text != nullptr) {
+    event.text.len = raw.text_len;
+    event.text.flags = WY_STR_BORROWED;
+    event.text.data = raw.text;
+  }
+
+  std::vector<wy_str> borrowed_strings;
+  const char* const* source = nullptr;
+  int32_t source_count = 0;
+  if (event_id == WY_COMPONENT_EVENT_TEXT_CANDIDATES) {
+    source = raw.candidates;
+    source_count = raw.candidate_count;
+  } else if (event_id == WY_COMPONENT_EVENT_FILE_DROP) {
+    source = raw.paths;
+    source_count = raw.path_count;
+  }
+  if (source != nullptr && source_count > 0) {
+    try {
+      borrowed_strings.reserve(static_cast<size_t>(source_count));
+      for (int32_t index = 0; index < source_count; ++index) {
+        const char* item = source[index];
+        const size_t length = item == nullptr ? 0 : std::strlen(item);
+        wy_str value = {};
+        value.len = static_cast<uint32_t>(std::min<size_t>(length, kMaxPublicStringBytes));
+        value.flags = WY_STR_BORROWED;
+        value.data = item;
+        borrowed_strings.push_back(value);
+      }
+    } catch (...) {
+      return false;
+    }
+    event.strings = borrowed_strings.empty() ? nullptr : borrowed_strings.data();
+    event.string_count = static_cast<uint32_t>(borrowed_strings.size());
+  }
+
+  std::vector<uint64_t> snapshot;
+  snapshot.reserve(runtime.subscriptions.size());
+  for (const ComponentSubscription& subscription : runtime.subscriptions) {
+    if (!subscription.active || subscription.target != current_target) {
+      continue;
+    }
+    if ((subscription.class_mask & (UINT64_C(1) << event_class)) == 0) {
+      continue;
+    }
+    if (subscription.event_id != 0 && subscription.event_id != event_id) {
+      continue;
+    }
+    snapshot.push_back(subscription.id);
+  }
+  if (snapshot.empty()) {
+    return false;
+  }
+
+  const uint32_t previous_depth = runtime.dispatch_depth;
+  const wy_node previous_target = runtime.dispatching_target;
+  ++runtime.dispatch_depth;
+  runtime.dispatching_target = current_target;
+  bool stopped = false;
+  for (uint64_t id : snapshot) {
+    ComponentSubscription* subscription = nullptr;
+    for (ComponentSubscription& candidate : runtime.subscriptions) {
+      if (candidate.id == id && candidate.active) {
+        subscription = &candidate;
+        break;
+      }
+    }
+    if (subscription == nullptr) {
+      continue;
+    }
+    int32_t decision = WY_EVENT_CONTINUE;
+    try {
+      decision = subscription->fn(subscription->user, &event);
+    } catch (...) {
+      SetStructuredError(ctx, WY_ERR_INVALID_STATE, "component callback threw an exception",
+                         WY_DOMAIN_COMPONENT, 1, 2, "component.dispatch");
+      decision = WY_EVENT_STOP;
+    }
+    if (decision != WY_EVENT_CONTINUE) {
+      stopped = true;
+      break;
+    }
+  }
+  runtime.dispatch_depth = previous_depth;
+  runtime.dispatching_target = previous_target;
+  return stopped;
+}
+
+void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered) {
+  if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx)) {
+    return;
+  }
+  wy_node cursor = target;
+  for (uint32_t depth = 0; cursor != 0 && depth < 4096; ++depth) {
+    Node* node = FindNode(ctx, cursor);
+    if (node == nullptr) {
+      break;
+    }
+    const wy_node parent = node->parent;
+    ComponentData* data = DataFor(ctx, cursor);
+    if (data != nullptr && data->hovered != hovered) {
+      data->hovered = hovered;
+      ApplyStateStyle(ctx, cursor, *data);
+      wy_value payload = wy_value_bool(hovered ? 1 : 0);
+      DispatchComponentEvent(ctx, cursor, WY_EVENT_HOVER_CHANGED, &payload, nullptr, nullptr, 0, 0);
+    }
+    cursor = parent;
+  }
+}
+
+void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return;
+  }
+  const uint32_t selected = ActiveStyleState(*node, data);
+  data.applied_style_state = selected;
+  const wy_style* chosen = nullptr;
+  for (uint32_t state = selected; state >= 1; --state) {
+    if (data.state_styles[state].has_value()) {
+      chosen = &*data.state_styles[state];
+      break;
+    }
+  }
+  if (chosen != nullptr) {
+    node->style = *chosen;
+    node->style.struct_size = sizeof(node->style);
+  } else if (data.explicit_style.has_value()) {
+    node->style = *data.explicit_style;
+    node->style.struct_size = sizeof(node->style);
+  } else if (data.type_id == 0) {
+    // A raw Canvas/Image/legacy box keeps its scene style; only the common
+    // primitive fields this API owns are updated.
+    node->style.opacity = data.opacity;
+    node->style.cursor = data.cursor;
+    MarkPaintDirty(ctx, id);
+    return;
+  } else {
+    wy_style_init(&node->style);
+  }
+  // Common style primitives are independent of the optional state style.
+  node->style.opacity = data.opacity;
+  node->style.cursor = data.cursor;
+  ApplyIntrinsicStyle(ctx, id, data);
+  MarkDirty(ctx, id);
+}
+
+namespace {
+
+void SetLength(wy_length* length, int32_t kind, float value) {
+  length->kind = kind;
+  length->value = value;
+}
+
+void SetPadding(float padding[4], const wy_insets& insets) {
+  padding[0] = insets.top;
+  padding[1] = insets.right;
+  padding[2] = insets.bottom;
+  padding[3] = insets.left;
+}
+
+void SetMargin(float margin[4], const wy_insets& insets) {
+  margin[0] = insets.top;
+  margin[1] = insets.right;
+  margin[2] = insets.bottom;
+  margin[3] = insets.left;
+}
+
+void SetRadius(float radius[4], float value) {
+  radius[0] = value;
+  radius[1] = value;
+  radius[2] = value;
+  radius[3] = value;
+}
+
+}  // namespace
+
+void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr || data.type_id == 0) {
+    return;
+  }
+  wy_style& style = node->style;
+  // Neutral, browser-like defaults. They only fill fields the caller left
+  // unset, so an explicit component style always wins.
+  auto default_background = [&](wy_color color) {
+    if (!data.background_set && style.background.a == 0) {
+      style.background = color;
+    }
+  };
+  auto default_border = [&](wy_color color) {
+    if (data.border_set || style.border_width[0] != 0.0f || style.border_width[1] != 0.0f ||
+        style.border_width[2] != 0.0f || style.border_width[3] != 0.0f) {
+      return;
+    }
+    style.border_color = color;
+    style.border_width[0] = style.border_width[1] = style.border_width[2] = style.border_width[3] =
+        1.0f;
+  };
+  auto clip_children = [&]() {
+    style.overflow_x = WY_OVERFLOW_HIDDEN;
+    style.overflow_y = WY_OVERFLOW_HIDDEN;
+  };
+  switch (data.type_id) {
+    case WY_TYPE_ROW:
+      style.display = WY_DISPLAY_ROW;
+      style.gap = static_cast<float>(data.gap);
+      style.align_items = data.align_items;
+      style.justify_content = data.justify_content;
+      break;
+    case WY_TYPE_COLUMN:
+      style.display = WY_DISPLAY_COLUMN;
+      style.gap = static_cast<float>(data.gap);
+      style.align_items = data.align_items;
+      style.justify_content = data.justify_content;
+      break;
+    case WY_TYPE_CONTAINER:
+      style.display = WY_DISPLAY_COLUMN;
+      style.gap = static_cast<float>(data.gap);
+      style.align_items = data.align_items;
+      style.justify_content = data.justify_content;
+      break;
+    case WY_TYPE_SCROLL_AREA:
+    case WY_TYPE_LIST:
+      style.display = WY_DISPLAY_BLOCK;
+      style.overflow_x = WY_OVERFLOW_HIDDEN;
+      style.overflow_y = WY_OVERFLOW_HIDDEN;
+      break;
+    case WY_TYPE_DIVIDER:
+      style.display = WY_DISPLAY_BLOCK;
+      if (data.vertical) {
+        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+      } else {
+        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.thickness));
+      }
+      if (data.background_set) {
+        style.background = data.background;
+      } else if (style.background.a == 0) {
+        style.background = wy_color{128, 128, 128, 255};
+      }
+      break;
+    case WY_TYPE_SPACER:
+      style.display = WY_DISPLAY_BLOCK;
+      if (data.vertical) {
+        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.size));
+      } else {
+        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.size));
+        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+      }
+      break;
+    case WY_TYPE_PROGRESS_BAR:
+      style.display = WY_DISPLAY_ROW;
+      style.align_items = WY_ALIGN_CENTER;
+      if (data.vertical) {
+        SetLength(&style.width, WY_LENGTH_PX, 12.0f);
+        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+      } else {
+        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        SetLength(&style.height, WY_LENGTH_PX, 12.0f);
+      }
+      default_background(wy_color{0xE5, 0xE5, 0xE5, 0xFF});
+      break;
+    case WY_TYPE_SCROLLBAR:
+      style.display = WY_DISPLAY_BLOCK;
+      if (data.vertical) {
+        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+      } else {
+        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.thickness));
+      }
+      default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
+      break;
+    case WY_TYPE_BUTTON:
+    case WY_TYPE_ICON_BUTTON:
+      style.display = WY_DISPLAY_ROW;
+      style.align_items = WY_ALIGN_CENTER;
+      style.justify_content = WY_JUSTIFY_CENTER;
+      if (style.gap == 0.0f) {
+        style.gap = 6.0f;
+      }
+      default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
+      default_border(wy_color{0x76, 0x76, 0x76, 0xFF});
+      break;
+    case WY_TYPE_CHECKBOX:
+    case WY_TYPE_RADIO:
+    case WY_TYPE_TOGGLE:
+    case WY_TYPE_RANGE:
+      style.display = WY_DISPLAY_ROW;
+      style.align_items = WY_ALIGN_CENTER;
+      if (style.gap == 0.0f) {
+        style.gap = 6.0f;
+      }
+      break;
+    case WY_TYPE_INPUT:
+      style.display = WY_DISPLAY_ROW;
+      style.align_items = WY_ALIGN_CENTER;
+      clip_children();
+      default_background(wy_color{0xFF, 0xFF, 0xFF, 0xFF});
+      default_border(wy_color{0x76, 0x76, 0x76, 0xFF});
+      break;
+    case WY_TYPE_TEXT_AREA:
+      style.display = WY_DISPLAY_BLOCK;
+      clip_children();
+      default_background(wy_color{0xFF, 0xFF, 0xFF, 0xFF});
+      default_border(wy_color{0x76, 0x76, 0x76, 0xFF});
+      break;
+    case WY_TYPE_BADGE:
+      style.display = WY_DISPLAY_ROW;
+      style.align_items = WY_ALIGN_CENTER;
+      style.justify_content = WY_JUSTIFY_CENTER;
+      if (style.min_width.kind == WY_LENGTH_AUTO) {
+        SetLength(&style.min_width, WY_LENGTH_PX, 20.0f);
+      }
+      if (style.height.kind == WY_LENGTH_AUTO) {
+        SetLength(&style.height, WY_LENGTH_PX, 20.0f);
+      }
+      if (style.border_radius[0] == 0.0f) {
+        SetRadius(style.border_radius, 10.0f);
+      }
+      default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
+      break;
+    case WY_TYPE_SPINNER:
+      style.display = WY_DISPLAY_BLOCK;
+      SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.size > 0.0 ? data.size : 28.0));
+      SetLength(&style.height, WY_LENGTH_PX,
+                static_cast<float>(data.size > 0.0 ? data.size : 28.0));
+      break;
+    case WY_TYPE_TOOLTIP:
+    case WY_TYPE_MODAL:
+    case WY_TYPE_NOTIFICATION:
+      style.display = data.open ? WY_DISPLAY_COLUMN : WY_DISPLAY_NONE;
+      style.position = WY_POSITION_ABSOLUTE;
+      if (data.type_id == WY_TYPE_TOOLTIP) {
+        style.z_index = 30;
+      } else if (data.type_id == WY_TYPE_MODAL) {
+        style.z_index = 40;
+      } else {
+        style.z_index = 50;
+      }
+      if (data.type_id == WY_TYPE_MODAL || data.type_id == WY_TYPE_NOTIFICATION) {
+        if (style.background.a == 0) {
+          style.background = wy_color{32, 32, 32, 245};
+        }
+        if (style.padding[0] == 0.0f) {
+          style.padding[0] = style.padding[1] = style.padding[2] = style.padding[3] = 12.0f;
+        }
+      }
+      break;
+    default:
+      break;
+  }
+  if (data.padding_set) {
+    SetPadding(style.padding, data.padding);
+  }
+  if (data.margin_set) {
+    SetMargin(style.margin, data.margin);
+  }
+  if (data.background_set) {
+    style.background = data.background;
+  }
+  if (data.border_set) {
+    style.border_color = data.border_color;
+    style.border_width[0] = style.border_width[1] = style.border_width[2] = style.border_width[3] =
+        static_cast<float>(data.border_width);
+    SetRadius(style.border_radius, static_cast<float>(data.border_radius));
+  }
+}
+
+namespace {
+
+wy_node NearestComponentNode(wy_context* ctx, wy_node node) {
+  for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
+    if (DataFor(ctx, node) != nullptr) {
+      return node;
+    }
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      return 0;
+    }
+    node = current->parent;
+  }
+  return 0;
+}
+
+wy_node NearestFocusableNode(wy_context* ctx, wy_node node) {
+  for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      return 0;
+    }
+    if ((current->a11y_flags & WY_A11Y_FOCUSABLE) != 0 && current->enabled && current->visible) {
+      return node;
+    }
+    node = current->parent;
+  }
+  return 0;
+}
+
+bool ChainContains(wy_context* ctx, wy_node node, wy_node ancestor) {
+  for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
+    if (node == ancestor) {
+      return true;
+    }
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      return false;
+    }
+    node = current->parent;
+  }
+  return false;
+}
+
+void ShiftSubtreeY(wy_context* ctx, wy_node node, float dy) {
+  Node* current = FindNode(ctx, node);
+  if (current == nullptr || dy == 0.0f) {
+    return;
+  }
+  current->layout.y += dy;
+  for (wy_node child : current->children) {
+    ShiftSubtreeY(ctx, child, dy);
+  }
+}
+
+void SetPressedChain(wy_context* ctx, wy_node target, bool pressed) {
+  for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
+    Node* node = FindNode(ctx, target);
+    if (node == nullptr) {
+      break;
+    }
+    const wy_node parent = node->parent;
+    ComponentData* data = DataFor(ctx, target);
+    if (data != nullptr && data->pressed != pressed) {
+      data->pressed = pressed;
+      ApplyStateStyle(ctx, target, *data);
+      wy_value payload = wy_value_bool(pressed ? 1 : 0);
+      DispatchComponentEvent(ctx, target, WY_EVENT_PRESSED_CHANGED, &payload, nullptr, nullptr, 0,
+                             0);
+    }
+    target = parent;
+  }
+}
+
+std::string MaskSecureText(const std::string& text) {
+  std::string masked = text;
+  for (char& character : masked) {
+    if (character != '\n' && character != '\r' && character != '\t') {
+      character = '*';
+    }
+  }
+  return masked;
+}
+
+void RefreshCompositionDisplay(wy_context* ctx, wy_node component) {
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr || data->text_node == 0) {
+    return;
+  }
+  Node* text_node = FindNode(ctx, data->text_node);
+  if (text_node == nullptr) {
+    return;
+  }
+  std::string shown = ComposeInputDisplayText(*data);
+  if (data->secure) {
+    shown = MaskSecureText(shown);
+  }
+  if (text_node->text != shown) {
+    text_node->text = std::move(shown);
+    MarkDirty(ctx, data->text_node);
+  }
+}
+
+bool IsTextEditor(const ComponentData& data) {
+  return data.type_id == WY_TYPE_INPUT || data.type_id == WY_TYPE_TEXT_AREA;
+}
+
+int32_t ClampTextOffset(int32_t offset, size_t size) {
+  if (offset < 0) {
+    return 0;
+  }
+  if (offset > static_cast<int32_t>(size)) {
+    return static_cast<int32_t>(size);
+  }
+  return offset;
+}
+
+// Nearest text offset for a pointer position in scene coordinates. Uses the
+// public text-metrics inverse against the painted text box, so caret placement
+// matches the glyph layout the painter uses.
+bool TextOffsetFromPointer(wy_context* ctx, wy_node component, float x, float y,
+                           int32_t* out_offset) {
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr || out_offset == nullptr || !IsTextEditor(*data) ||
+      !node->enabled) {
+    return false;
+  }
+  const InputTextBox box = ResolveInputTextBox(ctx, *node, *data);
+  if (!box.valid) {
+    return false;
+  }
+  int32_t offset = 0;
+  if (wy_text_offset_at(ctx, data->text.data(), static_cast<uint32_t>(data->text.size()),
+                        &box.style, box.width, box.style.wrap, x - box.origin.x, y - box.origin.y,
+                        &offset) != WY_OK) {
+    return false;
+  }
+  *out_offset = ClampTextOffset(offset, data->text.size());
+  return true;
+}
+
+// Stores a collapsed caret or an anchored selection. Selection start/end stay
+// ordered so the client editor key handling can erase the range directly.
+void SetTextCaret(wy_context* ctx, wy_node component, int32_t offset, int32_t anchor) {
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr) {
+    return;
+  }
+  offset = ClampTextOffset(offset, data->text.size());
+  anchor = ClampTextOffset(anchor, data->text.size());
+  data->caret = offset;
+  data->selection_start = std::min(anchor, offset);
+  data->selection_end = std::max(anchor, offset);
+  RefreshInputCaretMetrics(ctx, *node, *data);
+  MarkPaintDirty(ctx, component);
+  MarkPaintDirty(ctx, data->text_node);
+}
+
+void ClearTextDrag(ComponentRuntime& runtime) {
+  runtime.text_component = 0;
+  runtime.text_anchor = -1;
+}
+
+void InvokeWithSource(wy_context* ctx, wy_node component, uint32_t action, uint32_t source) {
+  ComponentRuntime& runtime = Runtime(ctx);
+  const uint32_t previous = runtime.activation_source;
+  runtime.activation_source = source;
+  wy_component_invoke(ctx, component, action, nullptr, 0, nullptr);
+  runtime.activation_source = previous;
+  (void)previous;
+}
+
+// Toggle exposes only WY_ACTION_TOGGLE in its component contract, while the
+// other choice controls expose WY_ACTION_ACTIVATE.
+void InvokeActivation(wy_context* ctx, wy_node component, uint32_t type_id, uint32_t source) {
+  if (type_id == WY_TYPE_TOGGLE) {
+    wy_component_invoke(ctx, component, WY_ACTION_TOGGLE, nullptr, 0, nullptr);
+    return;
+  }
+  InvokeWithSource(ctx, component, WY_ACTION_ACTIVATE, source);
+}
+
+void InvokeSetValue(wy_context* ctx, wy_node component, double value) {
+  wy_value argument = wy_value_f64(value);
+  wy_component_invoke(ctx, component, WY_ACTION_SET_VALUE, &argument, 1, nullptr);
+}
+
+void UpdateSliderFromPointer(wy_context* ctx, wy_node component, float x, float y) {
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr) {
+    return;
+  }
+  const double max_value = data->max_value > data->min_value ? data->max_value : 1.0;
+  const double min_value = data->max_value > data->min_value ? data->min_value : 0.0;
+  double fraction = 0.0;
+  if (data->vertical) {
+    if (node->layout.h > 0.0f) {
+      fraction = (static_cast<double>(y) - node->layout.y) / node->layout.h;
+    }
+  } else if (node->layout.w > 0.0f) {
+    fraction = (static_cast<double>(x) - node->layout.x) / node->layout.w;
+  }
+  fraction = std::clamp(fraction, 0.0, 1.0);
+  double value = min_value + fraction * (max_value - min_value);
+  // Range values snap to their step. Scrollbar drags stay continuous: its
+  // default step drives increment/decrement, not pointer tracking, otherwise
+  // a 0..1 scrollbar would jump between the track ends.
+  if (data->type_id == WY_TYPE_RANGE && data->step > 0.0) {
+    value = min_value + std::round((value - min_value) / data->step) * data->step;
+  }
+  InvokeSetValue(ctx, component, value);
+}
+
+wy_node NearestScrollableNode(wy_context* ctx, wy_node node) {
+  for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
+    ComponentData* data = DataFor(ctx, node);
+    if (data != nullptr &&
+        (data->type_id == WY_TYPE_SCROLL_AREA || data->type_id == WY_TYPE_LIST)) {
+      return node;
+    }
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      return 0;
+    }
+    node = current->parent;
+  }
+  return 0;
+}
+
+void CollectOpenModals(wy_context* ctx, wy_node node, std::vector<wy_node>* out) {
+  if (node == 0 || out == nullptr) {
+    return;
+  }
+  ComponentData* data = DataFor(ctx, node);
+  if (data != nullptr && data->type_id == WY_TYPE_MODAL && data->open) {
+    out->push_back(node);
+  }
+  const Node* current = FindNode(ctx, node);
+  if (current == nullptr) {
+    return;
+  }
+  for (wy_node child : current->children) {
+    CollectOpenModals(ctx, child, out);
+  }
+}
+
+wy_node TopOpenModal(wy_context* ctx) {
+  std::vector<wy_node> modals;
+  CollectOpenModals(ctx, SceneRoot(ctx), &modals);
+  return modals.empty() ? 0 : modals.back();
+}
+
+void CloseModal(wy_context* ctx, wy_node modal) {
+  ComponentData* data = DataFor(ctx, modal);
+  if (data == nullptr || !data->open) {
+    return;
+  }
+  wy_component_invoke(ctx, modal, WY_ACTION_CANCEL, nullptr, 0, nullptr);
+}
+
+void HandleModalBackdrop(wy_context* ctx, wy_node hit) {
+  const wy_node modal = TopOpenModal(ctx);
+  if (modal == 0) {
+    return;
+  }
+  ComponentData* data = DataFor(ctx, modal);
+  if (data == nullptr || !data->close_on_backdrop) {
+    return;
+  }
+  if (hit == 0 || !IsDescendant(ctx, modal, hit)) {
+    CloseModal(ctx, modal);
+  }
+}
+
+void ApplyTextInput(wy_context* ctx, const DebugEvent& event) {
+  const wy_node component = NearestComponentNode(ctx, ctx->focused);
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr || data->read_only || event.text.empty()) {
+    return;
+  }
+  if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  wy_value text = wy_value_str(event.text.data(), static_cast<uint32_t>(event.text.size()));
+  wy_component_invoke(ctx, component, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr);
+}
+
+void ApplyTextEditing(wy_context* ctx, const DebugEvent& event) {
+  const wy_node component = NearestComponentNode(ctx, ctx->focused);
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr) {
+    return;
+  }
+  if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  data->composition_text = event.text;
+  data->composition_start = event.composition_start;
+  data->composition_end = event.composition_end;
+  data->ime_active = !event.text.empty();
+  RefreshCompositionDisplay(ctx, component);
+}
+
+void ApplyTextCandidates(wy_context* ctx, const DebugEvent& event) {
+  const wy_node component = NearestComponentNode(ctx, ctx->focused);
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr) {
+    return;
+  }
+  if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  data->candidates = event.candidate_items;
+  data->selected_candidate = event.selected_candidate;
+  data->ime_active = event.candidate_count != 0;
+}
+
+void HandleKeyInput(wy_context* ctx, const DebugEvent& event) {
+  if (event.type != WY_EVENT_KEY_DOWN || event.repeat) {
+    return;
+  }
+  if (event.key == WY_KEY_ESCAPE) {
+    const wy_node modal = TopOpenModal(ctx);
+    ComponentData* data = DataFor(ctx, modal);
+    if (modal != 0 && data != nullptr && data->close_on_escape) {
+      CloseModal(ctx, modal);
+      return;
+    }
+  }
+  const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
+  ComponentData* data = DataFor(ctx, focused_component);
+  if (data == nullptr) {
+    return;
+  }
+  if (data->type_id == WY_TYPE_MODAL && data->open && event.key == WY_KEY_ENTER) {
+    wy_component_invoke(ctx, focused_component, WY_ACTION_CONFIRM, nullptr, 0, nullptr);
+    return;
+  }
+  if (event.key == WY_KEY_ENTER || event.key == WY_KEY_SPACE) {
+    if (data->type_id == WY_TYPE_BUTTON || data->type_id == WY_TYPE_ICON_BUTTON ||
+        data->type_id == WY_TYPE_CHECKBOX || data->type_id == WY_TYPE_RADIO ||
+        data->type_id == WY_TYPE_TOGGLE) {
+      InvokeActivation(ctx, focused_component, data->type_id, WY_ACTIVATION_KEY);
+    }
+    return;
+  }
+  if (data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR) {
+    if (event.key == WY_KEY_LEFT || event.key == WY_KEY_DOWN) {
+      wy_component_invoke(ctx, focused_component, WY_ACTION_DECREMENT, nullptr, 0, nullptr);
+    } else if (event.key == WY_KEY_RIGHT || event.key == WY_KEY_UP) {
+      wy_component_invoke(ctx, focused_component, WY_ACTION_INCREMENT, nullptr, 0, nullptr);
+    }
+    return;
+  }
+  if (data->type_id == WY_TYPE_TEXT_AREA &&
+      (event.key == WY_KEY_PAGE_UP || event.key == WY_KEY_PAGE_DOWN)) {
+    const Node* node = FindNode(ctx, ctx->focused);
+    const double page = node != nullptr && node->layout.h > 0.0f
+                            ? static_cast<double>(node->layout.h)
+                            : 80.0;
+    ScrollTextAreaBy(ctx, ctx->focused, event.key == WY_KEY_PAGE_DOWN ? page : -page);
+    return;
+  }
+  const wy_node scrollable = NearestScrollableNode(ctx, ctx->focused);
+  if (scrollable != 0) {
+    double delta = 0.0;
+    const double page = data->viewport_extent > 0.0 ? data->viewport_extent : 100.0;
+    switch (event.key) {
+      case WY_KEY_PAGE_UP:
+        delta = -page;
+        break;
+      case WY_KEY_PAGE_DOWN:
+        delta = page;
+        break;
+      case WY_KEY_HOME:
+        delta = -1.0e12;
+        break;
+      case WY_KEY_END:
+        delta = 1.0e12;
+        break;
+      case WY_KEY_UP:
+        delta = -40.0;
+        break;
+      case WY_KEY_DOWN:
+        delta = 40.0;
+        break;
+      default:
+        return;
+    }
+    wy_value argument = wy_value_f64(delta);
+    wy_component_invoke(ctx, scrollable, WY_ACTION_SCROLL_BY, &argument, 1, nullptr);
+  }
+}
+
+void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& event) {
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr) {
+    return;
+  }
+  switch (data->type_id) {
+    case WY_TYPE_BUTTON:
+    case WY_TYPE_ICON_BUTTON:
+    case WY_TYPE_CHECKBOX:
+    case WY_TYPE_RADIO:
+    case WY_TYPE_TOGGLE:
+      InvokeActivation(ctx, component, data->type_id, WY_ACTIVATION_POINTER);
+      break;
+    case WY_TYPE_NOTIFICATION:
+      wy_component_invoke(ctx, component, WY_ACTION_HIDE, nullptr, 0, nullptr);
+      break;
+    case WY_TYPE_LIST: {
+      Node* node = FindNode(ctx, component);
+      if (node == nullptr || data->item_height <= 0.0 || data->item_count <= 0) {
+        break;
+      }
+      const double relative = static_cast<double>(event.y - node->layout.y) + data->offset;
+      int64_t index = static_cast<int64_t>(std::floor(relative / data->item_height));
+      index = std::clamp<int64_t>(index, 0, data->item_count - 1);
+      wy_value argument = wy_value_index(index);
+      wy_component_invoke(ctx, component, WY_ACTION_SELECT_INDEX, &argument, 1, nullptr);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+}  // namespace
+
+void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, bool stopped) {
+  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  switch (event.type) {
+    case WY_EVENT_POINTER_ENTER:
+      UpdateComponentHoverChain(ctx, event.target, true);
+      return;
+    case WY_EVENT_POINTER_LEAVE:
+      UpdateComponentHoverChain(ctx, event.target, false);
+      return;
+    case WY_EVENT_POINTER_DOWN: {
+      HandleModalBackdrop(ctx, event.target);
+      const wy_node focusable = NearestFocusableNode(ctx, event.target);
+      if (focusable != 0) {
+        wy_node_set_focus(ctx, focusable, 1);
+      }
+      const wy_node component = NearestComponentNode(ctx, event.target);
+      ComponentData* data = DataFor(ctx, component);
+      const Node* node = FindNode(ctx, component);
+      if (component != 0 && data != nullptr && node != nullptr) {
+        runtime.pressed_component = component;
+        runtime.pressed_node = event.target;
+        runtime.pressed_pointer_id = event.pointer_id;
+        runtime.press_x = event.x;
+        runtime.press_y = event.y;
+        SetPressedChain(ctx, event.target, true);
+        if (IsTextEditor(*data)) {
+          int32_t offset = 0;
+          if (node->enabled && TextOffsetFromPointer(ctx, component, event.x, event.y, &offset)) {
+            runtime.text_component = component;
+            runtime.text_anchor = offset;
+            SetTextCaret(ctx, component, offset, offset);
+          }
+        } else if (data->type_id == WY_TYPE_SCROLLBAR) {
+          data->dragging = true;
+          UpdateSliderFromPointer(ctx, component, event.x, event.y);
+        } else if (data->type_id == WY_TYPE_RANGE) {
+          UpdateSliderFromPointer(ctx, component, event.x, event.y);
+        }
+      }
+      return;
+    }
+    case WY_EVENT_POINTER_MOVE: {
+      if (runtime.pressed_component == 0 || runtime.pressed_pointer_id != event.pointer_id) {
+        return;
+      }
+      ComponentData* data = DataFor(ctx, runtime.pressed_component);
+      if (data == nullptr) {
+        runtime.pressed_component = 0;
+        runtime.pressed_node = 0;
+        ClearTextDrag(runtime);
+        return;
+      }
+      if (runtime.text_component == runtime.pressed_component) {
+        int32_t offset = 0;
+        if (TextOffsetFromPointer(ctx, runtime.text_component, event.x, event.y, &offset)) {
+          SetTextCaret(ctx, runtime.text_component, offset, runtime.text_anchor);
+          data->dragging = true;
+        }
+      } else if (data->type_id == WY_TYPE_SCROLLBAR) {
+        data->dragging = true;
+        UpdateSliderFromPointer(ctx, runtime.pressed_component, event.x, event.y);
+      } else {
+        const float dx = event.x - runtime.press_x;
+        const float dy = event.y - runtime.press_y;
+        if (dx * dx + dy * dy > 4.0f) {
+          data->dragging = true;
+        }
+      }
+      return;
+    }
+    case WY_EVENT_POINTER_UP: {
+      if (runtime.pressed_component == 0) {
+        return;
+      }
+      const wy_node component = runtime.pressed_component;
+      ComponentData* data = DataFor(ctx, component);
+      const bool inside = ChainContains(ctx, event.target, component);
+      SetPressedChain(ctx, runtime.pressed_node, false);
+      if (data != nullptr) {
+        data->dragging = false;
+      }
+      runtime.pressed_component = 0;
+      runtime.pressed_node = 0;
+      runtime.drag_component = 0;
+      runtime.pressed_pointer_id = -1;
+      ClearTextDrag(runtime);
+      if (!stopped && inside) {
+        ActivateOnPointer(ctx, component, event);
+      }
+      return;
+    }
+    case WY_EVENT_POINTER_CANCEL:
+      if (runtime.pressed_node != 0) {
+        SetPressedChain(ctx, runtime.pressed_node, false);
+      }
+      if (ComponentData* data = DataFor(ctx, runtime.pressed_component); data != nullptr) {
+        data->dragging = false;
+      }
+      runtime.pressed_component = 0;
+      runtime.pressed_node = 0;
+      runtime.drag_component = 0;
+      runtime.pressed_pointer_id = -1;
+      ClearTextDrag(runtime);
+      return;
+    case WY_EVENT_WHEEL: {
+      // A multiline TextArea owns wheel scrolling while it has overflow;
+      // otherwise the event falls through to an enclosing scroll container.
+      if (ScrollTextAreaBy(ctx, event.target, event.dy)) {
+        return;
+      }
+      const wy_node scrollable = NearestScrollableNode(ctx, event.target);
+      if (scrollable == 0) {
+        return;
+      }
+      wy_value argument = wy_value_f64(event.dy);
+      wy_component_invoke(ctx, scrollable, WY_ACTION_SCROLL_BY, &argument, 1, nullptr);
+      return;
+    }
+    case WY_EVENT_KEY_DOWN:
+      HandleKeyInput(ctx, event);
+      return;
+    case WY_EVENT_TEXT_INPUT:
+      ApplyTextInput(ctx, event);
+      return;
+    case WY_EVENT_TEXT_EDITING:
+      ApplyTextEditing(ctx, event);
+      return;
+    case WY_EVENT_TEXT_CANDIDATES:
+      ApplyTextCandidates(ctx, event);
+      return;
+    case WY_EVENT_A11Y_ACTION: {
+      const wy_node component = NearestComponentNode(ctx, event.target);
+      ComponentData* data = DataFor(ctx, component);
+      if (component == 0 || data == nullptr) {
+        return;
+      }
+      if (event.a11y_action == WY_A11Y_ACTION_ACTIVATE) {
+        if (data->type_id == WY_TYPE_MODAL && data->open) {
+          wy_component_invoke(ctx, component, WY_ACTION_CONFIRM, nullptr, 0, nullptr);
+        } else if (data->type_id == WY_TYPE_NOTIFICATION) {
+          wy_component_invoke(ctx, component, WY_ACTION_HIDE, nullptr, 0, nullptr);
+        } else if (data->type_id == WY_TYPE_BUTTON || data->type_id == WY_TYPE_ICON_BUTTON ||
+                   data->type_id == WY_TYPE_CHECKBOX || data->type_id == WY_TYPE_RADIO ||
+                   data->type_id == WY_TYPE_TOGGLE) {
+          InvokeActivation(ctx, component, data->type_id, WY_ACTIVATION_A11Y);
+        }
+      } else if (event.a11y_action == WY_A11Y_ACTION_INCREMENT ||
+                 event.a11y_action == WY_A11Y_ACTION_DECREMENT) {
+        if (data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR) {
+          wy_component_invoke(ctx, component,
+                              event.a11y_action == WY_A11Y_ACTION_INCREMENT
+                                  ? WY_ACTION_INCREMENT
+                                  : WY_ACTION_DECREMENT,
+                              nullptr, 0, nullptr);
+        }
+      } else if (event.a11y_action == WY_A11Y_ACTION_SET_VALUE) {
+        if (data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR ||
+            data->type_id == WY_TYPE_PROGRESS_BAR) {
+          wy_value argument = wy_value_f64(static_cast<double>(event.a11y_value));
+          wy_component_invoke(ctx, component, WY_ACTION_SET_VALUE, &argument, 1, nullptr);
+        }
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+void SyncInputCaretMetrics(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+    return;
+  }
+  Node* node = FindNode(ctx, ctx->focused);
+  ComponentData* data = DataFor(ctx, ctx->focused);
+  if (node == nullptr || data == nullptr) {
+    return;
+  }
+  if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  RefreshInputCaretMetrics(ctx, *node, *data);
+}
+
+void SyncScrollViewports(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+    return;
+  }
+  std::vector<wy_node> stack;
+  stack.push_back(SceneRoot(ctx));
+  while (!stack.empty()) {
+    const wy_node id = stack.back();
+    stack.pop_back();
+    Node* node = FindNode(ctx, id);
+    if (node == nullptr) {
+      continue;
+    }
+    ComponentData* data = DataFor(ctx, id);
+    if (data != nullptr && data->type_id == WY_TYPE_SCROLL_AREA) {
+      double content_extent = 0.0;
+      for (wy_node child : node->children) {
+        const Node* child_node = FindNode(ctx, child);
+        if (child_node == nullptr || child_node->style.display == WY_DISPLAY_NONE) {
+          continue;
+        }
+        content_extent = std::max(
+            content_extent,
+            static_cast<double>(child_node->layout.y + child_node->layout.h - node->layout.y));
+      }
+      const double viewport = std::max(0.0, static_cast<double>(node->layout.h));
+      data->viewport_extent = viewport;
+      data->content_extent = std::max(0.0, content_extent);
+      const double auto_max = std::max(0.0, content_extent - viewport);
+      data->max_offset = data->max_offset_set ? std::max(data->max_offset, auto_max) : auto_max;
+      data->offset = std::clamp(data->offset, 0.0, std::max(0.0, data->max_offset));
+      if (data->scroll_layout_pass != ctx->layout_passes) {
+        data->scroll_layout_pass = ctx->layout_passes;
+        data->scroll_applied_offset = 0.0;
+      }
+      const double delta = data->offset - data->scroll_applied_offset;
+      if (std::fabs(delta) > 1.0e-9) {
+        for (wy_node child : node->children) {
+          ShiftSubtreeY(ctx, child, static_cast<float>(-delta));
+        }
+        data->scroll_applied_offset = data->offset;
+      }
+    }
+    for (wy_node child : node->children) {
+      stack.push_back(child);
+    }
+  }
+}
+
+void SyncTextEditorScroll(wy_context* ctx, wy_node id, ComponentData& data, bool reveal_caret) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid) {
+    return;
+  }
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  Node* node = FindNode(ctx, id);
+  Node* text_node = FindNode(ctx, data.text_node);
+  if (node == nullptr || text_node == nullptr || !node->visible ||
+      node->style.display == WY_DISPLAY_NONE) {
+    return;
+  }
+  const InputTextBox box = ResolveInputTextBox(ctx, *node, data);
+  if (!box.valid || box.text_node == nullptr) {
+    return;
+  }
+  // A fresh layout positions the text child at its unshifted origin; discard
+  // the applied offset before comparing the retained scroll with it.
+  if (data.text_scroll_layout_pass != ctx->layout_passes) {
+    data.text_scroll_layout_pass = ctx->layout_passes;
+    data.text_scroll_applied_x = 0.0f;
+    data.text_scroll_applied_y = 0.0f;
+  }
+  const bool horizontal = data.type_id == WY_TYPE_INPUT && box.style.wrap == 0;
+  const bool vertical = data.type_id == WY_TYPE_TEXT_AREA && data.multiline;
+  const float inner_width =
+      std::max(0.0f, node->layout.w - node->style.border_width[1] - node->style.border_width[3] -
+                         node->style.padding[1] - node->style.padding[3]);
+  const float inner_height =
+      std::max(0.0f, node->layout.h - node->style.border_width[0] - node->style.border_width[2] -
+                         node->style.padding[0] - node->style.padding[2]);
+  const float viewport_width = std::max(0.0f, std::min(box.width, inner_width));
+  wy_text_caret caret = {};
+  caret.struct_size = sizeof(caret);
+  const bool caret_valid =
+      wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &box.style,
+                       box.width, box.style.wrap, data.caret, &caret) == WY_OK;
+
+  float max_x = 0.0f;
+  if (horizontal && viewport_width > 0.0f) {
+    float content_width = 0.0f;
+    wy_text_caret end = {};
+    end.struct_size = sizeof(end);
+    if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &box.style,
+                         box.width, box.style.wrap, static_cast<int32_t>(data.text.size()),
+                         &end) == WY_OK) {
+      content_width = std::max(0.0f, end.x);
+    }
+    if (caret_valid) {
+      content_width = std::max(content_width, caret.x + 1.0f);
+    }
+    max_x = std::max(0.0f, content_width - viewport_width);
+  }
+  float max_y = 0.0f;
+  if (vertical && inner_height > 0.0f) {
+    max_y = std::max(0.0f, text_node->layout.h - inner_height);
+  }
+
+  float scroll_x = data.text_scroll_x;
+  float scroll_y = data.text_scroll_y;
+  if (reveal_caret && caret_valid) {
+    if (horizontal && viewport_width > 0.0f) {
+      if (caret.x < scroll_x) {
+        scroll_x = caret.x;
+      } else if (caret.x + 1.0f > scroll_x + viewport_width) {
+        scroll_x = caret.x + 1.0f - viewport_width;
+      }
+    }
+    if (vertical && inner_height > 0.0f) {
+      const float line_height = InputLineHeight(box.style);
+      if (caret.y < scroll_y) {
+        scroll_y = caret.y;
+      } else if (caret.y + line_height > scroll_y + inner_height) {
+        scroll_y = caret.y + line_height - inner_height;
+      }
+    }
+  }
+  scroll_x = std::clamp(scroll_x, 0.0f, max_x);
+  scroll_y = std::clamp(scroll_y, 0.0f, max_y);
+
+  const float delta_x = scroll_x - data.text_scroll_applied_x;
+  const float delta_y = scroll_y - data.text_scroll_applied_y;
+  data.text_scroll_x = scroll_x;
+  data.text_scroll_y = scroll_y;
+  if (std::fabs(delta_x) <= 1.0e-4f && std::fabs(delta_y) <= 1.0e-4f) {
+    return;
+  }
+  text_node->layout.x -= delta_x;
+  text_node->layout.y -= delta_y;
+  data.text_scroll_applied_x = scroll_x;
+  data.text_scroll_applied_y = scroll_y;
+  MarkPaintDirty(ctx, id);
+  MarkPaintDirty(ctx, data.text_node);
+}
+
+void SyncTextEditorViewports(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid) {
+    return;
+  }
+  ctx->nodes.ForEach([&](Node& node) {
+    ComponentData* data = DataFor(ctx, node.id);
+    if (data == nullptr) {
+      return;
+    }
+    if (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA) {
+      SyncTextEditorScroll(ctx, node.id, *data, true);
+    }
+  });
+}
+
+bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid || !std::isfinite(delta) ||
+      delta == 0.0) {
+    return false;
+  }
+  for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
+    const Node* current = FindNode(ctx, target);
+    if (current == nullptr) {
+      break;
+    }
+    if (DataFor(ctx, target) != nullptr) {
+      ComponentData* data = DataFor(ctx, target);
+      if (data->type_id == WY_TYPE_TEXT_AREA) {
+        Node* node = FindNode(ctx, target);
+        const InputTextBox box = ResolveInputTextBox(ctx, *node, *data);
+        if (!box.valid || box.text_node == nullptr) {
+          return false;
+        }
+        const float inner_height = std::max(
+            0.0f, node->layout.h - node->style.border_width[0] - node->style.border_width[2] -
+                      node->style.padding[0] - node->style.padding[2]);
+        const float content_height = std::max(0.0f, box.text_node->layout.h);
+        if (content_height <= inner_height + 0.5f) {
+          return false;
+        }
+        const double max_offset = static_cast<double>(content_height - inner_height);
+        data->text_scroll_y = static_cast<float>(
+            std::clamp(static_cast<double>(data->text_scroll_y) + delta, 0.0, max_offset));
+        SyncTextEditorScroll(ctx, target, *data, false);
+        MeasureInputCaretMetrics(ctx, *node, *data);
+        MarkPaintDirty(ctx, target);
+        return true;
+      }
+    }
+    target = current->parent;
+  }
+  return false;
+}
+
+void AdvanceTimeBased2D(wy_context* ctx, double dt) {
+  if (ctx == nullptr || dt <= 0.0 || !IsOwnerThread(ctx)) {
+    return;
+  }
+  std::vector<wy_node> tooltips;
+  std::vector<wy_node> notifications;
+  ctx->nodes.ForEach([&](Node& node) {
+    ComponentData* data = DataFor(ctx, node.id);
+    if (data == nullptr) {
+      return;
+    }
+    if (data->type_id == WY_TYPE_TOOLTIP) {
+      tooltips.push_back(node.id);
+    } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open) {
+      notifications.push_back(node.id);
+    }
+  });
+  const double delta_ms = std::min(dt * 1000.0, 1000.0);
+  for (wy_node tooltip : tooltips) {
+    ComponentData* data = DataFor(ctx, tooltip);
+    if (data == nullptr) {
+      continue;
+    }
+    bool anchor_hovered = false;
+    if (data->anchor != 0) {
+      const ComponentData* anchor = DataFor(ctx, data->anchor);
+      anchor_hovered = anchor != nullptr && anchor->hovered;
+    }
+    if (anchor_hovered && !data->open) {
+      wy_value argument = wy_value_f64(delta_ms);
+      wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, &argument, 1, nullptr);
+    } else if (!anchor_hovered && data->open) {
+      wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr);
+    }
+  }
+  for (wy_node notification : notifications) {
+    wy_value argument = wy_value_f64(delta_ms);
+    wy_component_invoke(ctx, notification, WY_ACTION_TICK, &argument, 1, nullptr);
+  }
+}
+
+void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return;
+  }
+  node->visible = true;
+  node->enabled = true;
+  node->focused = false;
+  node->debug_name.clear();
+  node->a11y_role = WY_A11Y_ROLE_NONE;
+  node->a11y_flags = 0;
+  node->a11y_name.clear();
+  node->a11y_description.clear();
+  node->a11y_value_now = 0.0f;
+  data.style_scope = 0;
+  data.tooltip.clear();
+  data.cursor = 0;
+  data.opacity = 1.0f;
+  data.has_explicit_style = false;
+  data.explicit_style.reset();
+  for (auto& state_style : data.state_styles) {
+    state_style.reset();
+  }
+  data.applied_style_state = 0;
+  ApplyStateStyle(ctx, id, data);
+  MarkDirty(ctx, id);
+}
+
+const component_registry::TypeDef* FindType(uint32_t type_id) {
+  for (const auto& entry : component_registry::kTypes) {
+    if (entry.id == type_id) {
+      return &entry;
+    }
+  }
+  for (const auto& entry : component_registry::kReservedTypes) {
+    if (entry.id == type_id) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+const component_registry::PropertyDef* FindProperty(uint32_t prop) {
+  for (const auto& entry : component_registry::kProperties) {
+    if (entry.id == prop) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+namespace {
+
+const component_registry::MemberDef* FindMember(const component_registry::MemberDef* entries,
+                                                size_t count, uint32_t owner, uint32_t id,
+                                                uint32_t* out_flags) {
+  for (size_t index = 0; index < count; ++index) {
+    if (entries[index].owner == owner && entries[index].id == id) {
+      if (out_flags != nullptr) {
+        *out_flags = entries[index].flags;
+      }
+      return &entries[index];
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+const component_registry::PropertyDef* FindTypeProperty(uint32_t owner, uint32_t prop,
+                                                        uint32_t* out_flags) {
+  if (owner == 0) {
+    if (out_flags != nullptr) {
+      const auto* global = FindProperty(prop);
+      *out_flags = global == nullptr ? 0 : global->flags;
+    }
+    return FindProperty(prop);
+  }
+  uint32_t flags = 0;
+  if (FindMember(component_registry::kTypeProps, std::size(component_registry::kTypeProps), owner,
+                 prop, &flags) == nullptr) {
+    return nullptr;
+  }
+  if (out_flags != nullptr) {
+    *out_flags = flags;
+  }
+  return FindProperty(prop);
+}
+
+const component_registry::EventDef* FindEvent(uint32_t event_id) {
+  for (const auto& entry : component_registry::kEvents) {
+    if (entry.id == event_id) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+const component_registry::ActionDef* FindAction(uint32_t action) {
+  for (const auto& entry : component_registry::kActions) {
+    if (entry.id == action) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+const component_registry::QueryDef* FindQuery(uint32_t query) {
+  for (const auto& entry : component_registry::kQueries) {
+    if (entry.id == query) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+bool ValidateUtf8(const char* data, uint32_t len) {
+  if (data == nullptr) {
+    return len == 0;
+  }
+  return ValidUtf8Bytes(data, len);
+}
+
+wy_status CopyInputString(const wy_str& input, std::string* out, std::string_view operation,
+                          wy_context* ctx) {
+  if (out == nullptr || (input.data == nullptr && input.len != 0) || input.len > (64u << 20) ||
+      ContainsEmbeddedNul(input.data, input.len)) {
+    SetStructuredError(ctx, WY_ERR_INVALID_ARGUMENT, "string is invalid", WY_DOMAIN_ARGUMENT, 1, 2,
+                       operation);
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (!ValidateUtf8(input.data, input.len)) {
+    SetStructuredError(ctx, WY_ERR_INVALID_ARGUMENT, "string is not valid UTF-8",
+                       WY_DOMAIN_ARGUMENT, 2, 2, operation);
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  try {
+    out->assign(input.data == nullptr ? "" : input.data, input.len);
+  } catch (...) {
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "string copy failed", WY_DOMAIN_MEMORY, 1, 2,
+                       operation);
+    return WY_ERR_OUT_OF_MEMORY;
+  }
+  return WY_OK;
+}
+
+std::string_view StatusName(wy_status status) {
+  switch (status) {
+    case WY_OK:
+      return "ok";
+    case WY_ERR_INVALID_ARGUMENT:
+      return "invalid_argument";
+    case WY_ERR_INVALID_HANDLE:
+      return "invalid_handle";
+    case WY_ERR_OUT_OF_MEMORY:
+      return "out_of_memory";
+    case WY_ERR_GPU:
+      return "gpu";
+    case WY_ERR_IO:
+      return "io";
+    case WY_ERR_UNSUPPORTED:
+      return "unsupported";
+    case WY_ERR_INVALID_STATE:
+      return "invalid_state";
+    case WY_ERR_WRONG_THREAD:
+      return "wrong_thread";
+    case WY_ERR_REENTRANT:
+      return "reentrant";
+    case WY_ERR_BUSY:
+      return "busy";
+    case WY_ERR_TIMEOUT:
+      return "timeout";
+    case WY_ERR_CANCELED:
+      return "canceled";
+    case WY_ERR_ABI_TOO_OLD:
+      return "abi_too_old";
+    case WY_ERR_ABI_STRUCT_TOO_SMALL:
+      return "abi_struct_too_small";
+    case WY_ERR_ABI_FEATURE_MISSING:
+      return "abi_feature_missing";
+    case WY_ERR_DEVICE_LOST:
+      return "device_lost";
+    case WY_ERR_SUSPENDED:
+      return "suspended";
+    case WY_ERR_NOT_FOUND:
+      return "not_found";
+    case WY_ERR_ALREADY_EXISTS:
+      return "already_exists";
+    case WY_ERR_LIMIT:
+      return "limit";
+    case WY_ERR_READ_ONLY:
+      return "read_only";
+    case WY_ERR_SECURE:
+      return "secure";
+    case WY_ERR_DENIED:
+      return "denied";
+    case WY_ERR_PLATFORM:
+      return "platform";
+    case WY_ERR_QUERY:
+      return "query";
+    default:
+      return "unknown";
+  }
+}
+
+std::string_view DomainName(int32_t domain) {
+  for (const auto& entry : component_registry::kDomains) {
+    if (static_cast<int32_t>(entry.id) == domain) {
+      return entry.name;
+    }
+  }
+  return "unknown";
+}
+
+}  // namespace wenyi

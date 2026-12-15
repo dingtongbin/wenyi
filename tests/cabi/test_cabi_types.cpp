@@ -1,0 +1,1160 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+// Component C ABI family conformance: all 25 current 2D types, slots,
+// data-provider List, focus/overlay actions, style metadata, 2D animation.
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "core/internal.h"
+#include "test_harness.h"
+#include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+
+namespace {
+
+wy_context* MakeContext(int width = 320, int height = 240) {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = width;
+  config.height = height;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  return wy_context_create(&config);
+}
+
+wy_component CreateType(wy_context* ctx, uint32_t type, wy_component parent,
+                        const wy_style* style = nullptr) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type;
+  desc.parent = parent;
+  desc.style = style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+  return component;
+}
+
+struct EventCounter {
+  int total = 0;
+  uint32_t last_event = 0;
+  uint32_t last_class = 0;
+  int64_t last_i64 = 0;
+  uint64_t last_u64 = 0;
+  double last_f64 = 0.0;
+  std::string text;
+};
+
+struct RawEventCapture {
+  int total = 0;
+  int phase_count[3] = {0, 0, 0};
+  uint32_t last_event = 0;
+  uint32_t last_class = 0;
+  uint32_t last_phase = 0;
+  uint32_t last_flags = 0;
+  wy_component target = 0;
+  wy_component current_target = 0;
+  float x = 0.0f;
+  float y = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  int32_t button = 0;
+  int32_t key = 0;
+  int32_t pointer_id = 0;
+  uint32_t repeat = 0;
+  int32_t selection_start = 0;
+  int32_t composition_start = 0;
+  int32_t candidate_count = 0;
+  int32_t selected_candidate = 0;
+  bool saw_raw_input = false;
+  int pointer_down_count = 0;
+  int pointer_up_count = 0;
+  std::string text;
+};
+
+int32_t WY_CALL CaptureRawEvent(void* user, const wy_component_event* event) {
+  auto* capture = static_cast<RawEventCapture*>(user);
+  if (capture == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  ++capture->total;
+  if (event->phase < 3) {
+    ++capture->phase_count[event->phase];
+  }
+  if (event->event_id == WY_COMPONENT_EVENT_POINTER_DOWN) {
+    ++capture->pointer_down_count;
+  } else if (event->event_id == WY_COMPONENT_EVENT_POINTER_UP) {
+    ++capture->pointer_up_count;
+  }
+  const bool raw_input = (event->flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0;
+  if (raw_input) {
+    capture->saw_raw_input = true;
+    capture->last_event = event->event_id;
+    capture->last_class = event->event_class;
+    capture->last_phase = event->phase;
+    capture->last_flags = event->flags;
+    capture->target = event->target;
+    capture->current_target = event->current_target;
+    capture->x = event->pointer_x;
+    capture->y = event->pointer_y;
+    capture->dx = event->delta_x;
+    capture->dy = event->delta_y;
+    capture->button = event->button;
+    capture->key = event->key;
+    capture->pointer_id = event->pointer_id;
+    capture->repeat = event->repeat;
+    capture->selection_start = event->selection_start;
+    capture->composition_start = event->composition_start;
+    capture->candidate_count = event->candidate_count;
+    capture->selected_candidate = event->selected_candidate;
+    if (event->text.len != 0 && event->text.data != nullptr) {
+      capture->text.assign(event->text.data, event->text.len);
+    }
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
+  auto* counter = static_cast<EventCounter*>(user);
+  if (counter == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  ++counter->total;
+  counter->last_event = event->event_id;
+  counter->last_class = event->event_class;
+  counter->last_i64 = event->payload.i64;
+  counter->last_u64 = event->payload.u64;
+  counter->last_f64 = event->payload.f64;
+  if (event->text.len != 0 && event->text.data != nullptr) {
+    counter->text.assign(event->text.data, event->text.len);
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+void TestAllTypesCreate() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  for (uint32_t type = 1; type <= 25; ++type) {
+    const wy_component component = CreateType(ctx, type, root);
+    WY_TEST_CHECK(component != 0);
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, component, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, type);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, component), WY_OK);
+  }
+  wy_component reserved = 0;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = 26;
+  desc.parent = root;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
+  wy_component app_type = 0;
+  desc.type_id = 0x0200;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &app_type), WY_OK);
+  wy_component_info app_info = {};
+  app_info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_get_info(ctx, app_type, &app_info), WY_OK);
+  WY_TEST_CHECK_EQ(app_info.type_id, 0x0200u);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, app_type), WY_OK);
+  desc.type_id = 0x8000;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &app_type), WY_ERR_INVALID_ARGUMENT);
+
+  wy_prop invalid = wy_prop_zero();
+  invalid.id = WY_PROP_LABEL;
+  invalid.value = wy_value_i64(3);
+  wy_component_desc invalid_desc = wy_component_desc_zero();
+  invalid_desc.type_id = WY_TYPE_BUTTON;
+  invalid_desc.parent = root;
+  invalid_desc.props = &invalid;
+  invalid_desc.prop_count = 1;
+  wy_component rejected = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &invalid_desc, &rejected), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(rejected, 0u);
+  wy_context_destroy(ctx);
+}
+
+void TestCompositionAndSlots() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style row_style = {};
+  wy_style_init(&row_style);
+  row_style.height.kind = WY_LENGTH_PX;
+  row_style.height.value = 80.0f;
+  const wy_component row = CreateType(ctx, WY_TYPE_ROW, root, &row_style);
+  const wy_component column = CreateType(ctx, WY_TYPE_COLUMN, row);
+  const wy_component container = CreateType(ctx, WY_TYPE_CONTAINER, root);
+  WY_TEST_CHECK(row != 0 && column != 0 && container != 0);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, row, WY_PROP_GAP, 12.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, row, WY_PROP_ALIGN_ITEMS, WY_ALIGN_CENTER), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, row, WY_PROP_JUSTIFY_CONTENT, WY_JUSTIFY_SPACE_BETWEEN), WY_OK);
+  wy_insets padding = {4.0f, 6.0f, 8.0f, 10.0f};
+  WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, row, WY_PROP_PADDING, padding), WY_OK);
+  wy_insets read_padding = {};
+  wy_value padding_value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, row, WY_PROP_PADDING, &padding_value), WY_OK);
+  WY_TEST_CHECK_EQ(padding_value.kind, WY_VALUE_INSETS);
+  read_padding = padding_value.insets;
+  WY_TEST_CHECK(std::fabs(read_padding.left - 10.0f) < 1e-6f);
+
+  const wy_component first = CreateType(ctx, WY_TYPE_TEXT, root);
+  const wy_component second = CreateType(ctx, WY_TYPE_TEXT, root);
+  wy_slot slots[2] = {};
+  slots[0].struct_size = WY_SLOT_MIN_SIZE;
+  slots[0].slot_id = 7;
+  slots[0].child = first;
+  slots[1].struct_size = WY_SLOT_MIN_SIZE;
+  slots[1].slot_id = 8;
+  slots[1].child = second;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_CONTAINER;
+  desc.parent = root;
+  desc.slots = slots;
+  desc.slot_count = 2;
+  wy_component slot_host = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &slot_host), WY_OK);
+  wy_component_info info = {};
+  info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_get_info(ctx, first, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.parent, slot_host);
+  wy_component children[2] = {0, 0};
+  std::pair<wy_component*, int> child_state{children, 0};
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, slot_host, WY_QUERY_CHILDREN, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* state = static_cast<std::pair<wy_component*, int>*>(user);
+                         if (state->second < 2) {
+                           state->first[state->second] = item->value.handle;
+                         }
+                         ++state->second;
+                         return WY_OK;
+                       },
+                       &child_state),
+                   WY_OK);
+  WY_TEST_CHECK(child_state.second == 2);
+  WY_TEST_CHECK(children[0] == first);
+  WY_TEST_CHECK(children[1] == second);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  wy_value layout = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, row, WY_QUERY_LAYOUT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_rect*>(user) = item->value.rect;
+                         return WY_QUERY_STOP;
+                       },
+                       &layout.rect),
+                   WY_OK);
+  WY_TEST_CHECK(layout.rect.h > 0.0f);
+  wy_context_destroy(ctx);
+}
+
+void TestForms() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component checkbox = CreateType(ctx, WY_TYPE_CHECKBOX, root);
+  const wy_component radio = CreateType(ctx, WY_TYPE_RADIO, root);
+  const wy_component toggle = CreateType(ctx, WY_TYPE_TOGGLE, root);
+  const wy_component range = CreateType(ctx, WY_TYPE_RANGE, root);
+  const wy_component area = CreateType(ctx, WY_TYPE_TEXT_AREA, root);
+  EventCounter events;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, checkbox, 0, CountEvent, &events, &subscription), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, checkbox, WY_PROP_LABEL, "Check", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, checkbox, WY_ACTION_TOGGLE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(events.total, 2);
+  WY_TEST_CHECK(events.last_event == WY_EVENT_CHECKED_CHANGED ||
+                events.last_event == WY_EVENT_TOGGLED);
+  wy_value checked = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, radio, WY_PROP_RADIO_GROUP, 3), WY_OK);
+  wy_value radio_index = wy_value_index(0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, radio, WY_ACTION_SELECT, &radio_index, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, radio, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_TOGGLE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, toggle, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 10.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 1.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 5.0), WY_OK);
+  wy_value value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, range, WY_PROP_VALUE, &value), WY_OK);
+  WY_TEST_CHECK(std::fabs(value.f64 - 5.0) < 1e-9);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_INCREMENT, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, range, WY_PROP_VALUE, &value), WY_OK);
+  WY_TEST_CHECK(std::fabs(value.f64 - 6.0) < 1e-9);
+
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "one\ntwo", 7), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_OFFSET, 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_OFFSET, 100), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, area, WY_PROP_OFFSET, &value), WY_OK);
+  WY_TEST_CHECK(std::fabs(value.f64 - 4.0) < 1e-9);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  int64_t line_count = 0;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, area, WY_QUERY_LINE_COUNT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<int64_t*>(user) = item->value.i64;
+                         return WY_QUERY_STOP;
+                       },
+                       &line_count),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(line_count, 2);
+
+  const wy_component edit = CreateType(ctx, WY_TYPE_INPUT, root);
+  wy_value edit_text = wy_value_str("abc", 3);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, edit, WY_ACTION_SET_VALUE, &edit_text, 1, nullptr),
+                   WY_OK);
+  wy_value append = wy_value_str("d", 1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, edit, WY_ACTION_COMMIT_TEXT, &append, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, edit, WY_ACTION_UNDO, nullptr, 0, nullptr), WY_OK);
+  wy_str undone = {};
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, edit, &undone), WY_OK);
+  WY_TEST_CHECK(undone.len == 3 && std::memcmp(undone.data, "abc", 3) == 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, edit, WY_ACTION_REDO, nullptr, 0, nullptr), WY_OK);
+  wy_str redone = {};
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, edit, &redone), WY_OK);
+  WY_TEST_CHECK(redone.len == 4 && std::memcmp(redone.data, "abcd", 4) == 0);
+  wy_context_destroy(ctx);
+}
+
+void TestScrollAndList() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
+  const wy_component scroll_area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root);
+  const wy_component scrollbar = CreateType(ctx, WY_TYPE_SCROLLBAR, root);
+  WY_TEST_CHECK(list != 0 && scroll_area != 0 && scrollbar != 0);
+
+  wy_value item1 = wy_value_str("Alpha", 5);
+  wy_value item2 = wy_value_str("Beta", 4);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_APPEND_ITEM, &item1, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_APPEND_ITEM, &item2, 1, nullptr),
+                   WY_OK);
+  int64_t count = 0;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, list, WY_QUERY_ITEM_COUNT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<int64_t*>(user) = item->value.i64;
+                         return WY_QUERY_STOP;
+                       },
+                       &count),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(count, 2);
+  std::string item_text;
+  wy_value index = wy_value_index(1);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, list, WY_QUERY_ITEM_TEXT, &index, 1,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* text = static_cast<std::string*>(user);
+                         if (item->value.kind == WY_VALUE_STR) {
+                           text->assign(item->value.str.data, item->value.str.len);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &item_text),
+                   WY_OK);
+  WY_TEST_CHECK(item_text == "Beta");
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr), WY_OK);
+  wy_visible_range range = {};
+  range.struct_size = WY_VISIBLE_RANGE_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, list, WY_QUERY_VISIBLE_RANGE, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_visible_range*>(user) =
+                             *static_cast<const wy_visible_range*>(item->data);
+                         return WY_QUERY_STOP;
+                       },
+                       &range),
+                   WY_OK);
+  WY_TEST_CHECK(range.first == 0);
+  WY_TEST_CHECK(range.count >= 1);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll_area, WY_PROP_MAX_OFFSET, 200.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, scroll_area, 40.0),
+                   WY_ERR_NOT_FOUND); /* scroll_to, not set_value */
+  wy_value offset = wy_value_f64(40.0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll_area, WY_ACTION_SCROLL_TO, &offset, 1, nullptr),
+                   WY_OK);
+  wy_value read_offset = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scroll_area, WY_PROP_OFFSET, &read_offset), WY_OK);
+  WY_TEST_CHECK(std::fabs(read_offset.f64 - 40.0) < 1e-9);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_VALUE, 10.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scrollbar, WY_ACTION_INCREMENT, nullptr, 0, nullptr),
+                   WY_OK);
+  wy_value scroll_value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scroll_value), WY_OK);
+  WY_TEST_CHECK(std::fabs(scroll_value.f64 - 11.0) < 1e-6);
+  wy_context_destroy(ctx);
+}
+
+int32_t WY_CALL ProviderCount(void* user, uint32_t* out_count) {
+  (void)user;
+  *out_count = 100;
+  return WY_OK;
+}
+
+int32_t WY_CALL ProviderItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  static std::string text;
+  text = "Row " + std::to_string(index);
+  out->text.len = static_cast<uint32_t>(text.size());
+  out->text.data = text.data();
+  out->text.flags = WY_STR_BORROWED;
+  out->height = 20.0f;
+  return WY_OK;
+}
+
+void TestListProvider() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.count = ProviderCount;
+  provider.item = ProviderItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  wy_data_provider read_provider = {};
+  read_provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_get_data_provider(ctx, list, &read_provider), WY_OK);
+  WY_TEST_CHECK(read_provider.count == ProviderCount);
+  int64_t count = 0;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, list, WY_QUERY_ITEM_COUNT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<int64_t*>(user) = item->value.i64;
+                         return WY_QUERY_STOP;
+                       },
+                       &count),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(count, 100);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_component_notify_data(ctx, list, 0, UINT32_MAX), WY_OK);
+  std::string text;
+  wy_value index = wy_value_index(3);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, list, WY_QUERY_ITEM_TEXT, &index, 1,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* out = static_cast<std::string*>(user);
+                         out->assign(item->value.str.data, item->value.str.len);
+                         return WY_QUERY_STOP;
+                       },
+                       &text),
+                   WY_OK);
+  WY_TEST_CHECK(text == "Row 3");
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestFeedbackAndUtility() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component progress = CreateType(ctx, WY_TYPE_PROGRESS_BAR, root);
+  const wy_component spinner = CreateType(ctx, WY_TYPE_SPINNER, root);
+  const wy_component badge = CreateType(ctx, WY_TYPE_BADGE, root);
+  const wy_component divider = CreateType(ctx, WY_TYPE_DIVIDER, root);
+  const wy_component spacer = CreateType(ctx, WY_TYPE_SPACER, root);
+  const wy_component icon = CreateType(ctx, WY_TYPE_ICON_BUTTON, root);
+  WY_TEST_CHECK(progress != 0 && spinner != 0 && badge != 0 && divider != 0 && spacer != 0 &&
+                icon != 0);
+
+  EventCounter events;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, progress, 0, CountEvent, &events, &subscription), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_PROGRESS, 0.25), WY_OK);
+  wy_value value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, progress, WY_PROP_PROGRESS, &value), WY_OK);
+  WY_TEST_CHECK(std::fabs(value.f64 - 0.25) < 1e-9);
+  WY_TEST_CHECK_EQ(events.last_event, static_cast<uint32_t>(WY_EVENT_VALUE_CHANGED));
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+
+  wy_value advance = wy_value_f64(100.0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, spinner, WY_ACTION_ADVANCE, &advance, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, spinner, WY_PROP_PROGRESS, &value), WY_OK);
+  WY_TEST_CHECK(value.f64 > 0.0);
+
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, badge, WY_PROP_COUNT, 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, badge, WY_PROP_MAX_COUNT, 4), WY_OK);
+  wy_value badge_count = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, badge, WY_PROP_COUNT, &badge_count), WY_OK);
+  WY_TEST_CHECK_EQ(badge_count.i64, 5);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, badge, WY_PROP_TEXT, "New", 3), WY_OK);
+  wy_value badge_text = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, badge, WY_PROP_TEXT, &badge_text), WY_OK);
+  WY_TEST_CHECK(badge_text.str.len == 3 && std::memcmp(badge_text.str.data, "New", 3) == 0);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, divider, WY_PROP_THICKNESS, 2.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, divider, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, divider, WY_PROP_COLOR, wy_color{10, 20, 30, 255}),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, divider, WY_PROP_VERTICAL, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.u64, 1u);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spacer, WY_PROP_SIZE, 12.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 40.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, icon, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestOverlaysAndFocus() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component anchor = CreateType(ctx, WY_TYPE_BUTTON, root);
+  const wy_component tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, root);
+  const wy_component modal = CreateType(ctx, WY_TYPE_MODAL, root);
+  const wy_component notification = CreateType(ctx, WY_TYPE_NOTIFICATION, root);
+  const wy_component scope = CreateType(ctx, WY_TYPE_FOCUS_SCOPE, root);
+  WY_TEST_CHECK(tooltip != 0 && modal != 0 && notification != 0 && scope != 0);
+
+  EventCounter tooltip_events;
+  wy_subscription tooltip_subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, tooltip, 0, CountEvent, &tooltip_events,
+                                                &tooltip_subscription),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hint", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, nullptr, 0, nullptr), WY_OK);
+  wy_value open = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 1u);
+  WY_TEST_CHECK(tooltip_events.last_event == WY_EVENT_SHOWN);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(tooltip_events.last_event == WY_EVENT_HIDDEN);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, tooltip_subscription), WY_OK);
+
+  EventCounter modal_events;
+  wy_subscription modal_subscription = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, modal, 0, CountEvent, &modal_events, &modal_subscription),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_TITLE, "Title", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_MESSAGE, "Body", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_CONFIRM, nullptr, 0, nullptr), WY_OK);
+  wy_value accepted = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_LAST_ACCEPTED, &accepted), WY_OK);
+  WY_TEST_CHECK_EQ(accepted.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, modal_subscription), WY_OK);
+
+  EventCounter notification_events;
+  wy_subscription notification_subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, notification, 0, CountEvent,
+                                                &notification_events, &notification_subscription),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, notification, WY_PROP_MESSAGE, "Saved", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_TICK, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, notification, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 0u);
+  WY_TEST_CHECK(notification_events.last_event == WY_EVENT_HIDDEN);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, notification_subscription), WY_OK);
+
+  const wy_component first = CreateType(ctx, WY_TYPE_BUTTON, scope);
+  const wy_component second = CreateType(ctx, WY_TYPE_BUTTON, scope);
+  wy_value first_handle = wy_value_handle(first);
+  wy_value second_handle = wy_value_handle(second);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &second_handle, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, first);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, second);
+  wy_value index_value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scope, WY_PROP_FOCUS_INDEX, &index_value), WY_OK);
+  WY_TEST_CHECK_EQ(index_value.i64, 1);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scope, WY_PROP_FOCUSABLE_COUNT, &index_value), WY_OK);
+  WY_TEST_CHECK_EQ(index_value.i64, 2);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scope, WY_PROP_ACTIVE, &index_value), WY_OK);
+  WY_TEST_CHECK_EQ(index_value.u64, 1u);
+  wy_context_destroy(ctx);
+}
+
+void TestAnimation() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component text = CreateType(ctx, WY_TYPE_TEXT, root);
+
+  wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+  keys[0].prop = WY_PROP_OPACITY;
+  keys[0].time = 0.0;
+  keys[0].value = wy_value_f64(1.0);
+  keys[1].prop = WY_PROP_OPACITY;
+  keys[1].time = 1.0;
+  keys[1].value = wy_value_f64(0.5);
+  wy_animation_desc desc = wy_animation_desc_zero();
+  desc.target = text;
+  desc.keys = keys;
+  desc.key_count = 2;
+  desc.duration_ms = 100;
+  desc.fill_mode = WY_ANIMATION_FILL_FORWARDS;
+  wy_animation animation = 0;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+  WY_TEST_CHECK(animation != 0);
+  wy_animation_info info = {};
+  info.struct_size = WY_ANIMATION_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_IDLE));
+
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_PLAYING));
+  WY_TEST_CHECK(wy_context_frame(ctx, 0.05) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.current_time_ms, 50u);
+  WY_TEST_CHECK_EQ(wy_animation_pause(ctx, animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_PAUSED));
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wy_context_frame(ctx, 0.2) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_COMPLETED));
+  wy_value opacity = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, text, WY_PROP_OPACITY, &opacity), WY_OK);
+  WY_TEST_CHECK(std::fabs(opacity.f64 - 0.5) < 1e-6);
+
+  WY_TEST_CHECK_EQ(wy_animation_seek(ctx, animation, 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.current_time_ms, 10u);
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_stop(ctx, animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_STOPPED));
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+  info.struct_size = WY_ANIMATION_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_ERR_INVALID_HANDLE);
+
+  /* Non-animatable properties are rejected at create time. */
+  keys[0].prop = WY_PROP_GAP;
+  keys[1].prop = WY_PROP_GAP;
+  const wy_component row = CreateType(ctx, WY_TYPE_ROW, root);
+  desc.target = row;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_ERR_READ_ONLY);
+
+  /* Reduced motion jumps to the end deterministically. */
+  keys[0].prop = WY_PROP_OPACITY;
+  keys[1].prop = WY_PROP_OPACITY;
+  desc.target = text;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+  ctx->system_theme_valid = true;
+  ctx->system_theme.flags |= static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION);
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_COMPLETED));
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestTypedComponentEvents() {
+  wy_context* ctx = MakeContext(320, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style button_style = {};
+  wy_style_init(&button_style);
+  button_style.position = WY_POSITION_ABSOLUTE;
+  button_style.left.kind = WY_LENGTH_PX;
+  button_style.left.value = 10.0f;
+  button_style.top.kind = WY_LENGTH_PX;
+  button_style.top.value = 10.0f;
+  button_style.width.kind = WY_LENGTH_PX;
+  button_style.width.value = 100.0f;
+  button_style.height.kind = WY_LENGTH_PX;
+  button_style.height.value = 40.0f;
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &button_style);
+  WY_TEST_CHECK(button != 0);
+
+  RawEventCapture button_pointer;
+  RawEventCapture root_pointer;
+  RawEventCapture button_key;
+  RawEventCapture input_text;
+  EventCounter button_events;
+  wy_subscription button_pointer_sub = 0;
+  wy_subscription root_pointer_sub = 0;
+  wy_subscription button_key_sub = 0;
+  wy_subscription button_event_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_pointer(ctx, button, CaptureRawEvent, &button_pointer,
+                                          &button_pointer_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_pointer(ctx, root, CaptureRawEvent, &root_pointer,
+                                          &root_pointer_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, button, CaptureRawEvent, &button_key,
+                                      &button_key_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, button, WY_EVENT_ACTIVATED, CountEvent,
+                                                &button_events, &button_event_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0),
+                   WY_OK);
+  wy_value hovered = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_HOVERED, &hovered), WY_OK);
+  WY_TEST_CHECK_EQ(hovered.u64, 1u);
+  button_pointer = RawEventCapture{};
+  root_pointer = RawEventCapture{};
+
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 60.0f, 30.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(button_pointer.pointer_down_count, 1);
+  WY_TEST_CHECK_EQ(button_pointer.last_event,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_POINTER_DOWN));
+  WY_TEST_CHECK_EQ(button_pointer.last_class,
+                   static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_POINTER));
+  WY_TEST_CHECK_EQ(button_pointer.last_phase, 1u);
+  WY_TEST_CHECK_EQ(button_pointer.target, button);
+  WY_TEST_CHECK_EQ(button_pointer.current_target, button);
+  WY_TEST_CHECK(std::fabs(button_pointer.x - 60.0f) < 3.0f);
+  WY_TEST_CHECK(std::fabs(button_pointer.y - 30.0f) < 3.0f);
+  WY_TEST_CHECK_EQ(button_pointer.button, 1);
+  WY_TEST_CHECK(root_pointer.phase_count[0] >= 1);
+  WY_TEST_CHECK(root_pointer.phase_count[2] >= 1);
+  wy_value pressed = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_PRESSED, &pressed), WY_OK);
+  WY_TEST_CHECK_EQ(pressed.u64, 1u);
+
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 60.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_PRESSED, &pressed), WY_OK);
+  WY_TEST_CHECK_EQ(pressed.u64, 0u);
+  WY_TEST_CHECK_EQ(button_events.total, 1);
+  WY_TEST_CHECK_EQ(button_events.last_i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+
+  button_key = RawEventCapture{};
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK_EQ(button_key.last_event,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_KEY_DOWN));
+  WY_TEST_CHECK_EQ(button_key.last_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_KEY));
+  WY_TEST_CHECK_EQ(button_key.key, static_cast<int32_t>(WY_KEY_ENTER));
+  WY_TEST_CHECK_EQ(button_events.total, 2);
+  WY_TEST_CHECK_EQ(button_events.last_i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+
+  /* Focus changes are visible to component subscriptions. */
+  EventCounter focus_events;
+  wy_subscription focus_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, button, CountEvent, &focus_events, &focus_sub),
+                   WY_OK);
+  wy_style second_style = button_style;
+  second_style.left.value = 200.0f;
+  const wy_component second_button = CreateType(ctx, WY_TYPE_BUTTON, root, &second_style);
+  WY_TEST_CHECK(second_button != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 240.0f, 30.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 240.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK(focus_events.total >= 1);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, focus_sub), WY_OK);
+
+  /* ScrollArea applies the offset to its content and reports the real extent. */
+  wy_style viewport_style = {};
+  wy_style_init(&viewport_style);
+  viewport_style.position = WY_POSITION_ABSOLUTE;
+  viewport_style.left.kind = WY_LENGTH_PX;
+  viewport_style.left.value = 0.0f;
+  viewport_style.top.kind = WY_LENGTH_PX;
+  viewport_style.top.value = 100.0f;
+  viewport_style.width.kind = WY_LENGTH_PX;
+  viewport_style.width.value = 100.0f;
+  viewport_style.height.kind = WY_LENGTH_PX;
+  viewport_style.height.value = 60.0f;
+  const wy_component scroll_area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &viewport_style);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.position = WY_POSITION_ABSOLUTE;
+  content_style.left.kind = WY_LENGTH_PX;
+  content_style.left.value = 0.0f;
+  content_style.top.kind = WY_LENGTH_PX;
+  content_style.top.value = 0.0f;
+  content_style.width.kind = WY_LENGTH_PX;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 200.0f;
+  const wy_component content = CreateType(ctx, WY_TYPE_TEXT, scroll_area, &content_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  wy_value extent = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scroll_area, WY_PROP_CONTENT_EXTENT, &extent), WY_OK);
+  WY_TEST_CHECK(extent.f64 >= 190.0);
+  EventCounter scroll_events;
+  wy_subscription scroll_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, scroll_area, WY_EVENT_SCROLLED, CountEvent,
+                                                &scroll_events, &scroll_sub),
+                   WY_OK);
+  RawEventCapture wheel_capture;
+  wy_subscription wheel_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_wheel(ctx, root, CaptureRawEvent, &wheel_capture, &wheel_sub),
+                   WY_OK);
+  const wy_rect before = wy_node_get_layout(ctx, content);
+  WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, 50.0f, 120.0f, 0.0f, 30.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wheel_capture.last_event,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_WHEEL));
+  WY_TEST_CHECK(std::fabs(wheel_capture.dy - 30.0f) < 1e-3f);
+  WY_TEST_CHECK(wheel_capture.target == scroll_area || wheel_capture.target == content);
+  WY_TEST_CHECK_EQ(wheel_capture.current_target, root);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, wheel_sub), WY_OK);
+  wy_value offset = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scroll_area, WY_PROP_OFFSET, &offset), WY_OK);
+  WY_TEST_CHECK(std::fabs(offset.f64 - 30.0) < 1e-6);
+  WY_TEST_CHECK(scroll_events.total >= 1);
+  const wy_rect after = wy_node_get_layout(ctx, content);
+  WY_TEST_CHECK(std::fabs((before.y - after.y) - 30.0f) < 0.01f);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, scroll_sub), WY_OK);
+
+  wy_style scrollbar_style = {};
+  wy_style_init(&scrollbar_style);
+  scrollbar_style.position = WY_POSITION_ABSOLUTE;
+  scrollbar_style.left.kind = WY_LENGTH_PX;
+  scrollbar_style.left.value = 120.0f;
+  scrollbar_style.top.kind = WY_LENGTH_PX;
+  scrollbar_style.top.value = 100.0f;
+  scrollbar_style.width.kind = WY_LENGTH_PX;
+  scrollbar_style.width.value = 12.0f;
+  scrollbar_style.height.kind = WY_LENGTH_PX;
+  scrollbar_style.height.value = 100.0f;
+  const wy_component scrollbar = CreateType(ctx, WY_TYPE_SCROLLBAR, root, &scrollbar_style);
+  WY_TEST_CHECK(scrollbar != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scrollbar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 126.0f, 150.0f, 1),
+                   WY_OK);
+  wy_value dragging = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
+  WY_TEST_CHECK_EQ(dragging.u64, 1u);
+  wy_value scrollbar_at_down = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_at_down), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 126.0f, 200.0f, 1),
+                   WY_OK);
+  wy_value scrollbar_value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_value), WY_OK);
+  WY_TEST_CHECK(scrollbar_value.f64 > scrollbar_at_down.f64);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 126.0f, 200.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
+  WY_TEST_CHECK_EQ(dragging.u64, 0u);
+
+  /* Text editing/candidates are delivered with the IME payload. */
+  wy_style input_style = {};
+  wy_style_init(&input_style);
+  input_style.position = WY_POSITION_ABSOLUTE;
+  input_style.left.kind = WY_LENGTH_PX;
+  input_style.left.value = 0.0f;
+  input_style.top.kind = WY_LENGTH_PX;
+  input_style.top.value = 180.0f;
+  input_style.width.kind = WY_LENGTH_PX;
+  input_style.width.value = 200.0f;
+  input_style.height.kind = WY_LENGTH_PX;
+  input_style.height.value = 30.0f;
+  const wy_component input = CreateType(ctx, WY_TYPE_INPUT, root, &input_style);
+  WY_TEST_CHECK(input != 0);
+  wy_subscription input_text_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, input, CaptureRawEvent, &input_text,
+                                       &input_text_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "abc", 3), WY_OK);
+  WY_TEST_CHECK(input_text.total >= 1);
+  WY_TEST_CHECK(input_text.text == "abc");
+  WY_TEST_CHECK(input_text.saw_raw_input);
+  wy_str input_value = {};
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &input_value), WY_OK);
+  WY_TEST_CHECK(input_value.len == 3 && std::memcmp(input_value.data, "abc", 3) == 0);
+
+  WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
+  WY_TEST_CHECK_EQ(input_text.last_event,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_EDITING));
+  WY_TEST_CHECK_EQ(input_text.composition_start, 0);
+  std::string composition;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, input, WY_QUERY_COMPOSITION, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* out = static_cast<std::string*>(user);
+                         if (item->value.kind == WY_VALUE_STR) {
+                           out->assign(item->value.str.data, item->value.str.len);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &composition),
+                   WY_OK);
+  WY_TEST_CHECK(composition == "ni");
+  const char* candidates[] = {"ni", "你", "泥"};
+  WY_TEST_CHECK_EQ(wy_context_inject_text_candidates(ctx, candidates, 3, 1), WY_OK);
+  WY_TEST_CHECK_EQ(input_text.candidate_count, 3);
+  WY_TEST_CHECK_EQ(input_text.selected_candidate, 1);
+  WY_TEST_CHECK_EQ(input_text.text, "你");
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, input_text_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_SECURE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "secret", 6), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  wy_buffer* a11y_dump = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_a11y(ctx, &a11y_dump), WY_OK);
+  if (a11y_dump != nullptr) {
+    uint32_t a11y_size = 0;
+    const char* a11y_text = wy_buffer_data(a11y_dump, &a11y_size);
+    WY_TEST_CHECK(a11y_text != nullptr && a11y_size != 0);
+    if (a11y_text != nullptr) {
+      const std::string dump(a11y_text, a11y_size);
+      WY_TEST_CHECK(dump.find("secret") == std::string::npos);
+    }
+    wy_buffer_release(a11y_dump);
+  }
+
+  /* Slot introspection returns stable slot IDs and children. */
+  wy_component slot_child_a = CreateType(ctx, WY_TYPE_TEXT, root);
+  wy_component slot_child_b = CreateType(ctx, WY_TYPE_TEXT, root);
+  wy_slot slot_desc[2] = {};
+  slot_desc[0].struct_size = WY_SLOT_MIN_SIZE;
+  slot_desc[0].slot_id = 41;
+  slot_desc[0].child = slot_child_a;
+  slot_desc[1].struct_size = WY_SLOT_MIN_SIZE;
+  slot_desc[1].slot_id = 42;
+  slot_desc[1].child = slot_child_b;
+  wy_component_desc host_desc = wy_component_desc_zero();
+  host_desc.type_id = WY_TYPE_CONTAINER;
+  host_desc.parent = root;
+  host_desc.slots = slot_desc;
+  host_desc.slot_count = 2;
+  wy_component slot_host = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &host_desc, &slot_host), WY_OK);
+  struct SlotCapture {
+    uint32_t count = 0;
+    uint32_t ids[2] = {0, 0};
+    wy_component children[2] = {0, 0};
+  } slot_capture;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, slot_host, WY_QUERY_SLOTS, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* capture = static_cast<SlotCapture*>(user);
+                         const auto* slot = static_cast<const wy_slot*>(item->data);
+                         if (slot != nullptr && capture->count < 2) {
+                           capture->ids[capture->count] = slot->slot_id;
+                           capture->children[capture->count] = slot->child;
+                           ++capture->count;
+                         }
+                         return WY_OK;
+                       },
+                       &slot_capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(slot_capture.count, 2u);
+  WY_TEST_CHECK_EQ(slot_capture.ids[0], 41u);
+  WY_TEST_CHECK_EQ(slot_capture.ids[1], 42u);
+  WY_TEST_CHECK_EQ(slot_capture.children[0], slot_child_a);
+  WY_TEST_CHECK_EQ(slot_capture.children[1], slot_child_b);
+  EventCounter expanded_events;
+  wy_subscription expanded_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, slot_host, WY_EVENT_EXPANDED_CHANGED,
+                                                CountEvent, &expanded_events, &expanded_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, slot_host, WY_PROP_EXPANDED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(expanded_events.total, 1);
+  WY_TEST_CHECK_EQ(expanded_events.last_event,
+                   static_cast<uint32_t>(WY_EVENT_EXPANDED_CHANGED));
+  WY_TEST_CHECK_EQ(expanded_events.last_u64, 1u);
+  wy_a11y_info slot_a11y = {};
+  slot_a11y.struct_size = sizeof(slot_a11y);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, slot_host, &slot_a11y), WY_OK);
+  WY_TEST_CHECK((slot_a11y.flags & WY_A11Y_EXPANDED) != 0);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, expanded_sub), WY_OK);
+
+  /* 2D animation completion is a component event, also under reduced motion. */
+  EventCounter animation_events;
+  wy_subscription animation_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_animation_completed(ctx, button, CountEvent,
+                                                       &animation_events, &animation_sub),
+                   WY_OK);
+  wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+  keys[0].prop = WY_PROP_OPACITY;
+  keys[0].time = 0.0;
+  keys[0].value = wy_value_f64(1.0);
+  keys[1].prop = WY_PROP_OPACITY;
+  keys[1].time = 1.0;
+  keys[1].value = wy_value_f64(0.5);
+  wy_animation_desc animation_desc = wy_animation_desc_zero();
+  animation_desc.target = button;
+  animation_desc.keys = keys;
+  animation_desc.key_count = 2;
+  animation_desc.duration_ms = 10;
+  wy_animation animation = 0;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &animation_desc, &animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wy_context_frame(ctx, 0.02) == WY_OK);
+  WY_TEST_CHECK(animation_events.total >= 1);
+  WY_TEST_CHECK_EQ(animation_events.last_event,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_ANIMATION_COMPLETED));
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, animation_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+
+  /* Modal escape and backdrop use the configured close policies. */
+  const wy_component modal = CreateType(ctx, WY_TYPE_MODAL, root);
+  WY_TEST_CHECK(modal != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_TITLE, "Title", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_BACKDROP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  wy_value open = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 0u);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 300.0f, 220.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 300.0f, 220.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 0u);
+
+  /* Tooltip delay follows the anchor hover chain through frames. */
+  const wy_component anchor_button = CreateType(ctx, WY_TYPE_BUTTON, root, &second_style);
+  const wy_component tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, root);
+  WY_TEST_CHECK(anchor_button != 0 && tooltip != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hint", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor_button), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, 5), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 240.0f, 30.0f, 0),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_frame(ctx, 0.02) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_frame(ctx, 0.02) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_OPEN, &open), WY_OK);
+  WY_TEST_CHECK_EQ(open.u64, 0u);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, button_pointer_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, root_pointer_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, button_key_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, button_event_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestRegistryMetadata() {
+  uint32_t count = 0;
+  WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_PROPERTY, 2, &count), WY_OK);
+  WY_TEST_CHECK_EQ(count, 10u);
+  wy_metadata meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_STYLE_PROPERTY, 2, 1, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.owner, 2u);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_TYPE_SPECIFIC) != 0);
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_STATE, 12, &count), WY_OK);
+  WY_TEST_CHECK_EQ(count, 7u);
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_STYLE_STATE, 12, 2, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.owner, 12u);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_TYPE_SPECIFIC) != 0);
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 1, &meta), WY_OK);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 26, &meta), WY_OK);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) == 0);
+}
+
+}  // namespace
+
+int main() {
+  TestAllTypesCreate();
+  TestCompositionAndSlots();
+  TestForms();
+  TestScrollAndList();
+  TestListProvider();
+  TestFeedbackAndUtility();
+  TestOverlaysAndFocus();
+  TestAnimation();
+  TestTypedComponentEvents();
+  TestRegistryMetadata();
+  if (wenyi_test::Failures() != 0) {
+    std::fprintf(stderr, "cabi family failures: %d\n", wenyi_test::Failures());
+    return 1;
+  }
+  std::printf("cabi family ok\n");
+  return 0;
+}

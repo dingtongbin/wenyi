@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+// GENERATED FILE - configure-time ABI identity values. Never installed.
+#pragma once
+
+#define WENYI_ABI_BUILD_ID "@WENYI_ABI_BUILD_ID@"
+#define WENYI_ABI_LOCK_HASH "@WENYI_ABI_LOCK_HASH@"

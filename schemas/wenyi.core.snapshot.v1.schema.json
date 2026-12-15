@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.core.snapshot.v1.schema.json",
+  "title": "wenyi core snapshot v1",
+  "description": "Version 1 core diagnostic snapshot envelope. Data is a read-only projection of the live core scene; unavailable data is an explicit marker.",
+  "type": "object",
+  "required": ["schema", "schema_version", "kind", "category", "available", "truncated", "data"],
+  "properties": {
+    "schema": { "const": "wenyi.core.snapshot" },
+    "schema_version": { "const": 1 },
+    "kind": { "const": "core" },
+    "category": {
+      "enum": [
+        "scene", "style", "layout", "display", "focus", "hover", "scroll",
+        "hit_test", "input", "a11y", "window", "dpi", "present",
+        "performance", "memory", "threads", "errors", "automation"
+      ]
+    },
+    "category_id": { "type": "integer", "minimum": 0, "maximum": 17 },
+    "available": { "type": "boolean" },
+    "unavailable_reason": { "type": "string" },
+    "limits": {
+      "type": "object",
+      "required": ["items", "text_bytes"],
+      "properties": {
+        "items": { "type": "integer", "minimum": 1 },
+        "text_bytes": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "context": { "$ref": "#/$defs/context" },
+    "data": { "type": ["object", "null"] },
+    "truncated": { "type": "boolean" }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "category": { "const": "scene" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["root", "focused", "hover", "node_count", "nodes"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "style" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["node_count", "nodes"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "layout" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["viewport", "node_count", "nodes"] } } }
+    },
+    {
+      "if": {
+        "properties": { "category": { "const": "display" }, "available": { "const": true } },
+        "required": ["category", "available"]
+      },
+      "then": {
+        "properties": {
+          "data": { "required": ["frame", "width", "height", "stale", "command_count", "commands"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "category": { "const": "focus" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["focused", "path", "focusables"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "hover" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["hover", "path", "pointer", "hovered_components"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "scroll" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["scrollables"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "hit_test" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["x", "y", "hit", "path", "node"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "input" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["pointer", "text_input", "unavailable"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "a11y" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["root", "node_count", "nodes"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "window" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["window", "scene"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "dpi" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["scene", "window", "unavailable"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "present" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["gpu", "present_mode", "stats", "timing_capabilities"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "performance" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["frame", "timing_capabilities", "stages", "counters", "percentiles"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "memory" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["nodes", "software_image", "tile_cache", "unavailable"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "threads" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["owner_thread", "workers", "inspector"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "errors" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["context", "app_runtime"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "automation" } }, "required": ["category"] },
+      "then": { "properties": { "data": { "required": ["node_count", "nodes"] } } }
+    }
+  ],
+  "$defs": {
+    "context": {
+      "type": "object",
+      "required": ["scene_serial", "root", "frame", "layout_valid", "dirty", "frame_requested"],
+      "properties": {
+        "scene_serial": { "type": "integer", "minimum": 0 },
+        "root": { "type": "integer", "minimum": 0 },
+        "frame": { "type": "integer", "minimum": 0 },
+        "layout_valid": { "type": "boolean" },
+        "dirty": { "type": "boolean" },
+        "frame_requested": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "rect": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" }, { "type": "number" },
+        { "type": "number" }, { "type": "number" }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "color": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "integer" }, { "type": "integer" },
+        { "type": "integer" }, { "type": "integer" }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "node_ref": {
+      "type": "object",
+      "required": ["id", "parent", "kind"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 0 },
+        "parent": { "type": "integer", "minimum": 0 },
+        "kind": { "enum": ["box", "text", "canvas", "image", "view3d"] },
+        "layout": { "$ref": "#/$defs/rect" }
+      },
+      "additionalProperties": true
+    },
+    "automation_node": {
+      "type": "object",
+      "required": [
+        "automation_id", "node", "role", "name", "bounds", "enabled", "visible",
+        "focused", "value", "state", "actions"
+      ],
+      "properties": {
+        "automation_id": { "type": "string" },
+        "node": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "bounds": { "$ref": "#/$defs/rect" },
+        "enabled": { "type": "boolean" },
+        "visible": { "type": "boolean" },
+        "focused": { "type": "boolean" },
+        "redacted": { "type": "boolean" },
+        "value": { "type": "object" },
+        "state": { "type": "object" },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name"],
+            "properties": {
+              "id": { "type": "integer" },
+              "name": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,3313 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "test_harness.h"
+#include "wenyi/wenyi.h"
+#include "wenyi/wenyi.hpp"
+
+#include "../../src/core/component_runtime.h"
+#include "../../src/core/internal.h"
+#include "../../src/paint/frame_analysis.h"
+#include "../../src/paint/frame_snapshot.h"
+#include "../../src/text/font.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <string>
+#include <string_view>
+
+namespace {
+
+void TestConfigAndStyleDefaults() {
+  wy_config config = {};
+  wy_config_init(&config);
+  WY_TEST_CHECK_EQ(config.struct_size, sizeof(config));
+  WY_TEST_CHECK_EQ(config.width, 800);
+  WY_TEST_CHECK_EQ(config.height, 600);
+  WY_TEST_CHECK_EQ(config.renderer, WY_RENDERER_AUTO);
+  WY_TEST_CHECK_EQ(config.present_mode, static_cast<int32_t>(WY_PRESENT_MODE_DEFAULT));
+  WY_TEST_CHECK_EQ(config.allow_software_fallback, 1);
+  WY_TEST_CHECK_EQ(config.max_frames_in_flight, 2);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  WY_TEST_CHECK_EQ(style.struct_size, sizeof(style));
+  WY_TEST_CHECK_EQ(style.display, WY_DISPLAY_BLOCK);
+  WY_TEST_CHECK_EQ(style.box_sizing, WY_BOX_BORDER_BOX);
+  WY_TEST_CHECK(style.opacity == 1.0f);
+  WY_TEST_CHECK(style.transform[0] == 1.0f);
+}
+
+void TestCanvasShapeDamageBounds() {
+  // Canvas shape geometry is recorded in node-local offset space and rendered
+  // through shape_transform. Damage bounds must use the same transform; using
+  // path.state.transform alone inflates the damaged region by the node offset.
+  auto make_frame = [](const wenyi::Affine2D& shape_transform) {
+    wenyi::FrameSnapshot frame;
+    frame.width = 200;
+    frame.height = 200;
+    frame.clear_color = wy_color{0, 0, 0, 255};
+    wenyi::PaintCommand command;
+    command.kind = wenyi::PaintCommandKind::kPath;
+    command.path.color = wy_color{255, 0, 0, 255};
+    command.path.shape = wenyi::PaintShapeKind::kCircle;
+    command.path.shape_rect = wy_rect{10.0f, 10.0f, 8.0f, 8.0f};
+    command.path.shape_transform = shape_transform;
+    wenyi::PathVerb move;
+    move.kind = wenyi::PathVerbKind::kMoveTo;
+    move.values[0] = 10.0f + shape_transform.m[4];
+    move.values[1] = 10.0f + shape_transform.m[5];
+    command.path.verbs.push_back(move);
+    frame.commands.push_back(std::move(command));
+    return frame;
+  };
+  const wenyi::FrameSnapshot previous = make_frame(wenyi::AffineTranslate(100.0f, 100.0f));
+  const wenyi::FrameSnapshot current = make_frame(wenyi::AffineTranslate(150.0f, 100.0f));
+  const wenyi::FrameDamage damage =
+      wenyi::ComputeFrameDamage(wenyi::AnalyzeFrame(previous), wenyi::AnalyzeFrame(current), true,
+                                200, 200, previous.clear_color, current, 2);
+  WY_TEST_CHECK(damage.has_damage);
+  WY_TEST_CHECK(!damage.full);
+  WY_TEST_CHECK(!damage.rects.empty());
+  for (const wy_rect& rect : damage.rects) {
+    WY_TEST_CHECK(rect.x >= 100.0f);
+    WY_TEST_CHECK(rect.w <= 64.0f);
+  }
+}
+
+void TestTreeAndCommit() {
+  wy_context* ctx = wy_context_create(nullptr);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+
+  const wy_node root = wy_context_root(ctx);
+  WY_TEST_CHECK(root != 0);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.padding[0] = 12.0f;
+  style.background = wy_color{255, 0, 0, 255};
+  const wy_node panel = wy_box_create(ctx, root, &style);
+  WY_TEST_CHECK(panel != 0);
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  const wy_node text = wy_text_create(ctx, panel, "hello", 5, &text_style);
+  WY_TEST_CHECK(text != 0);
+  WY_TEST_CHECK(wy_node_set_text(ctx, text, "updated", 7) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_debug_name(ctx, panel, "main-panel") == WY_OK);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == 2);
+  // A repeated retained text assignment is a no-op, not an invalidation.
+  WY_TEST_CHECK(wy_node_set_text(ctx, text, "updated", 7) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 0);
+  // wy_context_request_frame is honored by the commit that follows it, without
+  // requiring a caller-side WY_COMMIT_FORCE.
+  wy_context_request_frame(ctx);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 3);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 0);
+
+  wy_frame_stats stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK_EQ(stats.frame_index, 3);
+  WY_TEST_CHECK((stats.timing_capabilities & WY_TIMING_CAP_LAYOUT) != 0);
+  WY_TEST_CHECK((stats.timing_capabilities & WY_TIMING_CAP_PAINT) != 0);
+  WY_TEST_CHECK((stats.timing_capabilities & WY_TIMING_CAP_GPU_TIMESTAMP) == 0);
+
+  wy_present_stats present_stats = {};
+  wy_present_stats_init(&present_stats);
+  WY_TEST_CHECK(wy_context_get_present_stats(ctx, &present_stats) == WY_OK);
+  WY_TEST_CHECK_EQ(present_stats.present_attempts, 0);
+  WY_TEST_CHECK_EQ(present_stats.present_readbacks, 0);
+  WY_TEST_CHECK_EQ(wy_context_get_present_stats(ctx, nullptr), WY_ERR_INVALID_ARGUMENT);
+
+  wy_info info = {};
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
+  WY_TEST_CHECK(info.driver != nullptr && std::string_view(info.driver) == "software");
+  WY_TEST_CHECK(info.adapter != nullptr && std::string_view(info.adapter) == "cpu");
+
+  wy_buffer* buffer = nullptr;
+  WY_TEST_CHECK(wy_context_dump_tree(ctx, &buffer) == WY_OK);
+  WY_TEST_CHECK(buffer != nullptr);
+  if (buffer != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    WY_TEST_CHECK(data != nullptr);
+    WY_TEST_CHECK(size > 0);
+    const std::string json(data, size);
+    WY_TEST_CHECK(json.find("main-panel") != std::string::npos);
+    WY_TEST_CHECK(json.find("updated") != std::string::npos);
+    wy_buffer_release(buffer);
+  }
+
+  WY_TEST_CHECK_EQ(wy_node_get_layout(ctx, root).w, 800.0f);
+  WY_TEST_CHECK_EQ(wy_node_is_visible(ctx, panel), 1);
+  WY_TEST_CHECK(wy_node_set_enabled(ctx, panel, 0) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_node_is_visible(ctx, panel), 1);
+  WY_TEST_CHECK(wy_node_set_enabled(ctx, panel, 1) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_visible(ctx, panel, 0) == WY_OK);
+  WY_TEST_CHECK_EQ(wy_node_is_visible(ctx, panel), 0);
+
+  wy_node_destroy(ctx, text);
+  WY_TEST_CHECK(wy_node_set_text(ctx, text, "stale", 5) == WY_ERR_INVALID_HANDLE);
+
+  const wy_node reusable = wy_box_create(ctx, root, nullptr);
+  WY_TEST_CHECK(reusable != 0);
+  WY_TEST_CHECK(reusable != text);
+  WY_TEST_CHECK(wy_node_set_visible(ctx, text, 0) == WY_ERR_INVALID_HANDLE);
+  wy_node_destroy(ctx, reusable);
+
+  wy_context_destroy(ctx);
+}
+
+void TestBoxModelLayout() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 400;
+  config.height = 300;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 200.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 100.0f;
+  style.padding[0] = 10.0f;
+  style.padding[1] = 10.0f;
+  style.padding[2] = 10.0f;
+  style.padding[3] = 10.0f;
+  style.border_width[0] = 2.0f;
+  style.border_width[1] = 2.0f;
+  style.border_width[2] = 2.0f;
+  style.border_width[3] = 2.0f;
+  style.margin[0] = 5.0f;
+  style.margin[1] = 5.0f;
+  style.margin[2] = 5.0f;
+  style.margin[3] = 5.0f;
+  const wy_node box = wy_box_create(ctx, root, &style);
+  const wy_node inner = wy_box_create(ctx, box, nullptr);
+  WY_TEST_CHECK(inner != 0);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect box_rect = wy_node_get_layout(ctx, box);
+  WY_TEST_CHECK(box_rect.x == 5.0f);
+  WY_TEST_CHECK(box_rect.y == 5.0f);
+  WY_TEST_CHECK(box_rect.w == 200.0f);
+  WY_TEST_CHECK(box_rect.h == 100.0f);
+
+  const wy_rect inner_rect = wy_node_get_layout(ctx, inner);
+  WY_TEST_CHECK(inner_rect.x == 17.0f);
+  WY_TEST_CHECK(inner_rect.y == 17.0f);
+  WY_TEST_CHECK(inner_rect.w == 176.0f);
+  WY_TEST_CHECK(inner_rect.h == 0.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestRowLayout() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 300;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_ROW;
+  root_style.gap = 10.0f;
+  root_style.align_items = WY_ALIGN_CENTER;
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
+
+  wy_style first_style = {};
+  wy_style_init(&first_style);
+  first_style.width.kind = WY_LENGTH_PX;
+  first_style.width.value = 50.0f;
+  first_style.height.kind = WY_LENGTH_PX;
+  first_style.height.value = 20.0f;
+  const wy_node first = wy_box_create(ctx, root, &first_style);
+
+  wy_style second_style = {};
+  wy_style_init(&second_style);
+  second_style.width.kind = WY_LENGTH_PX;
+  second_style.width.value = 60.0f;
+  second_style.height.kind = WY_LENGTH_PX;
+  second_style.height.value = 30.0f;
+  const wy_node second = wy_box_create(ctx, root, &second_style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect first_rect = wy_node_get_layout(ctx, first);
+  const wy_rect second_rect = wy_node_get_layout(ctx, second);
+  WY_TEST_CHECK(first_rect.x == 0.0f);
+  WY_TEST_CHECK(first_rect.y == 40.0f);
+  WY_TEST_CHECK(first_rect.w == 50.0f);
+  WY_TEST_CHECK(first_rect.h == 20.0f);
+  WY_TEST_CHECK(second_rect.x == 60.0f);
+  WY_TEST_CHECK(second_rect.y == 35.0f);
+  WY_TEST_CHECK(second_rect.w == 60.0f);
+  WY_TEST_CHECK(second_rect.h == 30.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestPercentAndContentBox() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 400;
+  config.height = 300;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+
+  wy_style percent_style = {};
+  wy_style_init(&percent_style);
+  percent_style.width.kind = WY_LENGTH_PERCENT;
+  percent_style.width.value = 50.0f;
+  percent_style.height.kind = WY_LENGTH_PX;
+  percent_style.height.value = 20.0f;
+  const wy_node percent = wy_box_create(ctx, root, &percent_style);
+
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.box_sizing = WY_BOX_CONTENT_BOX;
+  content_style.width.kind = WY_LENGTH_PX;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 50.0f;
+  content_style.padding[0] = 10.0f;
+  content_style.padding[1] = 10.0f;
+  content_style.padding[2] = 10.0f;
+  content_style.padding[3] = 10.0f;
+  content_style.border_width[0] = 2.0f;
+  content_style.border_width[1] = 2.0f;
+  content_style.border_width[2] = 2.0f;
+  content_style.border_width[3] = 2.0f;
+  const wy_node content = wy_box_create(ctx, root, &content_style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect percent_rect = wy_node_get_layout(ctx, percent);
+  WY_TEST_CHECK(percent_rect.w == 200.0f);
+  const wy_rect content_rect = wy_node_get_layout(ctx, content);
+  WY_TEST_CHECK(content_rect.w == 124.0f);
+  WY_TEST_CHECK(content_rect.h == 74.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestFlexGrow() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 300;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_ROW;
+  wy_node_set_style(ctx, root, &root_style);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 50.0f;
+  style.flex_grow = 1.0f;
+  const wy_node first = wy_box_create(ctx, root, &style);
+  const wy_node second = wy_box_create(ctx, root, &style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, first).w == 150.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, second).w == 150.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, second).x == 150.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestAbsoluteLayout() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 300;
+  config.height = 200;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 10.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 20.0f;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 50.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 60.0f;
+  const wy_node absolute = wy_box_create(ctx, root, &style);
+  const wy_node flow = wy_box_create(ctx, root, nullptr);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect absolute_rect = wy_node_get_layout(ctx, absolute);
+  WY_TEST_CHECK(absolute_rect.x == 10.0f);
+  WY_TEST_CHECK(absolute_rect.y == 20.0f);
+  WY_TEST_CHECK(absolute_rect.w == 50.0f);
+  WY_TEST_CHECK(absolute_rect.h == 60.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, flow).y == 0.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestJustifyAndStretch() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 300;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_ROW;
+  root_style.gap = 10.0f;
+  root_style.justify_content = WY_JUSTIFY_CENTER;
+  root_style.align_items = WY_ALIGN_STRETCH;
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 50.0f;
+  const wy_node first = wy_box_create(ctx, root, &style);
+  const wy_node second = wy_box_create(ctx, root, &style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, first).x == 95.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, second).x == 155.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, first).h == 100.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, second).h == 100.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestShrinkAndLimits() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_ROW;
+  wy_node_set_style(ctx, root, &root_style);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 100.0f;
+  const wy_node first = wy_box_create(ctx, root, &style);
+  const wy_node second = wy_box_create(ctx, root, &style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, first).w == 50.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, second).w == 50.0f);
+
+  wy_context_destroy(ctx);
+}
+
+// A non-shrinking item keeps its flex basis while its sibling absorbs the
+// negative free space. This is the responsive-header contract: the title keeps
+// its text width and the command group narrows instead of painting over it.
+void TestFlexNoShrinkSibling() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_ROW;
+  wy_node_set_style(ctx, root, &root_style);
+
+  wy_style title_style = {};
+  wy_style_init(&title_style);
+  title_style.width.kind = WY_LENGTH_PX;
+  title_style.width.value = 40.0f;
+  title_style.flex_shrink = 0.0f;
+  const wy_node title = wy_box_create(ctx, root, &title_style);
+  wy_style controls_style = {};
+  wy_style_init(&controls_style);
+  controls_style.width.kind = WY_LENGTH_PX;
+  controls_style.width.value = 100.0f;
+  controls_style.flex_shrink = 1.0f;
+  const wy_node controls = wy_box_create(ctx, root, &controls_style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, title).w == 40.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, controls).w == 60.0f);
+
+  wy_context_destroy(ctx);
+}
+
+// A column child whose align-self is not STRETCH keeps its intrinsic width.
+// Only the inherited/default stretch may fill the parent's cross axis.
+void TestAlignSelfIntrinsicWidth() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 200;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+
+  wy_style chip_style = {};
+  wy_style_init(&chip_style);
+  chip_style.min_width.kind = WY_LENGTH_PX;
+  chip_style.min_width.value = 30.0f;
+  chip_style.height.kind = WY_LENGTH_PX;
+  chip_style.height.value = 20.0f;
+  chip_style.align_self = WY_ALIGN_START;
+  const wy_node chip = wy_box_create(ctx, root, &chip_style);
+
+  wy_style stretched_style = {};
+  wy_style_init(&stretched_style);
+  stretched_style.height.kind = WY_LENGTH_PX;
+  stretched_style.height.value = 20.0f;
+  const wy_node stretched = wy_box_create(ctx, root, &stretched_style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, chip).w == 30.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, stretched).w == 200.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestMinWidth() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style limited = {};
+  wy_style_init(&limited);
+  limited.width.kind = WY_LENGTH_PX;
+  limited.width.value = 10.0f;
+  limited.min_width.kind = WY_LENGTH_PX;
+  limited.min_width.value = 40.0f;
+  const wy_node limited_node = wy_box_create(ctx, root, &limited);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, limited_node).w == 40.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestDisplayNone() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style hidden_style = {};
+  wy_style_init(&hidden_style);
+  hidden_style.display = WY_DISPLAY_NONE;
+  hidden_style.width.kind = WY_LENGTH_PX;
+  hidden_style.width.value = 50.0f;
+  hidden_style.height.kind = WY_LENGTH_PX;
+  hidden_style.height.value = 50.0f;
+  const wy_node hidden = wy_box_create(ctx, root, &hidden_style);
+
+  wy_style visible_style = {};
+  wy_style_init(&visible_style);
+  visible_style.width.kind = WY_LENGTH_PX;
+  visible_style.width.value = 20.0f;
+  visible_style.height.kind = WY_LENGTH_PX;
+  visible_style.height.value = 20.0f;
+  const wy_node visible = wy_box_create(ctx, root, &visible_style);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect hidden_rect = wy_node_get_layout(ctx, hidden);
+  WY_TEST_CHECK(hidden_rect.w == 0.0f);
+  WY_TEST_CHECK(hidden_rect.h == 0.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, visible).y == 0.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestRelativeOffset() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 200;
+  config.height = 200;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 50.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 50.0f;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 10.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 5.0f;
+  const wy_node relative = wy_box_create(ctx, root, &style);
+  const wy_node child = wy_box_create(ctx, relative, nullptr);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, relative).x == 10.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, relative).y == 5.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, child).x == 10.0f);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, child).y == 5.0f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestSoftwareCapture() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32);
+    WY_TEST_CHECK(height == 32);
+    WY_TEST_CHECK(stride >= width * 4);
+    WY_TEST_CHECK(pixels[0] == 0);
+    WY_TEST_CHECK(pixels[1] == 0);
+    WY_TEST_CHECK(pixels[2] == 255);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestSoftwareCanvasCapture() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+
+  wy_canvas_desc canvas_desc = {};
+  wy_canvas_desc_init(&canvas_desc);
+  canvas_desc.style.width.kind = WY_LENGTH_PX;
+  canvas_desc.style.width.value = 32.0f;
+  canvas_desc.style.height.kind = WY_LENGTH_PX;
+  canvas_desc.style.height.value = 32.0f;
+  const wy_node canvas_node = wy_canvas_create(ctx, wy_context_root(ctx), &canvas_desc);
+  WY_TEST_CHECK(canvas_node != 0);
+  wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_rect(canvas, wy_rect{8, 8, 16, 16}, 0, 0);
+    wy_canvas_fill(canvas, wy_color{0, 255, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32);
+    WY_TEST_CHECK(height == 32);
+    const uint8_t* inside = pixels + static_cast<size_t>(16) * stride + 16 * 4;
+    WY_TEST_CHECK(inside[1] > 200);
+    WY_TEST_CHECK(inside[0] < 50);
+    const uint8_t* outside = pixels + static_cast<size_t>(2) * stride + 2 * 4;
+    WY_TEST_CHECK(outside[2] > 200);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasRecording() {
+  wy_context* ctx = wy_context_create(nullptr);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  const wy_node canvas_node = wy_canvas_create(ctx, root, nullptr);
+  WY_TEST_CHECK(canvas_node != 0);
+
+  wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_rect(canvas, wy_rect{0, 0, 100, 40}, 8, 8);
+    wy_canvas_fill(canvas, wy_color{0, 0, 255, 255}, WY_FILL_NONZERO);
+    wy_canvas_circle(canvas, 20, 20, 10);
+    wy_canvas_fill(canvas, wy_color{0, 255, 0, 255}, WY_FILL_EVENODD);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+
+  wy_buffer* buffer = nullptr;
+  WY_TEST_CHECK(wy_context_dump_tree(ctx, &buffer) == WY_OK);
+  if (buffer != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"canvas_commands\":4") != std::string::npos);
+    wy_buffer_release(buffer);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestConfigValidation() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 0;
+  WY_TEST_CHECK(wy_context_create(&config) == nullptr);
+  config.width = 800;
+  config.height = -1;
+  WY_TEST_CHECK(wy_context_create(&config) == nullptr);
+  config.height = 600;
+  config.renderer = static_cast<wy_renderer>(99);
+  WY_TEST_CHECK(wy_context_create(&config) == nullptr);
+  config.renderer = WY_RENDERER_GPU;
+  config.allow_software_fallback = 0;
+  {
+    wy_context* gpu_context = wy_context_create(&config);
+    if (gpu_context != nullptr) {
+      wy_info gpu_info = {};
+      WY_TEST_CHECK(wy_context_get_info(gpu_context, &gpu_info) == WY_OK);
+      WY_TEST_CHECK_EQ(gpu_info.renderer, WY_RENDERER_GPU);
+      wy_context_destroy(gpu_context);
+    }
+  }
+  config.allow_software_fallback = 1;
+  config.renderer = WY_RENDERER_NULL;
+  config.max_frames_in_flight = 9;
+  WY_TEST_CHECK(wy_context_create(&config) == nullptr);
+  config.max_frames_in_flight = 2;
+
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx != nullptr) {
+    wy_info info = {};
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_NULL);
+    WY_TEST_CHECK(info.driver != nullptr && std::string_view(info.driver) == "null");
+    WY_TEST_CHECK(wy_context_get_info(ctx, nullptr) == WY_ERR_INVALID_ARGUMENT);
+    wy_context_destroy(ctx);
+  }
+}
+
+void TestResourceValidation() {
+  wy_context* ctx = wy_context_create(nullptr);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+
+  const uint8_t pixel[4] = {255, 255, 255, 255};
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = pixel;
+  texture_desc.width = 1;
+  texture_desc.height = 1;
+  texture_desc.stride = 3;
+  WY_TEST_CHECK(wy_texture_create(ctx, &texture_desc) == 0);
+
+  texture_desc.stride = 4;
+  texture_desc.width = 9000;
+  WY_TEST_CHECK(wy_texture_create(ctx, &texture_desc) == 0);
+
+  texture_desc.width = 1;
+  texture_desc.format = 99;
+  WY_TEST_CHECK(wy_texture_create(ctx, &texture_desc) == 0);
+
+  texture_desc.format = WY_TEXTURE_RGBA8_UNORM;
+  const wy_texture first = wy_texture_create(ctx, &texture_desc);
+  WY_TEST_CHECK(first != 0);
+  wy_texture_release(ctx, first);
+  const wy_texture second = wy_texture_create(ctx, &texture_desc);
+  WY_TEST_CHECK(second != 0);
+  WY_TEST_CHECK(second != first);
+  wy_texture_release(ctx, first);
+  wy_texture_release(ctx, second);
+
+  WY_TEST_CHECK(wy_image_node_create(ctx, wy_context_root(ctx), 0xdeadbeefu, wy_rect{}, 0) == 0);
+
+  wy_texture_desc valid_texture = {};
+  wy_texture_desc_init(&valid_texture);
+  valid_texture.pixels = pixel;
+  valid_texture.width = 1;
+  valid_texture.height = 1;
+  const wy_texture texture = wy_texture_create(ctx, &valid_texture);
+  WY_TEST_CHECK(texture != 0);
+  const wy_node image = wy_image_node_create(ctx, wy_context_root(ctx), texture, wy_rect{}, 0);
+  WY_TEST_CHECK(image != 0);
+  wy_node_destroy(ctx, image);
+  wy_texture_release(ctx, texture);
+  wy_context_destroy(ctx);
+}
+
+void TestStyleValidation() {
+  wy_context* ctx = wy_context_create(nullptr);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = std::numeric_limits<float>::quiet_NaN();
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
+  wy_style_init(&style);
+  style.padding[0] = std::numeric_limits<float>::quiet_NaN();
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
+
+  WY_TEST_CHECK(wy_node_set_estimated_size(ctx, root, std::numeric_limits<float>::quiet_NaN(),
+                                           10.0f) == WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_node_set_lazy(ctx, root, static_cast<wy_lazy_policy>(9), 0.0f) ==
+                WY_ERR_INVALID_ARGUMENT);
+  wy_context_destroy(ctx);
+}
+
+void TestRoundedRectCapture() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 32.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 32.0f;
+  box_style.background = wy_color{255, 0, 0, 255};
+  for (float& radius : box_style.border_radius) {
+    radius = 16.0f;
+  }
+  WY_TEST_CHECK(wy_box_create(ctx, wy_context_root(ctx), &box_style) != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32);
+    WY_TEST_CHECK(height == 32);
+    const uint8_t* corner = pixels + 1 * stride + 1 * 4;
+    WY_TEST_CHECK(corner[2] > 200);
+    WY_TEST_CHECK(corner[0] < 50);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    WY_TEST_CHECK(center[0] > 200);
+    WY_TEST_CHECK(center[2] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasGradient() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    const wy_gradient_stop stops[2] = {{0.0f, wy_color{255, 0, 0, 255}},
+                                       {1.0f, wy_color{0, 0, 255, 255}}};
+    wy_gradient gradient = {};
+    gradient.struct_size = sizeof(gradient);
+    gradient.type = WY_GRADIENT_LINEAR;
+    gradient.start = wy_point{0.0f, 0.0f};
+    gradient.end = wy_point{32.0f, 0.0f};
+    gradient.stops = stops;
+    gradient.stop_count = 2;
+    wy_canvas_rect(canvas, wy_rect{0, 0, 32, 32}, 0, 0);
+    wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* left = pixels + 2 * stride + 2 * 4;
+    const uint8_t* right = pixels + 2 * stride + 29 * 4;
+    WY_TEST_CHECK(left[0] > 180 && left[2] < 80);
+    WY_TEST_CHECK(right[2] > 180 && right[0] < 80);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasClip() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_rect(canvas, wy_rect{8, 8, 16, 16}, 0, 0);
+    wy_canvas_clip(canvas, WY_FILL_NONZERO);
+    wy_canvas_rect(canvas, wy_rect{0, 0, 32, 32}, 0, 0);
+    wy_canvas_fill(canvas, wy_color{255, 0, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* inside = pixels + 16 * stride + 16 * 4;
+    const uint8_t* outside = pixels + 2 * stride + 2 * 4;
+    WY_TEST_CHECK(inside[0] > 200 && inside[2] < 50);
+    WY_TEST_CHECK(outside[2] > 200 && outside[0] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasTransformAndOpacity() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_translate(canvas, 8.0f, 8.0f);
+    wy_canvas_set_opacity(canvas, 0.5f);
+    wy_canvas_rect(canvas, wy_rect{8, 8, 16, 16}, 0, 0);
+    wy_canvas_fill(canvas, wy_color{255, 0, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 20 * stride + 20 * 4;
+    const uint8_t* corner = pixels + 2 * stride + 2 * 4;
+    WY_TEST_CHECK(center[0] > 100 && center[0] < 160);
+    WY_TEST_CHECK(center[2] > 100 && center[2] < 160);
+    WY_TEST_CHECK(corner[2] > 200 && corner[0] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasImageAndBlend() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const uint8_t pixel[4] = {255, 0, 0, 255};
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = pixel;
+  texture_desc.width = 1;
+  texture_desc.height = 1;
+  const wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  WY_TEST_CHECK(texture != 0);
+
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_set_blend(canvas, WY_BLEND_PLUS);
+    wy_canvas_draw_image(canvas, texture, wy_rect{0, 0, 32, 32}, wy_rect{},
+                         wy_color{255, 255, 255, 255}, WY_IMAGE_NEAREST);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    WY_TEST_CHECK(center[0] > 200 && center[2] > 200);
+    wy_image_release(image);
+  }
+  wy_texture_release(ctx, texture);
+  wy_context_destroy(ctx);
+}
+
+void TestImageNode() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const uint8_t pixel[4] = {0, 255, 0, 255};
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = pixel;
+  texture_desc.width = 1;
+  texture_desc.height = 1;
+  const wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  WY_TEST_CHECK(texture != 0);
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 32.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 32.0f;
+  const wy_node image_node =
+      wy_image_node_create(ctx, wy_context_root(ctx), texture, wy_rect{}, WY_FIT_STRETCH);
+  WY_TEST_CHECK(image_node != 0);
+  WY_TEST_CHECK(wy_node_set_style(ctx, image_node, &style) == WY_OK);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    WY_TEST_CHECK(center[1] > 200 && center[0] < 50);
+    wy_image_release(image);
+  }
+  wy_texture_release(ctx, texture);
+  wy_context_destroy(ctx);
+}
+
+void TestNodeOpacityTransformAndShadow() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 16.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 16.0f;
+  box_style.background = wy_color{255, 0, 0, 255};
+  box_style.opacity = 0.5f;
+  box_style.transform[4] = 8.0f;
+  box_style.transform[5] = 8.0f;
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  WY_TEST_CHECK(box != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    const uint8_t* corner = pixels + 2 * stride + 2 * 4;
+    WY_TEST_CHECK(center[0] > 100 && center[0] < 160);
+    WY_TEST_CHECK(center[2] > 100 && center[2] < 160);
+    WY_TEST_CHECK(corner[2] > 200 && corner[0] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestCanvasDashAndBlur() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_set_blur(canvas, 1.0f);
+    wy_canvas_set_shadow(canvas, 2.0f, 2.0f, 2.0f, wy_color{0, 0, 0, 255});
+    wy_stroke stroke = {};
+    stroke.struct_size = sizeof(stroke);
+    stroke.width = 2.0f;
+    stroke.color = wy_color{255, 0, 0, 255};
+    stroke.cap = WY_CAP_ROUND;
+    stroke.join = WY_JOIN_ROUND;
+    const float dash[2] = {4.0f, 4.0f};
+    stroke.dash = dash;
+    stroke.dash_count = 2;
+    wy_canvas_move_to(canvas, 4.0f, 16.0f);
+    wy_canvas_line_to(canvas, 28.0f, 16.0f);
+    wy_canvas_stroke(canvas, &stroke);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool found_red = false;
+    for (int x = 4; x < 28; ++x) {
+      const uint8_t* pixel = pixels + 16 * stride + x * 4;
+      if (pixel[0] > 100 && pixel[2] < 100) {
+        found_red = true;
+        break;
+      }
+    }
+    WY_TEST_CHECK(found_red);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestTextCapture() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 64;
+  config.height = 64;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 32.0f;
+  text_style.color = wy_color{255, 255, 255, 255};
+  const wy_node text = wy_text_create(ctx, wy_context_root(ctx), "A", 1, &text_style);
+  WY_TEST_CHECK(text != 0);
+  WY_TEST_CHECK(wy_node_set_estimated_size(ctx, text, 32.0f, 32.0f) == WY_OK);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool found = false;
+    for (uint32_t y = 0; y < height && !found; ++y) {
+      for (uint32_t x = 0; x < width; ++x) {
+        const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + x * 4;
+        if (pixel[0] > 128 && pixel[1] > 128 && pixel[2] > 128) {
+          found = true;
+          break;
+        }
+      }
+    }
+    WY_TEST_CHECK(found);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestUnicodeFontFallback() {
+#if defined(_WIN32)
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 160;
+  config.height = 80;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 36.0f;
+  text_style.color = wy_color{255, 255, 255, 255};
+  const char kText[] = "\xe4\xb8\xad\xe6\x96\x87";
+  const wy_node text =
+      wy_text_create(ctx, wy_context_root(ctx), kText, sizeof(kText) - 1, &text_style);
+  WY_TEST_CHECK(text != 0);
+  WY_TEST_CHECK(wy_node_set_estimated_size(ctx, text, 100.0f, 48.0f) == WY_OK);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool found = false;
+    for (uint32_t y = 0; y < height && !found; ++y) {
+      for (uint32_t x = 0; x < width; ++x) {
+        const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + x * 4;
+        if (pixel[0] > 100 && pixel[1] > 100 && pixel[2] > 100) {
+          found = true;
+          break;
+        }
+      }
+    }
+    WY_TEST_CHECK(found);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+#endif
+}
+
+void TestCanvasEllipseAndSaveRestore() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_begin_path(canvas);
+    wy_canvas_ellipse(canvas, 16.0f, 16.0f, 8.0f, 5.0f);
+    wy_canvas_fill(canvas, wy_color{255, 0, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_save(canvas) == WY_OK);
+    wy_canvas_begin_path(canvas);
+    wy_canvas_rect(canvas, wy_rect{8, 8, 16, 16}, 0, 0);
+    wy_canvas_clip(canvas, WY_FILL_NONZERO);
+    wy_canvas_begin_path(canvas);
+    wy_canvas_rect(canvas, wy_rect{0, 0, 32, 32}, 0, 0);
+    wy_canvas_fill(canvas, wy_color{255, 255, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_restore(canvas) == WY_OK);
+    wy_canvas_begin_path(canvas);
+    wy_canvas_rect(canvas, wy_rect{0, 0, 4, 4}, 0, 0);
+    wy_canvas_fill(canvas, wy_color{0, 255, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    const uint8_t* corner = pixels + 2 * stride + 2 * 4;
+    WY_TEST_CHECK(center[0] > 150 && center[1] > 150 && center[2] < 100);
+    WY_TEST_CHECK(corner[1] > 200 && corner[0] < 100);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestRadialGradientAndNinePatch() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  wy_canvas* canvas = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    const wy_gradient_stop stops[2] = {{0.0f, wy_color{255, 0, 0, 255}},
+                                       {1.0f, wy_color{0, 0, 255, 255}}};
+    wy_gradient gradient = {};
+    gradient.struct_size = sizeof(gradient);
+    gradient.type = WY_GRADIENT_RADIAL;
+    gradient.start = wy_point{16.0f, 16.0f};
+    gradient.radius = 16.0f;
+    gradient.stops = stops;
+    gradient.stop_count = 2;
+    wy_canvas_rect(canvas, wy_rect{0, 0, 32, 32}, 0, 0);
+    wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    const uint8_t* corner = pixels + 1 * stride + 1 * 4;
+    WY_TEST_CHECK(center[0] > 180 && center[2] < 80);
+    WY_TEST_CHECK(corner[2] > 180 && corner[0] < 80);
+    wy_image_release(image);
+  }
+
+  uint8_t patch[3 * 3 * 4] = {};
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 3; ++x) {
+      const int index = (y * 3 + x) * 4;
+      const wy_color color = (x == 1 && y == 1)   ? wy_color{0, 0, 255, 255}
+                             : (x == 1 || y == 1) ? wy_color{0, 255, 0, 255}
+                                                  : wy_color{255, 0, 0, 255};
+      patch[index] = color.r;
+      patch[index + 1] = color.g;
+      patch[index + 2] = color.b;
+      patch[index + 3] = color.a;
+    }
+  }
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = patch;
+  texture_desc.width = 3;
+  texture_desc.height = 3;
+  const wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  WY_TEST_CHECK(texture != 0);
+  wy_canvas* second = wy_canvas_begin(ctx, node);
+  WY_TEST_CHECK(second != nullptr);
+  if (second != nullptr) {
+    wy_canvas_begin_path(second);
+    wy_canvas_draw_image_nine(second, texture, wy_rect{0, 0, 32, 32}, wy_rect{0, 0, 3, 3},
+                              wy_insets{1, 1, 1, 1}, wy_color{255, 255, 255, 255},
+                              WY_IMAGE_NEAREST);
+    WY_TEST_CHECK(wy_canvas_end(second) == WY_OK);
+  }
+  wy_image* patch_image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &patch_image) == WY_OK);
+  WY_TEST_CHECK(patch_image != nullptr);
+  if (patch_image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(patch_image, &width, &height, &stride);
+    const uint8_t* corner = pixels + 0 * stride + 0 * 4;
+    const uint8_t* center = pixels + 16 * stride + 16 * 4;
+    WY_TEST_CHECK(corner[0] > 180 && corner[2] < 80);
+    WY_TEST_CHECK(center[2] > 180 && center[0] < 80);
+    wy_image_release(patch_image);
+  }
+  wy_texture_release(ctx, texture);
+  wy_context_destroy(ctx);
+}
+
+void TestAntialiasDefault() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.position = WY_POSITION_ABSOLUTE;
+  box_style.left.kind = WY_LENGTH_PX;
+  box_style.left.value = 0.5f;
+  box_style.top.kind = WY_LENGTH_PX;
+  box_style.top.value = 0.5f;
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 10.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 10.0f;
+  box_style.background = wy_color{255, 0, 0, 255};
+  WY_TEST_CHECK(wy_box_create(ctx, wy_context_root(ctx), &box_style) != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    const uint8_t* partial = pixels + 0 * stride + 0 * 4;
+    const uint8_t* inside = pixels + 2 * stride + 2 * 4;
+    WY_TEST_CHECK(partial[0] > 30 && partial[0] < 120);
+    WY_TEST_CHECK(partial[2] > 140 && partial[2] < 230);
+    WY_TEST_CHECK(inside[0] > 200 && inside[2] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestContentScale() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 16;
+  config.height = 16;
+  config.content_scale = 2.0f;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{255, 0, 0, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32);
+    WY_TEST_CHECK(height == 32);
+    WY_TEST_CHECK(pixels[0] > 200 && pixels[1] < 50);
+    wy_image_release(image);
+  }
+  wy_info info = {};
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.pixel_width, 32);
+  WY_TEST_CHECK(info.display_scale == 2.0f);
+  wy_context_destroy(ctx);
+}
+
+void TestContextResizeAndLetterbox() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 20;
+  config.height = 20;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{255, 0, 0, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  WY_TEST_CHECK(wy_context_resize(ctx, 20, 20, 40, 30, 1.5f) == WY_OK);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(width == 40);
+    WY_TEST_CHECK(height == 30);
+    if (pixels != nullptr) {
+      WY_TEST_CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0);
+      const uint8_t* center = pixels + static_cast<size_t>(15) * stride + 20 * 4;
+      WY_TEST_CHECK(center[0] > 200 && center[1] < 50);
+    }
+    wy_image_release(image);
+  }
+  wy_info info = {};
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.pixel_width, 40);
+  WY_TEST_CHECK_EQ(info.pixel_height, 30);
+  WY_TEST_CHECK(wy_context_resize(ctx, 0, 20, 40, 30, 1.0f) == WY_ERR_INVALID_ARGUMENT);
+  wy_context_destroy(ctx);
+}
+
+void TestRetainedSettersInvalidateOnlyWhatChanged() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 200;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_COLUMN;
+  root_style.width = wy_length{WY_LENGTH_PERCENT, 100.0f};
+  root_style.height = wy_length{WY_LENGTH_PERCENT, 100.0f};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+
+  wy_style card_style = {};
+  wy_style_init(&card_style);
+  card_style.display = WY_DISPLAY_COLUMN;
+  card_style.width = wy_length{WY_LENGTH_PX, 220.0f};
+  card_style.height = wy_length{WY_LENGTH_PX, 60.0f};
+  card_style.background = wy_color{255, 255, 255, 255};
+  const wy_node card = wy_box_create(ctx, wy_context_root(ctx), &card_style);
+  WY_TEST_CHECK(card != 0);
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.line_height = 20.0f;
+  text_style.wrap = 1;
+  text_style.color = wy_color{50, 50, 51, 255};
+  const wy_node text = wy_text_create(ctx, card, "Retained layout", 15, &text_style);
+  WY_TEST_CHECK(text != 0);
+  if (card == 0 || text == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_scale_info info = {};
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.layout_passes, 1);
+  uint64_t passes = info.layout_passes;
+  uint64_t skips = info.layout_skips;
+
+  // Repeating a state assignment must not dirty or relayout the tree.
+  WY_TEST_CHECK(wy_node_set_style(ctx, card, &card_style) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_text_style(ctx, text, &text_style) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_visible(ctx, card, 1) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.layout_passes, passes);
+  WY_TEST_CHECK_EQ(info.layout_skips, skips + 1);
+  ++skips;
+
+  // Paint-only style updates (hover, press, scroll transform, opacity) repaint
+  // without rerunning text measurement or box layout.
+  wy_style paint_style = card_style;
+  paint_style.background = wy_color{240, 248, 244, 255};
+  paint_style.border_radius[0] = 8.0f;
+  paint_style.opacity = 0.75f;
+  paint_style.transform[4] = 6.0f;
+  paint_style.transform[5] = 9.0f;
+  paint_style.shadow_color = wy_color{0, 0, 0, 40};
+  paint_style.shadow_blur = 2.0f;
+  WY_TEST_CHECK(wy_node_set_style(ctx, card, &paint_style) == WY_OK);
+  wy_text_style paint_text = text_style;
+  paint_text.color = wy_color{7, 193, 96, 255};
+  WY_TEST_CHECK(wy_node_set_text_style(ctx, text, &paint_text) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_enabled(ctx, card, 0) == WY_OK);
+  WY_TEST_CHECK(wy_node_set_visible(ctx, card, 0) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.layout_passes, passes);
+  WY_TEST_CHECK_EQ(info.layout_skips, skips + 1);
+  ++skips;
+
+  // Geometry updates still reflow.
+  wy_style wide_style = paint_style;
+  wide_style.width = wy_length{WY_LENGTH_PX, 240.0f};
+  WY_TEST_CHECK(wy_node_set_style(ctx, card, &wide_style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.layout_passes, passes + 1);
+  ++passes;
+
+  // Text metric updates still reflow.
+  wy_text_style big_text = paint_text;
+  big_text.size = 18.0f;
+  WY_TEST_CHECK(wy_node_set_text_style(ctx, text, &big_text) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.layout_passes, passes + 1);
+
+  wy_context_destroy(ctx);
+}
+
+int CountEvent(void* user, const wy_event* event) {
+  auto* count = static_cast<int*>(user);
+  if (event != nullptr && event->struct_size == sizeof(wy_event)) {
+    ++(*count);
+  }
+  return 0;
+}
+
+void TestDebugEventsAndFlags() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 100.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 100.0f;
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+
+  int count = 0;
+  WY_TEST_CHECK(
+      wy_node_on_event(ctx, box,
+                       WY_EVENT_MASK(WY_EVENT_POINTER_DOWN) | WY_EVENT_MASK(WY_EVENT_KEY_DOWN) |
+                           WY_EVENT_MASK(WY_EVENT_TEXT_INPUT) |
+                           WY_EVENT_MASK(WY_EVENT_TEXT_EDITING) | WY_EVENT_MASK(WY_EVENT_WHEEL),
+                       CountEvent, &count) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 50.0f, 50.0f, 1) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, 65, 0) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_text(ctx, "hi", 2) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_text_editing(ctx, "ni", 2, 1, 1, 0, 2) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_wheel(ctx, 50.0f, 50.0f, 0.0f, 1.0f, 0) == WY_OK);
+  WY_TEST_CHECK_EQ(count, 5);
+
+  wy_buffer* events = nullptr;
+  WY_TEST_CHECK(wy_context_dump_events(ctx, &events) == WY_OK);
+  if (events != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(events, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"type\":8") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"text\":\"hi\"") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"type\":9") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"composition_end\":2") != std::string::npos);
+    wy_buffer_release(events);
+  }
+  WY_TEST_CHECK(wy_context_inject_pointer(ctx, WY_EVENT_KEY_DOWN, 1.0f, 1.0f, 0) ==
+                WY_ERR_INVALID_ARGUMENT);
+  wy_context_clear_events(ctx);
+  WY_TEST_CHECK(wy_context_dump_events(ctx, &events) == WY_OK);
+  if (events != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(events, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"events\":[]") != std::string::npos);
+    wy_buffer_release(events);
+  }
+
+  const char* replay_path = "wenyi_test_events.jsonl";
+  {
+    std::ofstream replay(replay_path);
+    replay << "{\"type\":0,\"x\":50,\"y\":50,\"button\":1}\n";
+    replay << "{\"type\":6,\"key\":66,\"modifiers\":0}\n";
+    replay << "{\"type\":8,\"text\":\"replay\"}\n";
+    replay << "{\"type\":9,\"text\":\"ni\",\"selection_start\":1,\"selection_end\":1,"
+              "\"composition_start\":0,\"composition_end\":2}\n";
+    replay << "{\"type\":5,\"x\":50,\"y\":50,\"dx\":0,\"dy\":1}\n";
+  }
+  wy_context_clear_events(ctx);
+  count = 0;
+  WY_TEST_CHECK(wy_context_replay_events(ctx, replay_path) == WY_OK);
+  WY_TEST_CHECK_EQ(count, 5);
+  std::remove(replay_path);
+
+  WY_TEST_CHECK_EQ(wy_context_get_debug_flags(ctx), 0u);
+  wy_context_set_debug_flags(ctx, WY_DEBUG_LAYOUT | WY_DEBUG_PAINT);
+  WY_TEST_CHECK_EQ(wy_context_get_debug_flags(ctx), WY_DEBUG_LAYOUT | WY_DEBUG_PAINT);
+  wy_context_destroy(ctx);
+}
+
+void TestDebugArtifacts() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  const std::string oversized_name((size_t{1} << 20) + 1, 'n');
+  WY_TEST_CHECK(wy_node_set_debug_name(ctx, wy_context_root(ctx), oversized_name.c_str()) ==
+                WY_ERR_INVALID_ARGUMENT);
+  const char* bmp_path = "wenyi_test_capture.bmp";
+  WY_TEST_CHECK(wy_context_capture_bmp(ctx, bmp_path) == WY_OK);
+  std::ifstream bmp(bmp_path, std::ios::binary | std::ios::ate);
+  WY_TEST_CHECK(bmp.good());
+  if (bmp.good()) {
+    WY_TEST_CHECK(bmp.tellg() > 54);
+  }
+  bmp.close();
+  std::remove(bmp_path);
+  wy_frame_stats stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK(stats.draw_calls > 0);
+  WY_TEST_CHECK(stats.tile_count > 0);
+  WY_TEST_CHECK_EQ(stats.tile_cache_misses, stats.tile_count);
+  WY_TEST_CHECK((stats.timing_capabilities & WY_TIMING_CAP_CPU_RASTER) != 0);
+  WY_TEST_CHECK(stats.raster_us > 0);
+  WY_TEST_CHECK_EQ(stats.gpu_timing_valid, 0u);
+  const uint32_t first_damage = wy_context_get_damage_rects(ctx, nullptr, 0);
+  WY_TEST_CHECK(first_damage > 0);
+
+  WY_TEST_CHECK(wy_context_capture_bmp(ctx, "wenyi_test_capture_2.bmp") == WY_OK);
+  std::remove("wenyi_test_capture_2.bmp");
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK_EQ(stats.tile_cache_hits, stats.tile_count);
+  WY_TEST_CHECK_EQ(stats.tile_cache_misses, 0u);
+  WY_TEST_CHECK_EQ(stats.tile_rasterized, 0u);
+  WY_TEST_CHECK_EQ(wy_context_get_damage_rects(ctx, nullptr, 0), 0u);
+
+  wy_buffer* tree = nullptr;
+  WY_TEST_CHECK(wy_context_dump_tree(ctx, &tree) == WY_OK);
+  if (tree != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(tree, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"style\":") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"text_style\":") != std::string::npos);
+    wy_buffer_release(tree);
+  }
+
+  wy_buffer* display = nullptr;
+  WY_TEST_CHECK(wy_context_dump_display_list(ctx, &display) == WY_OK);
+  if (display != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(display, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"commands\":") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"kind\":\"rect\"") != std::string::npos);
+    wy_buffer_release(display);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestTextIntrinsicLayout() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 120;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_text_style style = {};
+  wy_text_style_init(&style);
+  style.size = 20.0f;
+  const wy_node text = wy_text_create(ctx, wy_context_root(ctx), "Intrinsic text", 14, &style);
+  WY_TEST_CHECK(text != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  const wy_rect layout = wy_node_get_layout(ctx, text);
+  WY_TEST_CHECK(layout.w > 40.0f);
+  WY_TEST_CHECK(layout.h >= 20.0f);
+  wy_context_destroy(ctx);
+}
+
+bool SnapshotHasRect(const wenyi::FrameSnapshot& snapshot, wy_color color, float width,
+                     float min_height, const wy_rect& within) {
+  for (const wenyi::PaintCommand& command : snapshot.commands) {
+    if (command.kind != wenyi::PaintCommandKind::kRect) {
+      continue;
+    }
+    const wy_rect& rect = command.rect.rect;
+    const wy_color& actual = command.rect.color;
+    if (actual.r != color.r || actual.g != color.g || actual.b != color.b || actual.a != color.a) {
+      continue;
+    }
+    if (width > 0.0f && std::fabs(rect.w - width) > 0.01f) {
+      continue;
+    }
+    if (rect.h < min_height) {
+      continue;
+    }
+    if (rect.x < within.x - 0.5f || rect.y < within.y - 0.5f ||
+        rect.x + rect.w > within.x + within.w + 0.5f ||
+        rect.y + rect.h > within.y + within.h + 0.5f) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+wy_component CreateEditorComponent(wy_context* ctx, wy_component parent, const wy_style& style,
+                                   const wy_text_style& text_style) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = parent;
+  desc.style = &style;
+  desc.text_style = &text_style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+  return component;
+}
+
+void TestTextInputCaretAndSelection() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 260;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style editor_style = {};
+  wy_style_init(&editor_style);
+  editor_style.width.kind = WY_LENGTH_PX;
+  editor_style.width.value = 240.0f;
+  editor_style.height.kind = WY_LENGTH_PX;
+  editor_style.height.value = 32.0f;
+  editor_style.padding[1] = 8.0f;
+  editor_style.padding[3] = 8.0f;
+  editor_style.border_width[0] = editor_style.border_width[1] = editor_style.border_width[2] =
+      editor_style.border_width[3] = 1.0f;
+  editor_style.border_color = wy_color{0x76, 0x76, 0x76, 255};
+  editor_style.background = wy_color{255, 255, 255, 255};
+  wy_text_style editor_text = {};
+  wy_text_style_init(&editor_text);
+  editor_text.size = 14.0f;
+  editor_text.line_height = 19.6f;
+  editor_text.color = wy_color{0, 0, 0, 255};
+  editor_text.wrap = 0;
+
+  wy_component decorated = CreateEditorComponent(ctx, root, editor_style, editor_text);
+  wy_component clickable = CreateEditorComponent(ctx, root, editor_style, editor_text);
+  wy_component locked = CreateEditorComponent(ctx, root, editor_style, editor_text);
+  wy_component composing = CreateEditorComponent(ctx, root, editor_style, editor_text);
+  WY_TEST_CHECK(decorated != 0 && clickable != 0 && locked != 0 && composing != 0);
+
+  const char* text = "abcdef";
+  for (wy_component editor : {decorated, clickable, locked, composing}) {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, editor, WY_PROP_TEXT, text, 6), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, decorated, WY_PROP_CARET, 2), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, decorated, WY_PROP_SELECTION_START, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, decorated, WY_PROP_SELECTION_END, 4), WY_OK);
+  wy_value focused = wy_value_bool(1);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, locked, WY_PROP_READ_ONLY, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, locked, WY_PROP_CARET, 1), WY_OK);
+  // Focus the read-only field first: it must never paint an active caret.
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, locked, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 1);
+
+  const wenyi::Node* locked_node = wenyi::FindNode(ctx, locked);
+  WY_TEST_CHECK(locked_node != nullptr);
+  {
+    const std::unique_ptr<wenyi::FrameSnapshot> read_only_snapshot = wenyi::BuildFrameSnapshot(ctx);
+    WY_TEST_CHECK(read_only_snapshot != nullptr);
+    if (read_only_snapshot != nullptr && locked_node != nullptr) {
+      WY_TEST_CHECK(!SnapshotHasRect(*read_only_snapshot, wy_color{0, 0, 0, 255}, 1.0f, 4.0f,
+                                     locked_node->layout));
+    }
+  }
+
+  // Focus the decorated editable field and re-layout for caret paint.
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, decorated, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE), 2);
+
+  wenyi::ComponentData* decorated_data = wenyi::DataFor(ctx, decorated);
+  WY_TEST_CHECK(decorated_data != nullptr);
+  if (decorated_data == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const wenyi::Node* decorated_node = wenyi::FindNode(ctx, decorated);
+  WY_TEST_CHECK(decorated_node != nullptr);
+  WY_TEST_CHECK(decorated_data->text_node != 0);
+  if (decorated_node != nullptr) {
+    // Single-line inputs and text areas clip their painted content.
+    WY_TEST_CHECK(decorated_node->style.overflow_x == WY_OVERFLOW_HIDDEN);
+    WY_TEST_CHECK(decorated_node->style.overflow_y == WY_OVERFLOW_HIDDEN);
+    // Caret metrics come from the painted text box, inside the host border box.
+    WY_TEST_CHECK(decorated_data->caret_rect.w == 1.0f);
+    WY_TEST_CHECK(decorated_data->caret_rect.h > 4.0f);
+    WY_TEST_CHECK(decorated_data->caret_rect.x >= decorated_node->layout.x);
+    WY_TEST_CHECK(decorated_data->caret_rect.x <=
+                  decorated_node->layout.x + decorated_node->layout.w);
+    WY_TEST_CHECK(decorated_data->caret_rect.y >= decorated_node->layout.y);
+    WY_TEST_CHECK(decorated_data->caret_rect.y <
+                  decorated_node->layout.y + decorated_node->layout.h);
+
+    wy_value caret_rect = wy_value_zero();
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, decorated, WY_QUERY_CARET_RECT, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<wy_rect*>(user) = item->value.rect;
+                           return WY_QUERY_STOP;
+                         },
+                         &caret_rect.rect),
+                     WY_OK);
+    WY_TEST_CHECK(std::fabs(caret_rect.rect.x - decorated_data->caret_rect.x) < 0.01f);
+    WY_TEST_CHECK(caret_rect.rect.w == 1.0f);
+
+    const std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
+    WY_TEST_CHECK(snapshot != nullptr);
+    if (snapshot != nullptr) {
+      // Black caret bar inside the focused input.
+      WY_TEST_CHECK(
+          SnapshotHasRect(*snapshot, wy_color{0, 0, 0, 255}, 1.0f, 4.0f, decorated_node->layout));
+      // Gray translucent selection behind the text.
+      WY_TEST_CHECK(SnapshotHasRect(*snapshot, wy_color{0x9E, 0x9E, 0x9E, 0x80}, 0.0f, 4.0f,
+                                    decorated_node->layout));
+      // A read-only field never paints an active caret.
+      if (locked_node != nullptr) {
+        WY_TEST_CHECK(
+            !SnapshotHasRect(*snapshot, wy_color{0, 0, 0, 255}, 1.0f, 4.0f, locked_node->layout));
+      }
+      // Nothing paints outside the single-line input box.
+      for (const wenyi::PaintCommand& command : snapshot->commands) {
+        if (command.kind != wenyi::PaintCommandKind::kRect) {
+          continue;
+        }
+        if (command.rect.rect.w == 1.0f && command.rect.color.a == 255 &&
+            command.rect.color.r == 0 && command.rect.color.g == 0 && command.rect.color.b == 0) {
+          WY_TEST_CHECK(command.rect.rect.x + command.rect.rect.w <=
+                        decorated_node->layout.x + decorated_node->layout.w + 0.5f);
+        }
+      }
+    }
+  }
+
+  // Pointer hit-testing: clicking the right edge puts the caret after the text.
+  const wenyi::Node* clickable_node = wenyi::FindNode(ctx, clickable);
+  WY_TEST_CHECK(clickable_node != nullptr);
+  if (clickable_node != nullptr) {
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                  clickable_node->layout.x + clickable_node->layout.w - 3.0f,
+                                  clickable_node->layout.y + clickable_node->layout.h * 0.5f, 1),
+        WY_OK);
+    wy_value caret = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, clickable, WY_PROP_CARET, &caret), WY_OK);
+    WY_TEST_CHECK_EQ(caret.i64, 6);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, clickable_node->layout.x + 2.0f,
+                                  clickable_node->layout.y + clickable_node->layout.h * 0.5f, 1),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_CANCEL, 0.0f, 0.0f, 0), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, clickable_node->layout.x + 2.0f,
+                                  clickable_node->layout.y + clickable_node->layout.h * 0.5f, 1),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, clickable, WY_PROP_CARET, &caret), WY_OK);
+    WY_TEST_CHECK_EQ(caret.i64, 0);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE,
+                                  clickable_node->layout.x + clickable_node->layout.w - 3.0f,
+                                  clickable_node->layout.y + clickable_node->layout.h * 0.5f, 1),
+        WY_OK);
+    wy_value selection_start = wy_value_none();
+    wy_value selection_end = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, clickable, WY_PROP_SELECTION_START, &selection_start),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, clickable, WY_PROP_SELECTION_END, &selection_end),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(selection_start.i64, 0);
+    WY_TEST_CHECK_EQ(selection_end.i64, 6);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
+                                  clickable_node->layout.x + clickable_node->layout.w - 3.0f,
+                                  clickable_node->layout.y + clickable_node->layout.h * 0.5f, 1),
+        WY_OK);
+  }
+
+  // IME composition inserts at the caret and a commit replaces the selection.
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, composing, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, composing, WY_PROP_CARET, 2), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "XY", 2, 0, 2, 0, 2), WY_OK);
+  wenyi::ComponentData* composing_data = wenyi::DataFor(ctx, composing);
+  WY_TEST_CHECK(composing_data != nullptr);
+  if (composing_data != nullptr) {
+    const wenyi::Node* composing_text = wenyi::FindNode(ctx, composing_data->text_node);
+    WY_TEST_CHECK(composing_text != nullptr);
+    if (composing_text != nullptr) {
+      WY_TEST_CHECK_EQ(composing_text->text, std::string("abXYcdef"));
+    }
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "Z", 1), WY_OK);
+    WY_TEST_CHECK_EQ(composing_text->text, std::string("abZcdef"));
+    WY_TEST_CHECK(composing_data->composition_text.empty());
+    WY_TEST_CHECK(!composing_data->ime_active);
+  }
+
+  // TextArea clips vertically and horizontally, and its caret stays inside the
+  // box even when the text is much wider than the control.
+  wy_component_desc area_desc = wy_component_desc_zero();
+  area_desc.type_id = WY_TYPE_TEXT_AREA;
+  area_desc.parent = root;
+  area_desc.style = &editor_style;
+  area_desc.text_style = &editor_text;
+  wy_component area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &area_desc, &area), WY_OK);
+  if (area != 0) {
+    const std::string long_text(
+        "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz");
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text.data(),
+                                          static_cast<uint32_t>(long_text.size())),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_i64(ctx, area, WY_PROP_CARET, static_cast<int64_t>(long_text.size())),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set(ctx, area, WY_PROP_FOCUSED, &focused), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const wenyi::Node* area_node = wenyi::FindNode(ctx, area);
+    WY_TEST_CHECK(area_node != nullptr);
+    if (area_node != nullptr) {
+      WY_TEST_CHECK(area_node->style.overflow_x == WY_OVERFLOW_HIDDEN);
+      WY_TEST_CHECK(area_node->style.overflow_y == WY_OVERFLOW_HIDDEN);
+      const std::unique_ptr<wenyi::FrameSnapshot> area_snapshot = wenyi::BuildFrameSnapshot(ctx);
+      WY_TEST_CHECK(area_snapshot != nullptr);
+      if (area_snapshot != nullptr) {
+        WY_TEST_CHECK(
+            SnapshotHasRect(*area_snapshot, wy_color{0, 0, 0, 255}, 1.0f, 4.0f, area_node->layout));
+      }
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
+struct TestListData {
+  uint32_t count = 100;
+  float row_height = 20.0f;
+  std::string text;
+};
+
+wy_status WY_CALL TestListCountThunk(void* user, uint32_t* out_count) {
+  if (user == nullptr || out_count == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_count = static_cast<TestListData*>(user)->count;
+  return WY_OK;
+}
+
+wy_status WY_CALL TestListTextThunk(void* user, uint32_t index, wy_str* out) {
+  if (user == nullptr || out == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  TestListData* data = static_cast<TestListData*>(user);
+  data->text = "Item " + std::to_string(index);
+  out->data = data->text.data();
+  out->len = static_cast<uint32_t>(data->text.size());
+  out->flags = WY_STR_BORROWED;
+  return WY_OK;
+}
+
+wy_status WY_CALL TestListItemThunk(void* user, uint32_t index, wy_data_item* out) {
+  if (out == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  out->struct_size = WY_DATA_ITEM_MIN_SIZE;
+  out->height = static_cast<TestListData*>(user)->row_height;
+  return TestListTextThunk(user, index, &out->text);
+}
+
+wy_status WY_CALL CopyRectQueryThunk(void* user, const wy_query_item* item) {
+  if (user == nullptr || item == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *static_cast<wy_rect*>(user) = item->value.rect;
+  return WY_QUERY_STOP;
+}
+
+wy_status WY_CALL CopyVisibleRangeThunk(void* user, const wy_query_item* item) {
+  if (user == nullptr || item == nullptr || item->data == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *static_cast<wy_visible_range*>(user) = *static_cast<const wy_visible_range*>(item->data);
+  return WY_QUERY_STOP;
+}
+
+struct SelectionRectCollector {
+  wy_rect bounds = {};
+  int items = 0;
+  uint32_t count = 0;
+  bool inside = true;
+};
+
+wy_status WY_CALL CollectSelectionRectThunk(void* user, const wy_query_item* item) {
+  if (user == nullptr || item == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  SelectionRectCollector* collector = static_cast<SelectionRectCollector*>(user);
+  ++collector->items;
+  collector->count = item->count;
+  const wy_rect& rect = item->value.rect;
+  if (rect.x < collector->bounds.x - 0.5f || rect.y < collector->bounds.y - 0.5f ||
+      rect.x + rect.w > collector->bounds.x + collector->bounds.w + 0.5f ||
+      rect.y + rect.h > collector->bounds.y + collector->bounds.h + 0.5f) {
+    collector->inside = false;
+  }
+  return WY_OK;
+}
+
+bool SnapshotHasRectIn(const wenyi::FrameSnapshot& snapshot, wy_color color,
+                       const wy_rect& within) {
+  for (const wenyi::PaintCommand& command : snapshot.commands) {
+    if (command.kind != wenyi::PaintCommandKind::kRect) {
+      continue;
+    }
+    const wy_rect& rect = command.rect.rect;
+    const wy_color& actual = command.rect.color;
+    if (actual.r != color.r || actual.g != color.g || actual.b != color.b || actual.a != color.a) {
+      continue;
+    }
+    if (rect.x >= within.x - 0.5f && rect.y >= within.y - 0.5f &&
+        rect.x + rect.w <= within.x + within.w + 0.5f &&
+        rect.y + rect.h <= within.y + within.h + 0.5f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TestListInitialMaterialization() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 240;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.width.kind = WY_LENGTH_PX;
+  list_style.width.value = 200.0f;
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_LIST;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &list_style;
+  wy_component list = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &list), WY_OK);
+  if (list == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  TestListData model;
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.user = &model;
+  provider.count = &TestListCountThunk;
+  provider.item = &TestListItemThunk;
+  provider.text = &TestListTextThunk;
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, list, WY_PROP_SELECTED_INDEX, 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 1);
+
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, list);
+  const wenyi::Node* list_node = wenyi::FindNode(ctx, list);
+  WY_TEST_CHECK(data != nullptr && list_node != nullptr);
+  if (data == nullptr || list_node == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(data->item_count, 100);
+  WY_TEST_CHECK_EQ(data->first_materialized, 0);
+  WY_TEST_CHECK_EQ(data->last_materialized, 4);
+  WY_TEST_CHECK_EQ(data->item_nodes.size(), 5u);
+  WY_TEST_CHECK(std::fabs(data->viewport_extent - 100.0) < 0.01);
+  WY_TEST_CHECK(std::fabs(data->max_offset - 1900.0) < 0.01);
+  WY_TEST_CHECK_EQ(data->selected_index, 3);
+  WY_TEST_CHECK(list_node->a11y_role == WY_A11Y_ROLE_LIST);
+  // Virtualization: a 100-row provider only retains the visible rows.
+  WY_TEST_CHECK(data->item_nodes.size() <= 6u);
+
+  wy_visible_range range = {};
+  range.struct_size = WY_VISIBLE_RANGE_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, list, WY_QUERY_VISIBLE_RANGE, nullptr, 0,
+                                      &CopyVisibleRangeThunk, &range),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(range.first, 0);
+  WY_TEST_CHECK_EQ(range.last, 4);
+  WY_TEST_CHECK_EQ(range.count, 5u);
+
+  wy_rect last_row = {};
+  const wy_value row_argument = wy_value_index(4);
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, list, WY_QUERY_ITEM_RECT, &row_argument, 1,
+                                      &CopyRectQueryThunk, &last_row),
+                   WY_OK);
+  WY_TEST_CHECK(last_row.y >= list_node->layout.y - 0.5f);
+  WY_TEST_CHECK(last_row.y + last_row.h <= list_node->layout.y + list_node->layout.h + 0.5f);
+
+  // Scrolling rematerializes the new viewport and preserves the selection.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_OFFSET, 40.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, list);
+  WY_TEST_CHECK(data != nullptr);
+  if (data != nullptr) {
+    WY_TEST_CHECK_EQ(data->first_materialized, 2);
+    WY_TEST_CHECK_EQ(data->last_materialized, 6);
+    WY_TEST_CHECK_EQ(data->item_nodes.size(), 5u);
+    WY_TEST_CHECK_EQ(data->selected_index, 3);
+    WY_TEST_CHECK(std::fabs(data->offset - 40.0) < 0.01);
+  }
+
+  // A provider whose real row height differs from item_height must still settle
+  // after one materializing layout instead of forcing a refresh every commit.
+  TestListData tall_model;
+  tall_model.count = 20;
+  tall_model.row_height = 30.0f;
+  wy_data_provider tall_provider = provider;
+  tall_provider.user = &tall_model;
+  wy_component_desc tall_desc = wy_component_desc_zero();
+  tall_desc.type_id = WY_TYPE_LIST;
+  tall_desc.parent = wy_context_root(ctx);
+  tall_desc.style = &list_style;
+  wy_component tall_list = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &tall_desc, &tall_list), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, tall_list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, tall_list, &tall_provider), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) != 0);
+  wenyi::ComponentData* tall_data = wenyi::DataFor(ctx, tall_list);
+  WY_TEST_CHECK(tall_data != nullptr);
+  if (tall_data != nullptr) {
+    WY_TEST_CHECK_EQ(tall_data->first_materialized, 0);
+    WY_TEST_CHECK_EQ(tall_data->last_materialized, 3);
+  }
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 0);
+  wy_context_destroy(ctx);
+}
+
+void TestInputHorizontalScroll() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style editor_style = {};
+  wy_style_init(&editor_style);
+  editor_style.width.kind = WY_LENGTH_PX;
+  editor_style.width.value = 140.0f;
+  editor_style.height.kind = WY_LENGTH_PX;
+  editor_style.height.value = 32.0f;
+  editor_style.padding[1] = 8.0f;
+  editor_style.padding[3] = 8.0f;
+  editor_style.border_width[0] = editor_style.border_width[1] = editor_style.border_width[2] =
+      editor_style.border_width[3] = 1.0f;
+  wy_text_style editor_text = {};
+  wy_text_style_init(&editor_text);
+  editor_text.size = 14.0f;
+  editor_text.line_height = 19.6f;
+  editor_text.wrap = 0;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &editor_style;
+  desc.text_style = &editor_text;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &input), WY_OK);
+  if (input == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const std::string long_text(160, 'W');
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, long_text.data(),
+                                        static_cast<uint32_t>(long_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, input, WY_PROP_CARET, static_cast<int64_t>(long_text.size())),
+      WY_OK);
+  wy_value focused = wy_value_bool(1);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, input, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 1);
+
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, input);
+  const wenyi::Node* node = wenyi::FindNode(ctx, input);
+  WY_TEST_CHECK(data != nullptr && node != nullptr);
+  if (data == nullptr || node == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(data->text_node != 0);
+  const wenyi::Node* text_node = wenyi::FindNode(ctx, data->text_node);
+  WY_TEST_CHECK(text_node != nullptr);
+  const float content_left = node->layout.x + node->style.border_width[3] + node->style.padding[3];
+  WY_TEST_CHECK(data->text_scroll_x > 0.0f);
+  if (text_node != nullptr) {
+    WY_TEST_CHECK(std::fabs(text_node->layout.x + data->text_scroll_x - content_left) < 0.5f);
+    WY_TEST_CHECK(text_node->layout.x < content_left - 100.0f);
+  }
+  // The caret is scrolled into the field and stays inside it, at the trailing
+  // content edge for a caret at the end of a long single line.
+  const float inner_right =
+      node->layout.x + node->layout.w - node->style.border_width[1] - node->style.padding[1];
+  WY_TEST_CHECK(data->caret_rect.x >= node->layout.x - 0.5f);
+  WY_TEST_CHECK(data->caret_rect.x + data->caret_rect.w <= node->layout.x + node->layout.w + 0.5f);
+  WY_TEST_CHECK(data->caret_rect.x + data->caret_rect.w >= inner_right - 1.0f);
+  WY_TEST_CHECK(data->ime_area.x >= node->layout.x - 0.5f);
+  WY_TEST_CHECK(data->ime_area.x + data->ime_area.w <= node->layout.x + node->layout.w + 0.5f);
+  wy_rect queried = {};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, input, WY_QUERY_CARET_RECT, nullptr, 0,
+                                      &CopyRectQueryThunk, &queried),
+                   WY_OK);
+  WY_TEST_CHECK(std::fabs(queried.x - data->caret_rect.x) < 0.01f);
+  WY_TEST_CHECK(std::fabs(queried.y - data->caret_rect.y) < 0.01f);
+
+  // A selection over the scrolled text clips to the field viewport.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_START, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_END,
+                                        static_cast<int64_t>(long_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
+  WY_TEST_CHECK(snapshot != nullptr);
+  if (snapshot != nullptr) {
+    WY_TEST_CHECK(SnapshotHasRectIn(*snapshot, wy_color{0x9E, 0x9E, 0x9E, 0x80}, node->layout));
+    for (const wenyi::PaintCommand& command : snapshot->commands) {
+      if (command.kind != wenyi::PaintCommandKind::kRect) {
+        continue;
+      }
+      const wy_color& color = command.rect.color;
+      if (color.r != 0x9E || color.g != 0x9E || color.b != 0x9E || color.a != 0x80) {
+        continue;
+      }
+      const wy_rect& rect = command.rect.rect;
+      WY_TEST_CHECK(rect.x >= node->layout.x - 0.5f);
+      WY_TEST_CHECK(rect.x + rect.w <= node->layout.x + node->layout.w + 0.5f);
+    }
+  }
+
+  // Moving the caret back to the start scrolls the text home.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, input);
+  text_node = data == nullptr ? nullptr : wenyi::FindNode(ctx, data->text_node);
+  WY_TEST_CHECK(data != nullptr && text_node != nullptr);
+  if (data != nullptr && text_node != nullptr) {
+    WY_TEST_CHECK(std::fabs(data->text_scroll_x) < 0.01f);
+    WY_TEST_CHECK(std::fabs(text_node->layout.x - content_left) < 0.5f);
+    WY_TEST_CHECK(std::fabs(data->caret_rect.x - content_left) < 0.5f);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestTextAreaVerticalScrollAndSelection() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 300;
+  config.height = 200;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style area_style = {};
+  wy_style_init(&area_style);
+  area_style.width.kind = WY_LENGTH_PX;
+  area_style.width.value = 180.0f;
+  area_style.height.kind = WY_LENGTH_PX;
+  area_style.height.value = 70.0f;
+  area_style.padding[0] = area_style.padding[1] = area_style.padding[2] = area_style.padding[3] =
+      4.0f;
+  area_style.border_width[0] = area_style.border_width[1] = area_style.border_width[2] =
+      area_style.border_width[3] = 1.0f;
+  wy_text_style area_text = {};
+  wy_text_style_init(&area_text);
+  area_text.size = 14.0f;
+  area_text.line_height = 20.0f;
+  area_text.wrap = 1;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_TEXT_AREA;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &area_style;
+  desc.text_style = &area_text;
+  wy_component area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &area), WY_OK);
+  if (area == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  std::string long_text;
+  for (int line = 0; line < 20; ++line) {
+    if (!long_text.empty()) {
+      long_text.push_back('\n');
+    }
+    long_text += "Line " + std::to_string(line);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text.data(),
+                                        static_cast<uint32_t>(long_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, area, WY_PROP_CARET, static_cast<int64_t>(long_text.size())),
+      WY_OK);
+  wy_value focused = wy_value_bool(1);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, area, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 1);
+
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, area);
+  const wenyi::Node* node = wenyi::FindNode(ctx, area);
+  WY_TEST_CHECK(data != nullptr && node != nullptr);
+  if (data == nullptr || node == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const float content_top = node->layout.y + node->style.border_width[0] + node->style.padding[0];
+  WY_TEST_CHECK(data->text_scroll_y > 0.0f);
+  const wenyi::Node* text_node = wenyi::FindNode(ctx, data->text_node);
+  WY_TEST_CHECK(text_node != nullptr);
+  if (text_node != nullptr) {
+    WY_TEST_CHECK(std::fabs(text_node->layout.y + data->text_scroll_y - content_top) < 0.5f);
+  }
+  const float inner_bottom =
+      node->layout.y + node->layout.h - node->style.border_width[2] - node->style.padding[2];
+  WY_TEST_CHECK(data->caret_rect.y >= node->layout.y - 0.5f);
+  WY_TEST_CHECK(data->caret_rect.y + data->caret_rect.h <= node->layout.y + node->layout.h + 0.5f);
+  WY_TEST_CHECK(data->caret_rect.y + data->caret_rect.h >= inner_bottom - 2.0f);
+  WY_TEST_CHECK(data->ime_area.y >= node->layout.y - 0.5f);
+  WY_TEST_CHECK(data->ime_area.y + data->ime_area.h <= node->layout.y + node->layout.h + 0.5f);
+  wy_rect queried = {};
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, area, WY_QUERY_CARET_RECT, nullptr, 0, &CopyRectQueryThunk, &queried),
+      WY_OK);
+  WY_TEST_CHECK(std::fabs(queried.y - data->caret_rect.y) < 0.01f);
+
+  // Wheel scrolling moves the content and the caret/IME metrics with it.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_CARET, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, area);
+  const wenyi::Node* area_node = wenyi::FindNode(ctx, area);
+  WY_TEST_CHECK(data != nullptr && area_node != nullptr);
+  if (data == nullptr || area_node == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(std::fabs(data->text_scroll_y) < 0.01f);
+  const float caret_before = data->caret_rect.y;
+  WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, area_node->layout.x + 20.0f,
+                                           area_node->layout.y + 20.0f, 0.0f, 30.0f, 0),
+                   WY_OK);
+  WY_TEST_CHECK(std::fabs(data->text_scroll_y - 30.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(data->caret_rect.y - (caret_before - 30.0f)) < 0.01f);
+  WY_TEST_CHECK(std::fabs(data->ime_area.y -
+                          (caret_before - 30.0f - wenyi::InputCaretTopOffset(area_text))) < 0.01f);
+
+  // Restoring the caret to the end scrolls the last line into view again.
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, area, WY_PROP_CARET, static_cast<int64_t>(long_text.size())),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, area);
+  area_node = wenyi::FindNode(ctx, area);
+  WY_TEST_CHECK(data != nullptr && area_node != nullptr);
+  if (data != nullptr && area_node != nullptr) {
+    WY_TEST_CHECK(data->text_scroll_y > 300.0f);
+    WY_TEST_CHECK(data->caret_rect.y >= area_node->layout.y - 0.5f);
+    WY_TEST_CHECK(data->caret_rect.y + data->caret_rect.h <=
+                  area_node->layout.y + area_node->layout.h + 0.5f);
+  }
+
+  // Multi-line selection paints one clipped highlight per visible line.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_SELECTION_START, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_SELECTION_END,
+                                        static_cast<int64_t>(long_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, area);
+  area_node = wenyi::FindNode(ctx, area);
+  WY_TEST_CHECK(data != nullptr && area_node != nullptr);
+  if (data != nullptr && area_node != nullptr) {
+    const std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
+    WY_TEST_CHECK(snapshot != nullptr);
+    if (snapshot != nullptr) {
+      int selection_rects = 0;
+      for (const wenyi::PaintCommand& command : snapshot->commands) {
+        if (command.kind != wenyi::PaintCommandKind::kRect) {
+          continue;
+        }
+        const wy_color& color = command.rect.color;
+        if (color.r != 0x9E || color.g != 0x9E || color.b != 0x9E || color.a != 0x80) {
+          continue;
+        }
+        const wy_rect& rect = command.rect.rect;
+        if (rect.w <= 0.0f || rect.h <= 0.0f) {
+          continue;
+        }
+        ++selection_rects;
+        WY_TEST_CHECK(rect.y >= area_node->layout.y - 0.5f);
+        WY_TEST_CHECK(rect.y + rect.h <= area_node->layout.y + area_node->layout.h + 0.5f);
+        WY_TEST_CHECK(rect.x >= area_node->layout.x - 0.5f);
+        WY_TEST_CHECK(rect.x + rect.w <= area_node->layout.x + area_node->layout.w + 0.5f);
+      }
+      WY_TEST_CHECK(selection_rects >= 2);
+    }
+    SelectionRectCollector selected;
+    selected.bounds = area_node->layout;
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, area, WY_QUERY_SELECTION_RECTS, nullptr, 0,
+                                        &CollectSelectionRectThunk, &selected),
+                     WY_OK);
+    WY_TEST_CHECK(selected.items >= 2);
+    WY_TEST_CHECK(selected.count >= static_cast<uint32_t>(selected.items));
+    WY_TEST_CHECK(selected.inside);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestChoiceIndicatorVisuals() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 200;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto create = [&](uint32_t type) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type;
+    desc.parent = root;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  const wy_component checkbox = create(WY_TYPE_CHECKBOX);
+  const wy_component radio = create(WY_TYPE_RADIO);
+  const wy_component range = create(WY_TYPE_RANGE);
+  WY_TEST_CHECK(checkbox != 0 && radio != 0 && range != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_CHECKED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, radio, WY_PROP_CHECKED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 1);
+
+  wenyi::ComponentData* checkbox_data = wenyi::DataFor(ctx, checkbox);
+  wenyi::ComponentData* radio_data = wenyi::DataFor(ctx, radio);
+  wenyi::ComponentData* range_data = wenyi::DataFor(ctx, range);
+  WY_TEST_CHECK(checkbox_data != nullptr && radio_data != nullptr && range_data != nullptr);
+  if (checkbox_data == nullptr || radio_data == nullptr || range_data == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(checkbox_data->indicator_node != 0);
+  WY_TEST_CHECK(checkbox_data->mark_node != 0);
+  WY_TEST_CHECK(radio_data->indicator_node != 0);
+  WY_TEST_CHECK(radio_data->mark_node != 0);
+  WY_TEST_CHECK(range_data->track_node != 0);
+  WY_TEST_CHECK(range_data->fill_node != 0);
+  WY_TEST_CHECK(range_data->thumb_node != 0);
+
+  const wenyi::Node* checked_box = wenyi::FindNode(ctx, checkbox_data->indicator_node);
+  WY_TEST_CHECK(checked_box != nullptr);
+  if (checked_box != nullptr) {
+    WY_TEST_CHECK_EQ(static_cast<int>(checked_box->style.background.r), 0x20);
+    WY_TEST_CHECK_EQ(static_cast<int>(checked_box->style.background.g), 0x20);
+    WY_TEST_CHECK_EQ(static_cast<int>(checked_box->style.background.b), 0x20);
+  }
+  const wenyi::Node* checked_mark = wenyi::FindNode(ctx, checkbox_data->mark_node);
+  WY_TEST_CHECK(checked_mark != nullptr);
+  if (checked_mark != nullptr) {
+    WY_TEST_CHECK(checked_mark->visible);
+  }
+  const wenyi::Node* range_fill = wenyi::FindNode(ctx, range_data->fill_node);
+  WY_TEST_CHECK(range_fill != nullptr);
+  if (range_fill != nullptr) {
+    WY_TEST_CHECK(std::fabs(range_fill->style.width.value - 50.0f) < 0.01f);
+  }
+  const wenyi::Node* range_thumb = wenyi::FindNode(ctx, range_data->thumb_node);
+  WY_TEST_CHECK(range_thumb != nullptr);
+  if (range_thumb != nullptr) {
+    WY_TEST_CHECK_EQ(static_cast<int>(range_thumb->style.background.r), 0x20);
+  }
+
+  const std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
+  WY_TEST_CHECK(snapshot != nullptr);
+  if (snapshot != nullptr) {
+    bool saw_check_stroke = false;
+    for (const wenyi::PaintCommand& command : snapshot->commands) {
+      if (command.kind == wenyi::PaintCommandKind::kPath && command.path.stroke &&
+          command.path.color.r == 255 && command.path.color.g == 255 &&
+          command.path.color.b == 255) {
+        saw_check_stroke = true;
+      }
+    }
+    WY_TEST_CHECK(saw_check_stroke);
+  }
+
+  // Unchecking hides the check mark again.
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_CHECKED, 0), WY_OK);
+  WY_TEST_CHECK(!checked_mark->visible);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 1), WY_OK);
+  const wenyi::Node* dash = wenyi::FindNode(ctx, checkbox_data->mark_alt_node);
+  WY_TEST_CHECK(dash != nullptr);
+  if (dash != nullptr) {
+    WY_TEST_CHECK(dash->visible);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestFontResources() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 96;
+  config.height = 64;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_font default_font = wy_font_default(ctx);
+  WY_TEST_CHECK(default_font != 0);
+  WY_TEST_CHECK_EQ(wy_font_default(ctx), default_font);
+  const char invalid[] = "not a font";
+  WY_TEST_CHECK_EQ(wy_font_load(ctx, invalid, sizeof(invalid) - 1), 0u);
+  WY_TEST_CHECK_EQ(wy_font_load(ctx, nullptr, 0), 0u);
+  wy_text_style style = {};
+  wy_text_style_init(&style);
+  style.font = default_font;
+  style.size = 24.0f;
+  style.color = wy_color{255, 255, 255, 255};
+  WY_TEST_CHECK(wy_text_create(ctx, wy_context_root(ctx), "font", 4, &style) != 0);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    wy_image_release(image);
+  }
+  wy_font_release(ctx, default_font);
+  WY_TEST_CHECK(wy_font_default(ctx) != 0);
+  wy_context_destroy(ctx);
+}
+
+void TestAccessibilityDump() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 64;
+  config.height = 64;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_a11y_info info = {};
+  wy_a11y_info_init(&info);
+  info.role = WY_A11Y_ROLE_BUTTON;
+  info.flags = WY_A11Y_FOCUSABLE;
+  info.name = "Primary action";
+  info.description = "Triggers the primary operation";
+  WY_TEST_CHECK(wy_node_set_a11y(ctx, wy_context_root(ctx), &info) == WY_OK);
+  wy_buffer* buffer = nullptr;
+  WY_TEST_CHECK(wy_context_dump_a11y(ctx, &buffer) == WY_OK);
+  WY_TEST_CHECK(buffer != nullptr);
+  if (buffer != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"role\":2") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"name\":\"Primary action\"") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"flags\":16") != std::string::npos);
+    wy_buffer_release(buffer);
+  }
+  info.role = 999;
+  WY_TEST_CHECK(wy_node_set_a11y(ctx, wy_context_root(ctx), &info) == WY_ERR_INVALID_ARGUMENT);
+  info.role = WY_A11Y_ROLE_BUTTON;
+  std::string oversized((size_t{1} << 20) + 1, 'a');
+  info.name = oversized.c_str();
+  info.description = nullptr;
+  WY_TEST_CHECK(wy_node_set_a11y(ctx, wy_context_root(ctx), &info) == WY_ERR_INVALID_ARGUMENT);
+  wy_context_destroy(ctx);
+}
+
+void TestTileSparseCoverage() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 512;
+  config.height = 512;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.position = WY_POSITION_ABSOLUTE;
+  box_style.left.kind = WY_LENGTH_PX;
+  box_style.left.value = 16.0f;
+  box_style.top.kind = WY_LENGTH_PX;
+  box_style.top.value = 16.0f;
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 64.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 64.0f;
+  box_style.background = wy_color{255, 0, 0, 255};
+  WY_TEST_CHECK(wy_box_create(ctx, wy_context_root(ctx), &box_style) != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    wy_image_release(image);
+  }
+  wy_frame_stats stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK_EQ(stats.tile_count, 4u);
+  WY_TEST_CHECK(stats.tile_rasterized > 0);
+  WY_TEST_CHECK(stats.tile_rasterized < stats.tile_count);
+  WY_TEST_CHECK_EQ(stats.tile_cache_misses, stats.tile_count);
+  wy_context_destroy(ctx);
+}
+
+void TestTileDamageAndCache() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 512;
+  config.height = 512;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{10, 20, 30, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+
+  auto make_box = [&](float left, float top, wy_color color) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.position = WY_POSITION_ABSOLUTE;
+    style.left.kind = WY_LENGTH_PX;
+    style.left.value = left;
+    style.top.kind = WY_LENGTH_PX;
+    style.top.value = top;
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = 80.0f;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = 80.0f;
+    style.background = color;
+    return wy_box_create(ctx, wy_context_root(ctx), &style);
+  };
+  const wy_node first = make_box(16.0f, 16.0f, wy_color{255, 0, 0, 255});
+  const wy_node second = make_box(400.0f, 400.0f, wy_color{0, 255, 0, 255});
+  WY_TEST_CHECK(first != 0 && second != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    wy_image_release(image);
+  }
+  wy_frame_stats stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK_EQ(stats.tile_cache_misses, stats.tile_count);
+  const uint32_t full_damage = wy_context_get_damage_rects(ctx, nullptr, 0);
+  WY_TEST_CHECK(full_damage > 0);
+
+  wy_style changed = {};
+  wy_style_init(&changed);
+  changed.position = WY_POSITION_ABSOLUTE;
+  changed.left.kind = WY_LENGTH_PX;
+  changed.left.value = 400.0f;
+  changed.top.kind = WY_LENGTH_PX;
+  changed.top.value = 400.0f;
+  changed.width.kind = WY_LENGTH_PX;
+  changed.width.value = 80.0f;
+  changed.height.kind = WY_LENGTH_PX;
+  changed.height.value = 80.0f;
+  changed.background = wy_color{0, 0, 255, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, second, &changed) == WY_OK);
+
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    wy_image_release(image);
+  }
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &stats) == WY_OK);
+  WY_TEST_CHECK(stats.tile_cache_hits > 0);
+  WY_TEST_CHECK(stats.tile_cache_misses > 0);
+  WY_TEST_CHECK(stats.tile_cache_misses < stats.tile_count);
+  const uint32_t partial_damage = wy_context_get_damage_rects(ctx, nullptr, 0);
+  WY_TEST_CHECK(partial_damage > 0);
+  wy_rect damage[16] = {};
+  WY_TEST_CHECK(wy_context_get_damage_rects(
+                    ctx, damage, static_cast<uint32_t>(std::size(damage))) == partial_damage);
+  float damage_area = 0.0f;
+  for (uint32_t index = 0; index < partial_damage && index < std::size(damage); ++index) {
+    damage_area += damage[index].w * damage[index].h;
+  }
+  WY_TEST_CHECK(damage_area > 0.0f);
+  WY_TEST_CHECK(damage_area < static_cast<float>(config.width) * config.height);
+  wy_context_destroy(ctx);
+}
+
+struct DamageSnapshot {
+  std::vector<uint8_t> rgba;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+};
+
+wy_style CommandDamageBoxStyle(wy_color color) {
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 420.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 420.0f;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 28.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 28.0f;
+  style.border_radius[0] = 14.0f;
+  style.border_radius[1] = 14.0f;
+  style.border_radius[2] = 14.0f;
+  style.border_radius[3] = 14.0f;
+  style.background = color;
+  return style;
+}
+
+void BuildCommandDamageScene(wy_context* ctx, const std::string& label, wy_color box_color,
+                             wy_node* box_out, wy_node* text_out) {
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{10, 20, 30, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 20.0f;
+  text_style.color = wy_color{235, 240, 250, 255};
+  const wy_node text = wy_text_create(ctx, wy_context_root(ctx), label.c_str(),
+                                      static_cast<uint32_t>(label.size()), &text_style);
+  const wy_style box_style = CommandDamageBoxStyle(box_color);
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  if (box_out != nullptr) {
+    *box_out = box;
+  }
+  if (text_out != nullptr) {
+    *text_out = text;
+  }
+}
+
+bool RenderCommandDamagePersistent(wy_context* ctx) {
+  if (ctx == nullptr || ctx->backend == nullptr || ctx->frame == nullptr) {
+    return false;
+  }
+  return ctx->backend->render(ctx, *ctx->frame, &ctx->software_image);
+}
+
+bool CaptureCommandDamageReference(const wy_config& config, const std::string& label,
+                                   wy_color box_color, DamageSnapshot* out) {
+  wy_context* reference = wy_context_create(&config);
+  if (reference == nullptr) {
+    return false;
+  }
+  BuildCommandDamageScene(reference, label, box_color, nullptr, nullptr);
+  wy_context_commit(reference, WY_COMMIT_FORCE);
+  wy_image* image = nullptr;
+  const bool captured = wy_context_capture(reference, &image) == WY_OK && image != nullptr;
+  if (captured) {
+    const uint8_t* pixels = wy_image_data(image, &out->width, &out->height, &out->stride);
+    if (pixels == nullptr || out->stride == 0) {
+      out->rgba.clear();
+    } else {
+      out->rgba.assign(pixels, pixels + static_cast<size_t>(out->stride) * out->height);
+    }
+  }
+  if (image != nullptr) {
+    wy_image_release(image);
+  }
+  wy_context_destroy(reference);
+  return captured && !out->rgba.empty();
+}
+
+bool SameDamageImage(const DamageSnapshot& snapshot, const wenyi::Image& image) {
+  if (snapshot.width != image.width || snapshot.height != image.height ||
+      snapshot.stride != image.stride || snapshot.rgba.size() != image.rgba.size()) {
+    return false;
+  }
+  return std::memcmp(snapshot.rgba.data(), image.rgba.data(), image.rgba.size()) == 0;
+}
+
+void TestSoftwareCommandDamage() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 512;
+  config.height = 512;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.allow_software_fallback = 0;
+  config.raster_threads = 0;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_node box = 0;
+  wy_node text = 0;
+  const std::string label = "Static text far from the animated control";
+  BuildCommandDamageScene(ctx, label, wy_color{220, 70, 60, 255}, &box, &text);
+  WY_TEST_CHECK(box != 0 && text != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  const auto first_begin = std::chrono::steady_clock::now();
+  const bool first_rendered = RenderCommandDamagePersistent(ctx);
+  const auto first_end = std::chrono::steady_clock::now();
+  WY_TEST_CHECK(first_rendered);
+  wy_frame_stats first_stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &first_stats) == WY_OK);
+  WY_TEST_CHECK_EQ(first_stats.tile_cache_misses, first_stats.tile_count);
+  WY_TEST_CHECK(first_stats.tile_rasterized > 0);
+  const std::vector<uint8_t> first_pixels = ctx->software_image.rgba;
+
+  const wy_style changed = CommandDamageBoxStyle(wy_color{60, 180, 90, 255});
+  WY_TEST_CHECK(wy_node_set_style(ctx, box, &changed) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const auto damage_begin = std::chrono::steady_clock::now();
+  const bool damage_rendered = RenderCommandDamagePersistent(ctx);
+  const auto damage_end = std::chrono::steady_clock::now();
+  WY_TEST_CHECK(damage_rendered);
+  wy_frame_stats damage_stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &damage_stats) == WY_OK);
+  const wenyi::SoftwareFrameState& state = ctx->software_frame;
+  WY_TEST_CHECK(state.last_exact_damage);
+  WY_TEST_CHECK(state.last_damage_texts == 0);
+  WY_TEST_CHECK(state.last_damage_pixels > 0);
+  WY_TEST_CHECK(state.last_damage_pixels < 256u * 256u);
+  WY_TEST_CHECK(state.last_damage_draws > 0);
+  const uint64_t damage_pixels_evidence = state.last_damage_pixels;
+  const uint32_t damage_rects_evidence = state.last_damage_rects;
+  const uint32_t damage_draws_evidence = state.last_damage_draws;
+  const uint32_t damage_texts_evidence = state.last_damage_texts;
+  WY_TEST_CHECK_EQ(damage_stats.tile_rasterized, 0u);
+  WY_TEST_CHECK(damage_stats.tile_cache_hits > 0);
+  WY_TEST_CHECK(damage_stats.tile_cache_misses > 0);
+  WY_TEST_CHECK(damage_stats.tile_cache_misses < damage_stats.tile_count);
+  WY_TEST_CHECK(damage_stats.dirty_rects > 0);
+
+  // Pixels outside command damage must be byte-identical to the previous
+  // framebuffer: static text and every other tile stay retained.
+  wy_rect damage[16] = {};
+  const uint32_t damage_count =
+      wy_context_get_damage_rects(ctx, damage, static_cast<uint32_t>(std::size(damage)));
+  WY_TEST_CHECK(damage_count > 0);
+  uint64_t outside_changes = 0;
+  for (uint32_t y = 0; y < ctx->software_image.height; ++y) {
+    for (uint32_t x = 0; x < ctx->software_image.width; ++x) {
+      bool inside = false;
+      for (uint32_t index = 0; index < damage_count; ++index) {
+        if (static_cast<float>(x) >= damage[index].x &&
+            static_cast<float>(x) < damage[index].x + damage[index].w &&
+            static_cast<float>(y) >= damage[index].y &&
+            static_cast<float>(y) < damage[index].y + damage[index].h) {
+          inside = true;
+          break;
+        }
+      }
+      if (inside) {
+        continue;
+      }
+      const size_t offset =
+          static_cast<size_t>(y) * ctx->software_image.stride + static_cast<size_t>(x) * 4;
+      if (std::memcmp(first_pixels.data() + offset, ctx->software_image.rgba.data() + offset, 4) !=
+          0) {
+        ++outside_changes;
+      }
+    }
+  }
+  WY_TEST_CHECK_EQ(outside_changes, 0u);
+
+  DamageSnapshot reference;
+  WY_TEST_CHECK(
+      CaptureCommandDamageReference(config, label, wy_color{60, 180, 90, 255}, &reference));
+  WY_TEST_CHECK(SameDamageImage(reference, ctx->software_image));
+
+  const auto no_damage_begin = std::chrono::steady_clock::now();
+  const bool no_damage_rendered = RenderCommandDamagePersistent(ctx);
+  const auto no_damage_end = std::chrono::steady_clock::now();
+  WY_TEST_CHECK(no_damage_rendered);
+  wy_frame_stats no_damage_stats = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &no_damage_stats) == WY_OK);
+  WY_TEST_CHECK_EQ(no_damage_stats.tile_cache_hits, no_damage_stats.tile_count);
+  WY_TEST_CHECK_EQ(no_damage_stats.tile_cache_misses, 0u);
+  WY_TEST_CHECK_EQ(no_damage_stats.tile_rasterized, 0u);
+  WY_TEST_CHECK_EQ(no_damage_stats.dirty_rects, 0u);
+  WY_TEST_CHECK_EQ(wy_context_get_damage_rects(ctx, nullptr, 0), 0u);
+  WY_TEST_CHECK(!ctx->software_frame.last_exact_damage);
+  WY_TEST_CHECK_EQ(ctx->software_frame.last_damage_pixels, 0u);
+
+  // A changed text command is font-dependent; the backend must fall back
+  // instead of assuming its estimated ink bounds are exact.
+  const std::string changed_label = "Changed static text";
+  WY_TEST_CHECK(wy_node_set_text(ctx, text, changed_label.c_str(),
+                                 static_cast<uint32_t>(changed_label.size())) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const auto text_begin = std::chrono::steady_clock::now();
+  const bool text_rendered = RenderCommandDamagePersistent(ctx);
+  const auto text_end = std::chrono::steady_clock::now();
+  WY_TEST_CHECK(text_rendered);
+  WY_TEST_CHECK(!ctx->software_frame.last_exact_damage);
+  DamageSnapshot text_reference;
+  WY_TEST_CHECK(CaptureCommandDamageReference(config, changed_label, wy_color{60, 180, 90, 255},
+                                              &text_reference));
+  WY_TEST_CHECK(SameDamageImage(text_reference, ctx->software_image));
+
+  const auto micros = [](const auto& begin, const auto& end) {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(end - begin).count());
+  };
+  std::printf(
+      "{\"case\":\"software_command_damage\",\"first_render_us\":%llu,"
+      "\"damage_render_us\":%llu,\"no_damage_render_us\":%llu,"
+      "\"text_fallback_render_us\":%llu,\"first_tile_misses\":%u,"
+      "\"damage_tile_hits\":%u,\"damage_tile_misses\":%u,\"damage_tiles_rasterized\":%u,"
+      "\"damage_rects\":%u,\"damage_pixels\":%llu,\"damage_draws\":%u,"
+      "\"damage_texts\":%u,\"no_damage_rects\":%u}\n",
+      static_cast<unsigned long long>(micros(first_begin, first_end)),
+      static_cast<unsigned long long>(micros(damage_begin, damage_end)),
+      static_cast<unsigned long long>(micros(no_damage_begin, no_damage_end)),
+      static_cast<unsigned long long>(micros(text_begin, text_end)), first_stats.tile_cache_misses,
+      damage_stats.tile_cache_hits, damage_stats.tile_cache_misses, damage_stats.tile_rasterized,
+      damage_rects_evidence, static_cast<unsigned long long>(damage_pixels_evidence),
+      damage_draws_evidence, damage_texts_evidence, no_damage_stats.dirty_rects);
+  wy_context_destroy(ctx);
+}
+
+void TestCppWrapper() {
+  wy::Config config;
+  config.headless = true;
+  auto document = wy::Document::create(config);
+  WY_TEST_CHECK(document.has_value());
+  if (!document) {
+    return;
+  }
+  auto root = document->root();
+  WY_TEST_CHECK(root.valid());
+
+  auto card = wy::div(root, wy::Style{}.padding(16).gap(8).background(0x112233ff));
+  card.set_debug_name("card");
+  auto text = document->span(card, "Hello", wy::TextStyle{}.size(20).color(0xffffffff));
+  WY_TEST_CHECK(text.valid());
+
+  auto canvas = document->canvas(card);
+  WY_TEST_CHECK(canvas.begin());
+  canvas.rect({0, 0, 40, 40}, 6).fill(0xff0000ff);
+  WY_TEST_CHECK(canvas.end() == WY_OK);
+
+  WY_TEST_CHECK_EQ(document->commit(), 1);
+  auto dump = document->dump_tree();
+  WY_TEST_CHECK(dump.has_value());
+  if (dump) {
+    WY_TEST_CHECK(dump->text().find("card") != std::string_view::npos);
+  }
+  auto display = document->dump_display_list();
+  WY_TEST_CHECK(display.has_value());
+  WY_TEST_CHECK(document->inject_pointer(WY_EVENT_POINTER_DOWN, 12.0f, 12.0f, 1) == WY_OK);
+  WY_TEST_CHECK(document->inject_key(WY_EVENT_KEY_DOWN, 65, 0) == WY_OK);
+  WY_TEST_CHECK(document->inject_text("x", 1) == WY_OK);
+  WY_TEST_CHECK(document->inject_wheel(12.0f, 12.0f, 0.0f, 1.0f, 0) == WY_OK);
+  auto events = document->dump_events();
+  WY_TEST_CHECK(events.has_value());
+  if (events) {
+    WY_TEST_CHECK(events->text().find("\"type\":8") != std::string_view::npos);
+  }
+  document->clear_events();
+  auto cleared = document->dump_events();
+  WY_TEST_CHECK(cleared.has_value());
+  if (cleared) {
+    WY_TEST_CHECK(cleared->text().find("\"events\":[]") != std::string_view::npos);
+  }
+}
+
+#include "test_text_layout.inc"
+
+}  // namespace
+
+int main() {
+  TestConfigAndStyleDefaults();
+  TestTreeAndCommit();
+  TestCanvasShapeDamageBounds();
+  TestBoxModelLayout();
+  TestRowLayout();
+  TestPercentAndContentBox();
+  TestFlexGrow();
+  TestJustifyAndStretch();
+  TestShrinkAndLimits();
+  TestFlexNoShrinkSibling();
+  TestAlignSelfIntrinsicWidth();
+  TestMinWidth();
+  TestDisplayNone();
+  TestAbsoluteLayout();
+  TestRelativeOffset();
+  TestSoftwareCapture();
+  TestSoftwareCanvasCapture();
+  TestCanvasRecording();
+  TestConfigValidation();
+  TestResourceValidation();
+  TestStyleValidation();
+  TestRoundedRectCapture();
+  TestCanvasGradient();
+  TestCanvasClip();
+  TestCanvasTransformAndOpacity();
+  TestCanvasImageAndBlend();
+  TestImageNode();
+  TestNodeOpacityTransformAndShadow();
+  TestCanvasDashAndBlur();
+  TestCanvasEllipseAndSaveRestore();
+  TestRadialGradientAndNinePatch();
+  TestTextCapture();
+  TestUnicodeFontFallback();
+  TestAntialiasDefault();
+  TestContentScale();
+  TestContextResizeAndLetterbox();
+  TestRetainedSettersInvalidateOnlyWhatChanged();
+  TestDebugEventsAndFlags();
+  TestDebugArtifacts();
+  TestTextIntrinsicLayout();
+  TestFontResources();
+  TestTextInputCaretAndSelection();
+  TestListInitialMaterialization();
+  TestInputHorizontalScroll();
+  TestTextAreaVerticalScrollAndSelection();
+  TestChoiceIndicatorVisuals();
+  RunTextLayoutTests();
+  TestAccessibilityDump();
+  TestTileSparseCoverage();
+  TestTileDamageAndCache();
+  TestSoftwareCommandDamage();
+  TestCppWrapper();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  return 0;
+}

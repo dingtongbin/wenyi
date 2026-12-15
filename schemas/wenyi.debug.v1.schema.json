@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.debug.v1.schema.json",
+  "title": "wenyi debug command protocol and control documents",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/command" },
+    { "$ref": "#/$defs/response" },
+    { "$ref": "#/$defs/state" },
+    { "$ref": "#/$defs/checkpoint" },
+    { "$ref": "#/$defs/replayResult" }
+  ],
+  "$defs": {
+    "condition": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "oneOf": [
+            {
+              "enum": [
+                "frame",
+                "state",
+                "selector",
+                "binding",
+                "message_count",
+                "task_count",
+                "node_count",
+                "component_count",
+                "page_count",
+                "queued_messages",
+                "queued_tasks"
+              ]
+            },
+            { "type": "integer", "minimum": 0, "maximum": 10 }
+          ]
+        },
+        "id": { "type": "integer", "minimum": 0 },
+        "key": { "type": "integer", "minimum": 0 },
+        "op": {
+          "oneOf": [
+            { "enum": ["eq", "ne", "lt", "le", "gt", "ge", "truthy", "falsy"] },
+            { "type": "integer", "minimum": 0, "maximum": 7 }
+          ]
+        },
+        "value": { "type": ["number", "boolean", "string"] }
+      },
+      "additionalProperties": true
+    },
+    "command": {
+      "type": "object",
+      "required": ["command"],
+      "properties": {
+        "schema": { "const": "wenyi.debug.command" },
+        "schema_version": { "const": 1 },
+        "id": { "type": ["integer", "string"] },
+        "command": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    },
+    "response": {
+      "type": "object",
+      "required": ["schema", "schema_version", "ok", "command", "status", "status_name"],
+      "properties": {
+        "schema": { "const": "wenyi.debug.response" },
+        "schema_version": { "const": 1 },
+        "id": { "type": ["integer", "string", "null"] },
+        "ok": { "type": "boolean" },
+        "command": { "type": "string" },
+        "status": { "type": "integer" },
+        "status_name": { "type": "string" },
+        "result": {},
+        "error": {
+          "type": "object",
+          "required": ["code", "name", "message", "operation"],
+          "properties": {
+            "code": { "type": "integer" },
+            "name": { "type": "string" },
+            "message": { "type": "string" },
+            "operation": { "type": "string" }
+          }
+        }
+      }
+    },
+    "breakpoint": {
+      "type": "object",
+      "required": ["id", "domain", "target", "key", "enabled", "hits", "condition"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "domain": {
+          "enum": ["component", "page", "route", "window", "state", "message", "task"]
+        },
+        "target": { "type": "integer", "minimum": 0 },
+        "key": { "type": "integer", "minimum": 0 },
+        "enabled": { "type": "boolean" },
+        "hits": { "type": "integer", "minimum": 0 },
+        "condition": { "oneOf": [{ "$ref": "#/$defs/condition" }, { "type": "null" }] }
+      }
+    },
+    "watch": {
+      "type": "object",
+      "required": ["id", "label", "enabled", "samples", "hits", "condition", "last_value"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "samples": { "type": "integer", "minimum": 0 },
+        "hits": { "type": "integer", "minimum": 0 },
+        "last_frame": { "type": "integer", "minimum": 0 },
+        "condition": { "$ref": "#/$defs/condition" },
+        "last_value": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["kind"],
+              "properties": { "kind": { "enum": ["number", "boolean", "string", "missing"] } }
+            }
+          ]
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "category", "available", "enabled",
+        "paused", "pause", "step", "counters", "pending_inputs", "breakpoints",
+        "watches", "stops", "trace", "recording", "limits", "truncated"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.debug.state" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "debug" },
+        "category": { "const": "state" },
+        "available": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "tracking": { "type": "boolean" },
+        "redaction": { "type": "object" },
+        "paused": { "type": "boolean" },
+        "pause": {
+          "type": "object",
+          "required": ["reason", "domain", "id", "key"],
+          "properties": {
+            "reason": { "enum": ["none", "pause", "breakpoint", "step"] },
+            "domain": { "type": "string" },
+            "id": { "type": "integer" },
+            "key": { "type": "integer" }
+          }
+        },
+        "step": {
+          "type": "object",
+          "required": ["kind", "budget"],
+          "properties": {
+            "kind": { "enum": ["none", "frame", "event", "message", "task", "task_completion"] },
+            "budget": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "counters": { "type": "object" },
+        "virtual_time_us": { "type": "integer", "minimum": 0 },
+        "frame": { "type": "integer", "minimum": 0 },
+        "pending_inputs": { "type": "integer", "minimum": 0 },
+        "breakpoints": { "type": "array", "items": { "$ref": "#/$defs/breakpoint" } },
+        "watches": { "type": "array", "items": { "$ref": "#/$defs/watch" } },
+        "stops": { "type": "array" },
+        "trace": { "type": "array" },
+        "recording": { "type": "object" },
+        "owner_thread_recorded": { "type": "boolean" },
+        "caller_is_owner": { "type": "boolean" },
+        "limits": { "type": "object" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": ["schema", "schema_version", "kind", "available", "stores", "restore"],
+      "properties": {
+        "schema": { "const": "wenyi.state.checkpoint" },
+        "schema_version": { "enum": [1, 2, 3] },
+        "kind": { "const": "state.checkpoint" },
+        "available": { "type": "boolean" },
+        "preconditions": { "type": "object" },
+        "stores": { "type": "array" },
+        "selectors": { "type": "array" },
+        "bindings": { "type": "array" },
+        "components": { "type": "array" },
+        "pages": { "type": "array" },
+        "scene": { "type": "array" },
+        "style": { "type": "array" },
+        "layout": { "type": "array" },
+        "router": { "type": "object" },
+        "windows": { "type": "array" },
+        "components_2d": { "type": "array" },
+        "messages": { "type": "object" },
+        "tasks": { "type": "object" },
+        "core": { "type": "object" },
+        "restore": { "type": "object" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "replayResult": {
+      "type": "object",
+      "required": ["schema", "schema_version", "kind", "ok", "lines", "inputs", "frames"],
+      "properties": {
+        "schema": { "const": "wenyi.replay.result" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "replay" },
+        "ok": { "type": "boolean" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "inputs": { "type": "integer", "minimum": 0 },
+        "frames": { "type": "integer", "minimum": 0 },
+        "commits": { "type": "integer", "minimum": 0 },
+        "message_markers": { "type": "integer", "minimum": 0 },
+        "task_markers": { "type": "integer", "minimum": 0 },
+        "skipped_redacted": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "error": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

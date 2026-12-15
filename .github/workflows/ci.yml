@@ -1,0 +1,304 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [dev, werror, cpp20]
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.preset }}
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
+      - name: Configure
+        run: >-
+          cmake --preset ${{ matrix.preset }}
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+      - name: Repository quality gates
+        run: |
+          python3 tools/check_comments.py
+          python3 tools/check_spdx.py
+          python3 tools/check_public_headers.py
+          python3 tools/check_runtime_dependencies.py
+          python3 tools/check_architecture.py
+          python3 tools/check_acceptance.py
+
+  dev-fast:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: dev-fast
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build lld pkg-config libfreetype-dev libharfbuzz-dev
+      - name: Configure
+        run: >-
+          cmake --preset dev-fast
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build iteration targets
+        run: >-
+          cmake --build --preset dev-fast --target
+          wenyi_cpp_client_demo wenyi_cpp_client_tests
+      - name: C++ client test
+        run: ctest --preset dev-fast -R 'wenyi_cpp_client$'
+
+  quality:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: quality
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
+          python3 -m pip install clang-format==23.1.5 clang-tidy==23.1.6
+      - name: Configure
+        # clang-tidy is Clang-based; keep GCC-only dev-fast debug flags out of
+        # the compile database it consumes.
+        run: >-
+          cmake --preset ci-fast
+          -DWY_DEV_FAST=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build compile database
+        run: cmake --build --preset ci-fast --target wenyi
+      - name: clang-format
+        run: |
+          FILES=$(find src include clients tests examples -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \))
+          clang-format --dry-run --Werror $FILES
+      - name: clang-tidy
+        run: |
+          FILES=$(find src -type f -name '*.cpp')
+          clang-tidy -p build/ci-fast $FILES
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        if: runner.os == 'Linux'
+        with:
+          key: package-${{ matrix.os }}
+      - uses: mozilla-actions/sccache-action@v0.0.9
+        if: runner.os == 'Windows'
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: >-
+          cmake --preset dev -DWY_ENABLE_GPU=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: >-
+          cmake --preset dev -DWY_ENABLE_GPU=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+      - name: Build
+        run: cmake --build --preset dev --target wenyi
+      - name: Install and consume (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake --install build/dev --prefix "$PWD/build/install"
+          cmake -S tests/package/consumer -B build/consumer -G Ninja \
+            -DCMAKE_PREFIX_PATH="$PWD/build/install"
+          cmake --build build/consumer
+          ./build/consumer/wenyi_package_consumer
+      - name: Install and consume (Windows)
+        if: runner.os == 'Windows'
+        run: python tools/check_windows_package.py --build-dir build/dev --work-dir build/dev/package-check
+
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        if: runner.os == 'macOS'
+        with:
+          key: cross-platform-${{ matrix.os }}
+      - uses: mozilla-actions/sccache-action@v0.0.9
+        if: runner.os == 'Windows'
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: >-
+          cmake --preset dev -DWY_ENABLE_GPU=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: >-
+          cmake --preset dev -DWY_ENABLE_GPU=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build --preset dev
+      - name: Test
+        run: ctest --preset dev
+      - name: Acceptance registry
+        run: python tools/check_acceptance.py
+
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, ubsan, tsan]
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: sanitizers-${{ matrix.preset }}
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang pkg-config libfreetype-dev libharfbuzz-dev
+      - name: Configure
+        env:
+          CC: clang
+          CXX: clang++
+        run: >-
+          cmake --preset ${{ matrix.preset }}
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  fuzz:
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: fuzz
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang pkg-config libfreetype-dev libharfbuzz-dev
+      - name: Configure
+        env:
+          CC: clang
+          CXX: clang++
+        run: >
+          cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DWY_BUILD_TESTS=OFF -DWY_BUILD_BENCH=OFF -DWY_BUILD_EXAMPLES=OFF
+          -DWY_ENABLE_GPU=OFF -DWY_ENABLE_API_FREEZE=OFF
+          -DWY_BUILD_FUZZERS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: >
+          cmake --build build/fuzz --target wenyi_fuzz_text wenyi_fuzz_path
+          wenyi_fuzz_events wenyi_fuzz_image wenyi_fuzz_api
+      - name: Coverage-guided fuzz gate
+        run: |
+          python3 tools/run_fuzz_gate.py --build-dir build/fuzz --out-dir build/fuzz/gate \
+            --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
+
+  fuzz-windows:
+    runs-on: windows-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Add LLVM to PATH
+        run: Add-Content $env:GITHUB_PATH "C:\Program Files\LLVM\bin"
+      - name: Configure
+        run: >
+          cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWY_BUILD_TESTS=ON -DWY_BUILD_BENCH=OFF
+          -DWY_BUILD_EXAMPLES=OFF -DWY_ENABLE_GPU=OFF
+          -DWY_ENABLE_API_FREEZE=OFF -DWY_USE_SYSTEM_FREETYPE=OFF
+          -DWY_USE_SYSTEM_HARFBUZZ=OFF -DWY_BUILD_FUZZERS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+      - name: Build fuzzers
+        run: >
+          cmake --build build/fuzz --target wenyi_fuzz_text wenyi_fuzz_path
+          wenyi_fuzz_events wenyi_fuzz_image wenyi_fuzz_api
+      - name: Coverage-guided fuzz gate
+        run: >
+          python tools/run_fuzz_gate.py --build-dir build/fuzz --out-dir build/fuzz/gate
+          --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
+
+  msvc-asan:
+    runs-on: windows-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Configure
+        run: >
+          cmake -S . -B build/msvc-asan -G "Visual Studio 17 2022" -A x64
+          -DWY_BUILD_TESTS=ON -DWY_BUILD_BENCH=OFF -DWY_BUILD_EXAMPLES=OFF
+          -DWY_ENABLE_GPU=OFF -DWY_ENABLE_API_FREEZE=OFF
+          -DCMAKE_CXX_FLAGS="/fsanitize=address"
+          -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="/O2 /Ob1 /DNDEBUG /Z7"
+          -DCMAKE_EXE_LINKER_FLAGS="/INCREMENTAL:NO"
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+      - name: Build
+        run: cmake --build build/msvc-asan --config RelWithDebInfo
+      - name: Test
+        run: ctest --test-dir build/msvc-asan -C RelWithDebInfo --output-on-failure
+
+

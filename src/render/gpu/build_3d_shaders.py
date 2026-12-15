@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 dingtongbin
+# SPDX-License-Identifier: Apache-2.0
+"""Compile the committed View3D shaders to SPIR-V and DXIL headers.
+
+The build itself never needs glslang/spirv-cross/dxc: `gpu3d_shaders.h` and
+`gpu3d_shaders_dxil.h` are committed. Run this tool only when a shader source
+changes, then review the generated headers together with the source changes.
+
+Pipeline (identical to the 2D shader path):
+
+1. glslangValidator: GLSL 450 -> SPIR-V (Vulkan).
+2. spirv-cross: SPIR-V -> HLSL with one register space per descriptor set.
+3. dxc: HLSL -> DXIL shader model 6.0 (D3D12).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SHADER_DIR = ROOT / "shaders"
+SPIRV_OUTPUT = ROOT / "gpu3d_shaders.h"
+DXIL_OUTPUT = ROOT / "gpu3d_shaders_dxil.h"
+
+SHADERS = {
+    "kGpu3dVertex": ("gpu3d.vert", "vert", "vs_6_0"),
+    "kGpu3dFragment": ("gpu3d.frag", "frag", "ps_6_0"),
+}
+
+
+def find_tool(name: str, env_override: str) -> str | None:
+    override = os.environ.get(env_override)
+    if override:
+        return override
+    return shutil.which(name)
+
+
+def find_dxc() -> str | None:
+    override = find_tool("dxc", "DXC")
+    if override:
+        return override
+    kits = os.environ.get("WindowsSdkDir")
+    candidates: list[Path] = []
+    if kits:
+        candidates.append(Path(kits) / "bin")
+    program_files = os.environ.get("ProgramFiles(x86)")
+    if program_files:
+        candidates.append(Path(program_files) / "Windows Kits" / "10" / "bin")
+    for root in candidates:
+        if not root.exists():
+            continue
+        for version in sorted(root.iterdir(), reverse=True):
+            candidate = version / "x64" / "dxc.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def emit_array(name: str, data: bytes, suffix: str, size_suffix: str) -> str:
+    lines = [f"inline constexpr unsigned char {name}{suffix}[] = {{"]
+    for index in range(0, len(data), 12):
+        chunk = data[index:index + 12]
+        lines.append("    " + ", ".join(f"0x{byte:02x}" for byte in chunk) + ",")
+    lines.append("};")
+    lines.append(f"inline constexpr unsigned long long {name}{size_suffix} = {len(data)}ull;")
+    return "\n".join(lines)
+
+
+def header(comment: str, arrays: list[str]) -> str:
+    text = [
+        "// SPDX-FileCopyrightText: 2026 dingtongbin",
+        "// SPDX-License-Identifier: Apache-2.0",
+        "// GENERATED FILE - DO NOT EDIT.",
+        f"// {comment}",
+        "#pragma once",
+        "",
+        "// clang-format off",
+        "namespace wenyi::gpu_shaders {",
+        "",
+        "\n\n".join(arrays),
+        "",
+        "}  // namespace wenyi::gpu_shaders",
+        "// clang-format on",
+        "",
+    ]
+    return "\n".join(text)
+
+
+def run(command: list[str]) -> int:
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        print("command failed:", " ".join(command), file=sys.stderr)
+        print(result.stdout, file=sys.stderr)
+        print(result.stderr, file=sys.stderr)
+    return result.returncode
+
+
+def main() -> int:
+    glslang = find_tool("glslangValidator", "GLSLANG")
+    if glslang is None:
+        print("glslangValidator not found in PATH (or set GLSLANG)", file=sys.stderr)
+        return 2
+    spirv_cross = find_tool("spirv-cross", "SPIRV_CROSS")
+    if spirv_cross is None:
+        print("spirv-cross not found in PATH (or set SPIRV_CROSS)", file=sys.stderr)
+        return 2
+    dxc = find_dxc()
+    if dxc is None:
+        print("dxc not found in PATH, Windows SDK, or DXC", file=sys.stderr)
+        return 2
+
+    spirv_arrays: list[str] = []
+    dxil_arrays: list[str] = []
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary_path = Path(temporary)
+        for symbol, (filename, stage, profile) in SHADERS.items():
+            source = SHADER_DIR / filename
+            spirv = temporary_path / f"{symbol}.spv"
+            hlsl = temporary_path / f"{symbol}.hlsl"
+            dxil = temporary_path / f"{symbol}.dxil"
+            if run([glslang, "-V", "-S", stage, "-o", str(spirv), str(source)]) != 0:
+                return 1
+            if run([spirv_cross, str(spirv), "--hlsl", "--shader-model", "60", "--output",
+                    str(hlsl)]) != 0:
+                return 1
+            if run([dxc, "-T", profile, "-E", "main", "-O3", "-Qstrip_reflect",
+                    "-Qstrip_debug", "-Fo", str(dxil), str(hlsl)]) != 0:
+                return 1
+            spirv_arrays.append(emit_array(symbol, spirv.read_bytes(), "", "_size"))
+            dxil_arrays.append(emit_array(symbol, dxil.read_bytes(), "Dxil", "Dxil_size"))
+
+    SPIRV_OUTPUT.write_text(
+        header("Generated by src/render/gpu/build_3d_shaders.py from the GLSL sources.",
+               spirv_arrays),
+        encoding="utf-8", newline="\n")
+    DXIL_OUTPUT.write_text(
+        header("Generated by src/render/gpu/build_3d_shaders.py from the GLSL sources.",
+               dxil_arrays),
+        encoding="utf-8", newline="\n")
+    print(f"wrote {SPIRV_OUTPUT.name} and {DXIL_OUTPUT.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

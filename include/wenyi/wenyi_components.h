@@ -1,0 +1,1447 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * wenyi component C ABI - pre-freeze family slice.
+ *
+ * This header is the component-runtime family of the single app C ABI. Its
+ * exported functions are counted inside the final 200-symbol app surface, not
+ * as a separate permanent tier. It declares the implemented generic component
+ * runtime and fixed value/string/registry records. It does not add a component
+ * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
+ * layer or Qt signal/slot semantics.
+ *
+ * The current public component set has 25 2D types and all 25 have a live
+ * generic runtime. The List data-provider and 2D property animation APIs are
+ * additive sub-slices. View3D type 26 is reserved metadata only and is never
+ * creatable.
+ *
+ * Conventions follow the ABI rules: every record starts with uint32_t
+ * struct_size, input records must be at least their minimum size, outputs write
+ * only min(caller_size, sizeof(library_type)), and reserved fields stay zero.
+ *
+ * This is not a frozen ABI. The final app composition is exactly 200 functions
+ * (152 core app exports plus 48 component-runtime exports); freeze evidence is
+ * still open and is not claimed by this header.
+ */
+#pragma once
+
+#include <stdint.h>
+#include <string.h>
+
+#include "wenyi/wenyi.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Component identity reports the unified wenyi version from wenyi.h. The
+ * feature level is capability metadata, not an independent version. */
+#define WY_ABI_FEATURE_LEVEL 1u
+
+typedef wy_node wy_component;
+typedef uint64_t wy_subscription;
+typedef uint64_t wy_animation;
+
+typedef struct wy_str {
+  uint32_t len;     /* UTF-8 bytes, no NUL terminator required */
+  uint32_t flags;   /* WY_STR_* */
+  const char* data; /* NULL only when len == 0 */
+} wy_str;
+
+enum {
+  WY_STR_BORROWED = 1u << 0,
+  WY_STR_STATIC = 1u << 1,
+  WY_STR_OWNED = 1u << 2,
+  WY_STR_COPY = 1u << 3 /* input-only */
+};
+
+typedef struct wy_value {
+  uint32_t struct_size;
+  uint32_t kind;   /* WY_VALUE_* */
+  uint32_t flags;  /* WY_VALUE_FLAG_* */
+  uint32_t domain; /* WY_DOMAIN_* for enum-like values */
+  int64_t i64;
+  uint64_t u64;
+  double f64;
+  wy_str str;
+  wy_color color;
+  wy_rect rect;
+  wy_insets insets;
+  void* ptr; /* borrowed, kind-specific, never retained */
+  uint64_t handle;
+  uint64_t reserved[2];
+} wy_value;
+
+enum {
+  WY_VALUE_NONE = 0,
+  WY_VALUE_I64,
+  WY_VALUE_U64,
+  WY_VALUE_F64,
+  WY_VALUE_BOOL,
+  WY_VALUE_STR,
+  WY_VALUE_COLOR,
+  WY_VALUE_RECT,
+  WY_VALUE_INSETS,
+  WY_VALUE_SIZE,
+  WY_VALUE_CORNERS,
+  WY_VALUE_HANDLE,
+  WY_VALUE_POINTER,
+  WY_VALUE_DURATION_MS,
+  WY_VALUE_INDEX,
+  WY_VALUE_UNKNOWN
+};
+
+enum {
+  WY_VALUE_FLAG_READ_ONLY = 1u << 0,
+  WY_VALUE_FLAG_INHERITED = 1u << 1,
+  WY_VALUE_FLAG_CLAMPED = 1u << 2,
+  WY_VALUE_FLAG_OWNED = 1u << 3,
+  WY_VALUE_FLAG_BORROWED = 1u << 4
+};
+
+#define WY_VALUE_MIN_SIZE ((uint32_t)sizeof(wy_value))
+
+typedef struct wy_caps {
+  uint64_t words[4]; /* 256 feature/capability bits */
+} wy_caps;
+
+typedef struct wy_abi_identity {
+  uint32_t struct_size;
+  uint32_t abi_major;
+  uint32_t abi_minor;
+  uint32_t abi_revision;
+  uint32_t feature_level;
+  uint32_t flags;
+  wy_str build_id; /* static borrowed */
+  wy_str lock_hash; /* static borrowed */
+  wy_caps capabilities;
+  uint64_t reserved[4];
+} wy_abi_identity;
+
+typedef struct wy_abi_request {
+  uint32_t struct_size;
+  uint32_t abi_major;
+  uint32_t abi_minor;
+  uint32_t abi_revision;
+  wy_caps required_features;
+  uint64_t reserved[2];
+} wy_abi_request;
+
+typedef struct wy_abi_report {
+  uint32_t struct_size;
+  wy_status status;
+  uint32_t library_major;
+  uint32_t library_minor;
+  uint32_t library_revision;
+  uint32_t library_feature_level;
+  wy_caps missing_features;
+  uint64_t reserved[2];
+} wy_abi_report;
+
+#define WY_ABI_IDENTITY_MIN_SIZE ((uint32_t)sizeof(wy_abi_identity))
+#define WY_ABI_REQUEST_MIN_SIZE ((uint32_t)sizeof(wy_abi_request))
+#define WY_ABI_REPORT_MIN_SIZE ((uint32_t)sizeof(wy_abi_report))
+
+typedef struct wy_error {
+  uint32_t struct_size;
+  wy_status status;
+  int32_t domain; /* WY_DOMAIN_* */
+  int32_t code;   /* stable within domain */
+  int32_t severity; /* 0 info, 1 warning, 2 error, 3 fatal */
+  wy_str message;   /* borrowed until the next error/clear */
+  wy_str operation; /* stable operation name, borrowed */
+  uint64_t detail;
+  uint64_t reserved[2];
+} wy_error;
+
+#define WY_ERROR_MIN_SIZE ((uint32_t)sizeof(wy_error))
+
+enum {
+  WY_DOMAIN_ABI = 1,
+  WY_DOMAIN_ARGUMENT,
+  WY_DOMAIN_STATE,
+  WY_DOMAIN_MEMORY,
+  WY_DOMAIN_IO,
+  WY_DOMAIN_GPU,
+  WY_DOMAIN_PLATFORM,
+  WY_DOMAIN_COMPONENT,
+  WY_DOMAIN_QUERY,
+  WY_DOMAIN_RESOURCE,
+  WY_DOMAIN_A11Y,
+  WY_DOMAIN_STYLE,
+  WY_DOMAIN_DATA,
+  WY_DOMAIN_DIALOG,
+  WY_DOMAIN_ANIMATION,
+  WY_DOMAIN_DIAGNOSTICS,
+  WY_DOMAIN_3D
+};
+
+enum {
+  WY_META_FLAG_RESERVED = 1u << 0,
+  WY_META_FLAG_READ_ONLY = 1u << 1,
+  WY_META_FLAG_INHERITED = 1u << 2,
+  WY_META_FLAG_REQUIRED = 1u << 3,
+  WY_META_FLAG_CLAMPED = 1u << 4,
+  WY_META_FLAG_TYPE_SPECIFIC = 1u << 5,
+  /* Pre-freeze additive flag: the type/metadata entry has a live runtime
+   * implementation, not registry-only placeholder metadata. */
+  WY_META_FLAG_IMPLEMENTED = 1u << 6
+};
+
+enum {
+  WY_REGISTRY_TYPE = 1,
+  WY_REGISTRY_PROPERTY,
+  WY_REGISTRY_EVENT,
+  WY_REGISTRY_ACTION,
+  WY_REGISTRY_QUERY,
+  WY_REGISTRY_STYLE_PROPERTY,
+  WY_REGISTRY_STYLE_STATE,
+  WY_REGISTRY_A11Y_ROLE,
+  WY_REGISTRY_CAPABILITY,
+  WY_REGISTRY_FEATURE,
+  WY_REGISTRY_ANIMATION_CAPABILITY,
+  WY_REGISTRY_RESOURCE_3D,
+  WY_REGISTRY_DOMAIN
+};
+
+typedef struct wy_metadata {
+  uint32_t struct_size;
+  uint32_t kind;        /* WY_REGISTRY_* */
+  uint32_t id;
+  uint32_t owner;       /* type id for membership; 0 for global */
+  uint32_t flags;       /* WY_META_FLAG_* */
+  uint32_t value_kind;  /* WY_VALUE_* for properties/actions/queries */
+  uint32_t event_class; /* bit index for events; UINT32_MAX otherwise */
+  uint32_t base_type;   /* type inheritance; 0 otherwise */
+  wy_str name;          /* static borrowed */
+  wy_str description;   /* static borrowed */
+  int64_t min_i64;
+  int64_t max_i64;
+  uint64_t reserved[4];
+} wy_metadata;
+
+#define WY_METADATA_MIN_SIZE ((uint32_t)sizeof(wy_metadata))
+
+enum {
+  WY_EVENT_CLASS_INPUT_POINTER = 0,
+  WY_EVENT_CLASS_INPUT_KEY = 1,
+  WY_EVENT_CLASS_INPUT_TEXT = 2,
+  WY_EVENT_CLASS_INPUT_IME = 3,
+  WY_EVENT_CLASS_FOCUS = 4,
+  WY_EVENT_CLASS_ACTIVATION = 5,
+  WY_EVENT_CLASS_VALUE = 6,
+  WY_EVENT_CLASS_SELECTION = 7,
+  WY_EVENT_CLASS_SCROLL = 8,
+  WY_EVENT_CLASS_DRAG_DROP = 9,
+  WY_EVENT_CLASS_GESTURE = 10,
+  WY_EVENT_CLASS_A11Y = 11,
+  WY_EVENT_CLASS_STYLE = 12,
+  WY_EVENT_CLASS_LIFECYCLE = 13,
+  WY_EVENT_CLASS_DATA = 14,
+  WY_EVENT_CLASS_DIAGNOSTIC = 15,
+  WY_EVENT_CLASS_3D = 16,
+  WY_EVENT_CLASS_CUSTOM = 17
+};
+
+#define WY_EVENT_CLASS_MASK(class_index) (UINT64_C(1) << (class_index))
+#define WY_EVENT_CLASS_ALL UINT64_MAX
+
+enum {
+  WY_EVENT_CONTINUE = 0,
+  WY_EVENT_STOP = 1,
+  WY_QUERY_STOP = 1
+};
+
+/* Raw input events are delivered to component subscriptions with their
+ * registry event IDs. They target the hit node and bubble through the parent
+ * chain; the event record carries target, current_target and phase. */
+enum {
+  WY_COMPONENT_EVENT_POINTER_DOWN = 0x0020,
+  WY_COMPONENT_EVENT_POINTER_UP = 0x0021,
+  WY_COMPONENT_EVENT_POINTER_MOVE = 0x0022,
+  WY_COMPONENT_EVENT_POINTER_ENTER = 0x0023,
+  WY_COMPONENT_EVENT_POINTER_LEAVE = 0x0024,
+  WY_COMPONENT_EVENT_POINTER_CANCEL = 0x0025,
+  WY_COMPONENT_EVENT_WHEEL = 0x0026,
+  WY_COMPONENT_EVENT_GESTURE = 0x0027,
+  WY_COMPONENT_EVENT_KEY_DOWN = 0x0030,
+  WY_COMPONENT_EVENT_KEY_UP = 0x0031,
+  WY_COMPONENT_EVENT_TEXT_INPUT = 0x0032,
+  WY_COMPONENT_EVENT_TEXT_EDITING = 0x0033,
+  WY_COMPONENT_EVENT_TEXT_CANDIDATES = 0x0034,
+  WY_COMPONENT_EVENT_FILE_DROP = 0x0040,
+  WY_COMPONENT_EVENT_DRAG_ENTER = 0x0041,
+  WY_COMPONENT_EVENT_DRAG_OVER = 0x0042,
+  WY_COMPONENT_EVENT_DRAG_LEAVE = 0x0043
+};
+
+enum {
+  WY_EVENT_ACTIVATED = 0x0101,
+  WY_EVENT_TOGGLED = 0x0102,
+  WY_EVENT_VALUE_CHANGED = 0x0103,
+  WY_EVENT_SELECTION_CHANGED = 0x0104,
+  WY_EVENT_CHECKED_CHANGED = 0x0105,
+  WY_EVENT_OPENED = 0x0106,
+  WY_EVENT_CLOSED = 0x0107,
+  WY_EVENT_DISMISSED = 0x0108,
+  WY_EVENT_SUBMITTED = 0x0109,
+  WY_EVENT_HOVER_CHANGED = 0x010A,
+  WY_EVENT_PRESSED_CHANGED = 0x010B,
+  WY_EVENT_FOCUS_CHANGED = 0x010C,
+  WY_EVENT_SCROLLED = 0x010D,
+  WY_EVENT_ITEM_ACTIVATED = 0x010E,
+  WY_EVENT_ITEM_SELECTED = 0x010F,
+  WY_EVENT_DATA_CHANGED = 0x0110,
+  WY_EVENT_VISIBILITY_CHANGED = 0x0111,
+  WY_EVENT_ENABLED_CHANGED = 0x0112,
+  WY_COMPONENT_EVENT_A11Y_ACTION = 0x0113,
+  WY_EVENT_CONFIRMED = 0x0114,
+  WY_EVENT_CANCELED = 0x0115,
+  WY_EVENT_SHOWN = 0x0116,
+  WY_EVENT_HIDDEN = 0x0117,
+  WY_COMPONENT_EVENT_ANIMATION_COMPLETED = 0x0118,
+  WY_EVENT_EXPANDED_CHANGED = 0x0119
+};
+
+/* Flags carried by wy_component_event.flags. */
+enum {
+  WY_COMPONENT_EVENT_FLAG_NONE = 0,
+  WY_COMPONENT_EVENT_FLAG_REPEAT = 1u << 0,
+  WY_COMPONENT_EVENT_FLAG_SECURE = 1u << 1,
+  /* Set on the raw input record that caused a semantic value/text event. The
+   * derived semantic event follows with this flag clear. */
+  WY_COMPONENT_EVENT_FLAG_RAW_INPUT = 1u << 2
+};
+
+enum {
+  WY_TYPE_COMPONENT = 1,
+  WY_TYPE_BUTTON = 2,
+  WY_TYPE_ICON_BUTTON = 3,
+  WY_TYPE_CHECKBOX = 4,
+  WY_TYPE_RADIO = 5,
+  WY_TYPE_TOGGLE = 6,
+  WY_TYPE_RANGE = 7,
+  WY_TYPE_INPUT = 8,
+  WY_TYPE_TEXT_AREA = 9,
+  WY_TYPE_SCROLL_AREA = 10,
+  WY_TYPE_SCROLLBAR = 11,
+  WY_TYPE_LIST = 12,
+  WY_TYPE_TEXT = 13,
+  WY_TYPE_PROGRESS_BAR = 14,
+  WY_TYPE_SPINNER = 15,
+  WY_TYPE_BADGE = 16,
+  WY_TYPE_DIVIDER = 17,
+  WY_TYPE_SPACER = 18,
+  WY_TYPE_TOOLTIP = 19,
+  WY_TYPE_MODAL = 20,
+  WY_TYPE_NOTIFICATION = 21,
+  WY_TYPE_FOCUS_SCOPE = 22,
+  WY_TYPE_ROW = 23,
+  WY_TYPE_COLUMN = 24,
+  WY_TYPE_CONTAINER = 25
+};
+
+enum {
+  WY_COMPONENT_STATE_ENABLED = 1u << 0,
+  WY_COMPONENT_STATE_VISIBLE = 1u << 1,
+  WY_COMPONENT_STATE_FOCUSED = 1u << 2,
+  WY_COMPONENT_STATE_HOVERED = 1u << 3,
+  WY_COMPONENT_STATE_PRESSED = 1u << 4,
+  WY_COMPONENT_STATE_CHECKED = 1u << 5,
+  WY_COMPONENT_STATE_SELECTED = 1u << 6,
+  WY_COMPONENT_STATE_OPEN = 1u << 7,
+  WY_COMPONENT_STATE_ACTIVE = 1u << 8,
+  WY_COMPONENT_STATE_READ_ONLY = 1u << 9,
+  WY_COMPONENT_STATE_SECURE = 1u << 10
+};
+
+enum {
+  WY_ACTIVATION_POINTER = 1,
+  WY_ACTIVATION_KEY,
+  WY_ACTIVATION_A11Y,
+  WY_ACTIVATION_PROGRAMMATIC
+};
+
+enum {
+  WY_PROP_VISIBLE = 0x0001,
+  WY_PROP_ENABLED = 0x0002,
+  WY_PROP_FOCUSABLE = 0x0003,
+  WY_PROP_FOCUSED = 0x0004,
+  WY_PROP_DEBUG_NAME = 0x0005,
+  WY_PROP_STYLE_SCOPE = 0x0006,
+  WY_PROP_PARENT = 0x0007,
+  WY_PROP_CHILD_COUNT = 0x0008,
+  WY_PROP_TYPE_ID = 0x0009,
+  WY_PROP_STABLE_ID = 0x000A,
+  WY_PROP_TOOLTIP = 0x000B,
+  WY_PROP_CURSOR = 0x000C,
+  WY_PROP_OPACITY = 0x000D,
+  WY_PROP_Z_INDEX = 0x000E,
+  WY_PROP_STYLE = 0x000F,
+  WY_PROP_LAYOUT_RECT = 0x0010,
+  WY_PROP_BOUNDS = 0x0011,
+  WY_PROP_LIFECYCLE_STATE = 0x0012,
+  WY_PROP_TEXT = 0x0101,
+  WY_PROP_TEXT_STYLE = 0x0102,
+  WY_PROP_PLACEHOLDER = 0x0103,
+  WY_PROP_TEXT_ALIGN = 0x0104,
+  WY_PROP_TEXT_WRAP = 0x0105,
+  WY_PROP_LINE_HEIGHT = 0x0106,
+  WY_PROP_LETTER_SPACING = 0x0107,
+  WY_PROP_TEXT_COLOR = 0x0108,
+  WY_PROP_TEXT_SIZE = 0x0109,
+  WY_PROP_FONT = 0x010A,
+  WY_PROP_LABEL = 0x010B,
+  WY_PROP_TITLE = 0x010C,
+  WY_PROP_MESSAGE = 0x010D,
+  WY_PROP_DESCRIPTION = 0x010E,
+  WY_PROP_ICON = 0x010F,
+  WY_PROP_VALUE_TEXT = 0x0110,
+  WY_PROP_DISPLAY_TEXT = 0x0111,
+  WY_PROP_MAX_LENGTH = 0x0112,
+  WY_PROP_READ_ONLY = 0x0113,
+  WY_PROP_SECURE = 0x0114,
+  WY_PROP_INPUT_SCOPE = 0x0115,
+  WY_PROP_CARET = 0x0116,
+  WY_PROP_SELECTION_START = 0x0117,
+  WY_PROP_SELECTION_END = 0x0118,
+  WY_PROP_COMPOSITION_START = 0x0119,
+  WY_PROP_COMPOSITION_END = 0x011A,
+  WY_PROP_MULTILINE = 0x011B,
+  WY_PROP_ACCEPT_TAB = 0x011C,
+  WY_PROP_VALUE = 0x0201,
+  WY_PROP_MIN = 0x0202,
+  WY_PROP_MAX = 0x0203,
+  WY_PROP_STEP = 0x0204,
+  WY_PROP_PROGRESS = 0x0205,
+  WY_PROP_COUNT = 0x0206,
+  WY_PROP_MAX_COUNT = 0x0207,
+  WY_PROP_DURATION_MS = 0x0208,
+  WY_PROP_DELAY_MS = 0x0209,
+  WY_PROP_SIZE = 0x020A,
+  WY_PROP_THICKNESS = 0x020B,
+  WY_PROP_VERTICAL = 0x020C,
+  WY_PROP_COLOR = 0x020D,
+  WY_PROP_OFFSET = 0x020E,
+  WY_PROP_MAX_OFFSET = 0x020F,
+  WY_PROP_VIEWPORT_EXTENT = 0x0210,
+  WY_PROP_CONTENT_EXTENT = 0x0211,
+  WY_PROP_ITEM_HEIGHT = 0x0212,
+  WY_PROP_SELECTED_INDEX = 0x0213,
+  WY_PROP_ITEM_COUNT = 0x0214,
+  WY_PROP_MATERIALIZED_COUNT = 0x0215,
+  WY_PROP_FIRST_MATERIALIZED = 0x0216,
+  WY_PROP_LAST_MATERIALIZED = 0x0217,
+  WY_PROP_ORIENTATION = 0x0218,
+  WY_PROP_REMAINING_MS = 0x0219,
+  WY_PROP_QUEUE_COUNT = 0x021A,
+  WY_PROP_CHECKED = 0x0301,
+  WY_PROP_SELECTED = 0x0302,
+  WY_PROP_PRESSED = 0x0303,
+  WY_PROP_HOVERED = 0x0304,
+  WY_PROP_OPEN = 0x0305,
+  WY_PROP_EXPANDED = 0x0306,
+  WY_PROP_INDETERMINATE = 0x0307,
+  WY_PROP_GROUP_ID = 0x0308,
+  WY_PROP_RADIO_GROUP = 0x0309,
+  WY_PROP_LAST_ACCEPTED = 0x030A,
+  WY_PROP_ACTIVE = 0x030B,
+  WY_PROP_FOCUS_TRAP = 0x030C,
+  WY_PROP_RETURN_FOCUS = 0x030D,
+  WY_PROP_CAN_UNDO = 0x030E,
+  WY_PROP_CAN_REDO = 0x030F,
+  WY_PROP_DRAGGING = 0x0310,
+  WY_PROP_EDITABLE = 0x0311,
+  WY_PROP_GAP = 0x0407,
+  WY_PROP_PADDING = 0x0408,
+  WY_PROP_MARGIN = 0x0409,
+  WY_PROP_BACKGROUND = 0x040A,
+  WY_PROP_BORDER_COLOR = 0x040B,
+  WY_PROP_BORDER_WIDTH = 0x040C,
+  WY_PROP_BORDER_RADIUS = 0x040D,
+  WY_PROP_ALIGN_ITEMS = 0x0410,
+  WY_PROP_JUSTIFY_CONTENT = 0x0411,
+  WY_PROP_DATA_PROVIDER = 0x0501,
+  WY_PROP_OVERSCAN = 0x0504,
+  WY_PROP_RECYCLE = 0x0505,
+  WY_PROP_VARIABLE_HEIGHT = 0x0506,
+  WY_PROP_ANCHOR = 0x0601,
+  WY_PROP_MODAL = 0x0605,
+  WY_PROP_CLOSE_ON_ESCAPE = 0x0606,
+  WY_PROP_CLOSE_ON_BACKDROP = 0x0607,
+  WY_PROP_CONFIRM_LABEL = 0x0608,
+  WY_PROP_CANCEL_LABEL = 0x0609,
+  WY_PROP_QUEUE_MAX = 0x060A,
+  WY_PROP_CARET_RECT = 0x0701,
+  WY_PROP_IME_AREA = 0x0702,
+  WY_PROP_COMPOSITION_TEXT = 0x0703,
+  WY_PROP_CANDIDATE_COUNT = 0x0704,
+  WY_PROP_IME_ACTIVE = 0x0706,
+  WY_PROP_FOCUS_SCOPE = 0x0901,
+  WY_PROP_FOCUSABLE_COUNT = 0x0902,
+  WY_PROP_FOCUS_INDEX = 0x0903,
+  WY_PROP_A11Y_ROLE = 0x0B01,
+  WY_PROP_A11Y_NAME = 0x0B02,
+  WY_PROP_A11Y_DESCRIPTION = 0x0B03,
+  WY_PROP_A11Y_FLAGS = 0x0B04,
+  WY_PROP_A11Y_VALUE_NOW = 0x0B05
+};
+
+enum {
+  WY_ACTION_FOCUS = 0x0001,
+  WY_ACTION_BLUR = 0x0002,
+  WY_ACTION_ACTIVATE = 0x0003,
+  WY_ACTION_TOGGLE = 0x0004,
+  WY_ACTION_SET_VALUE = 0x0005,
+  WY_ACTION_INCREMENT = 0x0006,
+  WY_ACTION_DECREMENT = 0x0007,
+  WY_ACTION_OPEN = 0x0008,
+  WY_ACTION_CLOSE = 0x0009,
+  WY_ACTION_DISMISS = 0x000A,
+  WY_ACTION_SUBMIT = 0x000B,
+  WY_ACTION_CANCEL = 0x000C,
+  WY_ACTION_CONFIRM = 0x000D,
+  WY_ACTION_SELECT = 0x000E,
+  WY_ACTION_SCROLL_TO = 0x0010,
+  WY_ACTION_SCROLL_BY = 0x0011,
+  WY_ACTION_ENSURE_VISIBLE = 0x0012,
+  WY_ACTION_SELECT_INDEX = 0x0013,
+  WY_ACTION_COPY = 0x0014,
+  WY_ACTION_CUT = 0x0015,
+  WY_ACTION_PASTE = 0x0016,
+  WY_ACTION_UNDO = 0x0017,
+  WY_ACTION_REDO = 0x0018,
+  WY_ACTION_CLEAR = 0x0019,
+  WY_ACTION_REFRESH = 0x001B,
+  WY_ACTION_SHOW = 0x001C,
+  WY_ACTION_HIDE = 0x001D,
+  WY_ACTION_TICK = 0x001E,
+  WY_ACTION_BEGIN_EDIT = 0x001F,
+  WY_ACTION_END_EDIT = 0x0020,
+  WY_ACTION_COMMIT_TEXT = 0x0021,
+  WY_ACTION_SET_SELECTION = 0x0022,
+  WY_ACTION_SET_CARET = 0x0023,
+  WY_ACTION_FOCUS_FIRST = 0x0024,
+  WY_ACTION_FOCUS_LAST = 0x0025,
+  WY_ACTION_FOCUS_NEXT = 0x0026,
+  WY_ACTION_FOCUS_PREV = 0x0027,
+  WY_ACTION_ADD_FOCUSABLE = 0x0028,
+  WY_ACTION_REMOVE_FOCUSABLE = 0x0029,
+  WY_ACTION_CLEAR_FOCUSABLES = 0x002A,
+  WY_ACTION_ACTIVATE_SCOPE = 0x002B,
+  WY_ACTION_DEACTIVATE_SCOPE = 0x002C,
+  WY_ACTION_APPEND_ITEM = 0x002D,
+  WY_ACTION_REMOVE_ITEM = 0x002E,
+  WY_ACTION_CLEAR_ITEMS = 0x002F,
+  WY_ACTION_SET_ITEM_COUNT = 0x0030,
+  WY_ACTION_SET_ITEM_TEXT = 0x0031,
+  WY_ACTION_SET_TEXT_PROVIDER = 0x0032,
+  WY_ACTION_ADVANCE = 0x0037
+};
+
+enum {
+  WY_QUERY_INFO = 0x0001,
+  WY_QUERY_LAYOUT = 0x0002,
+  WY_QUERY_BOUNDS = 0x0003,
+  WY_QUERY_A11Y = 0x0004,
+  WY_QUERY_COMPUTED_STYLE = 0x0005,
+  WY_QUERY_STYLE = 0x0006,
+  WY_QUERY_CHILDREN = 0x0008,
+  WY_QUERY_PARENT = 0x0009,
+  WY_QUERY_STATE = 0x000A,
+  WY_QUERY_SLOTS = 0x0010,
+  WY_QUERY_TEXT_CARET_AT = 0x0101,
+  WY_QUERY_TEXT_OFFSET_AT = 0x0102,
+  WY_QUERY_CARET_RECT = 0x0103,
+  WY_QUERY_SELECTION_RECTS = 0x0104,
+  WY_QUERY_LINE_COUNT = 0x0105,
+  WY_QUERY_LINE_METRICS = 0x0106,
+  WY_QUERY_TEXT_METRICS = 0x0107,
+  WY_QUERY_ITEM_COUNT = 0x0201,
+  WY_QUERY_ITEM_AT = 0x0202,
+  WY_QUERY_VISIBLE_RANGE = 0x0203,
+  WY_QUERY_ITEM_TEXT = 0x0204,
+  WY_QUERY_ITEM_RECT = 0x0205,
+  WY_QUERY_SCROLL_METRICS = 0x0206,
+  WY_QUERY_DATA_PROVIDER = 0x0207,
+  WY_QUERY_COMPOSITION = 0x0301,
+  WY_QUERY_CANDIDATES = 0x0302,
+  WY_QUERY_IME_AREA = 0x0303,
+  WY_QUERY_TEXT_INPUT_STATE = 0x0304,
+  WY_QUERY_STYLE_STATE = 0x0503
+};
+
+enum {
+  WY_STYLE_PROPERTY_COLOR = 1,
+  WY_STYLE_PROPERTY_BACKGROUND,
+  WY_STYLE_PROPERTY_BORDER,
+  WY_STYLE_PROPERTY_RADIUS,
+  WY_STYLE_PROPERTY_SHADOW,
+  WY_STYLE_PROPERTY_OPACITY,
+  WY_STYLE_PROPERTY_CURSOR,
+  WY_STYLE_PROPERTY_TYPOGRAPHY,
+  WY_STYLE_PROPERTY_SPACING,
+  WY_STYLE_PROPERTY_LAYOUT
+};
+
+enum {
+  WY_STYLE_STATE_NORMAL = 1,
+  WY_STYLE_STATE_HOVER,
+  WY_STYLE_STATE_PRESSED,
+  WY_STYLE_STATE_DISABLED,
+  WY_STYLE_STATE_FOCUS,
+  WY_STYLE_STATE_SELECTED,
+  WY_STYLE_STATE_ERROR
+};
+
+/* The live wenyi.h role enum ends at progress; the registry/contract also
+ * defines role metadata 14..17. Values are plain constants, not a second enum
+ * field type. */
+enum {
+  WY_A11Y_ROLE_GROUP = 14,
+  WY_A11Y_ROLE_TOOLTIP = 15,
+  WY_A11Y_ROLE_STATUS = 16,
+  WY_A11Y_ROLE_ALERT = 17
+};
+
+enum {
+  WY_FEATURE_COMPONENT_RUNTIME = 0,
+  WY_FEATURE_CONTENT_REGISTRY = 1,
+  WY_FEATURE_STYLE_PRIMITIVES = 2,
+  WY_FEATURE_TEXT_INPUT = 3,
+  WY_FEATURE_COMPONENT_SUBSCRIPTIONS = 4,
+  WY_FEATURE_2D_ANIMATION = 5,
+  WY_FEATURE_DIAGNOSTICS = 6,
+  WY_FEATURE_3D = 7,
+  WY_FEATURE_CONTEXT_POST = 8,
+  WY_FEATURE_APP_SUBSCRIPTIONS = 9,
+  WY_FEATURE_APP_DEFINED_TYPES = 10
+};
+
+typedef struct wy_prop {
+  uint32_t struct_size;
+  uint32_t id;
+  wy_value value;
+} wy_prop;
+
+#define WY_PROP_MIN_SIZE ((uint32_t)sizeof(wy_prop))
+
+/* List data-provider contract. Strings written by callbacks are borrowed for
+ * the duration of the call and copied by the list. */
+typedef struct wy_data_item {
+  uint32_t struct_size;
+  uint32_t flags;
+  float height;
+  int32_t a11y_role;
+  uint32_t reserved0;
+  wy_str text;
+  wy_str a11y_name;
+  uint64_t reserved[2];
+} wy_data_item;
+
+#define WY_DATA_ITEM_MIN_SIZE ((uint32_t)sizeof(wy_data_item))
+
+typedef wy_status(WY_CALL* wy_data_count_fn)(void* user, uint32_t* out_count);
+typedef wy_status(WY_CALL* wy_data_item_fn)(void* user, uint32_t index, wy_data_item* out);
+typedef wy_status(WY_CALL* wy_data_text_fn)(void* user, uint32_t index, wy_str* out);
+
+typedef struct wy_data_provider {
+  uint32_t struct_size;
+  uint32_t flags;
+  void* user;
+  wy_data_count_fn count;
+  wy_data_item_fn item;
+  wy_data_text_fn text;
+  uint64_t reserved[2];
+} wy_data_provider;
+
+#define WY_DATA_PROVIDER_MIN_SIZE ((uint32_t)sizeof(wy_data_provider))
+
+/* Borrowed records returned through wy_query_item.data. */
+typedef struct wy_scroll_metrics {
+  uint32_t struct_size;
+  uint32_t flags;
+  double offset;
+  double max_offset;
+  double viewport_extent;
+  double content_extent;
+  int64_t first_visible;
+  int64_t last_visible;
+  int64_t item_count;
+  uint64_t reserved[2];
+} wy_scroll_metrics;
+
+#define WY_SCROLL_METRICS_MIN_SIZE ((uint32_t)sizeof(wy_scroll_metrics))
+
+typedef struct wy_visible_range {
+  uint32_t struct_size;
+  uint32_t count;
+  int64_t first;
+  int64_t last;
+  uint64_t reserved[2];
+} wy_visible_range;
+
+#define WY_VISIBLE_RANGE_MIN_SIZE ((uint32_t)sizeof(wy_visible_range))
+
+typedef struct wy_text_input_state {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t caret;
+  int32_t selection_start;
+  int32_t selection_end;
+  int32_t composition_start;
+  int32_t composition_end;
+  uint32_t candidate_count;
+  uint32_t ime_active;
+  uint32_t secure;
+  uint32_t read_only;
+  uint32_t multiline;
+  uint64_t reserved[2];
+} wy_text_input_state;
+
+#define WY_TEXT_INPUT_STATE_MIN_SIZE ((uint32_t)sizeof(wy_text_input_state))
+
+typedef struct wy_line_metrics {
+  uint32_t struct_size;
+  uint32_t line_index;
+  int32_t byte_start;
+  int32_t byte_end;
+  float x;
+  float y;
+  float width;
+  float height;
+  uint64_t reserved[2];
+} wy_line_metrics;
+
+#define WY_LINE_METRICS_MIN_SIZE ((uint32_t)sizeof(wy_line_metrics))
+
+typedef struct wy_slot {
+  uint32_t struct_size;
+  uint32_t slot_id;
+  uint32_t flags;
+  uint32_t reserved0;
+  wy_component child; /* 0 for an empty slot */
+  wy_str name;
+  uint64_t reserved[2];
+} wy_slot;
+
+#define WY_SLOT_MIN_SIZE ((uint32_t)sizeof(wy_slot))
+
+typedef struct wy_component_desc {
+  uint32_t struct_size;
+  uint32_t type_id;
+  uint32_t flags;
+  uint32_t reserved0;
+  wy_component parent;
+  wy_str debug_name;
+  wy_str a11y_name;
+  int32_t a11y_role;
+  uint32_t a11y_flags;
+  const wy_prop* props;
+  uint32_t prop_count;
+  uint32_t reserved1;
+  const wy_slot* slots;
+  uint32_t slot_count;
+  uint32_t reserved2;
+  const wy_style* style;
+  const wy_text_style* text_style;
+  uint64_t reserved[4];
+} wy_component_desc;
+
+#define WY_COMPONENT_DESC_MIN_SIZE ((uint32_t)sizeof(wy_component_desc))
+
+typedef struct wy_component_info {
+  uint32_t struct_size;
+  uint32_t type_id;  /* 0 for Canvas/Image/raw scene nodes */
+  uint32_t node_kind; /* WY_NODE_* */
+  uint32_t flags;
+  uint32_t state;    /* WY_COMPONENT_STATE_* */
+  uint32_t reserved0;
+  wy_component parent;
+  wy_window* window;
+  uint64_t stable_id;
+  uint32_t child_count;
+  uint32_t index;
+  uint64_t reserved[2];
+} wy_component_info;
+
+#define WY_COMPONENT_INFO_MIN_SIZE ((uint32_t)sizeof(wy_component_info))
+
+typedef struct wy_component_event {
+  uint32_t struct_size;
+  uint32_t event_id;
+  uint32_t event_class; /* bit index 0..63 */
+  uint32_t phase;       /* 0 capture, 1 target, 2 bubble */
+  uint32_t flags;       /* WY_COMPONENT_EVENT_FLAG_* */
+  uint32_t reserved0;
+  wy_component target;
+  wy_component current_target;
+  uint64_t timestamp_us;
+  uint64_t modifiers;
+  wy_value payload;
+  wy_str text; /* text_input/editing input, selected candidate, dropped text */
+  const wy_str* strings;
+  uint32_t string_count;
+  int32_t index;
+  /* Raw input record. The fields are zero for semantic events and for event
+   * kinds that do not carry the corresponding input channel. */
+  float pointer_x;
+  float pointer_y;
+  float delta_x;
+  float delta_y;
+  float pressure;
+  float gesture_scale;
+  int32_t pointer_id;
+  int32_t pointer_type;
+  int32_t button;
+  int32_t key;
+  uint32_t repeat;
+  int32_t gesture;
+  int32_t selection_start;
+  int32_t selection_end;
+  int32_t composition_start;
+  int32_t composition_end;
+  int32_t candidate_count;
+  int32_t selected_candidate;
+  uint64_t reserved[2];
+} wy_component_event;
+
+#define WY_COMPONENT_EVENT_MIN_SIZE ((uint32_t)sizeof(wy_component_event))
+
+typedef struct wy_query_item {
+  uint32_t struct_size;
+  uint32_t query_id;
+  uint32_t index;
+  uint32_t count;
+  uint32_t flags;
+  uint32_t reserved0;
+  wy_str key;
+  wy_value value;
+  wy_str text;
+  const void* data; /* borrowed, callback-scoped */
+  uint64_t data_size;
+  uint64_t reserved[2];
+} wy_query_item;
+
+#define WY_QUERY_ITEM_MIN_SIZE ((uint32_t)sizeof(wy_query_item))
+
+/* 2D property animation. Keys are copied by wy_animation_create. */
+enum {
+  WY_EASING_LINEAR = 0,
+  WY_EASING_EASE_IN = 1,
+  WY_EASING_EASE_OUT = 2,
+  WY_EASING_EASE_IN_OUT = 3,
+  WY_EASING_STEP = 4
+};
+
+enum {
+  WY_ANIMATION_STATE_IDLE = 0,
+  WY_ANIMATION_STATE_PLAYING = 1,
+  WY_ANIMATION_STATE_PAUSED = 2,
+  WY_ANIMATION_STATE_COMPLETED = 3,
+  WY_ANIMATION_STATE_STOPPED = 4
+};
+
+enum {
+  WY_ANIMATION_DIRECTION_NORMAL = 0,
+  WY_ANIMATION_DIRECTION_REVERSE = 1,
+  WY_ANIMATION_DIRECTION_ALTERNATE = 2,
+  WY_ANIMATION_DIRECTION_ALTERNATE_REVERSE = 3
+};
+
+enum {
+  WY_ANIMATION_FILL_NONE = 0,
+  WY_ANIMATION_FILL_FORWARDS = 1,
+  WY_ANIMATION_FILL_BACKWARDS = 2,
+  WY_ANIMATION_FILL_BOTH = 3
+};
+
+typedef struct wy_animation_key {
+  uint32_t struct_size;
+  uint32_t flags;
+  uint32_t prop;   /* component property ID */
+  uint32_t easing; /* WY_EASING_* */
+  double time;     /* 0..1 normalized timeline position */
+  wy_value value;
+  uint64_t reserved[2];
+} wy_animation_key;
+
+#define WY_ANIMATION_KEY_MIN_SIZE ((uint32_t)sizeof(wy_animation_key))
+
+typedef struct wy_animation_desc {
+  uint32_t struct_size;
+  uint32_t flags;
+  wy_component target;
+  uint32_t key_count;
+  uint32_t reserved0;
+  const wy_animation_key* keys;
+  uint32_t duration_ms;
+  uint32_t delay_ms;
+  uint32_t iteration_count; /* 0 = infinite */
+  uint32_t direction;
+  uint32_t fill_mode;
+  uint32_t reserved1;
+  uint64_t reserved[4];
+} wy_animation_desc;
+
+#define WY_ANIMATION_DESC_MIN_SIZE ((uint32_t)sizeof(wy_animation_desc))
+
+typedef struct wy_animation_info {
+  uint32_t struct_size;
+  uint32_t state; /* WY_ANIMATION_STATE_* */
+  uint32_t current_time_ms;
+  uint32_t duration_ms;
+  uint32_t iteration;
+  uint32_t flags;
+  uint64_t reserved[2];
+} wy_animation_info;
+
+#define WY_ANIMATION_INFO_MIN_SIZE ((uint32_t)sizeof(wy_animation_info))
+
+typedef wy_status(WY_CALL* wy_task_fn)(void* user);
+typedef wy_status(WY_CALL* wy_query_fn)(void* user, const wy_query_item* item);
+typedef int32_t(WY_CALL* wy_component_event_fn)(void* user,
+                                                const wy_component_event* event);
+
+/* ABI identity and content registry. */
+WY_API wy_status WY_CALL wy_abi_query(wy_abi_identity* out);
+WY_API wy_status WY_CALL wy_abi_check(const wy_abi_request* request, wy_abi_report* out);
+WY_API int32_t WY_CALL wy_abi_supports(uint64_t feature_bit);
+WY_API wy_status WY_CALL wy_abi_build_id(wy_str* out);
+WY_API wy_status WY_CALL wy_abi_lock_hash(wy_str* out);
+WY_API wy_status WY_CALL wy_status_name(wy_status status, wy_str* out);
+WY_API wy_status WY_CALL wy_error_domain_name(int32_t domain, wy_str* out);
+WY_API wy_status WY_CALL wy_registry_count(uint32_t kind, uint32_t owner, uint32_t* out_count);
+WY_API wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index,
+                                        wy_metadata* out);
+WY_API wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id,
+                                         wy_metadata* out);
+
+/* Owner thread, structured error. */
+WY_API int32_t WY_CALL wy_context_is_owner_thread(wy_context* ctx);
+WY_API wy_status WY_CALL wy_context_get_error(wy_context* ctx, wy_error* out);
+WY_API wy_status WY_CALL wy_context_clear_error(wy_context* ctx);
+
+/* Generic component runtime. */
+WY_API wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* desc,
+                                             wy_component* out);
+WY_API wy_status WY_CALL wy_component_destroy(wy_context* ctx, wy_component component);
+WY_API int32_t WY_CALL wy_component_is_valid(wy_context* ctx, wy_component component);
+WY_API wy_status WY_CALL wy_component_get_info(wy_context* ctx, wy_component component,
+                                               wy_component_info* out);
+WY_API wy_status WY_CALL wy_component_set(wy_context* ctx, wy_component component, uint32_t prop,
+                                          const wy_value* value);
+WY_API wy_status WY_CALL wy_component_get(wy_context* ctx, wy_component component, uint32_t prop,
+                                          wy_value* out);
+WY_API wy_status WY_CALL wy_component_set_many(wy_context* ctx, wy_component component,
+                                               const wy_prop* props, uint32_t count);
+WY_API wy_status WY_CALL wy_component_get_many(wy_context* ctx, wy_component component,
+                                               wy_prop* props, uint32_t count);
+WY_API wy_status WY_CALL wy_component_reset(wy_context* ctx, wy_component component, uint32_t prop);
+WY_API wy_status WY_CALL wy_component_subscribe(wy_context* ctx, wy_component component,
+                                                uint64_t class_mask, uint32_t event_id,
+                                                wy_component_event_fn fn, void* user,
+                                                wy_subscription* out);
+WY_API wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx,
+                                                  wy_subscription subscription);
+WY_API wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component,
+                                             uint32_t action, const wy_value* args, uint32_t argc,
+                                             wy_value* result);
+WY_API wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, uint32_t query,
+                                            const wy_value* args, uint32_t argc, wy_query_fn fn,
+                                            void* user);
+WY_API wy_status WY_CALL wy_component_set_style(wy_context* ctx, wy_component component,
+                                                const wy_style* style);
+WY_API wy_status WY_CALL wy_component_get_style(wy_context* ctx, wy_component component,
+                                                wy_style* out);
+WY_API wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component component,
+                                                      uint32_t state, const wy_style* style);
+WY_API wy_status WY_CALL wy_component_get_state_style(wy_context* ctx, wy_component component,
+                                                      uint32_t state, wy_style* out);
+WY_API wy_status WY_CALL wy_component_clear_state_style(wy_context* ctx, wy_component component,
+                                                        uint32_t state);
+WY_API wy_status WY_CALL wy_component_set_text_style(wy_context* ctx, wy_component component,
+                                                     const wy_text_style* style);
+WY_API wy_status WY_CALL wy_component_get_text_style(wy_context* ctx, wy_component component,
+                                                     wy_text_style* out);
+WY_API wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
+                                               const wy_a11y_info* info);
+WY_API wy_status WY_CALL wy_component_get_a11y(wy_context* ctx, wy_component component,
+                                               wy_a11y_info* out);
+WY_API wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component component,
+                                                 wy_component parent, uint32_t index);
+
+/* List data provider. The provider struct and user pointer are copied; the
+ * user object must outlive the list or be replaced first. */
+WY_API wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx,
+                                                        wy_component component,
+                                                        const wy_data_provider* provider);
+WY_API wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx,
+                                                        wy_component component,
+                                                        wy_data_provider* out);
+WY_API wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component component,
+                                                  uint32_t start, uint32_t count);
+
+/* 2D property animation. Advanced only by wy_context_frame /
+ * wy_window_frame; completion is queryable through wy_animation_get_info and
+ * is delivered to target-component subscriptions as
+ * WY_COMPONENT_EVENT_ANIMATION_COMPLETED (payload = animation handle). */
+WY_API wy_status WY_CALL wy_animation_create(wy_context* ctx, const wy_animation_desc* desc,
+                                             wy_animation* out);
+WY_API wy_status WY_CALL wy_animation_destroy(wy_context* ctx, wy_animation animation);
+WY_API wy_status WY_CALL wy_animation_play(wy_context* ctx, wy_animation animation);
+WY_API wy_status WY_CALL wy_animation_pause(wy_context* ctx, wy_animation animation);
+WY_API wy_status WY_CALL wy_animation_stop(wy_context* ctx, wy_animation animation);
+WY_API wy_status WY_CALL wy_animation_seek(wy_context* ctx, wy_animation animation,
+                                           uint32_t time_ms);
+WY_API wy_status WY_CALL wy_animation_get_info(wy_context* ctx, wy_animation animation,
+                                               wy_animation_info* out);
+
+/* Value ownership. */
+WY_API wy_status WY_CALL wy_value_copy(wy_value* dst, const wy_value* src);
+WY_API wy_status WY_CALL wy_value_release(wy_value* value);
+
+/* ------------------------------------------------------------------------- */
+/* Typed static-inline wrappers. Zero extra exports.                          */
+/* ------------------------------------------------------------------------- */
+
+static inline wy_value wy_value_zero(void) {
+  wy_value value;
+  memset(&value, 0, sizeof(value));
+  value.struct_size = WY_VALUE_MIN_SIZE;
+  return value;
+}
+
+static inline wy_prop wy_prop_zero(void) {
+  wy_prop prop;
+  memset(&prop, 0, sizeof(prop));
+  prop.struct_size = WY_PROP_MIN_SIZE;
+  prop.value.struct_size = WY_VALUE_MIN_SIZE;
+  return prop;
+}
+
+static inline wy_component_desc wy_component_desc_zero(void) {
+  wy_component_desc desc;
+  memset(&desc, 0, sizeof(desc));
+  desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
+  return desc;
+}
+
+static inline wy_value wy_value_none(void) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_NONE;
+  return value;
+}
+
+static inline wy_value wy_value_i64(int64_t scalar) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_I64;
+  value.i64 = scalar;
+  return value;
+}
+
+static inline wy_value wy_value_bool(int32_t enabled) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_BOOL;
+  value.u64 = enabled != 0 ? 1u : 0u;
+  return value;
+}
+
+static inline wy_value wy_value_f64(double scalar) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_F64;
+  value.f64 = scalar;
+  return value;
+}
+
+static inline wy_value wy_value_u64(uint64_t scalar) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_U64;
+  value.u64 = scalar;
+  return value;
+}
+
+static inline wy_value wy_value_index(int64_t scalar) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_INDEX;
+  value.i64 = scalar;
+  return value;
+}
+
+static inline wy_value wy_value_color(wy_color color) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_COLOR;
+  value.color = color;
+  return value;
+}
+
+static inline wy_value wy_value_rect(wy_rect rect) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_RECT;
+  value.rect = rect;
+  return value;
+}
+
+static inline wy_value wy_value_insets(wy_insets insets) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_INSETS;
+  value.insets = insets;
+  return value;
+}
+
+static inline wy_value wy_value_handle(uint64_t handle) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_HANDLE;
+  value.handle = handle;
+  return value;
+}
+
+static inline wy_value wy_value_str(const char* utf8, uint32_t len) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_STR;
+  value.str.len = len;
+  value.str.flags = WY_STR_BORROWED;
+  value.str.data = utf8;
+  return value;
+}
+
+static inline int32_t wy_value_is_kind(const wy_value* value, uint32_t kind) {
+  return value != NULL && value->kind == kind;
+}
+
+static inline int32_t wy_value_equal(const wy_value* left, const wy_value* right) {
+  uint32_t index;
+  if (left == NULL || right == NULL || left->kind != right->kind) {
+    return 0;
+  }
+  if (left->kind == WY_VALUE_STR) {
+    if (left->str.len != right->str.len) {
+      return 0;
+    }
+    if (left->str.len == 0) {
+      return 1;
+    }
+    if (left->str.data == NULL || right->str.data == NULL) {
+      return 0;
+    }
+    for (index = 0; index < left->str.len; ++index) {
+      if (left->str.data[index] != right->str.data[index]) {
+        return 0;
+      }
+    }
+    return 1;
+  }
+  return left->i64 == right->i64 && left->u64 == right->u64 &&
+         left->f64 == right->f64 && left->color.r == right->color.r &&
+         left->color.g == right->color.g && left->color.b == right->color.b &&
+         left->color.a == right->color.a && left->rect.x == right->rect.x &&
+         left->rect.y == right->rect.y && left->rect.w == right->rect.w &&
+         left->rect.h == right->rect.h && left->insets.top == right->insets.top &&
+         left->insets.right == right->insets.right &&
+         left->insets.bottom == right->insets.bottom &&
+         left->insets.left == right->insets.left && left->handle == right->handle;
+}
+
+static inline wy_status wy_button_create(wy_context* ctx, wy_component parent, const char* label,
+                                         wy_component* out) {
+  wy_value value = wy_value_str(label, 0);
+  wy_prop prop = wy_prop_zero();
+  wy_component_desc desc = wy_component_desc_zero();
+  uint32_t len = 0;
+  if (label != NULL) {
+    while (label[len] != '\0') {
+      ++len;
+    }
+  }
+  value.str.len = len;
+  prop.struct_size = WY_PROP_MIN_SIZE;
+  prop.id = WY_PROP_LABEL;
+  prop.value = value;
+  desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
+  desc.type_id = WY_TYPE_BUTTON;
+  desc.parent = parent;
+  desc.props = &prop;
+  desc.prop_count = 1;
+  return wy_component_create(ctx, &desc, out);
+}
+
+static inline wy_status wy_text_component_create(wy_context* ctx, wy_component parent,
+                                                 const char* text, wy_component* out) {
+  wy_value value = wy_value_str(text, 0);
+  wy_prop prop = wy_prop_zero();
+  wy_component_desc desc = wy_component_desc_zero();
+  uint32_t len = 0;
+  if (text != NULL) {
+    while (text[len] != '\0') {
+      ++len;
+    }
+  }
+  value.str.len = len;
+  prop.struct_size = WY_PROP_MIN_SIZE;
+  prop.id = WY_PROP_TEXT;
+  prop.value = value;
+  desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
+  desc.type_id = WY_TYPE_TEXT;
+  desc.parent = parent;
+  desc.props = &prop;
+  desc.prop_count = 1;
+  return wy_component_create(ctx, &desc, out);
+}
+
+static inline wy_status wy_input_create(wy_context* ctx, wy_component parent, const char* placeholder,
+                                        wy_component* out) {
+  wy_value value = wy_value_str(placeholder, 0);
+  wy_prop prop = wy_prop_zero();
+  wy_component_desc desc = wy_component_desc_zero();
+  uint32_t len = 0;
+  if (placeholder != NULL) {
+    while (placeholder[len] != '\0') {
+      ++len;
+    }
+  }
+  value.str.len = len;
+  prop.struct_size = WY_PROP_MIN_SIZE;
+  prop.id = WY_PROP_PLACEHOLDER;
+  prop.value = value;
+  desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = parent;
+  desc.props = &prop;
+  desc.prop_count = 1;
+  return wy_component_create(ctx, &desc, out);
+}
+
+static inline wy_status wy_component_set_str(wy_context* ctx, wy_component component, uint32_t prop,
+                                             const char* utf8, uint32_t len) {
+  wy_value value = wy_value_str(utf8, len);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_get_str(wy_context* ctx, wy_component component, uint32_t prop,
+                                             wy_str* out) {
+  wy_value value = wy_value_zero();
+  wy_status status;
+  if (out == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  status = wy_component_get(ctx, component, prop, &value);
+  if (status != WY_OK) {
+    return status;
+  }
+  if (value.kind != WY_VALUE_STR) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out = value.str;
+  return WY_OK;
+}
+
+static inline wy_status wy_button_set_label(wy_context* ctx, wy_component button, const char* label,
+                                            uint32_t len) {
+  return wy_component_set_str(ctx, button, WY_PROP_LABEL, label, len);
+}
+
+static inline wy_status wy_button_get_label(wy_context* ctx, wy_component button, wy_str* out) {
+  return wy_component_get_str(ctx, button, WY_PROP_LABEL, out);
+}
+
+static inline wy_status wy_text_set_text(wy_context* ctx, wy_component text, const char* utf8,
+                                         uint32_t len) {
+  return wy_component_set_str(ctx, text, WY_PROP_TEXT, utf8, len);
+}
+
+static inline wy_status wy_text_get_text(wy_context* ctx, wy_component text, wy_str* out) {
+  return wy_component_get_str(ctx, text, WY_PROP_TEXT, out);
+}
+
+static inline wy_status wy_input_set_text(wy_context* ctx, wy_component input, const char* utf8,
+                                          uint32_t len) {
+  return wy_component_set_str(ctx, input, WY_PROP_TEXT, utf8, len);
+}
+
+static inline wy_status wy_input_get_text(wy_context* ctx, wy_component input, wy_str* out) {
+  return wy_component_get_str(ctx, input, WY_PROP_TEXT, out);
+}
+
+static inline wy_status wy_input_set_placeholder(wy_context* ctx, wy_component input,
+                                                 const char* utf8, uint32_t len) {
+  return wy_component_set_str(ctx, input, WY_PROP_PLACEHOLDER, utf8, len);
+}
+
+static inline wy_status wy_input_get_placeholder(wy_context* ctx, wy_component input, wy_str* out) {
+  return wy_component_get_str(ctx, input, WY_PROP_PLACEHOLDER, out);
+}
+
+static inline wy_status wy_button_on_activated(wy_context* ctx, wy_component button,
+                                               wy_component_event_fn fn, void* user,
+                                               wy_subscription* out) {
+  return wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                                WY_EVENT_ACTIVATED, fn, user, out);
+}
+
+static inline wy_status wy_input_on_text_input(wy_context* ctx, wy_component input,
+                                               wy_component_event_fn fn, void* user,
+                                               wy_subscription* out) {
+  return wy_component_subscribe(ctx, input, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT),
+                                WY_COMPONENT_EVENT_TEXT_INPUT, fn, user, out);
+}
+
+static inline wy_status wy_component_invoke_activate(wy_context* ctx, wy_component component) {
+  return wy_component_invoke(ctx, component, WY_ACTION_ACTIVATE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_create_type(wy_context* ctx, wy_component parent,
+                                                 uint32_t type_id, wy_component* out) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type_id;
+  desc.parent = parent;
+  return wy_component_create(ctx, &desc, out);
+}
+
+static inline wy_status wy_component_set_bool(wy_context* ctx, wy_component component,
+                                              uint32_t prop, int32_t enabled) {
+  wy_value value = wy_value_bool(enabled);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_set_i64(wy_context* ctx, wy_component component,
+                                             uint32_t prop, int64_t scalar) {
+  wy_value value = wy_value_i64(scalar);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_set_f64(wy_context* ctx, wy_component component,
+                                             uint32_t prop, double scalar) {
+  wy_value value = wy_value_f64(scalar);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_set_handle(wy_context* ctx, wy_component component,
+                                                uint32_t prop, uint64_t handle) {
+  wy_value value = wy_value_handle(handle);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_set_color(wy_context* ctx, wy_component component,
+                                               uint32_t prop, wy_color color) {
+  wy_value value = wy_value_color(color);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_set_insets(wy_context* ctx, wy_component component,
+                                                uint32_t prop, wy_insets insets) {
+  wy_value value = wy_value_insets(insets);
+  return wy_component_set(ctx, component, prop, &value);
+}
+
+static inline wy_status wy_component_invoke_toggle(wy_context* ctx, wy_component component) {
+  return wy_component_invoke(ctx, component, WY_ACTION_TOGGLE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_invoke_set_value_f64(wy_context* ctx, wy_component component,
+                                                          double value) {
+  wy_value argument = wy_value_f64(value);
+  return wy_component_invoke(ctx, component, WY_ACTION_SET_VALUE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_subscribe_event(wy_context* ctx, wy_component component,
+                                                     uint32_t event_id, wy_component_event_fn fn,
+                                                     void* user, wy_subscription* out) {
+  if (out == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  /* The registry maps an event ID to its class; callers that already know the
+   * class use wy_component_subscribe directly. This wrapper intentionally uses
+   * the all-class mask and lets the exact event ID filter. */
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_ALL, event_id, fn, user, out);
+}
+
+/* Typed raw-input subscriptions. event_id == 0 selects every event in the
+ * class. The subscription callback sees capture, target and bubble phases with
+ * target/current_target set; pointer/key/wheel/IME payloads live in the raw
+ * fields documented on wy_component_event. */
+static inline wy_status wy_component_on_pointer(wy_context* ctx, wy_component component,
+                                                wy_component_event_fn fn, void* user,
+                                                wy_subscription* out) {
+  return wy_component_subscribe(ctx, component,
+                                WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER), 0, fn, user,
+                                out);
+}
+
+static inline wy_status wy_component_on_key(wy_context* ctx, wy_component component,
+                                            wy_component_event_fn fn, void* user,
+                                            wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_KEY), 0,
+                                fn, user, out);
+}
+
+static inline wy_status wy_component_on_wheel(wy_context* ctx, wy_component component,
+                                              wy_component_event_fn fn, void* user,
+                                              wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER),
+                                WY_COMPONENT_EVENT_WHEEL, fn, user, out);
+}
+
+static inline wy_status wy_component_on_text(wy_context* ctx, wy_component component,
+                                             wy_component_event_fn fn, void* user,
+                                             wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT), 0,
+                                fn, user, out);
+}
+
+static inline wy_status wy_component_on_ime(wy_context* ctx, wy_component component,
+                                            wy_component_event_fn fn, void* user,
+                                            wy_subscription* out) {
+  return wy_component_on_text(ctx, component, fn, user, out);
+}
+
+static inline wy_status wy_component_on_focus(wy_context* ctx, wy_component component,
+                                              wy_component_event_fn fn, void* user,
+                                              wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS),
+                                WY_EVENT_FOCUS_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_on_drag(wy_context* ctx, wy_component component,
+                                             wy_component_event_fn fn, void* user,
+                                             wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_DRAG_DROP), 0,
+                                fn, user, out);
+}
+
+static inline wy_status wy_component_on_gesture(wy_context* ctx, wy_component component,
+                                                wy_component_event_fn fn, void* user,
+                                                wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_GESTURE), 0,
+                                fn, user, out);
+}
+
+static inline wy_status wy_component_on_animation_completed(wy_context* ctx,
+                                                            wy_component component,
+                                                            wy_component_event_fn fn, void* user,
+                                                            wy_subscription* out) {
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                WY_COMPONENT_EVENT_ANIMATION_COMPLETED, fn, user, out);
+}
+
+static inline wy_animation_desc wy_animation_desc_zero(void) {
+  wy_animation_desc desc;
+  memset(&desc, 0, sizeof(desc));
+  desc.struct_size = WY_ANIMATION_DESC_MIN_SIZE;
+  desc.iteration_count = 1;
+  desc.direction = WY_ANIMATION_DIRECTION_NORMAL;
+  desc.fill_mode = WY_ANIMATION_FILL_NONE;
+  return desc;
+}
+
+static inline wy_animation_key wy_animation_key_zero(void) {
+  wy_animation_key key;
+  memset(&key, 0, sizeof(key));
+  key.struct_size = WY_ANIMATION_KEY_MIN_SIZE;
+  key.easing = WY_EASING_LINEAR;
+  key.value = wy_value_none();
+  return key;
+}
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif

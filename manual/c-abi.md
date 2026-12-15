@@ -1,0 +1,244 @@
+# C ABI and language bindings
+
+Release version: **0.1.0**.
+
+The C ABI is the public application contract. It is designed for direct use
+from C and for bindings in other languages. The C++ client is a convenience
+layer over the same ABI, not a separate runtime.
+
+## 1. ABI tiers
+
+| Header | Surface | Intended consumers |
+| --- | --- | --- |
+| `wenyi/wenyi.h` | Core application ABI: context, window, scene, layout, style, input, web-like 2D nodes, canvas, images, animation, registry | Applications and language bindings |
+| `wenyi/wenyi_components.h` | Component runtime ABI: 25 built-in 2D component types, generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
+| `wenyi/wenyi_app.h` | Application runtime ABI: state store, selectors, bindings, components, pages, router, window registry, message bus, tasks and timers | Applications and language bindings |
+| `wenyi/wenyi_diagnostics.h` | Optional diagnostics ABI: snapshots, waits, automation, debug control, replay, bundles, crash context | Tools, tests, inspectors and AI tooling |
+| `wenyi/wenyi_platform.h` | Platform adapter tier | Platform/embedder implementations only |
+| `wenyi/wenyi_backend.h` | Render backend tier | Render backend implementations only |
+
+Do not build a general application-language binding on the platform or backend
+tiers. They are for embedding wenyi into a platform/window-system adapter or a
+renderer backend.
+
+wenyi is built and released as one unit, so all installed C ABI tiers share one
+version: `WY_VERSION_MAJOR`, `WY_VERSION_MINOR`, `WY_VERSION_PATCH` and the
+packed `WY_VERSION_PACKED` in `wenyi.h`. The public headers expose that version
+and capability queries:
+
+```c
+wy_version();                  /* unified wenyi version */
+wy_abi_query(...);             /* ABI identity and feature data */
+wy_app_supports(bits);         /* runtime feature bits */
+```
+
+All ABI identity/version data reports the same wenyi version. JSON snapshot
+schemas and the debug protocol are data formats and keep their own format
+versions (`1`). A binding must check capabilities and must tolerate additive
+fields in versioned structures.
+
+## 2. C ABI conventions
+
+### Structure sizes
+
+Descriptors and outputs start with `uint32_t struct_size`.
+
+- Call the matching `*_init()` function before filling a descriptor.
+- Pass the actual size of your structure.
+- Output functions write at most `min(caller_size, library_size)` bytes and
+  update `struct_size`.
+- Zero-initialized structures may be accepted as the current minimal layout
+  where documented.
+- Reserved fields must be zero unless a future version defines them.
+
+### Handles
+
+- Handles are 64-bit values and are not pointers.
+- `0` is invalid.
+- Destroyed handles are rejected with `WY_ERR_INVALID_HANDLE`; they must not be
+  reused.
+- Handles are scoped to their owning object and must not be used after that
+  owner is destroyed.
+- Never manufacture a handle from a pointer or from a numeric ID.
+
+### Strings and values
+
+- All strings are UTF-8.
+- `wy_str` carries an explicit byte length; it does not require a NUL
+  terminator.
+- Retained input strings are copied by the library.
+- `wy_value` is the tagged value used by components, runtime stores,
+  selectors, bindings and messages. Use the public value constructors and
+  release APIs; do not assume a different layout.
+- Values returned from APIs that transfer ownership must be released with
+  `wy_value_release`.
+- `wy_buffer` and `wy_image` outputs are library-owned and must be released by
+  the caller with the matching release API.
+- Respect `WY_VALUE_FLAG_READ_ONLY` and other flags on returned values.
+
+### Status and errors
+
+- `wy_status == WY_OK` means success.
+- Every error is negative and has a stable numeric value.
+- On failure, query the context error with `wy_context_last_error(ctx)`.
+- Structured error information may include domain, code, operation and detail.
+- Do not treat any positive status as a warning. There are no positive warning
+  statuses.
+
+### Threading
+
+- The UI/context owner thread is the only thread that may call UI, scene,
+  component, router, window and runtime mutation APIs.
+- `wy_context_is_owner_thread(ctx)` reports whether the caller is on the owner
+  thread.
+- Callbacks run on the owner thread unless an API explicitly documents
+  otherwise.
+- Off-thread work must post to the owner thread (for example through the
+  application runtime task/message APIs) and must not directly mutate UI state.
+- A language binding must not run GC finalizers or async callbacks that call
+  into wenyi on a worker thread.
+
+### Callbacks
+
+- Callback ABI includes an opaque `user` pointer and documented payload data.
+- A binding must keep the callback trampoline and `user` object alive until the
+  subscription is removed or the owning object is destroyed.
+- Exceptions in a target language must be caught inside the trampoline and
+  must never unwind across the C boundary.
+- Callback payloads are borrowed for the duration of the callback unless an API
+  says otherwise.
+- Subscriptions are owner-thread objects; cancel them on the owner thread when
+  possible. The library cleans up subscriptions when the owner/context is
+  destroyed, but callers must not assume a callback can run after that point.
+
+### Reentrancy
+
+- Do not destroy the currently executing context, component, window, page or
+  runtime object from inside its own callback.
+- Do not hold pointers to internal node data across any call that can mutate
+  layout, the scene tree or runtime state.
+- Use public queries and handles instead of caching private structures.
+
+## 3. Core GUI access
+
+A typical core flow is:
+
+1. Initialize `wy_config` with `wy_config_init`.
+2. Create a context with `wy_context_create_ex` (or `wy_context_create`).
+3. Create or attach a window with `wy_window_create`.
+4. Create components through the component API.
+5. Set properties/styles/actions, subscribe to events and query state.
+6. Commit layout/paint with `wy_context_commit` or `wy_window_commit`.
+7. Present with `wy_window_present` when using a real window.
+8. Poll platform events with the context/window event APIs and dispatch them
+   through wenyi's normal input path.
+
+For headless tests and tools, create a headless context/window and use the
+diagnostics data plane rather than private renderer hooks.
+
+The core scene also exposes retained nodes, style/layout, text/images, canvas
+and animation APIs. Most applications should use the component API instead of
+raw nodes because components provide input behavior, accessibility metadata,
+animation and event contracts.
+
+## 4. Component API
+
+The current component model has 25 built-in 2D component types. All are
+creatable through a small generic surface:
+
+```c
+wy_component_create(ctx, &desc, &component);
+wy_component_destroy(ctx, component);
+wy_component_get_info(ctx, component, &info);
+wy_component_get(ctx, component, property_id, &value);
+wy_component_set(ctx, component, property_id, &value);
+wy_component_invoke(ctx, component, action_id, args, argc, &result);
+wy_component_query(ctx, component, query_id, args, argc, callback, user);
+wy_component_subscribe(ctx, component, event_class, event_id, callback, user, &subscription);
+wy_component_unsubscribe(ctx, component, subscription);
+```
+
+Component communication uses four operations:
+
+- **Property**: get/set a typed value from/to a component.
+- **Event**: typed callbacks delivered to subscribers, with capture/target/bubble
+  phase metadata for raw input events.
+- **Action**: invoke a named semantic operation such as activate, toggle,
+  increment, scroll, select, confirm or dismiss.
+- **Query**: request a structured result from a component, such as layout,
+  slots, metrics or accessibility data.
+
+Component type IDs, property IDs, event IDs, action IDs, query IDs and their
+schemas are exposed through the public registry/introspection APIs and
+`schemas/component.schema.json`. Use the registry instead of hardcoding a
+private layout table.
+
+A language binding should:
+
+- generate typed constants and wrappers from the public headers/schema;
+- represent property/action/query IDs as stable integers, not localized names;
+- convert language values to/from `wy_value` with explicit ownership;
+- keep all component operations on the owner thread;
+- preserve component handles rather than wrapping raw pointers;
+- avoid creating a second event loop or second state graph.
+
+## 5. Application runtime tier
+
+`wenyi_app.h` adds application-level mechanisms over the core GUI ABI. It
+provides:
+
+- App lifecycle, context borrowing, errors and info;
+- `wy_store` state slices with schemas, scopes, transactions, subscriptions,
+  selectors and component bindings;
+- application component definitions/instances, props, local state, slots,
+  contexts, effects, error boundaries, keyed children and scene contexts;
+- pages, async loaders, lifecycle callbacks, view-state capture/restore and
+  error boundaries;
+- app-level and per-window route stacks, navigation, modals and route restore;
+- runtime window registry, parent/modal metadata and optional application-owned
+  native window association;
+- typed in-process message bus with send/broadcast/subscribe/request/reply and
+  cancellation;
+- owner-thread tasks, per-window/per-page tasks, delayed tasks, timers and a
+  deterministic clock hook.
+
+The runtime tier does not create native windows or replace the core GUI ABI.
+The application or platform code still creates native windows through the core
+API; the runtime records and coordinates their identity and relationships.
+
+See [runtime.md](runtime.md) for the full functional map.
+
+## 6. Diagnostics tier
+
+`wenyi_diagnostics.h` is a separate optional tier. It provides snapshots,
+automation metadata/actions, waits, debug control, replay, structured diffs,
+bundles, redaction and crash context. It is intended for tools, tests,
+inspectors, AI clients and the external MCP bridge.
+
+MCP is **not** part of any wenyi C ABI. The MCP bridge is an external stdio
+program that consumes the diagnostics protocol.
+
+See [diagnostics.md](diagnostics.md).
+
+## 7. Binding checklist
+
+Before publishing a language binding:
+
+- [ ] Bind only public headers under `include/wenyi/`.
+- [ ] Check `wy_version()` and the relevant feature/capability queries.
+- [ ] Keep all handles opaque and detect invalid/destroyed handles.
+- [ ] Implement exact ownership for `wy_value`, `wy_str`, `wy_buffer` and
+      `wy_image`.
+- [ ] Catch all target-language exceptions in C callbacks.
+- [ ] Run callbacks and mutations on the owner thread only.
+- [ ] Do not hold borrowed pointers after the callback returns.
+- [ ] Use registry/schema data for component IDs and metadata.
+- [ ] Do not implement a second store/router/component runtime.
+- [ ] Use the generic component API and typed generated helpers, not private
+      node structures.
+- [ ] Treat diagnostics as optional tooling, not a mandatory business UI
+      dependency.
+- [ ] Expose a minimal conformance test covering create/destroy, properties,
+      events, actions, queries, error handling, callbacks and memory release.
+- [ ] Document the supported wenyi version and platform; state unsupported
+      features explicitly.

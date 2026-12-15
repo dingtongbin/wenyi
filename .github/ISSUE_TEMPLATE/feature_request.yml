@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a feature or API/architecture change.
+title: "[feature] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read CONTRIBUTING.md and manual/issues-and-prs.md before proposing.
+        Significant public API/architecture changes should discuss the problem
+        and compatibility impact before implementation.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or developer problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Proposed API, behavior or architecture.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Alternatives considered and why they are insufficient.
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and verification
+      description: Public ABI impact, tests, examples, documentation or performance considerations.

@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "core/internal.h"
+
+#include <algorithm>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace wenyi {
+namespace {
+
+const char* KindName(wy_node_kind kind) {
+  switch (kind) {
+    case WY_NODE_BOX:
+      return "box";
+    case WY_NODE_TEXT:
+      return "text";
+    case WY_NODE_CANVAS:
+      return "canvas";
+    case WY_NODE_IMAGE:
+      return "image";
+    case WY_NODE_VIEW3D:
+      return "view3d";
+  }
+  return "unknown";
+}
+
+std::string EscapeJson(const std::string& input) {
+  std::string out;
+  out.reserve(input.size() + 8);
+  for (const unsigned char ch : input) {
+    switch (ch) {
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\b':
+        out += "\\b";
+        break;
+      case '\f':
+        out += "\\f";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (ch < 0x20) {
+          static const char kHex[] = "0123456789abcdef";
+          out += "\\u00";
+          out += kHex[(ch >> 4) & 0x0f];
+          out += kHex[ch & 0x0f];
+        } else {
+          out += static_cast<char>(ch);
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+void AppendColor(std::ostringstream& out, const wy_color& color) {
+  out << "[" << static_cast<int>(color.r) << "," << static_cast<int>(color.g) << ","
+      << static_cast<int>(color.b) << "," << static_cast<int>(color.a) << "]";
+}
+
+void AppendLength(std::ostringstream& out, const wy_length& length) {
+  out << "[" << length.kind << "," << length.value << "]";
+}
+
+void AppendStyle(std::ostringstream& out, const wy_style& style) {
+  out << "{\"display\":" << style.display << ",\"position\":" << style.position
+      << ",\"box_sizing\":" << style.box_sizing << ",\"width\":";
+  AppendLength(out, style.width);
+  out << ",\"height\":";
+  AppendLength(out, style.height);
+  out << ",\"left\":";
+  AppendLength(out, style.left);
+  out << ",\"top\":";
+  AppendLength(out, style.top);
+  out << ",\"right\":";
+  AppendLength(out, style.right);
+  out << ",\"bottom\":";
+  AppendLength(out, style.bottom);
+  out << ",\"min_width\":";
+  AppendLength(out, style.min_width);
+  out << ",\"min_height\":";
+  AppendLength(out, style.min_height);
+  out << ",\"max_width\":";
+  AppendLength(out, style.max_width);
+  out << ",\"max_height\":";
+  AppendLength(out, style.max_height);
+  out << ",\"margin\":[" << style.margin[0] << "," << style.margin[1] << "," << style.margin[2]
+      << "," << style.margin[3] << "],\"padding\":[" << style.padding[0] << "," << style.padding[1]
+      << "," << style.padding[2] << "," << style.padding[3] << "],\"border_width\":["
+      << style.border_width[0] << "," << style.border_width[1] << "," << style.border_width[2]
+      << "," << style.border_width[3] << "],\"background\":";
+  AppendColor(out, style.background);
+  out << ",\"border_color\":";
+  AppendColor(out, style.border_color);
+  out << ",\"border_radius\":[" << style.border_radius[0] << "," << style.border_radius[1] << ","
+      << style.border_radius[2] << "," << style.border_radius[3] << "],\"gap\":" << style.gap
+      << ",\"flex_grow\":" << style.flex_grow << ",\"flex_shrink\":" << style.flex_shrink
+      << ",\"flex_basis\":";
+  AppendLength(out, style.flex_basis);
+  out << ",\"align_items\":" << style.align_items << ",\"align_self\":" << style.align_self
+      << ",\"justify_content\":" << style.justify_content << ",\"overflow_x\":" << style.overflow_x
+      << ",\"overflow_y\":" << style.overflow_y << ",\"opacity\":" << style.opacity
+      << ",\"z_index\":" << style.z_index << ",\"transform\":[" << style.transform[0] << ","
+      << style.transform[1] << "," << style.transform[2] << "," << style.transform[3] << ","
+      << style.transform[4] << "," << style.transform[5] << "],\"blend_mode\":" << style.blend_mode
+      << ",\"blur_radius\":" << style.blur_radius << ",\"shadow_color\":";
+  AppendColor(out, style.shadow_color);
+  out << ",\"shadow_offset\":[" << style.shadow_offset_x << "," << style.shadow_offset_y
+      << "],\"shadow_blur\":" << style.shadow_blur << "}";
+}
+
+void AppendTextStyle(std::ostringstream& out, const wy_text_style& style) {
+  out << "{\"size\":" << style.size << ",\"line_height\":" << style.line_height << ",\"color\":";
+  AppendColor(out, style.color);
+  out << ",\"align\":" << style.align << ",\"wrap\":" << style.wrap
+      << ",\"letter_spacing\":" << style.letter_spacing << "}";
+}
+
+void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
+  const Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return;
+  }
+  out << "{";
+  out << "\"id\":" << node->id;
+  out << ",\"parent\":" << node->parent;
+  out << ",\"kind\":\"" << KindName(node->kind) << "\"";
+  out << ",\"debug_name\":\"" << EscapeJson(node->debug_name) << "\"";
+  out << ",\"visible\":" << (node->visible ? "true" : "false");
+  out << ",\"enabled\":" << (node->enabled ? "true" : "false");
+  out << ",\"focused\":" << (node->focused ? "true" : "false");
+  out << ",\"dirty\":" << (node->dirty ? "true" : "false");
+  out << ",\"lazy\":" << static_cast<int>(node->lazy_policy);
+  out << ",\"lazy_margin\":" << node->lazy_margin;
+  out << ",\"layout\":[" << node->layout.x << "," << node->layout.y << "," << node->layout.w << ","
+      << node->layout.h << "]";
+  out << ",\"estimated\":[" << node->estimated_width << "," << node->estimated_height << "]";
+  out << ",\"style\":";
+  AppendStyle(out, node->style);
+  out << ",\"text_style\":";
+  AppendTextStyle(out, node->text_style);
+  out << ",\"paint\":{\"canvas_commands\":" << node->Extras().canvas.size()
+      << ",\"image_texture\":" << node->texture << ",\"image_src\":[" << node->image_src.x << ","
+      << node->image_src.y << "," << node->image_src.w << "," << node->image_src.h
+      << "],\"image_fit\":" << static_cast<int>(node->image_fit)
+      << ",\"view3d_instances\":" << node->Extras().view3d_instances.size() << "}";
+  out << ",\"text\":\"" << EscapeJson(node->text) << "\"";
+  out << ",\"children\":[";
+  for (size_t i = 0; i < node->children.size(); ++i) {
+    if (i != 0) {
+      out << ",";
+    }
+    out << node->children[i];
+  }
+  out << "]";
+  out << "}";
+}
+
+}  // namespace
+
+const char* PaintKindName(PaintCommandKind kind) {
+  switch (kind) {
+    case PaintCommandKind::kRect:
+      return "rect";
+    case PaintCommandKind::kView3D:
+      return "view3d";
+    case PaintCommandKind::kPath:
+      return "path";
+    case PaintCommandKind::kImage:
+      return "image";
+    case PaintCommandKind::kText:
+      return "text";
+    case PaintCommandKind::kPushClipRect:
+      return "push_clip_rect";
+    case PaintCommandKind::kPushClipPath:
+      return "push_clip_path";
+    case PaintCommandKind::kPopClip:
+      return "pop_clip";
+    case PaintCommandKind::kPushLayer:
+      return "push_layer";
+    case PaintCommandKind::kPopLayer:
+      return "pop_layer";
+  }
+  return "unknown";
+}
+
+void AppendState(std::ostringstream& out, const PaintState& state) {
+  out << "{\"transform\":[" << state.transform.m[0] << "," << state.transform.m[1] << ","
+      << state.transform.m[2] << "," << state.transform.m[3] << "," << state.transform.m[4] << ","
+      << state.transform.m[5] << "],\"opacity\":" << state.opacity << ",\"blend\":" << state.blend
+      << ",\"antialias\":" << (state.antialias ? "true" : "false") << ",\"blur\":" << state.blur
+      << ",\"shadow_color\":";
+  AppendColor(out, state.shadow_color);
+  out << ",\"shadow_offset\":[" << state.shadow_offset_x << "," << state.shadow_offset_y
+      << "],\"shadow_blur\":" << state.shadow_blur << "}";
+}
+
+std::string DumpDisplayList(wy_context* ctx) {
+  std::ostringstream out;
+  if (ctx == nullptr) {
+    return "{\"commands\":[]}";
+  }
+  const FrameSnapshot* frame = ctx->frame.get();
+  std::unique_ptr<FrameSnapshot> local;
+  if (frame == nullptr || ctx->dirty) {
+    local = BuildFrameSnapshot(ctx);
+    frame = local.get();
+  }
+  out << "{\"frame\":" << (frame == nullptr ? 0 : frame->frame_id)
+      << ",\"width\":" << (frame == nullptr ? 0 : frame->width)
+      << ",\"height\":" << (frame == nullptr ? 0 : frame->height) << ",\"commands\":[";
+  if (frame != nullptr) {
+    for (size_t index = 0; index < frame->commands.size(); ++index) {
+      if (index != 0) {
+        out << ",";
+      }
+      const PaintCommand& command = frame->commands[index];
+      out << "{\"kind\":\"" << PaintKindName(command.kind) << "\"";
+      switch (command.kind) {
+        case PaintCommandKind::kRect:
+          out << ",\"rect\":[" << command.rect.rect.x << "," << command.rect.rect.y << ","
+              << command.rect.rect.w << "," << command.rect.rect.h << "],\"color\":";
+          AppendColor(out, command.rect.color);
+          out << ",\"radius\":[" << command.rect.radius[0] << "," << command.rect.radius[1] << ","
+              << command.rect.radius[2] << "," << command.rect.radius[3] << "]";
+          break;
+        case PaintCommandKind::kPath:
+          out << ",\"stroke\":" << (command.path.stroke ? "true" : "false")
+              << ",\"fill_rule\":" << command.path.fill_rule << ",\"color\":";
+          AppendColor(out, command.path.color);
+          out << ",\"width\":" << command.path.stroke_width << ",\"verbs\":[";
+          for (size_t verb_index = 0; verb_index < command.path.verbs.size(); ++verb_index) {
+            if (verb_index != 0) {
+              out << ",";
+            }
+            const PathVerb& verb = command.path.verbs[verb_index];
+            out << "{\"kind\":" << static_cast<int>(verb.kind) << ",\"values\":[" << verb.values[0]
+                << "," << verb.values[1] << "," << verb.values[2] << "," << verb.values[3] << ","
+                << verb.values[4] << "," << verb.values[5] << "]}";
+          }
+          out << "]";
+          break;
+        case PaintCommandKind::kImage:
+          out << ",\"texture\":" << command.image.texture << ",\"dst\":[" << command.image.dst.x
+              << "," << command.image.dst.y << "," << command.image.dst.w << ","
+              << command.image.dst.h << "],\"src\":[" << command.image.src.x << ","
+              << command.image.src.y << "," << command.image.src.w << "," << command.image.src.h
+              << "],\"tint\":";
+          AppendColor(out, command.image.tint);
+          break;
+        case PaintCommandKind::kText:
+          out << ",\"text\":\"" << EscapeJson(command.text.text) << "\",\"position\":["
+              << command.text.position.x << "," << command.text.position.y << "]";
+          break;
+        case PaintCommandKind::kView3D:
+          out << ",\"rect\":[" << command.view3d.rect.x << "," << command.view3d.rect.y << ","
+              << command.view3d.rect.w << "," << command.view3d.rect.h
+              << "],\"instances\":" << command.view3d.instances.size();
+          break;
+        case PaintCommandKind::kPushClipRect:
+          out << ",\"rect\":[" << command.clip.rect_value.x << "," << command.clip.rect_value.y
+              << "," << command.clip.rect_value.w << "," << command.clip.rect_value.h << "]";
+          break;
+        case PaintCommandKind::kPushClipPath:
+          out << ",\"fill_rule\":" << command.clip.fill_rule << ",\"verbs\":[";
+          for (size_t verb_index = 0; verb_index < command.clip.verbs.size(); ++verb_index) {
+            if (verb_index != 0) {
+              out << ",";
+            }
+            const PathVerb& verb = command.clip.verbs[verb_index];
+            out << "{\"kind\":" << static_cast<int>(verb.kind) << ",\"values\":[" << verb.values[0]
+                << "," << verb.values[1] << "," << verb.values[2] << "," << verb.values[3] << ","
+                << verb.values[4] << "," << verb.values[5] << "]}";
+          }
+          out << "]";
+          break;
+        case PaintCommandKind::kPushLayer:
+          out << ",\"opacity\":" << command.layer.opacity << ",\"blend\":" << command.layer.blend
+              << ",\"blur\":" << command.layer.blur;
+          break;
+        case PaintCommandKind::kPopClip:
+        case PaintCommandKind::kPopLayer:
+          break;
+      }
+      if (command.kind == PaintCommandKind::kRect) {
+        out << ",\"state\":";
+        AppendState(out, command.rect.state);
+      } else if (command.kind == PaintCommandKind::kPath) {
+        out << ",\"state\":";
+        AppendState(out, command.path.state);
+      } else if (command.kind == PaintCommandKind::kImage) {
+        out << ",\"state\":";
+        AppendState(out, command.image.state);
+      } else if (command.kind == PaintCommandKind::kText) {
+        out << ",\"state\":";
+        AppendState(out, command.text.state);
+      } else if (command.kind == PaintCommandKind::kView3D) {
+        out << ",\"state\":";
+        AppendState(out, command.view3d.state);
+      }
+      out << "}";
+    }
+  }
+  out << "]}";
+  return out.str();
+}
+
+std::string DumpEvents(const wy_context* ctx) {
+  std::ostringstream out;
+  out << "{\"events\":[";
+  if (ctx != nullptr) {
+    for (size_t index = 0; index < ctx->events.size(); ++index) {
+      if (index != 0) {
+        out << ",";
+      }
+      const DebugEvent& event = ctx->events[index];
+      out << "{\"type\":" << event.type << ",\"target\":" << event.target << ",\"x\":" << event.x
+          << ",\"y\":" << event.y << ",\"dx\":" << event.dx << ",\"dy\":" << event.dy
+          << ",\"button\":" << event.button << ",\"pointer_id\":" << event.pointer_id
+          << ",\"pressure\":" << event.pressure << ",\"key\":" << event.key
+          << ",\"modifiers\":" << event.modifiers << ",\"text\":\"" << EscapeJson(event.text)
+          << "\",\"selection_start\":" << event.selection_start
+          << ",\"selection_end\":" << event.selection_end
+          << ",\"composition_start\":" << event.composition_start
+          << ",\"composition_end\":" << event.composition_end
+          << ",\"a11y_action\":" << event.a11y_action << ",\"a11y_value\":" << event.a11y_value
+          << ",\"candidate_count\":" << event.candidate_count
+          << ",\"selected_candidate\":" << event.selected_candidate << ",\"candidates\":[";
+      for (size_t candidate = 0; candidate < event.candidate_items.size(); ++candidate) {
+        if (candidate != 0) {
+          out << ",";
+        }
+        out << "\"" << EscapeJson(event.candidate_items[candidate]) << "\"";
+      }
+      out << "]"
+          << ",\"repeat\":" << (event.repeat ? 1 : 0) << ",\"pointer_type\":" << event.pointer_type
+          << ",\"gesture\":" << event.gesture << ",\"gesture_scale\":" << event.gesture_scale
+          << ",\"paths\":[";
+      for (size_t path = 0; path < event.paths.size(); ++path) {
+        if (path != 0) {
+          out << ",";
+        }
+        out << "\"" << EscapeJson(event.paths[path]) << "\"";
+      }
+      out << "]"
+          << ",\"timestamp\":" << event.timestamp << "}";
+    }
+  }
+  out << "]}";
+  return out.str();
+}
+
+std::string DumpA11y(const wy_context* ctx) {
+  std::ostringstream out;
+  out << "{\"root\":" << (ctx == nullptr ? 0 : SceneRoot(ctx)) << ",\"nodes\":[";
+  if (ctx != nullptr) {
+    const wy_node root = SceneRoot(ctx);
+    bool first = true;
+    ctx->nodes.ForEach([&](const Node& node) {
+      if (node.id != root && !IsDescendant(ctx, root, node.id)) {
+        return;
+      }
+      if (!first) {
+        out << ",";
+      }
+      first = false;
+      out << "{\"node\":" << node.id << ",\"role\":" << static_cast<int32_t>(node.a11y_role)
+          << ",\"flags\":" << node.a11y_flags << ",\"input_scope\":" << node.a11y_input_scope
+          << ",\"name\":\"" << EscapeJson(node.a11y_name) << "\",\"description\":\""
+          << EscapeJson(node.a11y_description) << "\",\"value\":[" << node.a11y_value_now << ","
+          << node.a11y_value_min << "," << node.a11y_value_max << "]"
+          << ",\"layout\":[" << node.layout.x << "," << node.layout.y << "," << node.layout.w << ","
+          << node.layout.h << "],\"focused\":" << (node.focused ? "true" : "false")
+          << ",\"enabled\":" << (node.enabled ? "true" : "false")
+          << ",\"visible\":" << (node.visible ? "true" : "false") << ",\"children\":[";
+      for (size_t index = 0; index < node.children.size(); ++index) {
+        if (index != 0) {
+          out << ",";
+        }
+        out << node.children[index];
+      }
+      out << "]}";
+    });
+  }
+  out << "]}";
+  return out.str();
+}
+
+std::string DumpTree(const wy_context* ctx) {
+  std::ostringstream out;
+  out << "{\"root\":" << (ctx == nullptr ? 0 : SceneRoot(ctx));
+  out << ",\"frame\":" << (ctx == nullptr ? 0 : ctx->frame_index);
+  out << ",\"nodes\":[";
+  if (ctx != nullptr) {
+    const wy_node root = SceneRoot(ctx);
+    std::vector<wy_node> ids;
+    ids.reserve(ctx->nodes.AliveCount());
+    ctx->nodes.ForEach([&](const Node& node) {
+      if (node.id == root || IsDescendant(ctx, root, node.id)) {
+        ids.push_back(node.id);
+      }
+    });
+    std::sort(ids.begin(), ids.end());
+    for (size_t i = 0; i < ids.size(); ++i) {
+      if (i != 0) {
+        out << ",";
+      }
+      AppendNode(out, ctx, ids[i]);
+    }
+  }
+  out << "]}";
+  return out.str();
+}
+
+}  // namespace wenyi

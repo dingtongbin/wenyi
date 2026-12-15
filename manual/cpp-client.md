@@ -1,0 +1,168 @@
+# C++ client
+
+Release version: **0.1.0**.
+
+The C++ client is header-only C++17 and lives under
+`clients/cpp/include/`. It is a convenience layer over the public C ABI and
+does not introduce a second runtime, scene model or C++ ABI.
+
+## Headers
+
+```text
+wenyi/client/client.hpp          convenience aggregate for wenyi::client
+wenyi/client/context.hpp         Context, errors, owner-thread checks, post queue
+wenyi/client/component.hpp       Component handles, properties, actions, queries,
+                                 typed subscriptions
+wenyi/client/window.hpp          Window, lifecycle, commit/present, captures
+wenyi/client/scene.hpp           Scene/root component access
+wenyi/client/style.hpp           Style and TextStyle builders over wy_style
+wenyi/client/types.hpp           Value types, enums, length helpers
+wenyi/client/events.hpp          Typed event payload wrappers
+wenyi/client/canvas.hpp          Immediate-mode Canvas public wrapper
+wenyi/client/app_runtime.hpp     App, Store, Value, slices, transactions,
+                                 selectors, subscriptions, bindings
+wenyi/client/app_component.hpp   Application component definitions/instances
+wenyi/client/app_page.hpp        Pages, routes, loaders, router, restore
+wenyi/client/app_window.hpp      Runtime windows, message bus, tasks, timers
+wenyi/client/diagnostics.hpp     Optional diagnostics wrapper
+
+wenyi/ui/ui.hpp                  aggregate for the composable UI layer
+wenyi/ui/app.hpp                 Application and Window ownership/frame loop
+wenyi/ui/element.hpp             Element base view over a component handle
+wenyi/ui/controls.hpp            Text, Button, Input, TextArea, ScrollView ...
+wenyi/ui/form.hpp                Checkbox, Radio, Toggle, Range
+wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
+wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
+wenyi/ui/data.hpp                List and ListModel adapter
+wenyi/ui/overlays.hpp            Tooltip, Modal, Notification
+wenyi/ui/reactive.hpp            State<T> and bind_* helpers
+```
+
+## `wenyi::client`
+
+`wenyi::client` is the thin RAII layer over public C ABI handles.
+
+- `client::Context` owns or wraps a `wy_context`.
+- `client::Component` owns a component handle and exposes typed get/set,
+  invoke/query and subscription helpers.
+- `client::Window` wraps a native window and commit/present/capture operations.
+- Callbacks are caught inside the wrapper; C++ exceptions never cross the C
+  boundary.
+- Returned values are checked with `Result<T>`/`Status`; failures include the
+  structured context error.
+- Handles are owner-thread objects; do not move them across threads.
+- `diagnostics.hpp` is an optional include for tools and tests.
+
+## `wenyi::ui`
+
+The composable layer is ordinary C++ object construction over retained
+components. There is no virtual DOM, stylesheet parser, template language,
+hidden scene model or global theme.
+
+Common wrappers:
+
+```text
+Element / Fragment / FunctionFragment
+Slot / Container / Row / Column / Divider / Spacer / FocusScope
+Text / Button / IconButton / Input / TextArea
+Checkbox / Radio / Toggle / Range
+Badge / ProgressBar / Spinner
+ScrollArea / ScrollBar / ScrollView
+List / ListModel
+Tooltip / Modal / Notification
+State<T> / Subscription / bind_*, bind_text, bind_value, ...
+```
+
+Style primitives are set locally on an element or subtree. Use explicit style
+values instead of a global theme. A design system should be a separate
+component kit, not code in wenyi core.
+
+Typical composition:
+
+```cpp
+auto window = app->create_window(window_options);
+if (!window.ok()) {
+  return 1;
+}
+
+auto root = window->root();
+wenyi::ui::Column page(root);
+page.width_percent(100.0f).height_percent(100.0f).padding(24.0f).gap(12.0f);
+
+wenyi::ui::Text title(page, "Hello");
+wenyi::ui::Input name(page, "Your name");
+wenyi::ui::Button button(page, "Say hello");
+
+button.on_activate([&](const wenyi::client::ComponentEvent&) {
+  (void)name.value();
+});
+
+window->commit(WY_COMMIT_FORCE);
+```
+
+The official capability browser in `examples/cpp_client_demo` shows live
+wrappers for all 25 current 2D component types. It is a plain API browser, not
+a theme or product UI.
+
+## Reactive state and runtime backing
+
+`wenyi/ui/reactive.hpp` provides `State<T>` and binding helpers. For `bool`,
+integral, floating-point and `std::string` values, `State<T>` is backed by a
+core AppStore slice and `bind_*` helpers use `wy_store_bind` on the target
+component. `Application::runtime()` and `UiContext::runtime()` expose the shared
+application runtime.
+
+```cpp
+wenyi::ui::State<int> count{0};
+wenyi::ui::Text label(parent, "0");
+auto binding = wenyi::ui::bind(count, [&label](int value) {
+  label.text(std::to_string(value));
+});
+count.set(1);
+```
+
+Arbitrary user-defined C++ types that cannot be represented by `wy_value` use
+a documented observer compatibility bridge. There is no hidden second state
+tree.
+
+## Runtime wrappers
+
+`wenyi/client/app_runtime.hpp`, `app_component.hpp`, `app_page.hpp` and
+`app_window.hpp` wrap the public `wenyi_app.h` tier:
+
+```text
+client::App, Store, Value, slices, transactions, selectors, subscriptions,
+bindings
+client::AppComponent definitions/instances, props/state/keys/slots, effects,
+context, error boundaries, keyed reconcile
+client::AppRouter / AppPage / route loaders / restore / view state
+client::AppWindow registry, messages/request-reply, tasks, timers
+```
+
+All wrapper calls map to public C ABI calls. Feature availability is determined
+by capability feature bits; version queries report the unified wenyi version.
+
+## Standalone C++ client build
+
+The client is header-only and can be consumed from an installed wenyi package
+or a source build. With the repository build/export, link `wenyi::client` and
+the public wenyi library. A standalone CMake build in `clients/cpp` is also
+available:
+
+```sh
+cmake -S clients/cpp -B build/cpp-client -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DWY_CORE_INCLUDE_DIR=/path/to/wenyi/include \
+  -DWY_CORE_LIBRARY=/path/to/libwenyi.dll.a \
+  -DWY_CORE_RUNTIME_DIR=/path/to/runtime/dlls
+cmake --build build/cpp-client
+ctest --test-dir build/cpp-client --output-on-failure
+```
+
+## Boundaries
+
+- Client headers must not include private framework headers.
+- The client must not implement a second store, router, page stack or renderer.
+- The client does not define a C++ public ABI; the C ABI remains authoritative.
+- The C++17 headers are not a substitute for a stable C++ ABI across compiler
+  versions. Rebuild the client with your application.

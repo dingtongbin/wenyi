@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/component_registry_data.h"
+#include "core/internal.h"
+#include "wenyi/wenyi_components.h"
+
+namespace wenyi {
+
+struct ComponentSubscription {
+  uint64_t id = 0;
+  wy_component target = 0;
+  uint64_t class_mask = 0;
+  uint32_t event_id = 0;
+  wy_component_event_fn fn = nullptr;
+  void* user = nullptr;
+  bool active = false;
+};
+
+struct ComponentAnimationKey {
+  uint32_t prop = 0;
+  uint32_t easing = 0;
+  double time = 0.0; /* 0..1 normalized timeline position */
+  wy_value value = {};
+};
+
+struct ComponentAnimation {
+  uint64_t id = 0;
+  wy_node target = 0;
+  std::vector<ComponentAnimationKey> keys;
+  uint32_t duration_ms = 0;
+  uint32_t delay_ms = 0;
+  uint32_t iteration_count = 1; /* 0 = infinite */
+  uint32_t direction = 0;
+  uint32_t fill_mode = 0;
+  uint32_t state = 0; /* WY_ANIMATION_STATE_* */
+  double elapsed_ms = 0.0;
+  uint32_t iteration = 0;
+  uint32_t current_time_ms = 0;
+  bool active = false;
+};
+
+// Application-owned generic component state. It lives next to the shared node
+// store so every window scene on one context uses the same subscription and
+// owner-thread domain.
+struct ComponentRuntime {
+  std::vector<ComponentSubscription> subscriptions;
+  std::vector<ComponentAnimation> animations;
+  uint64_t next_subscription = 1;
+  uint64_t next_animation = 1;
+  uint64_t next_stable_id = 1;
+  uint32_t dispatch_depth = 0;
+  wy_node dispatching_target = 0;
+  /* Pointer interaction state owned by the core input path. */
+  wy_node pressed_component = 0;
+  wy_node pressed_node = 0;
+  wy_node drag_component = 0;
+  /* Text input that owns the current pointer caret drag and its anchor offset.
+   * Kept separately from `pressed_component` because the press may land on the
+   * internal text child while the component is the host input. */
+  wy_node text_component = 0;
+  int32_t text_anchor = -1;
+  int32_t pressed_pointer_id = -1;
+  float press_x = 0.0f;
+  float press_y = 0.0f;
+  /* Set only while the core routes an input activation through the public
+   * invoke path, so the resulting WY_EVENT_ACTIVATED reports the real source. */
+  uint32_t activation_source = 0;
+};
+
+ComponentRuntime& Runtime(wy_context* ctx);
+const ComponentRuntime& Runtime(const wy_context* ctx);
+
+bool IsOwnerThread(const wy_context* ctx);
+wy_status RequireOwnerThread(wy_context* ctx, std::string_view operation);
+
+ComponentData* EnsureComponentData(wy_context* ctx, wy_node id);
+ComponentData* DataFor(wy_context* ctx, wy_node id);
+const ComponentData* DataFor(const wy_context* ctx, wy_node id);
+uint32_t TypeFor(const wy_context* ctx, wy_node id);
+
+// Collects a live subtree in pre-order. Used before NodeStore::Destroy so
+// subscriptions and animations can be invalidated for every handle.
+std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root);
+
+void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>& nodes);
+void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes);
+
+// Looks up the registry event class for an event ID. Returns false when the ID
+// is not in the current catalog.
+bool EventClassFor(uint32_t event_id, uint32_t* out_class);
+const char* EventNameFor(uint32_t event_id);
+
+// Dispatches one target-phase event synchronously on the owner thread. The
+// payload/text/string pointers are callback-scoped; subscriptions added during
+// dispatch start with the next event.
+void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
+                            const wy_value* payload, const std::string* text,
+                            const std::vector<std::string>* strings, int32_t index,
+                            uint64_t modifiers);
+
+// Maps a raw wy_event_type index (WY_EVENT_POINTER_DOWN, ...) to the matching
+// component contract event ID (WY_COMPONENT_EVENT_POINTER_DOWN, ...). Returns
+// false for raw event kinds that have no component contract event.
+bool ComponentEventIdForRaw(int32_t raw_type, uint32_t* out_id);
+
+// Delivers one raw input record to component subscriptions on current_target.
+// Event IDs come from the component registry, so subscription filtering and
+// registry metadata stay one source of truth. cpp_runtime owns capture/target/
+// bubble ordering; this function performs one phase for one node.
+bool DispatchComponentRawEvent(wy_context* ctx, wy_node target, wy_node current_target,
+                               uint32_t phase, const wy_event& event);
+
+// Recomputes the hover chain after a pointer transition and dispatches
+// WY_EVENT_HOVER_CHANGED for every component whose state changed.
+void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered);
+
+// Applies pointer/key/wheel/IME state to the generic component runtime. Called
+// once by the raw event dispatcher for the event target.
+void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, bool stopped);
+
+// Recomputes the focused text input's caret rectangle and IME candidate area
+// after layout, so caret queries/painting and the platform IME window agree.
+void SyncInputCaretMetrics(wy_context* ctx);
+
+// Applies the ScrollArea content transform after layout and clamps the offset
+// to the real content extent. Called by commit/capture after LayoutTree.
+void SyncScrollViewports(wy_context* ctx);
+
+// Materializes the rows of every List for the viewport produced by the last
+// layout pass. Returns true when a list changed its retained row nodes and the
+// caller must run LayoutTree once more before painting. This is what makes a
+// freshly created, correctly sized List show its full visible range on the
+// first committed frame instead of only the first row.
+bool SyncListMaterializations(wy_context* ctx);
+
+// Applies the retained internal scroll of every Input/TextArea text child after
+// layout so long content and its caret stay clipped to the field viewport.
+void SyncTextEditorViewports(wy_context* ctx);
+
+// Scrolls a multiline TextArea by a wheel/key delta without moving the caret.
+// Returns true when the target belongs to a TextArea that can scroll.
+bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta);
+
+// Advances the time-based pre-freeze 2D behaviors that have no animation handle
+// (Tooltip hover delay). Called by wy_context_frame before animations.
+void AdvanceTimeBased2D(wy_context* ctx, double dt);
+
+// Default/reset helpers for slice properties.
+void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data);
+void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data);
+// Re-applies the type's intrinsic layout/visual primitives after a style or
+// state-style selection. Declared here so component_abi.cpp and the generic
+// runtime share one implementation.
+void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data);
+
+std::string_view StatusName(wy_status status);
+std::string_view DomainName(int32_t domain);
+
+const component_registry::TypeDef* FindType(uint32_t type_id);
+const component_registry::PropertyDef* FindProperty(uint32_t prop);
+// owner == 0 is the global catalog; otherwise membership is common + extras.
+const component_registry::PropertyDef* FindTypeProperty(uint32_t owner, uint32_t prop,
+                                                        uint32_t* out_flags);
+const component_registry::EventDef* FindEvent(uint32_t event_id);
+const component_registry::ActionDef* FindAction(uint32_t action);
+const component_registry::QueryDef* FindQuery(uint32_t query);
+
+bool ValidateUtf8(const char* data, uint32_t len);
+wy_status CopyInputString(const wy_str& input, std::string* out, std::string_view operation,
+                          wy_context* ctx);
+
+}  // namespace wenyi

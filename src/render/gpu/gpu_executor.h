@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "gpu_internal.h"
+
+namespace wenyi::gpu {
+
+class Executor {
+ public:
+  Executor(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command, SDL_GPUBuffer* vertex_buffer,
+           SDL_GPUBuffer* segment_buffer, GpuState& state, uint32_t width, uint32_t height);
+  ~Executor();
+
+  void Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& scissors);
+
+ private:
+  SDL_GPUGraphicsPipeline* PipelineFor(PipelineKind kind) const;
+  void BeginPass(Target* target);
+  void EndPass();
+
+  SDL_GPUDevice* device_ = nullptr;
+  SDL_GPUCommandBuffer* command_ = nullptr;
+  SDL_GPUBuffer* vertex_buffer_ = nullptr;
+  SDL_GPUBuffer* segment_buffer_ = nullptr;
+  GpuState& state_;
+  uint32_t width_ = 0;
+  uint32_t height_ = 0;
+  SDL_GPURenderPass* pass_ = nullptr;
+  SDL_GPUTexture* current_target_ = nullptr;
+};
+
+}  // namespace wenyi::gpu

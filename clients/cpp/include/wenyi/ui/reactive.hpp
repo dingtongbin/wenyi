@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+// Reactive state and binding helpers for the retained C++ client.
+//
+// State<T> for bool, integral, floating-point and std::string values is a
+// typed wrapper over the wenyi_app.h AppStore: the value lives in a core store
+// slice, updates go through wy_store_set, and listeners are core store
+// subscriptions. bind_* helpers for component properties use core
+// wy_store_bind so updates are applied by the runtime without a client-side
+// state tree or per-frame synchronization.
+//
+// Arbitrary user-defined T values cannot be represented by wy_value. For those
+// types State<T> keeps a small compatibility fallback (observer list only) and
+// bind helpers fall back to ordinary subscriptions. That bridge is documented
+// as a compatibility path, not a second runtime.
+//
+// State and bindings are owner-thread only, matching the core runtime.
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "wenyi/client/app_runtime.hpp"
+#include "wenyi/ui/controls.hpp"
+#include "wenyi/ui/display.hpp"
+#include "wenyi/ui/form.hpp"
+
+namespace wenyi::ui {
+
+template <typename T>
+class State;
+
+class Subscription {
+ public:
+  Subscription() = default;
+  explicit Subscription(std::function<void()> cancel) : cancel_(std::move(cancel)) {}
+
+  Subscription(const Subscription&) = delete;
+  Subscription& operator=(const Subscription&) = delete;
+
+  Subscription(Subscription&& other) noexcept : cancel_(std::move(other.cancel_)) {
+    other.cancel_ = nullptr;
+  }
+  Subscription& operator=(Subscription&& other) noexcept {
+    if (this != &other) {
+      reset();
+      cancel_ = std::move(other.cancel_);
+      other.cancel_ = nullptr;
+    }
+    return *this;
+  }
+
+  ~Subscription() { reset(); }
+
+  void reset() {
+    if (cancel_) {
+      std::function<void()> cancel = std::move(cancel_);
+      cancel_ = nullptr;
+      cancel();
+    }
+  }
+
+  bool active() const { return static_cast<bool>(cancel_); }
+
+ private:
+  std::function<void()> cancel_;
+};
+
+namespace detail {
+
+template <typename T>
+inline constexpr bool kStateRuntimeCodec =
+    std::is_same_v<T, bool> || std::is_same_v<T, std::string> ||
+    std::is_integral_v<T> || std::is_floating_point_v<T>;
+
+template <typename T>
+inline constexpr uint32_t StateValueKind() {
+  if constexpr (std::is_same_v<T, bool>) {
+    return WY_VALUE_BOOL;
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    return WY_VALUE_STR;
+  } else if constexpr (std::is_floating_point_v<T>) {
+    return WY_VALUE_F64;
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T>) {
+    return WY_VALUE_U64;
+  } else {
+    return WY_VALUE_I64;
+  }
+}
+
+template <typename T>
+inline client::Value StateToValue(const T& value) {
+  if constexpr (std::is_same_v<T, bool>) {
+    return client::Value::from_bool(value);
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    return client::Value::from_string(value);
+  } else if constexpr (std::is_floating_point_v<T>) {
+    return client::Value::from_f64(static_cast<double>(value));
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T>) {
+    return client::Value::from_u64(static_cast<uint64_t>(value));
+  } else if constexpr (std::is_integral_v<T>) {
+    return client::Value::from_i64(static_cast<int64_t>(value));
+  } else {
+    return client::Value::none();
+  }
+}
+
+template <typename T>
+inline client::Result<T> StateFromValue(const client::Value& value) {
+  if constexpr (std::is_same_v<T, bool>) {
+    const client::Result<bool> parsed = value.as_bool();
+    if (!parsed.ok()) {
+      return client::Result<T>(parsed.status(), parsed.error());
+    }
+    return client::Result<T>(static_cast<T>(parsed.value()));
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    const client::Result<std::string> parsed = value.as_string();
+    if (!parsed.ok()) {
+      return client::Result<T>(parsed.status(), parsed.error());
+    }
+    return client::Result<T>(parsed.value());
+  } else if constexpr (std::is_floating_point_v<T>) {
+    const client::Result<double> parsed = value.as_f64();
+    if (!parsed.ok()) {
+      return client::Result<T>(parsed.status(), parsed.error());
+    }
+    return client::Result<T>(static_cast<T>(parsed.value()));
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T>) {
+    if (value.kind() == static_cast<uint32_t>(WY_VALUE_U64)) {
+      return client::Result<T>(static_cast<T>(value.raw().u64));
+    }
+    const client::Result<int64_t> parsed = value.as_i64();
+    if (!parsed.ok()) {
+      return client::Result<T>(parsed.status(), parsed.error());
+    }
+    return client::Result<T>(static_cast<T>(parsed.value()));
+  } else if constexpr (std::is_integral_v<T>) {
+    const client::Result<int64_t> parsed = value.as_i64();
+    if (!parsed.ok()) {
+      return client::Result<T>(parsed.status(), parsed.error());
+    }
+    return client::Result<T>(static_cast<T>(parsed.value()));
+  } else {
+    return client::Result<T>(client::Status(WY_ERR_UNSUPPORTED));
+  }
+}
+
+template <typename T>
+inline std::optional<Subscription> TryBindProperty(const State<T>& state, Element& target,
+                                                   uint32_t property) {
+  if (!state.runtime_backed() || !target.valid()) {
+    return std::nullopt;
+  }
+  client::Store store = state.native_store();
+  if (!store.valid()) {
+    return std::nullopt;
+  }
+  client::Result<client::Binding> bound = store.bind_slice(
+      state.store_slice(), state.store_key(), target.context(), target.component(), property);
+  if (!bound.ok()) {
+    return std::nullopt;
+  }
+  auto holder =
+      std::make_shared<client::Binding>(std::move(bound).value());
+  Subscription subscription([holder]() { holder->reset(); });
+  return std::optional<Subscription>(std::move(subscription));
+}
+
+}  // namespace detail
+
+template <typename T>
+class State {
+ public:
+  using Listener = std::function<void(const T&)>;
+
+ private:
+  struct Core {
+    Core() = default;
+
+    void InitOwned(T initial) {
+      cached_ = initial;
+      if constexpr (detail::kStateRuntimeCodec<T>) {
+        client::Result<client::App> created = client::App::create();
+        if (created.ok()) {
+          owned_app_ = std::make_shared<client::App>(std::move(created).value());
+          store_ = owned_app_->store();
+          client::SliceDesc desc;
+          desc.id = 1;
+          desc.name = "state";
+          client::FieldDesc field;
+          field.key = 1;
+          field.value_kind = detail::StateValueKind<T>();
+          field.name = "value";
+          desc.fields.push_back(field);
+          client::Result<client::Slice> slice = store_.create_slice(desc);
+          if (slice.ok()) {
+            slice_ = std::move(slice).value();
+            slice_id_ = slice_->id();
+            key_ = 1;
+            runtime_enabled_ = true;
+            const client::Result<void> stored =
+                store_.set(slice_id_, key_, detail::StateToValue<T>(initial));
+            if (!stored.ok()) {
+              slice_.reset();
+              slice_id_ = 0;
+              runtime_enabled_ = false;
+            }
+          }
+        }
+      }
+    }
+
+    client::Result<void> AttachCreated(client::App& app, uint64_t slice_id, uint64_t key,
+                                       const T& initial, client::StoreScope scope,
+                                       uint64_t owner, std::string_view name) {
+      if constexpr (!detail::kStateRuntimeCodec<T>) {
+        return client::Result<void>(client::Status(WY_ERR_UNSUPPORTED));
+      } else {
+        if (slice_id == 0 || key == 0 || key == WY_STORE_KEY_ANY) {
+          return client::Result<void>(client::Status(WY_ERR_INVALID_ARGUMENT));
+        }
+        external_app_ = &app;
+        store_ = app.store();
+        client::SliceDesc desc;
+        desc.id = slice_id;
+        desc.scope = scope;
+        desc.owner = owner;
+        desc.name = std::string(name);
+        client::FieldDesc field;
+        field.key = key;
+        field.value_kind = detail::StateValueKind<T>();
+        field.name = "value";
+        desc.fields.push_back(field);
+        client::Result<client::Slice> slice = store_.create_slice(desc);
+        if (!slice.ok()) {
+          return client::Result<void>(slice.status(), slice.error());
+        }
+        slice_ = std::move(slice).value();
+        slice_id_ = slice_->id();
+        key_ = key;
+        runtime_enabled_ = true;
+        client::Result<void> stored =
+            store_.set(slice_id_, key_, detail::StateToValue<T>(initial));
+        if (!stored.ok()) {
+          slice_.reset();
+          slice_id_ = 0;
+          runtime_enabled_ = false;
+          return stored;
+        }
+        cached_ = initial;
+        return client::success();
+      }
+    }
+
+    client::Result<void> AttachExisting(client::App& app, client::StoreSlice slice,
+                                        uint64_t key, const T& fallback) {
+      if constexpr (!detail::kStateRuntimeCodec<T>) {
+        return client::Result<void>(client::Status(WY_ERR_UNSUPPORTED));
+      } else {
+        if (slice == 0 || key == 0 || key == WY_STORE_KEY_ANY) {
+          return client::Result<void>(client::Status(WY_ERR_INVALID_ARGUMENT));
+        }
+        external_app_ = &app;
+        store_ = app.store();
+        slice_id_ = slice;
+        key_ = key;
+        runtime_enabled_ = true;
+        client::Result<client::Value> existing = store_.get(slice, key);
+        if (existing.ok()) {
+          client::Result<T> parsed = detail::StateFromValue<T>(existing.value());
+          if (!parsed.ok()) {
+            runtime_enabled_ = false;
+            return client::Result<void>(parsed.status(), parsed.error());
+          }
+          cached_ = std::move(parsed).value();
+          return client::success();
+        }
+        if (!existing.status().is(WY_ERR_NOT_FOUND)) {
+          runtime_enabled_ = false;
+          return client::Result<void>(existing.status(), existing.error());
+        }
+        client::Result<void> stored =
+            store_.set(slice, key, detail::StateToValue<T>(fallback));
+        if (!stored.ok()) {
+          runtime_enabled_ = false;
+          return stored;
+        }
+        cached_ = fallback;
+        return client::success();
+      }
+    }
+
+    bool RuntimeEnabled() const { return runtime_enabled_; }
+
+    const T& Get() const {
+      if constexpr (detail::kStateRuntimeCodec<T>) {
+        if (runtime_enabled_) {
+          client::Result<client::Value> stored = store_.get(slice_id_, key_);
+          if (stored.ok()) {
+            client::Result<T> parsed = detail::StateFromValue<T>(stored.value());
+            if (parsed.ok()) {
+              cached_ = std::move(parsed).value();
+            }
+          }
+        }
+      }
+      return cached_;
+    }
+
+    client::Result<T> Read() const {
+      if constexpr (detail::kStateRuntimeCodec<T>) {
+        if (runtime_enabled_) {
+          client::Result<client::Value> stored = store_.get(slice_id_, key_);
+          if (!stored.ok()) {
+            return client::Result<T>(stored.status(), stored.error());
+          }
+          return detail::StateFromValue<T>(stored.value());
+        }
+      }
+      return client::Result<T>(cached_);
+    }
+
+    client::Result<void> TrySet(T value) {
+      if constexpr (detail::kStateRuntimeCodec<T>) {
+        if (runtime_enabled_) {
+          const client::Result<void> stored =
+              store_.set(slice_id_, key_, detail::StateToValue<T>(value));
+          if (!stored.ok()) {
+            return stored;
+          }
+          cached_ = std::move(value);
+          return client::success();
+        }
+      }
+      cached_ = std::move(value);
+      const auto snapshot = listeners;
+      for (const auto& entry : snapshot) {
+        if (entry.second) {
+          entry.second(cached_);
+        }
+      }
+      return client::success();
+    }
+
+    std::shared_ptr<client::App> owned_app_;
+    client::App* external_app_ = nullptr;
+    client::Store store_;
+    std::optional<client::Slice> slice_;
+    uint64_t slice_id_ = 0;
+    uint64_t key_ = 1;
+    bool runtime_enabled_ = false;
+    mutable T cached_{};
+    std::vector<std::pair<uint64_t, Listener>> listeners;
+    uint64_t next_id_ = 1;
+  };
+
+ public:
+  State() : State(T{}) {}
+
+  explicit State(T value) : core_(std::make_shared<Core>()) {
+    core_->InitOwned(std::move(value));
+  }
+
+  static client::Result<State<T>> create(
+      client::App& app, uint64_t slice_id, T value, uint64_t key = 1,
+      client::StoreScope scope = client::StoreScope::kApp, uint64_t owner = 0,
+      std::string_view name = "state") {
+    auto core = std::make_shared<Core>();
+    const client::Result<void> attached =
+        core->AttachCreated(app, slice_id, key, value, scope, owner, name);
+    if (!attached.ok()) {
+      return client::Result<State<T>>(attached.status(), attached.error());
+    }
+    return client::Result<State<T>>(State<T>(std::move(core)));
+  }
+
+  static client::Result<State<T>> create(
+      UiContext& ui, uint64_t slice_id, T value, uint64_t key = 1,
+      client::StoreScope scope = client::StoreScope::kApp, uint64_t owner = 0,
+      std::string_view name = "state") {
+    if (ui.runtime() == nullptr) {
+      return client::Result<State<T>>(client::Status(WY_ERR_INVALID_HANDLE));
+    }
+    return create(*ui.runtime(), slice_id, std::move(value), key, scope, owner, name);
+  }
+
+  static client::Result<State<T>> attach(client::App& app, client::StoreSlice slice,
+                                         uint64_t key, T fallback) {
+    auto core = std::make_shared<Core>();
+    const client::Result<void> attached = core->AttachExisting(app, slice, key, fallback);
+    if (!attached.ok()) {
+      return client::Result<State<T>>(attached.status(), attached.error());
+    }
+    return client::Result<State<T>>(State<T>(std::move(core)));
+  }
+
+  const T& get() const { return core_->Get(); }
+  const T& operator*() const { return get(); }
+  const T* operator->() const { return &get(); }
+
+  void set(T value) { (void)try_set(std::move(value)); }
+
+  client::Result<void> try_set(T value) { return core_->TrySet(std::move(value)); }
+
+  client::Result<T> read() const { return core_->Read(); }
+
+  template <typename F>
+  void update(F&& update) {
+    set(update(get()));
+  }
+
+  [[nodiscard]] Subscription subscribe(Listener listener) const {
+    const std::shared_ptr<Core> core = core_;
+    if constexpr (detail::kStateRuntimeCodec<T>) {
+      if (core && core->RuntimeEnabled()) {
+        client::Result<client::StoreSubscription> subscribed = core->store_.subscribe(
+            core->slice_id_, core->key_,
+            [weak = std::weak_ptr<Core>(core),
+             listener = std::move(listener)](
+                uint64_t, const client::Value*, const client::Value* new_value) mutable {
+              if (new_value == nullptr) {
+                return;
+              }
+              const std::shared_ptr<Core> locked = weak.lock();
+              if (!locked) {
+                return;
+              }
+              client::Result<T> parsed = detail::StateFromValue<T>(*new_value);
+              if (!parsed.ok()) {
+                return;
+              }
+              locked->cached_ = parsed.value();
+              if (listener) {
+                listener(parsed.value());
+              }
+            });
+        if (subscribed.ok()) {
+          auto holder = std::make_shared<client::StoreSubscription>(
+              std::move(subscribed).value());
+          return Subscription([holder]() { holder->reset(); });
+        }
+        return Subscription();
+      }
+    }
+    const uint64_t id = core->next_id_++;
+    core->listeners.emplace_back(id, std::move(listener));
+    std::weak_ptr<Core> weak = core;
+    return Subscription([weak, id]() {
+      if (const std::shared_ptr<Core> locked = weak.lock()) {
+        for (auto it = locked->listeners.begin(); it != locked->listeners.end(); ++it) {
+          if (it->first == id) {
+            locked->listeners.erase(it);
+            return;
+          }
+        }
+      }
+    });
+  }
+
+  bool runtime_backed() const { return core_ && core_->RuntimeEnabled(); }
+  client::Store native_store() const { return core_->store_; }
+  client::StoreSlice store_slice() const { return core_->slice_id_; }
+  uint64_t store_key() const { return core_->key_; }
+  client::App* runtime_app() const {
+    if (!core_) {
+      return nullptr;
+    }
+    return core_->owned_app_ ? core_->owned_app_.get() : core_->external_app_;
+  }
+
+ private:
+  explicit State(std::shared_ptr<Core> core) : core_(std::move(core)) {}
+
+  std::shared_ptr<Core> core_;
+};
+
+template <typename T, typename Setter>
+Subscription bind(const State<T>& state, Setter setter) {
+  setter(state.get());
+  return state.subscribe([setter = std::move(setter)](const T& value) mutable { setter(value); });
+}
+
+inline Subscription bind_text(Text& target, const State<std::string>& state) {
+  std::optional<Subscription> runtime = detail::TryBindProperty(state, target, WY_PROP_TEXT);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](const std::string& value) { target.text(value); });
+}
+
+inline Subscription bind_value(Input& target, const State<std::string>& state) {
+  std::optional<Subscription> runtime = detail::TryBindProperty(state, target, WY_PROP_TEXT);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](const std::string& value) {
+    const auto current = target.value();
+    if (!current.ok() || current.value() != value) {
+      target.value(value);
+    }
+  });
+}
+
+inline Subscription bind_value(TextArea& target, const State<std::string>& state) {
+  std::optional<Subscription> runtime = detail::TryBindProperty(state, target, WY_PROP_TEXT);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](const std::string& value) {
+    const auto current = target.value();
+    if (!current.ok() || current.value() != value) {
+      target.value(value);
+    }
+  });
+}
+
+inline Subscription bind_value(Range& target, const State<double>& state) {
+  std::optional<Subscription> runtime = detail::TryBindProperty(state, target, WY_PROP_VALUE);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](double value) { target.value(value); });
+}
+
+inline Subscription bind_checked(Checkbox& target, const State<bool>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_CHECKED);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](bool value) { target.checked(value); });
+}
+
+inline Subscription bind_checked(Toggle& target, const State<bool>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_CHECKED);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](bool value) { target.checked(value); });
+}
+
+inline Subscription bind_selected(Radio& target, const State<bool>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_CHECKED);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](bool value) { target.selected(value); });
+}
+
+inline Subscription bind_progress(ProgressBar& target, const State<double>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_PROGRESS);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](double value) { target.progress(value); });
+}
+
+inline Subscription bind_count(Badge& target, const State<int64_t>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_COUNT);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](int64_t value) { target.count(value); });
+}
+
+inline Subscription bind_enabled(Element& target, const State<bool>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_ENABLED);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](bool value) { target.enabled(value); });
+}
+
+inline Subscription bind_visible(Element& target, const State<bool>& state) {
+  std::optional<Subscription> runtime =
+      detail::TryBindProperty(state, target, WY_PROP_VISIBLE);
+  if (runtime.has_value()) {
+    return std::move(runtime).value();
+  }
+  return bind(state, [&target](bool value) { target.visible(value); });
+}
+
+}  // namespace wenyi::ui

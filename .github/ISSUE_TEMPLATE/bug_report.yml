@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a correctness, rendering, input, build or API bug.
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read CONTRIBUTING.md and manual/issues-and-prs.md before reporting.
+        Do not include security details here; follow SECURITY.md for vulnerabilities.
+        For conduct issues, follow CODE_OF_CONDUCT.md.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is broken?
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Version and platform
+      description: wenyi version/commit, Windows version, architecture, CMake preset.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Compiler, GPU/driver, display scale, renderer, dependencies.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproducer
+      description: Exact commands and minimal code or scene.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Tree/display/event/capture/stats dumps, logs, status codes or screenshots.

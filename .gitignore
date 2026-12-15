@@ -1,0 +1,46 @@
+# Build
+/build/
+/out/
+/cmake-build-*/
+/compile_commands.json
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.exe
+*.pdb
+
+# Demo/test captures written by running tools from the repository root.
+# Prefer running them from a build directory; these patterns are a safety net.
+/*.bmp
+/*.png
+/client_gallery*.json
+/widget_theme_*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+/dist/
+
+# Editor / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local-only development workspace, internal documentation and agent configuration.
+# These files are intentionally not published to GitHub.
+/.desc/
+/.opencode/
+/docs/
+/AGENTS.md
+/AI_POLICY.md

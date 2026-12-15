@@ -1,0 +1,30 @@
+# Review routing for the wenyi repository.
+# The authoritative maintainer list and role definitions are in MAINTAINERS.md.
+
+* @dingtongbin
+
+# Public contract and release-critical surfaces.
+/abi/ @dingtongbin
+/include/wenyi/ @dingtongbin
+/acceptance/ @dingtongbin
+/tools/check_api_freeze.py @dingtongbin
+/tools/check_acceptance.py @dingtongbin
+
+# Runtime and platform surfaces.
+/src/core/ @dingtongbin
+/src/paint/ @dingtongbin
+/src/raster/ @dingtongbin
+/src/text/ @dingtongbin
+/src/render/ @dingtongbin
+/src/platform/ @dingtongbin
+/widgets/ @dingtongbin
+/clients/cpp/ @dingtongbin
+
+# Governance and security.
+/GOVERNANCE.md @dingtongbin
+/MAINTAINERS.md @dingtongbin
+/CONTRIBUTING.md @dingtongbin
+/AI_POLICY.md @dingtongbin
+/RELEASES.md @dingtongbin
+/SECURITY.md @dingtongbin
+/CODE_OF_CONDUCT.md @dingtongbin

@@ -1,0 +1,232 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "dev",
+      "displayName": "wenyi dev (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/dev",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "WY_BUILD_TESTS": "ON",
+        "WY_BUILD_BENCH": "ON",
+        "WY_BUILD_EXAMPLES": "ON",
+        "WY_ENABLE_GPU": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "inherits": "dev",
+      "displayName": "wenyi debug",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "dev-fast",
+      "inherits": "dev",
+      "displayName": "wenyi dev-fast (-O1 -g1, ccache, lld, PCH)",
+      "binaryDir": "${sourceDir}/build/dev-fast",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "WY_DEV_FAST": "ON",
+        "WY_BUILD_BENCH": "OFF",
+        "WY_ENABLE_COMPILER_CACHE": "ON",
+        "WY_ENABLE_PCH": "ON",
+        "WY_ENABLE_LLD": "ON"
+      }
+    },
+    {
+      "name": "ci-fast",
+      "inherits": "dev-fast",
+      "displayName": "wenyi ci-fast (library-only compile database)",
+      "binaryDir": "${sourceDir}/build/ci-fast",
+      "cacheVariables": {
+        "WY_BUILD_TESTS": "OFF",
+        "WY_BUILD_BENCH": "OFF",
+        "WY_BUILD_EXAMPLES": "OFF",
+        "WY_ENABLE_GPU": "OFF"
+      }
+    },
+    {
+      "name": "cpp20",
+      "inherits": "dev",
+      "displayName": "wenyi C++20 compatibility profile",
+      "binaryDir": "${sourceDir}/build/cpp20",
+      "cacheVariables": {
+        "WY_CPP20_COMPAT": "ON"
+      }
+    },
+    {
+      "name": "werror",
+      "inherits": "dev",
+      "displayName": "wenyi warnings-as-errors",
+      "binaryDir": "${sourceDir}/build/werror",
+      "cacheVariables": {
+        "WY_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "asan",
+      "inherits": "debug",
+      "displayName": "wenyi AddressSanitizer",
+      "binaryDir": "${sourceDir}/build/asan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address"
+      }
+    },
+    {
+      "name": "ubsan",
+      "inherits": "debug",
+      "displayName": "wenyi UndefinedBehaviorSanitizer",
+      "binaryDir": "${sourceDir}/build/ubsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "debug",
+      "displayName": "wenyi ThreadSanitizer",
+      "binaryDir": "${sourceDir}/build/tsan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "wenyi libFuzzer (Clang + SanitizerCoverage)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/fuzz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "WY_BUILD_TESTS": "ON",
+        "WY_BUILD_BENCH": "OFF",
+        "WY_BUILD_EXAMPLES": "OFF",
+        "WY_ENABLE_GPU": "OFF",
+        "WY_ENABLE_API_FREEZE": "OFF",
+        "WY_BUILD_FUZZERS": "ON",
+        "WY_USE_SYSTEM_FREETYPE": "OFF",
+        "WY_USE_SYSTEM_HARFBUZZ": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "dev-fast",
+      "configurePreset": "dev-fast"
+    },
+    {
+      "name": "ci-fast",
+      "configurePreset": "ci-fast"
+    },
+    {
+      "name": "cpp20",
+      "configurePreset": "cpp20"
+    },
+    {
+      "name": "werror",
+      "configurePreset": "werror"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
+      "name": "ubsan",
+      "configurePreset": "ubsan"
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dev-fast",
+      "configurePreset": "dev-fast",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "cpp20",
+      "configurePreset": "cpp20",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "werror",
+      "configurePreset": "werror",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ubsan",
+      "configurePreset": "ubsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

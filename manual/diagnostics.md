@@ -1,0 +1,120 @@
+# Diagnostics and tools
+
+Release version: **0.1.0**.
+
+Diagnostics is a separate optional tier in `include/wenyi/wenyi_diagnostics.h`.
+It is intended for tests, developer tools, inspectors and external AI tooling.
+It is not required for normal application UI composition and is not part of a
+business-language binding's core surface unless that project wants tooling
+support.
+
+## 1. Diagnostics C ABI
+
+The diagnostics tier uses the unified wenyi ABI version and exposes:
+
+- ABI/schema version and capability queries;
+- core snapshots: scene, style, layout, display list, focus, hover, scroll,
+  hit-test, input, accessibility, window, DPI, present, performance, memory,
+  threads, errors and automation;
+- application-runtime snapshots: stores, selectors, bindings, components,
+  pages, router, windows, messages and tasks;
+- semantic automation query/invoke over the normal component action path;
+- deterministic condition-based waits and settle checks;
+- owner-thread debug control: pause/resume, frame/event/message/task steps,
+  breakpoints and watches;
+- deterministic replay/recording helpers and JSONL commands;
+- structured diffs and image comparisons;
+- redacted diagnostic bundles and crash context helpers;
+- debug-session lease/takeover support for tooling.
+
+All queries are non-mutating and owner-thread serviced. Snapshot documents carry
+schema and kind identifiers, bounded sizes, unavailable markers where data is
+not measured, and redaction metadata.
+
+## 2. Schemas
+
+Public machine-readable schemas are in `schemas/`:
+
+```text
+schemas/component.schema.json
+schemas/wenyi.core.snapshot.v1.schema.json
+schemas/wenyi.runtime.snapshot.v1.schema.json
+schemas/wenyi.automation.v1.schema.json
+schemas/wenyi.debug.v1.schema.json
+schemas/wenyi.diff.v1.schema.json
+schemas/wenyi.bundle.v1.schema.json
+schemas/wenyi.mcp.v1.schema.json
+```
+
+The JSON schema and debug protocol versions are independent format versions;
+they are not the wenyi release/ABI version. Consumers should read the
+schema/version fields from each document instead of assuming an undocumented
+field set.
+
+## 3. Headless snapshots and capture
+
+Tools and tests can use a headless `wy_context` with a deterministic window size,
+renderer selection and event injection. The diagnostics tools produce JSON
+snapshots, BMP/PNG captures, logical tree dumps, display lists, event logs,
+frame statistics and bundles.
+
+Public debug CLI:
+
+```sh
+./build/dev/wenyi_debug --help
+./build/dev/wenyi_debug --selftest --out build/debug/selftest
+```
+
+The command language is versioned JSONL. Responses have a schema, request ID,
+status and result structure. Use the schemas in `schemas/` for machine parsing.
+
+## 4. Replay, control and waits
+
+The diagnostics protocol supports deterministic input/replay, pause/resume and
+step commands, breakpoints/watches on stable IDs, state/message/task controls,
+condition-based waits and explicit timeout handling. Use condition waits rather
+than fixed sleeps when driving UI tests or automation.
+
+Stable IDs in snapshots refer to core and runtime objects. A tool should treat
+IDs as scoped to the lifetime of their owning context/app and should not assume
+an ID is valid after the object is destroyed or the app is recreated.
+
+## 5. Redaction and bundles
+
+Diagnostic output supports secure-text redaction and explicit sensitivity
+annotations on runtime values. Strict redaction mode and annotated secrets are
+honored by snapshots, bundles and MCP responses. Arbitrary unannotated data
+cannot be inferred to be secret; applications should mark sensitive values and
+use strict mode where required.
+
+Bundles contain a manifest, JSON snapshots/commands, environment metadata and
+optional captures/artifacts with hashes. Native minidumps are never bundled; an
+opt-in local crash minidump may be written beside crash context according to
+the platform policy.
+
+## 6. External MCP bridge
+
+`tools/wenyi-mcp` is an optional local stdio MCP bridge over the same
+diagnostics/automation protocol. It supports observe, control and admin modes,
+resources/tools, redaction, audit logging, artifact-root containment and
+human-takeover/session gating.
+
+MCP is external tooling. No MCP symbols, state or transport are part of any
+wenyi C ABI. It has no network listener; it uses local stdio and explicit
+opt-in configuration.
+
+Run `./build/dev/wenyi-mcp --help` for the supported modes, resources, tools and
+options. The bridge is not required by applications or language bindings.
+
+## 7. Inspector tools
+
+The source tree includes an inspector console and a real-window GUI frontend
+that consume the same diagnostics protocol as the CLI. They are optional tools,
+not framework widgets or a separate data source. The human inspector, AI CLI
+and MCP bridge must observe the same snapshot/state data.
+
+## 8. Current platform scope
+
+Diagnostics tools are implemented and tested on the current Windows x64
+profile. Cross-platform tooling evidence follows the platform support policy;
+do not assume diagnostics behavior on an unimplemented platform.

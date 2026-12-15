@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/dingtongbin/wenyi/security/advisories/new
+    about: Report vulnerabilities privately. Do not include exploit details in a public issue.
+  - name: Integration manual
+    url: https://github.com/dingtongbin/wenyi/blob/main/manual/README.md
+    about: Build, C ABI, C++ client, runtime and diagnostics documentation.
+  - name: Contributing guide
+    url: https://github.com/dingtongbin/wenyi/blob/main/CONTRIBUTING.md
+    about: Build, test and pull request guidance.

@@ -1,0 +1,595 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "layout/box_layout.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace wenyi {
+namespace {
+
+constexpr float kEpsilon = 0.0001f;
+
+struct Edges {
+  float top = 0.0f;
+  float right = 0.0f;
+  float bottom = 0.0f;
+  float left = 0.0f;
+
+  float horizontal() const { return left + right; }
+  float vertical() const { return top + bottom; }
+};
+
+struct Measure {
+  float border_w = 0.0f;
+  float border_h = 0.0f;
+  float content_w = 0.0f;
+  float content_h = 0.0f;
+};
+
+Edges Padding(const wy_style& style) {
+  return Edges{style.padding[0], style.padding[1], style.padding[2], style.padding[3]};
+}
+
+Edges Border(const wy_style& style) {
+  return Edges{style.border_width[0], style.border_width[1], style.border_width[2],
+               style.border_width[3]};
+}
+
+Edges Margin(const wy_style& style) {
+  return Edges{style.margin[0], style.margin[1], style.margin[2], style.margin[3]};
+}
+
+bool ResolveLength(const wy_length& length, float base, float* out) {
+  switch (static_cast<wy_length_kind>(length.kind)) {
+    case WY_LENGTH_PX:
+      *out = length.value;
+      return true;
+    case WY_LENGTH_PERCENT:
+      *out = base * length.value * 0.01f;
+      return true;
+    case WY_LENGTH_AUTO:
+    default:
+      return false;
+  }
+}
+
+float BoxExtra(const wy_style& style, bool horizontal) {
+  const Edges padding = Padding(style);
+  const Edges border = Border(style);
+  return horizontal ? padding.horizontal() + border.horizontal()
+                    : padding.vertical() + border.vertical();
+}
+
+float ClampBorderSize(float border, const wy_style& style, bool horizontal, float base) {
+  const float extra = BoxExtra(style, horizontal);
+  auto to_border = [&](float value) {
+    return style.box_sizing == WY_BOX_BORDER_BOX ? value : value + extra;
+  };
+  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
+  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
+  float value = 0.0f;
+  if (ResolveLength(min_length, base, &value)) {
+    border = std::max(border, to_border(value));
+  }
+  if (ResolveLength(max_length, base, &value)) {
+    border = std::min(border, to_border(value));
+  }
+  return std::max(0.0f, border);
+}
+
+bool SpecifiedBorder(const wy_length& length, const wy_style& style, bool horizontal, float base,
+                     float* border, float* content) {
+  float value = 0.0f;
+  if (!ResolveLength(length, base, &value)) {
+    return false;
+  }
+  const float extra = BoxExtra(style, horizontal);
+  if (style.box_sizing == WY_BOX_BORDER_BOX) {
+    *border = std::max(0.0f, value);
+    *content = std::max(0.0f, *border - extra);
+  } else {
+    *content = std::max(0.0f, value);
+    *border = *content + extra;
+  }
+  return true;
+}
+
+bool IsFlowChild(const Node& node) {
+  return node.style.display != WY_DISPLAY_NONE && node.style.position != WY_POSITION_ABSOLUTE;
+}
+
+bool IsAbsoluteChild(const Node& node) {
+  return node.style.display != WY_DISPLAY_NONE && node.style.position == WY_POSITION_ABSOLUTE;
+}
+
+std::vector<Node*> FlowChildren(wy_context* ctx, const Node& parent) {
+  std::vector<Node*> result;
+  result.reserve(parent.children.size());
+  for (wy_node child_id : parent.children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child != nullptr && IsFlowChild(*child)) {
+      result.push_back(child);
+    }
+  }
+  return result;
+}
+
+std::vector<Node*> AbsoluteChildren(wy_context* ctx, const Node& parent) {
+  std::vector<Node*> result;
+  result.reserve(parent.children.size());
+  for (wy_node child_id : parent.children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child != nullptr && IsAbsoluteChild(*child)) {
+      result.push_back(child);
+    }
+  }
+  return result;
+}
+
+Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float available_h,
+                    bool fill_width);
+void ArrangeNode(wy_context* ctx, Node* node, float x, float y, float border_w, float border_h);
+void ShiftSubtree(wy_context* ctx, Node* node, float dx, float dy);
+
+float IntrinsicContentWidth(wy_context* ctx, Node* node, float available_h, bool row) {
+  const std::vector<Node*> children = FlowChildren(ctx, *node);
+  if (children.empty()) {
+    return 0.0f;
+  }
+  const float gap = std::max(0.0f, node->style.gap);
+  float result = 0.0f;
+  for (size_t i = 0; i < children.size(); ++i) {
+    Node* child = children[i];
+    const Measure measure = MeasureNode(ctx, child, 0.0f, available_h, false);
+    const Edges margin = Margin(child->style);
+    const float outer = measure.border_w + margin.horizontal();
+    if (row) {
+      result += outer;
+      if (i + 1 < children.size()) {
+        result += gap;
+      }
+    } else {
+      result = std::max(result, outer);
+    }
+  }
+  return result;
+}
+
+wy_align ChildCrossAlign(const Node* parent, const Node* child) {
+  return child->style.align_self == WY_ALIGN_AUTO ? static_cast<wy_align>(parent->style.align_items)
+                                                  : static_cast<wy_align>(child->style.align_self);
+}
+
+float IntrinsicContentHeight(wy_context* ctx, Node* node, float available_w, bool row) {
+  const std::vector<Node*> children = FlowChildren(ctx, *node);
+  if (children.empty()) {
+    return 0.0f;
+  }
+  const float gap = std::max(0.0f, node->style.gap);
+  float result = 0.0f;
+  for (size_t i = 0; i < children.size(); ++i) {
+    Node* child = children[i];
+    // A non-stretch cross alignment on an auto width uses the intrinsic size.
+    const bool child_fill_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
+    const Measure measure = MeasureNode(ctx, child, available_w, 0.0f, child_fill_width);
+    const Edges margin = Margin(child->style);
+    const float outer = measure.border_h + margin.vertical();
+    if (row) {
+      result = std::max(result, outer);
+    } else {
+      result += outer;
+      if (i + 1 < children.size()) {
+        result += gap;
+      }
+    }
+  }
+  return result;
+}
+
+const Font* ResolveLayoutFont(wy_context* ctx, wy_font handle) {
+  return ResolveContextFont(ctx, handle);
+}
+
+struct TextMeasure {
+  float width = 0.0f;
+  float height = 0.0f;
+};
+
+TextMeasure MeasureText(wy_context* ctx, const Node& node, float max_width, int32_t wrap,
+                        bool ellipsis) {
+  TextMeasure result;
+  if (node.text.empty()) {
+    return result;
+  }
+  const Font* font = ResolveLayoutFont(ctx, node.text_style.font);
+  if (font == nullptr || !font->valid()) {
+    return result;
+  }
+  TextLayoutOptions options;
+  options.size = node.text_style.size;
+  options.line_height = node.text_style.line_height;
+  options.letter_spacing = node.text_style.letter_spacing;
+  options.max_width = max_width;
+  options.pixel_scale = 1.0f;
+  options.wrap = wrap;
+  options.ellipsis = ellipsis;
+  const TextLayout layout = font->LayoutText(node.text, options);
+  result.width = layout.width;
+  result.height = layout.height;
+  return result;
+}
+
+Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float available_h,
+                    bool fill_width) {
+  const Edges padding = Padding(node->style);
+  const Edges border = Border(node->style);
+  const float extra_w = padding.horizontal() + border.horizontal();
+  const float extra_h = padding.vertical() + border.vertical();
+
+  float border_w = 0.0f;
+  float content_w = 0.0f;
+  float border_h = 0.0f;
+  float content_h = 0.0f;
+
+  TextMeasure text_measure;
+  if (node->kind == WY_NODE_TEXT && !node->text.empty()) {
+    text_measure = MeasureText(ctx, *node, 0.0f, 0, false);
+  }
+
+  const bool has_w =
+      SpecifiedBorder(node->style.width, node->style, true, available_w, &border_w, &content_w);
+  bool width_constrained = has_w;
+  if (!has_w) {
+    content_w = node->estimated_width > 0.0f ? node->estimated_width : text_measure.width;
+    if (fill_width && available_w > 0.0f) {
+      content_w = std::max(0.0f, available_w - extra_w);
+      width_constrained = true;
+    }
+    border_w = content_w + extra_w;
+  }
+
+  const bool has_h =
+      SpecifiedBorder(node->style.height, node->style, false, available_h, &border_h, &content_h);
+  if (!has_h) {
+    float text_height = text_measure.height;
+    if (node->kind == WY_NODE_TEXT && !node->text.empty() && width_constrained &&
+        content_w > 0.0f) {
+      const bool ellipsis = node->text_style.wrap == 0;
+      const TextMeasure fitted =
+          MeasureText(ctx, *node, content_w, node->text_style.wrap, ellipsis);
+      text_height = fitted.height;
+    }
+    content_h = node->estimated_height > 0.0f ? node->estimated_height : text_height;
+    border_h = content_h + extra_h;
+  }
+
+  border_w = ClampBorderSize(border_w, node->style, true, available_w);
+  border_h = ClampBorderSize(border_h, node->style, false, available_h);
+  content_w = std::max(0.0f, border_w - extra_w);
+  content_h = std::max(0.0f, border_h - extra_h);
+  return Measure{border_w, border_h, content_w, content_h};
+}
+
+Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float available_h,
+                    bool fill_width) {
+  if (node == nullptr || node->style.display == WY_DISPLAY_NONE) {
+    return Measure{};
+  }
+
+  const Edges padding = Padding(node->style);
+  const Edges border = Border(node->style);
+  const float extra_w = padding.horizontal() + border.horizontal();
+  const float extra_h = padding.vertical() + border.vertical();
+  const bool row = node->style.display == WY_DISPLAY_ROW;
+
+  if (node->children.empty()) {
+    return MeasureLeaf(ctx, node, available_w, available_h, fill_width);
+  }
+
+  float border_w = 0.0f;
+  float content_w = 0.0f;
+  float border_h = 0.0f;
+  float content_h = 0.0f;
+
+  const bool has_w =
+      SpecifiedBorder(node->style.width, node->style, true, available_w, &border_w, &content_w);
+  if (!has_w) {
+    if (fill_width && available_w > 0.0f) {
+      content_w = std::max(0.0f, available_w - extra_w);
+    } else {
+      content_w = IntrinsicContentWidth(ctx, node, available_h, row);
+    }
+    border_w = content_w + extra_w;
+  }
+
+  const bool has_h =
+      SpecifiedBorder(node->style.height, node->style, false, available_h, &border_h, &content_h);
+  if (!has_h) {
+    content_h = IntrinsicContentHeight(ctx, node, content_w, row);
+    border_h = content_h + extra_h;
+  }
+
+  border_w = ClampBorderSize(border_w, node->style, true, available_w);
+  border_h = ClampBorderSize(border_h, node->style, false, available_h);
+  content_w = std::max(0.0f, border_w - extra_w);
+  content_h = std::max(0.0f, border_h - extra_h);
+  return Measure{border_w, border_h, content_w, content_h};
+}
+
+float AlignOffset(wy_align align, float available, float used) {
+  switch (align) {
+    case WY_ALIGN_CENTER:
+      return (available - used) * 0.5f;
+    case WY_ALIGN_END:
+      return available - used;
+    case WY_ALIGN_START:
+    case WY_ALIGN_STRETCH:
+    default:
+      return 0.0f;
+  }
+}
+
+void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content_y, float content_w,
+                     float content_h) {
+  const bool row = node->style.display == WY_DISPLAY_ROW;
+  std::vector<Node*> children = FlowChildren(ctx, *node);
+  const size_t count = children.size();
+  const float gap = std::max(0.0f, node->style.gap);
+
+  struct Item {
+    Node* node = nullptr;
+    Measure measure;
+    float main = 0.0f;
+    float cross = 0.0f;
+    float margin_main_start = 0.0f;
+    float margin_main_end = 0.0f;
+    float margin_cross_start = 0.0f;
+    float margin_cross_end = 0.0f;
+    float grow = 0.0f;
+    float shrink = 0.0f;
+    float final_main = 0.0f;
+    float final_cross = 0.0f;
+  };
+
+  std::vector<Item> items;
+  items.reserve(count);
+  float total_main = 0.0f;
+  float total_grow = 0.0f;
+  float total_shrink = 0.0f;
+
+  for (Node* child : children) {
+    const bool fill_child_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
+    const Measure measure = MeasureNode(ctx, child, content_w, content_h, fill_child_width);
+    Item item;
+    item.node = child;
+    item.measure = measure;
+    const Edges margin = Margin(child->style);
+    if (row) {
+      item.margin_main_start = margin.left;
+      item.margin_main_end = margin.right;
+      item.margin_cross_start = margin.top;
+      item.margin_cross_end = margin.bottom;
+      item.main = measure.border_w;
+      item.cross = measure.border_h;
+    } else {
+      item.margin_main_start = margin.top;
+      item.margin_main_end = margin.bottom;
+      item.margin_cross_start = margin.left;
+      item.margin_cross_end = margin.right;
+      item.main = measure.border_h;
+      item.cross = measure.border_w;
+    }
+
+    float basis = 0.0f;
+    if (ResolveLength(child->style.flex_basis, row ? content_w : content_h, &basis)) {
+      item.main = std::max(0.0f, basis);
+    }
+    item.main = ClampBorderSize(item.main, child->style, row, row ? content_w : content_h);
+    item.grow = std::max(0.0f, child->style.flex_grow);
+    item.shrink = std::max(0.0f, child->style.flex_shrink);
+    item.final_main = item.main;
+    total_main += item.main + item.margin_main_start + item.margin_main_end;
+    total_grow += item.grow;
+    total_shrink += item.shrink * item.main;
+    items.push_back(item);
+  }
+
+  const float content_main = row ? content_w : content_h;
+  const float content_cross = row ? content_h : content_w;
+  const float available_main = content_main - static_cast<float>(count > 0 ? count - 1 : 0) * gap;
+  float free = available_main - total_main;
+
+  if (free > kEpsilon && total_grow > kEpsilon) {
+    const float distributable = free;
+    for (Item& item : items) {
+      item.final_main += distributable * (item.grow / total_grow);
+      item.final_main =
+          ClampBorderSize(item.final_main, item.node->style, row, row ? content_w : content_h);
+    }
+  } else if (free < -kEpsilon && total_shrink > kEpsilon) {
+    const float deficit = -free;
+    for (Item& item : items) {
+      const float weight = (item.shrink * item.main) / total_shrink;
+      item.final_main = std::max(0.0f, item.final_main - deficit * weight);
+      item.final_main =
+          ClampBorderSize(item.final_main, item.node->style, row, row ? content_w : content_h);
+    }
+  }
+
+  float used = 0.0f;
+  for (const Item& item : items) {
+    used += item.final_main + item.margin_main_start + item.margin_main_end;
+  }
+  free = content_main - used - static_cast<float>(count > 0 ? count - 1 : 0) * gap;
+
+  float leading = 0.0f;
+  float extra_gap = 0.0f;
+  switch (static_cast<wy_justify>(node->style.justify_content)) {
+    case WY_JUSTIFY_CENTER:
+      leading = free * 0.5f;
+      break;
+    case WY_JUSTIFY_END:
+      leading = free;
+      break;
+    case WY_JUSTIFY_SPACE_BETWEEN:
+      if (count > 1) {
+        extra_gap = std::max(0.0f, free) / static_cast<float>(count - 1);
+      }
+      break;
+    case WY_JUSTIFY_SPACE_AROUND:
+      if (count > 0) {
+        extra_gap = std::max(0.0f, free) / static_cast<float>(count);
+        leading = extra_gap * 0.5f;
+      }
+      break;
+    case WY_JUSTIFY_START:
+    default:
+      break;
+  }
+
+  float cursor = (row ? content_x : content_y) + leading;
+  for (Item& item : items) {
+    const wy_align align = item.node->style.align_self == WY_ALIGN_AUTO
+                               ? static_cast<wy_align>(node->style.align_items)
+                               : static_cast<wy_align>(item.node->style.align_self);
+    const wy_length& cross_length = row ? item.node->style.height : item.node->style.width;
+    const bool cross_auto = cross_length.kind == WY_LENGTH_AUTO;
+    if (align == WY_ALIGN_STRETCH && cross_auto) {
+      item.final_cross =
+          std::max(0.0f, content_cross - item.margin_cross_start - item.margin_cross_end);
+      item.final_cross = ClampBorderSize(item.final_cross, item.node->style, !row, content_cross);
+    } else {
+      item.final_cross = item.cross;
+      item.final_cross = ClampBorderSize(item.final_cross, item.node->style, !row, content_cross);
+    }
+
+    const float main_start = cursor + item.margin_main_start;
+    const float cross_start =
+        (row ? content_y : content_x) + item.margin_cross_start +
+        AlignOffset(align, content_cross - item.margin_cross_start - item.margin_cross_end,
+                    item.final_cross);
+
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    if (row) {
+      x = main_start;
+      y = cross_start;
+      w = item.final_main;
+      h = item.final_cross;
+    } else {
+      x = cross_start;
+      y = main_start;
+      w = item.final_cross;
+      h = item.final_main;
+    }
+    ArrangeNode(ctx, item.node, x, y, w, h);
+    if (item.node->style.position == WY_POSITION_RELATIVE) {
+      float dx = 0.0f;
+      float dy = 0.0f;
+      float offset = 0.0f;
+      if (ResolveLength(item.node->style.left, content_w, &offset)) {
+        dx = offset;
+      } else if (ResolveLength(item.node->style.right, content_w, &offset)) {
+        dx = -offset;
+      }
+      if (ResolveLength(item.node->style.top, content_h, &offset)) {
+        dy = offset;
+      } else if (ResolveLength(item.node->style.bottom, content_h, &offset)) {
+        dy = -offset;
+      }
+      if (std::fabs(dx) > kEpsilon || std::fabs(dy) > kEpsilon) {
+        ShiftSubtree(ctx, item.node, dx, dy);
+      }
+    }
+    cursor += item.final_main + item.margin_main_end + gap + extra_gap;
+  }
+
+  for (Node* child : AbsoluteChildren(ctx, *node)) {
+    const Measure measure = MeasureNode(ctx, child, content_w, content_h, false);
+    const Edges margin = Margin(child->style);
+    float child_w = measure.border_w;
+    float child_h = measure.border_h;
+    float left = 0.0f;
+    float right = 0.0f;
+    float top = 0.0f;
+    float bottom = 0.0f;
+    const bool has_left = ResolveLength(child->style.left, content_w, &left);
+    const bool has_right = ResolveLength(child->style.right, content_w, &right);
+    const bool has_top = ResolveLength(child->style.top, content_h, &top);
+    const bool has_bottom = ResolveLength(child->style.bottom, content_h, &bottom);
+    const bool has_width = child->style.width.kind != WY_LENGTH_AUTO;
+    const bool has_height = child->style.height.kind != WY_LENGTH_AUTO;
+
+    const float containing_w = content_w;
+    const float containing_h = content_h;
+    if (!has_width && has_left && has_right) {
+      child_w = std::max(0.0f, containing_w - left - right - margin.horizontal());
+    }
+    if (!has_height && has_top && has_bottom) {
+      child_h = std::max(0.0f, containing_h - top - bottom - margin.vertical());
+    }
+
+    float x = content_x + margin.left;
+    float y = content_y + margin.top;
+    if (has_left) {
+      x = content_x + left + margin.left;
+    } else if (has_right) {
+      x = content_x + containing_w - right - child_w - margin.right;
+    }
+    if (has_top) {
+      y = content_y + top + margin.top;
+    } else if (has_bottom) {
+      y = content_y + containing_h - bottom - child_h - margin.bottom;
+    }
+    ArrangeNode(ctx, child, x, y, child_w, child_h);
+  }
+}
+
+void ArrangeNode(wy_context* ctx, Node* node, float x, float y, float border_w, float border_h) {
+  if (node == nullptr || node->style.display == WY_DISPLAY_NONE) {
+    if (node != nullptr) {
+      node->layout = wy_rect{0.0f, 0.0f, 0.0f, 0.0f};
+    }
+    return;
+  }
+
+  node->layout = wy_rect{x, y, std::max(0.0f, border_w), std::max(0.0f, border_h)};
+  const Edges padding = Padding(node->style);
+  const Edges border = Border(node->style);
+  const float content_x = x + border.left + padding.left;
+  const float content_y = y + border.top + padding.top;
+  const float content_w = std::max(0.0f, border_w - border.horizontal() - padding.horizontal());
+  const float content_h = std::max(0.0f, border_h - border.vertical() - padding.vertical());
+  ArrangeChildren(ctx, node, content_x, content_y, content_w, content_h);
+}
+
+void ShiftSubtree(wy_context* ctx, Node* node, float dx, float dy) {
+  if (node == nullptr) {
+    return;
+  }
+  node->layout.x += dx;
+  node->layout.y += dy;
+  for (wy_node child_id : node->children) {
+    ShiftSubtree(ctx, ctx->nodes.Get(child_id), dx, dy);
+  }
+}
+
+}  // namespace
+
+void LayoutTree(wy_context* ctx, float viewport_width, float viewport_height) {
+  if (ctx == nullptr) {
+    return;
+  }
+  Node* root = ctx->nodes.Get(wenyi::SceneRoot(ctx));
+  if (root == nullptr) {
+    return;
+  }
+  ArrangeNode(ctx, root, 0.0f, 0.0f, std::max(0.0f, viewport_width),
+              std::max(0.0f, viewport_height));
+}
+
+}  // namespace wenyi

@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+//
+// Positive boundary fixture: generated catalog documentation mentions raw API
+// names and theme identifiers only inside comments and string literals.
+//
+// The comment itself names wy_box_create, wy_text_create, wy_node_set_style,
+// Theme, theme_by_name and Density without being a call.
+const char* kCatalogApi =
+    "WY_API wy_node wy_box_create(wy_context* ctx, wy_node parent, const wy_style* style);";
+const char* kCatalogNote =
+    "wy_text_create, wy_node_set_style, Theme, set_theme, --theme and Density";

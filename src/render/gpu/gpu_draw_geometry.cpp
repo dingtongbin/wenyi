@@ -1,0 +1,552 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "gpu_draw_geometry.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+#include "render/stroke_geometry.h"
+
+namespace wenyi::gpu {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr int kMaxCurveDepth = 16;
+constexpr int kMaxCurveSegments = 4096;
+
+struct Contour {
+  std::vector<std::pair<float, float>> points;
+  bool closed = false;
+};
+
+float DistanceToSegment(float x, float y, float ax, float ay, float bx, float by) {
+  const float dx = bx - ax;
+  const float dy = by - ay;
+  const float length_sq = dx * dx + dy * dy;
+  if (length_sq <= 1.0e-12f) {
+    return std::hypot(x - ax, y - ay);
+  }
+  const float t = std::clamp(((x - ax) * dx + (y - ay) * dy) / length_sq, 0.0f, 1.0f);
+  return std::hypot(x - (ax + dx * t), y - (ay + dy * t));
+}
+
+// Appends the end point of a quadratic curve after subdividing until the
+// control point is within `tolerance` of each chord. The curve lies inside the
+// convex hull of its control points, so this bounds the distance from the curve
+// to the emitted polyline, not merely the distance to one infinite chord line.
+template <typename AddPoint>
+void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2, float tolerance,
+                     AddPoint&& add_point) {
+  struct Task {
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+    int depth;
+  };
+  std::vector<Task> stack;
+  stack.reserve(32);
+  stack.push_back(Task{x0, y0, x1, y1, x2, y2, 0});
+  int segments = 0;
+  while (!stack.empty()) {
+    const Task task = stack.back();
+    stack.pop_back();
+    const float flatness = DistanceToSegment(task.x1, task.y1, task.x0, task.y0, task.x2, task.y2);
+    if (segments >= kMaxCurveSegments) {
+      add_point(task.x2, task.y2);
+      break;
+    }
+    if (flatness <= tolerance || task.depth >= kMaxCurveDepth) {
+      add_point(task.x2, task.y2);
+      ++segments;
+      continue;
+    }
+    const float ax = (task.x0 + task.x1) * 0.5f;
+    const float ay = (task.y0 + task.y1) * 0.5f;
+    const float bx = (task.x1 + task.x2) * 0.5f;
+    const float by = (task.y1 + task.y2) * 0.5f;
+    const float mx = (ax + bx) * 0.5f;
+    const float my = (ay + by) * 0.5f;
+    const int depth = task.depth + 1;
+    // Push the right half first so the left half is emitted in parameter order.
+    stack.push_back(Task{mx, my, bx, by, task.x2, task.y2, depth});
+    stack.push_back(Task{task.x0, task.y0, ax, ay, mx, my, depth});
+  }
+}
+
+template <typename AddPoint>
+void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
+                 float tolerance, AddPoint&& add_point) {
+  struct Task {
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+    float x3;
+    float y3;
+    int depth;
+  };
+  std::vector<Task> stack;
+  stack.reserve(32);
+  stack.push_back(Task{x0, y0, x1, y1, x2, y2, x3, y3, 0});
+  int segments = 0;
+  while (!stack.empty()) {
+    const Task task = stack.back();
+    stack.pop_back();
+    const float flatness =
+        std::max(DistanceToSegment(task.x1, task.y1, task.x0, task.y0, task.x3, task.y3),
+                 DistanceToSegment(task.x2, task.y2, task.x0, task.y0, task.x3, task.y3));
+    if (segments >= kMaxCurveSegments) {
+      add_point(task.x3, task.y3);
+      break;
+    }
+    if (flatness <= tolerance || task.depth >= kMaxCurveDepth) {
+      add_point(task.x3, task.y3);
+      ++segments;
+      continue;
+    }
+    const float ax = (task.x0 + task.x1) * 0.5f;
+    const float ay = (task.y0 + task.y1) * 0.5f;
+    const float bx = (task.x1 + task.x2) * 0.5f;
+    const float by = (task.y1 + task.y2) * 0.5f;
+    const float cx = (task.x2 + task.x3) * 0.5f;
+    const float cy = (task.y2 + task.y3) * 0.5f;
+    const float abx = (ax + bx) * 0.5f;
+    const float aby = (ay + by) * 0.5f;
+    const float bcx = (bx + cx) * 0.5f;
+    const float bcy = (by + cy) * 0.5f;
+    const float mx = (abx + bcx) * 0.5f;
+    const float my = (aby + bcy) * 0.5f;
+    const int depth = task.depth + 1;
+    stack.push_back(Task{mx, my, bcx, bcy, cx, cy, task.x3, task.y3, depth});
+    stack.push_back(Task{task.x0, task.y0, ax, ay, abx, aby, mx, my, depth});
+  }
+}
+
+// Largest angular step whose circular sagitta stays within `tolerance`. The
+// step is capped at 45 degrees so even tiny ellipses keep at least eight
+// segments and a visually round outline.
+float ArcStep(float radius, float tolerance) {
+  if (!(radius > tolerance) || tolerance <= 0.0f) {
+    return kPi * 0.25f;
+  }
+  const float ratio = std::clamp(1.0f - tolerance / radius, -1.0f, 1.0f);
+  const float step = 2.0f * std::acos(ratio);
+  return std::clamp(step, 0.0001f, kPi * 0.25f);
+}
+
+template <typename AddPoint>
+void AppendArc(float cx, float cy, float rx, float ry, float start_angle, float sweep,
+               float tolerance, bool include_start, AddPoint&& add_point) {
+  if (rx <= 0.0f || ry <= 0.0f || sweep == 0.0f) {
+    return;
+  }
+  const float step = ArcStep(std::max(rx, ry), tolerance);
+  int count = static_cast<int>(std::ceil(std::fabs(sweep) / step));
+  count = std::clamp(count, 2, kMaxCurveSegments);
+  const int first = include_start ? 0 : 1;
+  for (int index = first; index <= count; ++index) {
+    const float angle = start_angle + sweep * static_cast<float>(index) / static_cast<float>(count);
+    add_point(cx + std::cos(angle) * rx, cy + std::sin(angle) * ry);
+  }
+}
+
+void AppendSegment(std::vector<GpuSegment>* segments, Bounds* bounds, float ax, float ay, float bx,
+                   float by, uint32_t flags) {
+  if (segments == nullptr || bounds == nullptr) {
+    return;
+  }
+  if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(bx) || !std::isfinite(by)) {
+    return;
+  }
+  GpuSegment segment = {};
+  segment.a[0] = ax;
+  segment.a[1] = ay;
+  segment.a[2] = static_cast<float>(flags);
+  segment.b[0] = bx;
+  segment.b[1] = by;
+  segments->push_back(segment);
+  bounds->Include(ax, ay);
+  bounds->Include(bx, by);
+}
+
+// Encodes the shared exact stroke geometry as GPU primitives. a.z is the
+// primitive kind (0 = butt-ended segment rectangle, 1 = circle, 2 = triangle);
+// a.w carries the segment half width or circle radius. The path fragment shader
+// evaluates the union of these primitives exactly.
+bool EncodeStrokeGeometry(const wenyi::StrokeGeometry& geometry, float half,
+                          std::vector<GpuSegment>* segments, Bounds* bounds) {
+  if (segments == nullptr || bounds == nullptr) {
+    return false;
+  }
+  for (const wenyi::Segment& rect : geometry.segments) {
+    GpuSegment segment = {};
+    segment.a[0] = rect.ax;
+    segment.a[1] = rect.ay;
+    segment.a[2] = 0.0f;
+    segment.a[3] = half;
+    segment.b[0] = rect.bx;
+    segment.b[1] = rect.by;
+    segments->push_back(segment);
+    IncludePrimitiveBounds(bounds, rect.ax, rect.ay, half);
+    IncludePrimitiveBounds(bounds, rect.bx, rect.by, half);
+  }
+  for (const wenyi::Circle& circle : geometry.circles) {
+    GpuSegment segment = {};
+    segment.a[0] = circle.x;
+    segment.a[1] = circle.y;
+    segment.a[2] = 1.0f;
+    segment.a[3] = circle.r;
+    segments->push_back(segment);
+    IncludePrimitiveBounds(bounds, circle.x, circle.y, circle.r);
+  }
+  for (const wenyi::Triangle& triangle : geometry.triangles) {
+    GpuSegment segment = {};
+    segment.a[0] = triangle.ax;
+    segment.a[1] = triangle.ay;
+    segment.a[2] = 2.0f;
+    segment.b[0] = triangle.bx;
+    segment.b[1] = triangle.by;
+    segment.b[2] = triangle.cx;
+    segment.b[3] = triangle.cy;
+    segments->push_back(segment);
+    bounds->Include(triangle.ax, triangle.ay);
+    bounds->Include(triangle.bx, triangle.by);
+    bounds->Include(triangle.cx, triangle.cy);
+  }
+  return !segments->empty();
+}
+
+void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
+                 std::vector<Contour>* contours, Bounds* bounds) {
+  if (contours == nullptr || bounds == nullptr) {
+    return;
+  }
+  contours->clear();
+  Contour* current = nullptr;
+  auto begin_contour = [&](float x, float y) {
+    contours->push_back(Contour{});
+    current = &contours->back();
+    current->points.emplace_back(x, y);
+    bounds->Include(x, y);
+  };
+  auto add_point = [&](float x, float y) {
+    if (current == nullptr) {
+      begin_contour(x, y);
+      return;
+    }
+    current->points.emplace_back(x, y);
+    bounds->Include(x, y);
+  };
+  auto close_contour = [&](bool fill_contour) {
+    if (current == nullptr) {
+      return;
+    }
+    if (fill_contour && current->points.size() > 2 && !current->closed) {
+      const auto first = current->points.front();
+      const auto last = current->points.back();
+      if (first.first != last.first || first.second != last.second) {
+        current->points.push_back(first);
+      }
+      current->closed = true;
+    }
+    current = nullptr;
+  };
+  for (const PathVerb& verb : verbs) {
+    switch (verb.kind) {
+      case PathVerbKind::kMoveTo:
+        close_contour(fill);
+        begin_contour(verb.values[0], verb.values[1]);
+        break;
+      case PathVerbKind::kLineTo:
+        add_point(verb.values[0], verb.values[1]);
+        break;
+      case PathVerbKind::kQuadTo: {
+        if (current == nullptr) {
+          begin_contour(verb.values[0], verb.values[1]);
+        }
+        const float x0 = current->points.back().first;
+        const float y0 = current->points.back().second;
+        AppendQuadratic(x0, y0, verb.values[0], verb.values[1], verb.values[2], verb.values[3],
+                        tolerance, add_point);
+        break;
+      }
+      case PathVerbKind::kCubicTo: {
+        if (current == nullptr) {
+          begin_contour(verb.values[0], verb.values[1]);
+        }
+        const float x0 = current->points.back().first;
+        const float y0 = current->points.back().second;
+        AppendCubic(x0, y0, verb.values[0], verb.values[1], verb.values[2], verb.values[3],
+                    verb.values[4], verb.values[5], tolerance, add_point);
+        break;
+      }
+      case PathVerbKind::kClose:
+        close_contour(true);
+        break;
+      case PathVerbKind::kRect: {
+        close_contour(fill);
+        const wy_rect rect = verb.rect;
+        const float rx = std::clamp(std::max(0.0f, verb.radius), 0.0f, rect.w * 0.5f);
+        const float ry = std::clamp(verb.radius_y > 0.0f ? verb.radius_y : rx, 0.0f, rect.h * 0.5f);
+        if (rx > 0.0f && ry > 0.0f) {
+          const float x0 = rect.x;
+          const float y0 = rect.y;
+          const float x1 = rect.x + rect.w;
+          const float y1 = rect.y + rect.h;
+          begin_contour(x0 + rx, y0);
+          add_point(x1 - rx, y0);
+          AppendArc(x1 - rx, y0 + ry, rx, ry, -kPi * 0.5f, kPi * 0.5f, tolerance, false, add_point);
+          add_point(x1, y1 - ry);
+          AppendArc(x1 - rx, y1 - ry, rx, ry, 0.0f, kPi * 0.5f, tolerance, false, add_point);
+          add_point(x0 + rx, y1);
+          AppendArc(x0 + rx, y1 - ry, rx, ry, kPi * 0.5f, kPi * 0.5f, tolerance, false, add_point);
+          add_point(x0, y0 + ry);
+          AppendArc(x0 + rx, y0 + ry, rx, ry, kPi, kPi * 0.5f, tolerance, false, add_point);
+          close_contour(true);
+        } else {
+          begin_contour(rect.x, rect.y);
+          add_point(rect.x + rect.w, rect.y);
+          add_point(rect.x + rect.w, rect.y + rect.h);
+          add_point(rect.x, rect.y + rect.h);
+          close_contour(true);
+        }
+        break;
+      }
+      case PathVerbKind::kCircle:
+      case PathVerbKind::kEllipse: {
+        close_contour(fill);
+        const float cx = verb.values[0];
+        const float cy = verb.values[1];
+        const float rx = std::max(0.0f, verb.values[2]);
+        const float ry = verb.kind == PathVerbKind::kEllipse ? std::max(0.0f, verb.values[3]) : rx;
+        if (rx > 0.0f && ry > 0.0f) {
+          begin_contour(cx + rx, cy);
+          AppendArc(cx, cy, rx, ry, 0.0f, 2.0f * kPi, tolerance, false, add_point);
+          close_contour(true);
+        }
+        break;
+      }
+    }
+  }
+  close_contour(fill);
+  for (const Contour& contour : *contours) {
+    for (const auto& point : contour.points) {
+      bounds->Include(point.first, point.second);
+    }
+  }
+}
+
+std::vector<Contour> BuildContours(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
+                                   Bounds* bounds) {
+  std::vector<Contour> contours;
+  FlattenPath(verbs, fill, tolerance, &contours, bounds);
+  return contours;
+}
+
+void AppendContourSegments(const Contour& contour, std::vector<GpuSegment>* segments,
+                           Bounds* bounds, uint32_t start_flags, uint32_t end_flags) {
+  if (contour.points.size() < 2) {
+    return;
+  }
+  for (size_t index = 1; index < contour.points.size(); ++index) {
+    uint32_t flags = 0;
+    if (index == 1) {
+      flags |= start_flags;
+    }
+    if (index + 1 == contour.points.size()) {
+      flags |= end_flags;
+    }
+    AppendSegment(segments, bounds, contour.points[index - 1].first,
+                  contour.points[index - 1].second, contour.points[index].first,
+                  contour.points[index].second, flags);
+  }
+}
+
+}  // namespace
+
+void IncludePrimitiveBounds(Bounds* bounds, float x, float y, float margin) {
+  if (bounds == nullptr) {
+    return;
+  }
+  bounds->Include(x - margin, y - margin);
+  bounds->Include(x + margin, y + margin);
+}
+
+float MaxTransformScale(const Affine2D& transform) {
+  // Largest singular value of [[m0, m2], [m1, m3]].
+  const float a = transform.m[0] * transform.m[0] + transform.m[1] * transform.m[1];
+  const float b = transform.m[2] * transform.m[2] + transform.m[3] * transform.m[3];
+  const float dot = transform.m[0] * transform.m[2] + transform.m[1] * transform.m[3];
+  const float mean = (a + b) * 0.5f;
+  const float spread = std::sqrt(std::max(0.0f, (a - b) * (a - b) * 0.25f + dot * dot));
+  return std::sqrt(std::max(0.0f, mean + spread));
+}
+
+bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path,
+                       float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds) {
+  if (segments == nullptr || bounds == nullptr) {
+    return false;
+  }
+  const float scale = std::max(device_scale, 1.0e-4f);
+  const float tolerance = std::max(kMaxCurveDeviationPixels / scale, 1.0e-5f);
+  const bool fill = !path.stroke;
+  std::vector<Contour> contours = BuildContours(verbs, fill, tolerance, bounds);
+  if (path.stroke) {
+    std::vector<wenyi::Segment> flatten;
+    for (const Contour& contour : contours) {
+      for (size_t index = 1; index < contour.points.size(); ++index) {
+        flatten.push_back(
+            wenyi::Segment{contour.points[index - 1].first, contour.points[index - 1].second,
+                           contour.points[index].first, contour.points[index].second});
+      }
+    }
+    const float half = std::max(0.25f, path.stroke_width * 0.5f);
+    const wenyi::StrokeGeometry geometry = wenyi::BuildStrokeGeometry(path, flatten);
+    return EncodeStrokeGeometry(geometry, half, segments, bounds);
+  }
+  for (const Contour& contour : contours) {
+    AppendContourSegments(contour, segments, bounds, 0, 0);
+  }
+  return !segments->empty();
+}
+
+bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
+                             const std::vector<PathVerb>& verbs, const PaintPath& path,
+                             float device_scale, std::vector<GpuSegment>* segments,
+                             Bounds* bounds) {
+  if (segments == nullptr || bounds == nullptr) {
+    return false;
+  }
+  if (cacheable) {
+    const auto hit = state.path_geometry_cache.find(key);
+    if (hit != state.path_geometry_cache.end() && hit->second.valid &&
+        std::fabs(hit->second.device_scale - device_scale) <= 1.0e-5f) {
+      *segments = hit->second.segments;
+      bounds->Include(hit->second.min_x, hit->second.min_y);
+      bounds->Include(hit->second.max_x, hit->second.max_y);
+      ++state.path_geometry_cache_hits;
+      return !segments->empty();
+    }
+  }
+  segments->clear();
+  *bounds = Bounds{};
+  if (!BuildPathGeometry(verbs, path, device_scale, segments, bounds)) {
+    ++state.path_geometry_cache_misses;
+    return false;
+  }
+  ++state.path_geometry_cache_misses;
+  if (cacheable && bounds->valid()) {
+    constexpr size_t kMaxCachedCommands = 1024;
+    if (state.path_geometry_cache.size() >= kMaxCachedCommands) {
+      state.path_geometry_cache.clear();
+    }
+    PathGeometryCacheEntry entry;
+    entry.segments = *segments;
+    entry.min_x = bounds->min_x;
+    entry.min_y = bounds->min_y;
+    entry.max_x = bounds->max_x;
+    entry.max_y = bounds->max_y;
+    entry.device_scale = device_scale;
+    entry.valid = true;
+    state.path_geometry_cache.insert_or_assign(key, std::move(entry));
+  }
+  return true;
+}
+
+void AppendVertex(std::vector<Vertex>* vertices, const Target* target, float world_x, float world_y,
+                  float u, float v, const Color& color, float local_x, float local_y, int width,
+                  int height, const wy_rect* screen_uv_rect, const Target* clip_target) {
+  if (vertices == nullptr || target == nullptr || target->width == 0 || target->height == 0 ||
+      width <= 0 || height <= 0) {
+    return;
+  }
+  Vertex vertex = {};
+  vertex.x =
+      (world_x - static_cast<float>(target->x)) / static_cast<float>(target->width) * 2.0f - 1.0f;
+  vertex.y =
+      1.0f - (world_y - static_cast<float>(target->y)) / static_cast<float>(target->height) * 2.0f;
+  vertex.u = u;
+  vertex.v = v;
+  vertex.r = color.r;
+  vertex.g = color.g;
+  vertex.b = color.b;
+  vertex.a = color.a;
+  vertex.lx = local_x;
+  vertex.ly = local_y;
+  if (screen_uv_rect != nullptr) {
+    vertex.su = (world_x - screen_uv_rect->x) / screen_uv_rect->w;
+    vertex.sv = (world_y - screen_uv_rect->y) / screen_uv_rect->h;
+  } else {
+    vertex.su = world_x / static_cast<float>(width);
+    vertex.sv = world_y / static_cast<float>(height);
+  }
+  if (clip_target != nullptr && clip_target->width != 0 && clip_target->height != 0) {
+    vertex.cu =
+        (world_x - static_cast<float>(clip_target->x)) / static_cast<float>(clip_target->width);
+    vertex.cv =
+        (world_y - static_cast<float>(clip_target->y)) / static_cast<float>(clip_target->height);
+  } else {
+    // The 1x1 white texture is sampled at its center; the fragment shaders
+    // treat only [0,1] as a valid clip fetch.
+    vertex.cu = 0.5f;
+    vertex.cv = 0.5f;
+  }
+  vertices->push_back(vertex);
+}
+
+void AppendQuadVertices(std::vector<Vertex>* vertices, const Target* target,
+                        const Affine2D& transform, float x0, float y0, float x1, float y1, float u0,
+                        float v0, float u1, float v1, const Color& color, int width, int height,
+                        const wy_rect* screen_uv_rect, const Target* clip_target) {
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float bx = 0.0f;
+  float by = 0.0f;
+  float cx = 0.0f;
+  float cy = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  AffineApply(transform, x0, y0, &ax, &ay);
+  AffineApply(transform, x1, y0, &bx, &by);
+  AffineApply(transform, x1, y1, &cx, &cy);
+  AffineApply(transform, x0, y1, &dx, &dy);
+  AppendVertex(vertices, target, ax, ay, u0, v0, color, x0, y0, width, height, screen_uv_rect,
+               clip_target);
+  AppendVertex(vertices, target, bx, by, u1, v0, color, x1, y0, width, height, screen_uv_rect,
+               clip_target);
+  AppendVertex(vertices, target, cx, cy, u1, v1, color, x1, y1, width, height, screen_uv_rect,
+               clip_target);
+  AppendVertex(vertices, target, ax, ay, u0, v0, color, x0, y0, width, height, screen_uv_rect,
+               clip_target);
+  AppendVertex(vertices, target, cx, cy, u1, v1, color, x1, y1, width, height, screen_uv_rect,
+               clip_target);
+  AppendVertex(vertices, target, dx, dy, u0, v1, color, x0, y1, width, height, screen_uv_rect,
+               clip_target);
+}
+
+void AppendWorldQuad(std::vector<Vertex>* vertices, const Target* target, float x0, float y0,
+                     float x1, float y1, const Color& color, int width, int height,
+                     const wy_rect* screen_uv_rect, const Target* clip_target) {
+  AppendVertex(vertices, target, x0, y0, 0.0f, 0.0f, color, 0.0f, 0.0f, width, height,
+               screen_uv_rect, clip_target);
+  AppendVertex(vertices, target, x1, y0, 1.0f, 0.0f, color, 1.0f, 0.0f, width, height,
+               screen_uv_rect, clip_target);
+  AppendVertex(vertices, target, x1, y1, 1.0f, 1.0f, color, 1.0f, 1.0f, width, height,
+               screen_uv_rect, clip_target);
+  AppendVertex(vertices, target, x0, y0, 0.0f, 0.0f, color, 0.0f, 0.0f, width, height,
+               screen_uv_rect, clip_target);
+  AppendVertex(vertices, target, x1, y1, 1.0f, 1.0f, color, 1.0f, 1.0f, width, height,
+               screen_uv_rect, clip_target);
+  AppendVertex(vertices, target, x0, y1, 0.0f, 1.0f, color, 0.0f, 1.0f, width, height,
+               screen_uv_rect, clip_target);
+}
+
+}  // namespace wenyi::gpu

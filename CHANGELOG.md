@@ -1,0 +1,60 @@
+# Changelog
+
+All notable user-visible changes are documented here.
+
+## [0.1.0] - 2026-12-15
+
+Initial release.
+
+### Framework
+
+- Retained-mode, self-drawn 2D scene tree with style, box layout, paint,
+  display list, input dispatch and typed events.
+- 25 built-in 2D component types with a generic Property / Event / Action /
+  Query C ABI and versioned content registry.
+- Software 2D renderer and Windows Vulkan/D3D12 GPU 2D rendering through SDL3.
+- Windows x64 window lifecycle, high-DPI scaling, multi-window support, custom
+  chrome, native input/IME, clipboard/drag/drop/dialogs and UIA accessibility.
+- 2D property animation with playback controls, reduced-motion handling and
+  completion events.
+
+### C++ client
+
+- Header-only C++17 `wenyi::client` RAII wrappers over the core and component C
+  ABI, including optional diagnostics wrappers.
+- Composable `wenyi::ui` element wrappers for all 25 built-in 2D components and
+  reusable layout, form, display, scroll and overlay helpers.
+- Runtime-backed `State<T>` and `bind_*` helpers using AppStore slices and store
+  bindings, with app/window/page/component scopes.
+- C++ wrappers for the application runtime: store, selectors, bindings,
+  components, pages, router, window registry, message bus, request/reply, tasks
+  and timers.
+
+### Application runtime
+
+- Additive `wenyi_app.h` C ABI tier with application lifecycle, scoped AppStore
+  slices, transactions/rollback, selectors and subscriptions.
+- Application component definitions/instances, props, state, slots, context,
+  effects, error boundaries, keyed children and scene contexts.
+- Pages with async loaders, retry/cancellation, view-state restoration and error
+  boundaries; app-level and per-window route stacks, modals and restore.
+- Window registry with parent/modal metadata and native association/forwarding.
+- Typed in-process message bus with send/broadcast/subscribe, request/reply and
+  cancellation; owner-thread tasks, timers, page/window scopes and deterministic
+  clock injection.
+
+### Tooling and diagnostics
+
+- Optional diagnostics C ABI tier with versioned core/runtime snapshots, stable
+  IDs, secure redaction, non-mutating queries and JSON schemas.
+- Deterministic replay, semantic automation, condition-based waits, debug
+  pause/step/breakpoints/watches, structured diffs, diagnostic bundles and
+  crash context helpers.
+- Public `wenyi_debug` CLI, inspector console/GUI frontends and optional local
+  stdio `wenyi-mcp` bridge. MCP remains external to all wenyi C ABIs.
+
+### Documentation and examples
+
+- Integration manual covering build, C ABI/language bindings, C++ client,
+  components, runtime, diagnostics and platform scope.
+- Plain capability-probe C++ API browser and minimal Hello example.

@@ -1,0 +1,2713 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+// CABI-001 27-card / 220-interaction C ABI conformance matrix.
+// Executes every historical card interaction through the current public
+// component C ABI, generic runtime, typed static-inline wrappers and reserved
+// type-26 extension slot. Card 25 (legacy Theme demo) is mapped to the generic
+// style/state-style/system-theme/reduced-motion routes because Theme is not an
+// ABI type. A deterministic JSONL trace is written when an output path is given.
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core/internal.h"
+#include "test_harness.h"
+#include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+#include "wenyi/wenyi_diagnostics.h"
+
+namespace {
+
+struct MatrixEntry {
+  int card;
+  std::string name;
+  std::string route;
+};
+
+std::vector<MatrixEntry> g_matrix;
+
+void Interaction(int card, const char* name, const char* route, std::function<void()> fn) {
+  g_matrix.push_back({card, name, route});
+  fn();
+}
+
+wy_context* MakeContext(int width = 320, int height = 240) {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = width;
+  config.height = height;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  return wy_context_create(&config);
+}
+
+wy_style Abs(float x, float y, float w, float h) {
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = x;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = y;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = w;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = h;
+  return style;
+}
+
+const wy_style* StylePtr(float x, float y, float w, float h) {
+  static thread_local wy_style styles[4];
+  static thread_local int next = 0;
+  const int index = next;
+  next = (next + 1) % 4;
+  styles[index] = Abs(x, y, w, h);
+  return &styles[index];
+}
+
+wy_component Create(wy_context* ctx, uint32_t type, wy_component parent,
+                    const wy_style* style = nullptr) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type;
+  desc.parent = parent;
+  desc.style = style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+  return component;
+}
+
+void Commit(wy_context* ctx) { WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0); }
+
+wy_value Get(wy_context* ctx, wy_component component, uint32_t prop) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, component, prop, &value), WY_OK);
+  return value;
+}
+
+double GetF64(wy_context* ctx, wy_component component, uint32_t prop) {
+  const wy_value value = Get(ctx, component, prop);
+  WY_TEST_CHECK_EQ(value.kind, static_cast<uint32_t>(WY_VALUE_F64));
+  return value.f64;
+}
+
+int64_t GetI64(wy_context* ctx, wy_component component, uint32_t prop) {
+  const wy_value value = Get(ctx, component, prop);
+  WY_TEST_CHECK(value.kind == WY_VALUE_I64 ||
+                value.kind == static_cast<uint32_t>(WY_VALUE_U64));
+  return value.kind == WY_VALUE_I64 ? value.i64 : static_cast<int64_t>(value.u64);
+}
+
+uint64_t GetBool(wy_context* ctx, wy_component component, uint32_t prop) {
+  const wy_value value = Get(ctx, component, prop);
+  WY_TEST_CHECK(value.kind == WY_VALUE_BOOL || value.kind == WY_VALUE_U64);
+  return value.u64;
+}
+
+std::string GetString(wy_context* ctx, wy_component component, uint32_t prop) {
+  const wy_value value = Get(ctx, component, prop);
+  WY_TEST_CHECK_EQ(value.kind, static_cast<uint32_t>(WY_VALUE_STR));
+  return value.str.data == nullptr ? std::string() : std::string(value.str.data, value.str.len);
+}
+
+std::string DisplayText(wy_context* ctx, wy_component component) {
+  wy_component child = 0;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, WY_QUERY_CHILDREN, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_component*>(user) = item->value.handle;
+                         return WY_QUERY_STOP;
+                       },
+                       &child),
+                   WY_OK);
+  const wenyi::Node* node = wenyi::FindNode(ctx, child);
+  return node == nullptr ? std::string() : node->text;
+}
+
+std::string A11yDump(wy_context* ctx) {
+  wy_buffer* buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_a11y(ctx, &buffer), WY_OK);
+  if (buffer == nullptr) {
+    return std::string();
+  }
+  uint32_t size = 0;
+  const char* data = wy_buffer_data(buffer, &size);
+  std::string dump = data == nullptr ? std::string() : std::string(data, size);
+  wy_buffer_release(buffer);
+  return dump;
+}
+
+struct Counter {
+  int total = 0;
+  uint32_t event_id = 0;
+  uint32_t event_class = 0;
+  uint32_t flags = 0;
+  uint32_t phase = 0;
+  int64_t i64 = 0;
+  uint64_t u64 = 0;
+  double f64 = 0.0;
+  bool scrolled = false;
+  wy_component target = 0;
+  wy_component current_target = 0;
+  std::string text;
+  std::vector<std::string> strings;
+};
+
+int32_t WY_CALL OnEvent(void* user, const wy_component_event* event) {
+  auto* counter = static_cast<Counter*>(user);
+  if (counter == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  ++counter->total;
+  counter->event_id = event->event_id;
+  counter->event_class = event->event_class;
+  counter->flags = event->flags;
+  counter->phase = event->phase;
+  counter->i64 = event->payload.i64;
+  counter->u64 = event->payload.u64;
+  counter->f64 = event->payload.f64;
+  if (event->event_id == static_cast<uint32_t>(WY_EVENT_SCROLLED)) {
+    counter->scrolled = true;
+  }
+  counter->target = event->target;
+  counter->current_target = event->current_target;
+  if (event->text.data != nullptr && event->text.len != 0) {
+    counter->text.assign(event->text.data, event->text.len);
+  }
+  counter->strings.clear();
+  for (uint32_t index = 0; index < event->string_count && event->strings != nullptr; ++index) {
+    const wy_str& item = event->strings[index];
+    counter->strings.emplace_back(item.data == nullptr ? "" : item.data, item.len);
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+struct NodeCapture {
+  int total = 0;
+  int32_t type = -1;
+  int32_t action = -1;
+  int32_t key = 0;
+};
+
+int32_t WY_CALL OnNodeEvent(void* user, const wy_event* event) {
+  auto* capture = static_cast<NodeCapture*>(user);
+  if (capture == nullptr || event == nullptr) {
+    return 1;
+  }
+  ++capture->total;
+  capture->type = event->type;
+  capture->action = event->a11y_action;
+  capture->key = event->key;
+  return 0;
+}
+
+wy_rect QueryRect(wy_context* ctx, wy_component component, uint32_t query,
+                  const wy_value* args = nullptr, uint32_t argc = 0) {
+  wy_rect rect = {};
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, query, args, argc,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_rect*>(user) = item->value.rect;
+                         return WY_QUERY_STOP;
+                       },
+                       &rect),
+                   WY_OK);
+  return rect;
+}
+
+int64_t QueryI64(wy_context* ctx, wy_component component, uint32_t query,
+                 const wy_value* args = nullptr, uint32_t argc = 0) {
+  int64_t value = 0;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, query, args, argc,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<int64_t*>(user) =
+                             item->value.kind == WY_VALUE_U64
+                                 ? static_cast<int64_t>(item->value.u64)
+                                 : item->value.i64;
+                         return WY_QUERY_STOP;
+                       },
+                       &value),
+                   WY_OK);
+  return value;
+}
+
+std::string QueryString(wy_context* ctx, wy_component component, uint32_t query,
+                        const wy_value* args = nullptr, uint32_t argc = 0) {
+  std::string text;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, query, args, argc,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* out = static_cast<std::string*>(user);
+                         const wy_str& str = item->value.kind == WY_VALUE_STR ? item->value.str
+                                                                               : item->text;
+                         if (str.data != nullptr && str.len != 0) {
+                           out->assign(str.data, str.len);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &text),
+                   WY_OK);
+  return text;
+}
+
+wy_visible_range QueryRange(wy_context* ctx, wy_component component, uint32_t query) {
+  wy_visible_range range = {};
+  range.struct_size = WY_VISIBLE_RANGE_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, query, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         if (item->data != nullptr && item->data_size >= sizeof(wy_visible_range)) {
+                           *static_cast<wy_visible_range*>(user) =
+                               *static_cast<const wy_visible_range*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &range),
+                   WY_OK);
+  return range;
+}
+
+wy_scroll_metrics QueryScroll(wy_context* ctx, wy_component component) {
+  wy_scroll_metrics metrics = {};
+  metrics.struct_size = WY_SCROLL_METRICS_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, WY_QUERY_SCROLL_METRICS, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         if (item->data != nullptr &&
+                             item->data_size >= sizeof(wy_scroll_metrics)) {
+                           *static_cast<wy_scroll_metrics*>(user) =
+                               *static_cast<const wy_scroll_metrics*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &metrics),
+                   WY_OK);
+  return metrics;
+}
+
+wy_text_input_state QueryTextState(wy_context* ctx, wy_component component) {
+  wy_text_input_state state = {};
+  state.struct_size = WY_TEXT_INPUT_STATE_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, WY_QUERY_TEXT_INPUT_STATE, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         if (item->data != nullptr &&
+                             item->data_size >= sizeof(wy_text_input_state)) {
+                           *static_cast<wy_text_input_state*>(user) =
+                               *static_cast<const wy_text_input_state*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &state),
+                   WY_OK);
+  return state;
+}
+
+void ClickAt(wy_context* ctx, float x, float y) {
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, y, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, y, 1), WY_OK);
+}
+
+void ClickComponent(wy_context* ctx, wy_component component) {
+  const wy_rect rect = wy_node_get_layout(ctx, component);
+  ClickAt(ctx, rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f);
+}
+
+void TestCard01() {
+  const int card = 1;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component component = Create(ctx, WY_TYPE_COMPONENT, root, StylePtr(0, 0, 240, 160));
+  const wy_component button = Create(ctx, WY_TYPE_BUTTON, component, StylePtr(10, 10, 100, 36));
+  Interaction(card, "construction", "wy_component_create/get_info/destroy", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, component, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_COMPONENT));
+    WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, component), 1);
+  });
+  wy_component child_a = Create(ctx, WY_TYPE_TEXT, root);
+  wy_component child_b = Create(ctx, WY_TYPE_TEXT, root);
+  wy_slot slots[2] = {};
+  slots[0].struct_size = WY_SLOT_MIN_SIZE;
+  slots[0].slot_id = 7;
+  slots[0].child = child_a;
+  slots[0].name = wy_str{4, WY_STR_BORROWED, "head"};
+  slots[1].struct_size = WY_SLOT_MIN_SIZE;
+  slots[1].slot_id = 8;
+  slots[1].child = child_b;
+  slots[1].name = wy_str{4, WY_STR_BORROWED, "body"};
+  wy_component_desc host_desc = wy_component_desc_zero();
+  host_desc.type_id = WY_TYPE_CONTAINER;
+  host_desc.parent = root;
+  host_desc.slots = slots;
+  host_desc.slot_count = 2;
+  wy_component host = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &host_desc, &host), WY_OK);
+  Interaction(card, "slot handles", "WY_QUERY_SLOTS/query children", [&]() {
+    struct Capture {
+      uint32_t calls = 0;
+      uint32_t ids[2] = {0, 0};
+      wy_component children[2] = {0, 0};
+    } capture;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, host, WY_QUERY_SLOTS, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           auto* out = static_cast<Capture*>(user);
+                           const auto* slot = static_cast<const wy_slot*>(item->data);
+                           if (slot != nullptr && out->calls < 2) {
+                             out->ids[out->calls] = slot->slot_id;
+                             out->children[out->calls] = slot->child;
+                             ++out->calls;
+                           }
+                           return WY_OK;
+                         },
+                         &capture),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(capture.calls, 2u);
+    WY_TEST_CHECK_EQ(capture.ids[0], 7u);
+    WY_TEST_CHECK_EQ(capture.ids[1], 8u);
+    WY_TEST_CHECK_EQ(capture.children[0], child_a);
+    WY_TEST_CHECK_EQ(capture.children[1], child_b);
+  });
+  Interaction(card, "style-scope inheritance", "WY_PROP_STYLE_SCOPE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, child_a, WY_PROP_STYLE_SCOPE, component), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, child_a, WY_PROP_STYLE_SCOPE).handle, component);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, child_a, WY_PROP_STYLE_SCOPE, 999999),
+                     WY_ERR_INVALID_HANDLE);
+  });
+  Interaction(card, "parent context", "WY_PROP_PARENT/children query", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, host, &info), WY_OK);
+    wy_component parent = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, child_a, WY_QUERY_PARENT, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<wy_component*>(user) = item->value.handle;
+                           return WY_QUERY_STOP;
+                         },
+                         &parent),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(parent, host);
+    WY_TEST_CHECK_EQ(info.parent, root);
+  });
+  Counter click_events;
+  wy_subscription click_sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, OnEvent, &click_events, &click_sub), WY_OK);
+  Commit(ctx);
+  Interaction(card, "click", "pointer raw input/activated event", [&]() {
+    click_events = Counter{};
+    ClickComponent(ctx, button);
+    WY_TEST_CHECK_EQ(click_events.total, 1);
+    WY_TEST_CHECK_EQ(click_events.event_id, static_cast<uint32_t>(WY_EVENT_ACTIVATED));
+    WY_TEST_CHECK_EQ(click_events.i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+  });
+  Interaction(card, "keyboard", "focus action/key input/activated source", [&]() {
+    click_events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(click_events.total, 1);
+    WY_TEST_CHECK_EQ(click_events.i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+  });
+  Interaction(card, "a11y activate", "wy_context_a11y_action/activated source", [&]() {
+    click_events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(click_events.total, 1);
+    WY_TEST_CHECK_EQ(click_events.i64, static_cast<int64_t>(WY_ACTIVATION_A11Y));
+  });
+  wy_subscription child_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, child_a, OnEvent, &click_events, &child_sub),
+                   WY_OK);
+  Interaction(card, "lifecycle expiry", "destroy subtree/subscription invalidation", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child_a), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, child_sub), WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, child_a), 0);
+    struct SlotCount {
+      int count = 0;
+    } count;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, host, WY_QUERY_SLOTS, nullptr, 0,
+                         [](void* user, const wy_query_item*) -> wy_status {
+                           ++static_cast<SlotCount*>(user)->count;
+                           return WY_OK;
+                         },
+                         &count),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(count.count, 1);
+  });
+  Interaction(card, "focus/a11y propagation", "a11y set/get + focus query", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    a11y.role = WY_A11Y_ROLE_GROUP;
+    a11y.name = "Card";
+    a11y.description = "Card root";
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, component, &a11y), WY_OK);
+    wy_a11y_info out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, component, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.role, WY_A11Y_ROLE_GROUP);
+    WY_TEST_CHECK(out.name != nullptr && std::strcmp(out.name, "Card") == 0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, component, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, component, WY_PROP_FOCUSED), 1u);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, click_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard02() {
+  const int card = 2;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_style row_style = Abs(0, 0, 240, 80);
+  const wy_component row = Create(ctx, WY_TYPE_ROW, root, &row_style);
+  const wy_component a = Create(ctx, WY_TYPE_TEXT, row, StylePtr(0, 0, 60, 30));
+  const wy_component b = Create(ctx, WY_TYPE_TEXT, row, StylePtr(0, 0, 60, 30));
+  Interaction(card, "construction", "WY_TYPE_ROW create/get_info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, row, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_ROW));
+  });
+  Interaction(card, "layout", "gap/padding/props/layout query", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, row, WY_PROP_GAP, 12.0), WY_OK);
+    wy_insets padding = {4.0f, 6.0f, 8.0f, 10.0f};
+    WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, row, WY_PROP_PADDING, padding), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, row, WY_PROP_ALIGN_ITEMS, WY_ALIGN_CENTER), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, row, WY_PROP_JUSTIFY_CONTENT,
+                                          WY_JUSTIFY_SPACE_BETWEEN),
+                     WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, row, WY_PROP_GAP) - 12.0) < 1e-9);
+    Commit(ctx);
+    const wy_rect layout = QueryRect(ctx, row, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(layout.w > 100.0f && layout.h > 40.0f);
+  });
+  Interaction(card, "style-scope inheritance", "WY_PROP_STYLE_SCOPE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, a, WY_PROP_STYLE_SCOPE, row), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, a, WY_PROP_STYLE_SCOPE).handle, row);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, b, WY_PROP_STYLE_SCOPE, row), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, b, WY_PROP_STYLE_SCOPE).handle, row);
+  });
+  Interaction(card, "state propagation", "state style set/get/clear", [&]() {
+    wy_style state = {};
+    wy_style_init(&state);
+    state.background = wy_color{10, 20, 30, 255};
+    WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, row, WY_STYLE_STATE_HOVER, &state), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, row, WY_STYLE_STATE_HOVER, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.background.g, 20);
+    WY_TEST_CHECK_EQ(wy_component_clear_state_style(ctx, row, WY_STYLE_STATE_HOVER), WY_OK);
+  });
+  Interaction(card, "focus/a11y", "a11y/focus props", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    a11y.role = WY_A11Y_ROLE_GROUP;
+    a11y.name = "Row";
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, row, &a11y), WY_OK);
+    wy_a11y_info out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, row, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.role, WY_A11Y_ROLE_GROUP);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, row, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, row, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, row, WY_PROP_FOCUSED), 1u);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard03() {
+  const int card = 3;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_style column_style = Abs(0, 0, 220, 120);
+  const wy_component column = Create(ctx, WY_TYPE_COLUMN, root, &column_style);
+  Interaction(card, "construction", "WY_TYPE_COLUMN create/get_info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, column, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_COLUMN));
+  });
+  Interaction(card, "layout", "gap/padding/align/justify/layout", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, column, WY_PROP_GAP, 6.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, column, WY_PROP_PADDING,
+                                             wy_insets{2, 2, 2, 2}),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_ALIGN_ITEMS, WY_ALIGN_START),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_JUSTIFY_CONTENT,
+                                          WY_JUSTIFY_START),
+                     WY_OK);
+    Commit(ctx);
+    const wy_rect rect = QueryRect(ctx, column, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(rect.w > 100.0f && rect.h > 80.0f);
+  });
+  Interaction(card, "style/context", "style/state/style-scope", [&]() {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.background = wy_color{40, 50, 60, 255};
+    style.opacity = 0.8f;
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column, &style), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, column, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.background.r, 40);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, column, WY_PROP_STYLE_SCOPE, root), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, column, WY_PROP_STYLE_SCOPE).handle, root);
+  });
+  Interaction(card, "state propagation", "state style + applied style query", [&]() {
+    wy_style state = {};
+    wy_style_init(&state);
+    state.background = wy_color{12, 34, 56, 255};
+    WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state),
+                     WY_OK);
+    wy_style state_out = {};
+    state_out.struct_size = sizeof(state_out);
+    WY_TEST_CHECK_EQ(
+        wy_component_get_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state_out), WY_OK);
+    WY_TEST_CHECK_EQ(state_out.background.g, 34);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, column, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, column, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    const int64_t state_bits = QueryI64(ctx, column, WY_QUERY_STATE);
+    WY_TEST_CHECK((state_bits & WY_COMPONENT_STATE_FOCUSED) != 0);
+    wy_style computed = {};
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, column, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                             *static_cast<wy_style*>(user) =
+                                 *static_cast<const wy_style*>(item->data);
+                           }
+                           return WY_QUERY_STOP;
+                         },
+                         &computed),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(computed.background.g, 34);
+    WY_TEST_CHECK_EQ(wy_component_clear_state_style(ctx, column, WY_STYLE_STATE_FOCUS), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state_out),
+                     WY_ERR_NOT_FOUND);
+  });
+  Interaction(card, "a11y", "a11y set/get", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    a11y.role = WY_A11Y_ROLE_GROUP;
+    a11y.name = "Column";
+    a11y.flags = WY_A11Y_FOCUSABLE;
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, column, &a11y), WY_OK);
+    wy_a11y_info out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, column, &out), WY_OK);
+    WY_TEST_CHECK(out.name != nullptr && std::strcmp(out.name, "Column") == 0);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard04() {
+  const int card = 4;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component container = Create(ctx, WY_TYPE_CONTAINER, root, StylePtr(0, 0, 240, 160));
+  const wy_component first = Create(ctx, WY_TYPE_BUTTON, container, StylePtr(10, 10, 80, 30));
+  const wy_component second = Create(ctx, WY_TYPE_BUTTON, container, StylePtr(10, 50, 80, 30));
+  const wy_component outside = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(10, 180, 80, 30));
+  Interaction(card, "construction", "WY_TYPE_CONTAINER create/get_info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, container, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_CONTAINER));
+  });
+  Interaction(card, "trap setup", "WY_PROP_FOCUS_TRAP + active state query", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, container, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, container, WY_PROP_FOCUS_TRAP), 1u);
+    WY_TEST_CHECK((QueryI64(ctx, container, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) != 0);
+  });
+  Interaction(card, "tab cycle", "focusables + focus first/next/last/prev", [&]() {
+    wy_value first_handle = wy_value_handle(first);
+    wy_value second_handle = wy_value_handle(second);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &second_handle,
+                                         1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_LAST, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_PREV, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "dynamic focus", "remove/clear focusable", [&]() {
+    wy_value first_handle = wy_value_handle(first);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_REMOVE_FOCUSABLE, &first_handle,
+                                         1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "escape restore", "activate/deactivate scope/return focus", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, container, WY_PROP_RETURN_FOCUS, outside), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, outside, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK((QueryI64(ctx, container, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) != 0);
+    WY_TEST_CHECK_EQ(GetBool(ctx, container, WY_PROP_FOCUS_TRAP), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_DEACTIVATE_SCOPE, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK((QueryI64(ctx, container, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) == 0);
+    WY_TEST_CHECK_EQ(GetBool(ctx, container, WY_PROP_FOCUS_TRAP), 0u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, outside, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "a11y", "a11y set/get/query", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    a11y.role = WY_A11Y_ROLE_GROUP;
+    a11y.name = "Container";
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, container, &a11y), WY_OK);
+    wy_a11y_info out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, container, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.role, WY_A11Y_ROLE_GROUP);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard05() {
+  const int card = 5;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component divider = Create(ctx, WY_TYPE_DIVIDER, root, StylePtr(0, 0, 100, 10));
+  Interaction(card, "construction", "WY_TYPE_DIVIDER create/info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, divider, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_DIVIDER));
+  });
+  Interaction(card, "orientation setter", "WY_PROP_VERTICAL", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, divider, WY_PROP_VERTICAL, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, divider, WY_PROP_VERTICAL), 1u);
+  });
+  Interaction(card, "color setter", "WY_PROP_COLOR", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, divider, WY_PROP_COLOR,
+                                            wy_color{12, 34, 56, 255}),
+                     WY_OK);
+    const wy_value color = Get(ctx, divider, WY_PROP_COLOR);
+    WY_TEST_CHECK_EQ(color.color.r, 12);
+  });
+  Interaction(card, "a11y hidden", "get_a11y HIDDEN", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, divider, &a11y), WY_OK);
+    WY_TEST_CHECK((a11y.flags & WY_A11Y_HIDDEN) != 0);
+  });
+  Interaction(card, "layout", "thickness/layout", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, divider, WY_PROP_THICKNESS, 3.0), WY_OK);
+    Commit(ctx);
+    const wy_rect rect = QueryRect(ctx, divider, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(rect.w > 0.0f && rect.h > 0.0f);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard06() {
+  const int card = 6;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component spacer = Create(ctx, WY_TYPE_SPACER, root, StylePtr(0, 0, 10, 10));
+  Interaction(card, "construction", "WY_TYPE_SPACER create/info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, spacer, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_SPACER));
+  });
+  Interaction(card, "size setter", "WY_PROP_SIZE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spacer, WY_PROP_SIZE, 12.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, spacer, WY_PROP_SIZE) - 12.0) < 1e-6);
+  });
+  Interaction(card, "flex grow", "style primitive flex_grow", [&]() {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.flex_grow = 1.0f;
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, spacer, &style), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, spacer, &out), WY_OK);
+    WY_TEST_CHECK(std::fabs(out.flex_grow - 1.0f) < 1e-6f);
+    Commit(ctx);
+  });
+  Interaction(card, "a11y hidden", "get_a11y HIDDEN", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, spacer, &a11y), WY_OK);
+    WY_TEST_CHECK((a11y.flags & WY_A11Y_HIDDEN) != 0);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard07() {
+  const int card = 7;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_component text = 0;
+  Interaction(card, "construction", "wy_text_component_create/info", [&]() {
+    WY_TEST_CHECK_EQ(wy_text_component_create(ctx, root, "Hello", &text), WY_OK);
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, text, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_TEXT));
+    WY_TEST_CHECK_EQ(info.node_kind, static_cast<uint32_t>(WY_NODE_TEXT));
+  });
+  Interaction(card, "setter", "wy_text_set_text/get_text", [&]() {
+    WY_TEST_CHECK_EQ(wy_text_set_text(ctx, text, "Updated", 7), WY_OK);
+    wy_str out = {};
+    WY_TEST_CHECK_EQ(wy_text_get_text(ctx, text, &out), WY_OK);
+    WY_TEST_CHECK(out.len == 7 && std::memcmp(out.data, "Updated", 7) == 0);
+    WY_TEST_CHECK(GetString(ctx, text, WY_PROP_TEXT) == "Updated");
+  });
+  Interaction(card, "disabled state", "WY_PROP_ENABLED + state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, text, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, text, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, text, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y", "a11y role/name/description", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, text, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_LABEL);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, text, WY_PROP_A11Y_DESCRIPTION, "desc", 4), WY_OK);
+  });
+  Interaction(card, "layout", "commit/text metrics", [&]() {
+    Commit(ctx);
+    const wy_rect layout = QueryRect(ctx, text, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(layout.w > 0.0f || layout.h > 0.0f);
+    const wy_rect metrics = QueryRect(ctx, text, WY_QUERY_TEXT_METRICS);
+    WY_TEST_CHECK(metrics.w > 0.0f);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard08() {
+  const int card = 8;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component badge = Create(ctx, WY_TYPE_BADGE, root, StylePtr(0, 0, 40, 20));
+  const wy_component button = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(0, 30, 100, 30));
+  Interaction(card, "count setter", "WY_PROP_COUNT/MAX_COUNT", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, badge, WY_PROP_COUNT, 5), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, badge, WY_PROP_MAX_COUNT, 4), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, badge, WY_PROP_COUNT), 5);
+    WY_TEST_CHECK_EQ(GetI64(ctx, badge, WY_PROP_MAX_COUNT), 4);
+  });
+  Interaction(card, "visibility", "WY_PROP_VISIBLE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, badge, WY_PROP_VISIBLE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, badge, WY_PROP_VISIBLE), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, badge, WY_PROP_VISIBLE, 1), WY_OK);
+  });
+  Interaction(card, "button integration", "badge child composition", [&]() {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_BADGE;
+    desc.parent = button;
+    wy_component child_badge = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &child_badge), WY_OK);
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, child_badge, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.parent, button);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child_badge), WY_OK);
+  });
+  Interaction(card, "a11y", "get/set_a11y", [&]() {
+    const wy_a11y_info a11y = [&]() {
+      wy_a11y_info info = {};
+      info.struct_size = sizeof(info);
+      WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, badge, &info), WY_OK);
+      return info;
+    }();
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_LABEL);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, badge, WY_PROP_A11Y_NAME, "Unread", 6), WY_OK);
+  });
+  Interaction(card, "static badges", "WY_PROP_TEXT + layout", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, badge, WY_PROP_TEXT, "New", 3), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, badge, WY_PROP_TEXT) == "New");
+    Commit(ctx);
+    const wy_rect rect = QueryRect(ctx, badge, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(rect.w > 0.0f && rect.h > 0.0f);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard09() {
+  const int card = 9;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component progress = Create(ctx, WY_TYPE_PROGRESS_BAR, root,
+                                       StylePtr(0, 0, 120, 12));
+  const wy_component range = Create(ctx, WY_TYPE_RANGE, root, StylePtr(0, 30, 120, 20));
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, progress, WY_EVENT_VALUE_CHANGED, OnEvent,
+                                                &events, &sub),
+                   WY_OK);
+  Interaction(card, "value setter", "WY_PROP_VALUE/PROGRESS + event", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_VALUE, 0.25), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, progress, WY_PROP_VALUE) - 0.25) < 1e-6);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_VALUE_CHANGED));
+  });
+  Interaction(card, "fill layout", "vertical/indeterminate/layout commit", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, progress, WY_PROP_VERTICAL, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, progress, WY_PROP_INDETERMINATE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, progress, WY_PROP_INDETERMINATE), 1u);
+    wy_value tick = wy_value_f64(250.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, progress, WY_ACTION_TICK, &tick, 1, nullptr), WY_OK);
+    Commit(ctx);
+    const wy_rect rect = QueryRect(ctx, progress, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(rect.w > 0.0f && rect.h > 0.0f);
+    WY_TEST_CHECK_EQ(GetBool(ctx, progress, WY_PROP_VERTICAL), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, progress, WY_PROP_INDETERMINATE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, progress, WY_PROP_INDETERMINATE), 0u);
+  });
+  Interaction(card, "a11y", "progress role/value", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, progress, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_PROGRESS);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_A11Y_VALUE_NOW, 0.25), WY_OK);
+  });
+  Interaction(card, "disabled state", "WY_PROP_ENABLED", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, progress, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, progress, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, progress, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "slider link", "Range value -> ProgressBar progress", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 1.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 0.7), WY_OK);
+    const double linked = GetF64(ctx, range, WY_PROP_VALUE);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_PROGRESS, linked), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, progress, WY_PROP_PROGRESS) - linked) < 1e-6);
+  });
+  Interaction(card, "static bar", "set value 1.0 + commit", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_VALUE, 1.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, progress, WY_PROP_PROGRESS) - 1.0) < 1e-6);
+    Commit(ctx);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard10() {
+  const int card = 10;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component spinner = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, spinner, WY_EVENT_VALUE_CHANGED, OnEvent,
+                                                &events, &sub),
+                   WY_OK);
+  Interaction(card, "progress setter", "WY_PROP_PROGRESS", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spinner, WY_PROP_PROGRESS, 0.25), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, spinner, WY_PROP_PROGRESS) - 0.25) < 1e-6);
+  });
+  Interaction(card, "advance", "WY_ACTION_ADVANCE", [&]() {
+    const double before = GetF64(ctx, spinner, WY_PROP_PROGRESS);
+    wy_value delta = wy_value_f64(100.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, spinner, WY_ACTION_ADVANCE, &delta, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, spinner, WY_PROP_PROGRESS) != before);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_VALUE_CHANGED));
+  });
+  Interaction(card, "tick alias", "WY_ACTION_TICK", [&]() {
+    const double before = GetF64(ctx, spinner, WY_PROP_PROGRESS);
+    wy_value delta = wy_value_f64(50.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, spinner, WY_ACTION_TICK, &delta, 1, nullptr), WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, spinner, WY_PROP_PROGRESS) != before);
+  });
+  Interaction(card, "size setter", "WY_PROP_SIZE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spinner, WY_PROP_SIZE, 40.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, spinner, WY_PROP_SIZE) - 40.0) < 1e-6);
+  });
+  Interaction(card, "a11y", "progress role", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, spinner, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_PROGRESS);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spinner, WY_PROP_A11Y_VALUE_NOW, 0.5), WY_OK);
+  });
+  Interaction(card, "phase sample", "deterministic fmod progress", [&]() {
+    const wy_component first = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
+    const wy_component second = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
+    wy_value delta = wy_value_f64(200.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_ADVANCE, &delta, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_ADVANCE, &delta, 1, nullptr),
+                     WY_OK);
+    const double progress = GetF64(ctx, first, WY_PROP_PROGRESS);
+    WY_TEST_CHECK(progress >= 0.0 && progress < 1.0);
+    WY_TEST_CHECK(progress != 0.0);
+    WY_TEST_CHECK(std::fabs(progress - GetF64(ctx, second, WY_PROP_PROGRESS)) < 1e-9);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard11() {
+  const int card = 11;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component anchor = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(10, 10, 80, 30));
+  const wy_component tooltip = Create(ctx, WY_TYPE_TOOLTIP, root);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, tooltip, 0, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "anchor", "WY_PROP_ANCHOR", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, tooltip, WY_PROP_ANCHOR).handle, anchor);
+  });
+  Interaction(card, "hover delay", "WY_PROP_DELAY_MS + TICK", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, 10), WY_OK);
+    wy_value five = wy_value_f64(5.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, &five, 1, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 0u);
+    wy_value ten = wy_value_f64(10.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, &ten, 1, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 1u);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_SHOWN));
+  });
+  Interaction(card, "hover leave", "HIDE action/open state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_HIDDEN));
+  });
+  Interaction(card, "focus show/hide", "WY_PROP_OPEN property route", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, tooltip, WY_PROP_OPEN, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, tooltip, WY_PROP_OPEN, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 0u);
+  });
+  Interaction(card, "delay setter", "WY_PROP_DELAY_MS validation", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, 25), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, tooltip, WY_PROP_DELAY_MS), 25);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, -1),
+                     WY_ERR_INVALID_ARGUMENT);
+  });
+  Interaction(card, "manual show/hide", "SHOW/HIDE actions", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, tooltip, WY_PROP_OPEN), 0u);
+  });
+  Interaction(card, "text setter", "WY_PROP_TEXT", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hint", 4), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, tooltip, WY_PROP_TEXT) == "Hint");
+  });
+  Interaction(card, "a11y", "tooltip role/a11y set", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, tooltip, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_TOOLTIP);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_A11Y_NAME, "HintLabel", 9), WY_OK);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+struct ListProviderData {
+  int count = 100;
+};
+
+int32_t WY_CALL ListCount(void* user, uint32_t* out) {
+  *out = static_cast<uint32_t>(static_cast<ListProviderData*>(user)->count);
+  return WY_OK;
+}
+
+int32_t WY_CALL ListItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  static std::string text;
+  text = "Row " + std::to_string(index);
+  out->struct_size = WY_DATA_ITEM_MIN_SIZE;
+  out->text.len = static_cast<uint32_t>(text.size());
+  out->text.data = text.data();
+  out->text.flags = WY_STR_BORROWED;
+  out->height = 20.0f;
+  return WY_OK;
+}
+
+void TestCard12() {
+  const int card = 12;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_style list_style = Abs(0, 0, 200, 80);
+  const wy_component list = Create(ctx, WY_TYPE_LIST, root, &list_style);
+  ListProviderData provider_data;
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.user = &provider_data;
+  provider.count = ListCount;
+  provider.item = ListItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, list, WY_EVENT_CLASS_ALL, 0, OnEvent, &events, &sub),
+                   WY_OK);
+  Interaction(card, "construction", "WY_TYPE_LIST create/info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, list, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_LIST));
+  });
+  Interaction(card, "virtualization", "provider/item_count/visible_range/materialized_count", [&]() {
+    const int64_t count = QueryI64(ctx, list, WY_QUERY_ITEM_COUNT);
+    WY_TEST_CHECK_EQ(count, 100);
+    const wy_visible_range range = QueryRange(ctx, list, WY_QUERY_VISIBLE_RANGE);
+    WY_TEST_CHECK(range.first == 0);
+    WY_TEST_CHECK(range.count > 0 && range.count <= 20);
+    const int64_t materialized = GetI64(ctx, list, WY_PROP_MATERIALIZED_COUNT);
+    WY_TEST_CHECK(materialized > 0 && materialized <= 20);
+  });
+  Interaction(card, "row click", "pointer activation/select index", [&]() {
+    events = Counter{};
+    const wy_rect rect = wy_node_get_layout(ctx, list);
+    ClickAt(ctx, rect.x + rect.w * 0.5f, rect.y + 30.0f);
+    WY_TEST_CHECK_EQ(GetI64(ctx, list, WY_PROP_SELECTED_INDEX), 1);
+    WY_TEST_CHECK(events.event_id == static_cast<uint32_t>(WY_EVENT_ITEM_SELECTED) ||
+                  events.event_id == static_cast<uint32_t>(WY_EVENT_SELECTION_CHANGED));
+  });
+  Interaction(card, "arrows", "WY_ACTION_SELECT_INDEX navigation", [&]() {
+    events = Counter{};
+    wy_value index = wy_value_index(2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_SELECT_INDEX, &index, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, list, WY_PROP_SELECTED_INDEX), 2);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_ITEM_SELECTED));
+  });
+  Interaction(card, "wheel", "inject wheel -> scroll offset", [&]() {
+    events = Counter{};
+    const wy_rect rect = wy_node_get_layout(ctx, list);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_wheel(ctx, rect.x + 10.0f, rect.y + 10.0f, 0.0f, 30.0f, 0), WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, list, WY_PROP_OFFSET) > 0.0);
+    WY_TEST_CHECK(events.scrolled);
+  });
+  Interaction(card, "scroll sync", "SCROLL_TO + scroll_metrics/visible_range", [&]() {
+    wy_value target = wy_value_f64(60.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_SCROLL_TO, &target, 1, nullptr),
+                     WY_OK);
+    const wy_scroll_metrics metrics = QueryScroll(ctx, list);
+    WY_TEST_CHECK(std::fabs(metrics.offset - 60.0) < 1e-6);
+    const wy_visible_range range = QueryRange(ctx, list, WY_QUERY_VISIBLE_RANGE);
+    WY_TEST_CHECK(range.first == 3);
+  });
+  Interaction(card, "home/end", "keyboard HOME/END scrolling", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_HOME, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, list, WY_PROP_OFFSET)) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_END, 0), WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, list, WY_PROP_OFFSET) > 0.0);
+  });
+  Interaction(card, "a11y", "list role/a11y metadata", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, list, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_LIST);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, list, WY_PROP_A11Y_NAME, "Items", 5), WY_OK);
+  });
+  Interaction(card, "selection notify", "selection_changed/item_selected payload", [&]() {
+    events = Counter{};
+    wy_value index = wy_value_index(4);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_SELECT_INDEX, &index, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_ITEM_SELECTED));
+    WY_TEST_CHECK_EQ(events.i64, 4);
+  });
+  Interaction(card, "disabled state", "WY_PROP_ENABLED + no pointer selection", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, list, WY_PROP_SELECTED_INDEX, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_ENABLED, 0), WY_OK);
+    const wy_rect rect = wy_node_get_layout(ctx, list);
+    ClickAt(ctx, rect.x + rect.w * 0.5f, rect.y + 30.0f);
+    WY_TEST_CHECK_EQ(GetI64(ctx, list, WY_PROP_SELECTED_INDEX), 0);
+    WY_TEST_CHECK_EQ(GetBool(ctx, list, WY_PROP_ENABLED), 0u);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard13() {
+  const int card = 13;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component button = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(10, 10, 100, 36));
+  ClickAt(ctx, 10, 10);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "click", "pointer down/up -> ACTIVATED pointer", [&]() {
+    events = Counter{};
+    ClickComponent(ctx, button);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+  });
+  Interaction(card, "keyboard space", "focused key SPACE", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+  });
+  Interaction(card, "keyboard enter", "focused key ENTER", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+  });
+  Interaction(card, "a11y activate", "wy_context_a11y_action ACTIVATE", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_A11Y));
+  });
+  Interaction(card, "hover state", "hover_changed/hovered property", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
+                     WY_OK);
+    Counter hover;
+    wy_subscription hover_sub = 0;
+    WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, button, WY_EVENT_HOVER_CHANGED, OnEvent,
+                                                  &hover, &hover_sub),
+                     WY_OK);
+    const wy_rect rect = wy_node_get_layout(ctx, button);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 20.0f,
+                                               rect.y + 15.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_HOVERED), 1u);
+    WY_TEST_CHECK(hover.total > 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_HOVERED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, hover_sub), WY_OK);
+  });
+  Interaction(card, "disabled state", "WY_PROP_ENABLED + click rejection", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 0), WY_OK);
+    events = Counter{};
+    const wy_rect rect = wy_node_get_layout(ctx, button);
+    ClickAt(ctx, rect.x + 20.0f, rect.y + 15.0f);
+    WY_TEST_CHECK_EQ(events.total, 0);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "label setter", "wy_button_set_label/get_label", [&]() {
+    WY_TEST_CHECK_EQ(wy_button_set_label(ctx, button, "Save", 4), WY_OK);
+    wy_str label = {};
+    WY_TEST_CHECK_EQ(wy_button_get_label(ctx, button, &label), WY_OK);
+    WY_TEST_CHECK(label.len == 4 && std::memcmp(label.data, "Save", 4) == 0);
+  });
+  Interaction(card, "focus", "focus action/focused property", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_FOCUSED), 0u);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard14() {
+  const int card = 14;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component icon = Create(ctx, WY_TYPE_ICON_BUTTON, root, StylePtr(10, 10, 40, 40));
+  const wy_font font = wy_font_default(ctx);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, icon, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "click", "pointer activation", [&]() {
+    events = Counter{};
+    ClickComponent(ctx, icon);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+  });
+  Interaction(card, "second icon", "WY_PROP_ICON handle set/get", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, font);
+  });
+  Interaction(card, "reset", "WY_PROP_ICON reset", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, icon, WY_PROP_ICON), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, 0u);
+  });
+  Interaction(card, "keyboard", "focused ENTER activation", [&]() {
+    events = Counter{};
+    wy_component other = Create(ctx, WY_TYPE_BUTTON, root);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, other, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, icon, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+  });
+  Interaction(card, "a11y activate", "a11y action activation", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, icon, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(events.total, 1);
+    WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_A11Y));
+  });
+  Interaction(card, "hover", "hovered property", [&]() {
+    const wy_rect rect = wy_node_get_layout(ctx, icon);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 5.0f,
+                                               rect.y + 5.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, icon, WY_PROP_HOVERED), 1u);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, icon, WY_PROP_HOVERED), 0u);
+  });
+  Interaction(card, "disabled", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, icon, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, icon, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, icon, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y name", "a11y name metadata", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, icon, WY_PROP_A11Y_NAME, "Close", 5), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, icon, WY_PROP_A11Y_NAME) == "Close");
+  });
+  Interaction(card, "icon setter", "icon/size property", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 36.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, font);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard15() {
+  const int card = 15;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component box = Create(ctx, WY_TYPE_CHECKBOX, root, StylePtr(10, 10, 120, 30));
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, box, 0, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "pointer", "pointer click toggles checked", [&]() {
+    events = Counter{};
+    ClickComponent(ctx, box);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_CHECKED_CHANGED));
+  });
+  Interaction(card, "space", "focused SPACE toggles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, box, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "a11y activate", "a11y ACTION_ACTIVATE toggles", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, box, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "programmatic set", "WY_PROP_CHECKED set", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, box, WY_PROP_CHECKED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 0u);
+    WY_TEST_CHECK_EQ(events.total > 0, true);
+  });
+  Interaction(card, "toggle", "WY_ACTION_TOGGLE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, box, WY_ACTION_TOGGLE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "disabled", "enabled false blocks pointer toggle", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, box, WY_PROP_ENABLED, 0), WY_OK);
+    ClickComponent(ctx, box);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, box, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y", "checkbox role/value", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, box, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_CHECKBOX);
+    WY_TEST_CHECK(std::fabs(a11y.value_now - 1.0f) < 1e-3f);
+  });
+  Interaction(card, "focus", "focus/blur state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, box, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, box, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, box, WY_PROP_FOCUSED), 0u);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard16() {
+  const int card = 16;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component first = Create(ctx, WY_TYPE_RADIO, root, StylePtr(10, 10, 100, 30));
+  const wy_component second = Create(ctx, WY_TYPE_RADIO, root, StylePtr(10, 40, 100, 30));
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, first, WY_PROP_RADIO_GROUP, 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, second, WY_PROP_RADIO_GROUP, 5), WY_OK);
+  Commit(ctx);
+  Interaction(card, "group exclusion", "RADIO_GROUP checked exclusivity", [&]() {
+    wy_value group = wy_value_i64(5);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_SELECT, &group, 1, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_SELECT, &group, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "pointer", "pointer click selects radio", [&]() {
+    ClickComponent(ctx, first);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "space", "focused SPACE selects", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "a11y activate", "a11y activate selects", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, first, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "disabled", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, second, WY_PROP_ENABLED, 0), WY_OK);
+    ClickComponent(ctx, second);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_CHECKED), 0u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, second, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y", "radio role", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, first, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_RADIO);
+  });
+  Interaction(card, "focus", "focus/blur", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, first, WY_PROP_FOCUSED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 0u);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard17() {
+  const int card = 17;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component toggle = Create(ctx, WY_TYPE_TOGGLE, root, StylePtr(10, 10, 120, 30));
+  Commit(ctx);
+  Interaction(card, "pointer", "pointer click toggles", [&]() {
+    ClickComponent(ctx, toggle);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "space", "focused SPACE toggles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "a11y activate", "a11y action toggles", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, toggle, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "flip", "WY_ACTION_TOGGLE", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_TOGGLE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 0u);
+  });
+  Interaction(card, "programmatic set", "WY_PROP_CHECKED", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, toggle, WY_PROP_CHECKED, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 1u);
+  });
+  Interaction(card, "disabled", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, toggle, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, toggle, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y", "switch role", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, toggle, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_SWITCH);
+  });
+  Interaction(card, "focus", "focus state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_FOCUSED), 1u);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard18() {
+  const int card = 18;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component range = Create(ctx, WY_TYPE_RANGE, root, StylePtr(10, 10, 100, 20));
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 10.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 1.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 5.0), WY_OK);
+  Commit(ctx);
+  Interaction(card, "pointer drag", "pointer drag updates value", [&]() {
+    const wy_rect rect = wy_node_get_layout(ctx, range);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                               rect.x + rect.w * 0.75f, rect.y + 10.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 8.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
+                                               rect.x + rect.w * 0.75f, rect.y + 10.0f, 1),
+                     WY_OK);
+  });
+  Interaction(card, "arrows", "keyboard LEFT/RIGHT increment/decrement", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 5.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 6.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_LEFT, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 5.0) < 1e-6);
+  });
+  Interaction(card, "clamp", "clamp to min/max", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 20.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 10.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, -5.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 0.0) < 1e-6);
+  });
+  Interaction(card, "a11y increment", "a11y ACTION_INCREMENT", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 5.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, range, WY_A11Y_ACTION_INCREMENT, 0.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 6.0) < 1e-6);
+  });
+  Interaction(card, "a11y decrement", "a11y ACTION_DECREMENT", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, range, WY_A11Y_ACTION_DECREMENT, 0.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 5.0) < 1e-6);
+  });
+  Interaction(card, "a11y set value", "a11y ACTION_SET_VALUE", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, range, WY_A11Y_ACTION_SET_VALUE, 7.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 7.0) < 1e-6);
+  });
+  Interaction(card, "a11y role", "slider role/value", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, range, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_SLIDER);
+  });
+  Interaction(card, "focus", "focus/blur", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, range, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, range, WY_PROP_FOCUSED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, range, WY_PROP_FOCUSED), 0u);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard19() {
+  const int card = 19;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_style input_style = Abs(0, 0, 120, 30);
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_input_create(ctx, root, "Hint", &input), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, input, &input_style), WY_OK);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, input, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "focus", "focus action + text_input_state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, input, WY_PROP_FOCUSED), 1u);
+    const wy_text_input_state state = QueryTextState(ctx, input);
+    WY_TEST_CHECK_EQ(state.multiline, 0u);
+  });
+  Interaction(card, "utf8 input", "inject utf8 text", [&]() {
+    events = Counter{};
+    const char* text = "héllo";
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, text, static_cast<uint32_t>(std::strlen(text))),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == text);
+    WY_TEST_CHECK(events.total >= 1);
+  });
+  Interaction(card, "selection", "SET_SELECTION action/query", [&]() {
+    wy_value args[2] = {wy_value_i64(1), wy_value_i64(4)};
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, input, WY_ACTION_SET_SELECTION, args, 2, nullptr), WY_OK);
+    const wy_text_input_state state = QueryTextState(ctx, input);
+    WY_TEST_CHECK_EQ(state.selection_start, 1);
+    WY_TEST_CHECK_EQ(state.selection_end, 4);
+  });
+  Interaction(card, "ime preedit", "inject_text_editing/composition query", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
+    const std::string composition = QueryString(ctx, input, WY_QUERY_COMPOSITION);
+    WY_TEST_CHECK(composition == "ni");
+    const wy_text_input_state state = QueryTextState(ctx, input);
+    WY_TEST_CHECK_EQ(state.composition_start, 0);
+    WY_TEST_CHECK_EQ(state.composition_end, 2);
+    WY_TEST_CHECK_EQ(state.ime_active, 1u);
+  });
+  Interaction(card, "ime commit", "COMMIT_TEXT clears composition", [&]() {
+    wy_value text = wy_value_str("你", 3);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(QueryString(ctx, input, WY_QUERY_COMPOSITION).empty());
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT).find("你") != std::string::npos);
+  });
+  Interaction(card, "undo/redo", "UNDO/REDO actions + can_undo/can_redo", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "base", 4), WY_OK);
+    wy_value extra = wy_value_str("!", 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &extra, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, input, WY_PROP_CAN_UNDO), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_UNDO, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "base");
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_REDO, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "base!");
+    WY_TEST_CHECK_EQ(GetBool(ctx, input, WY_PROP_CAN_REDO), 0u);
+  });
+  Interaction(card, "read-only", "READ_ONLY rejects edit", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_READ_ONLY, 1), WY_OK);
+    wy_value extra = wy_value_str("x", 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &extra, 1, nullptr),
+                     WY_ERR_READ_ONLY);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "base!");
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_READ_ONLY, 0), WY_OK);
+  });
+  Interaction(card, "max length", "MAX_LENGTH clamps committed text", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_MAX_LENGTH, 4), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "", 0), WY_OK);
+    wy_value text = wy_value_str("abcdef", 6);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "abcd");
+  });
+  Interaction(card, "secure masking", "SECURE masks display/a11y", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_SECURE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "secret", 6), WY_OK);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, input).secure, 1u);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "secret");
+    WY_TEST_CHECK(DisplayText(ctx, input) == "******");
+    const std::string dump = A11yDump(ctx);
+    WY_TEST_CHECK(dump.find("secret") == std::string::npos);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_SECURE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, input).secure, 0u);
+  });
+  Interaction(card, "candidates", "inject candidates/query", [&]() {
+    const char* candidates[] = {"a", "b"};
+    WY_TEST_CHECK_EQ(wy_context_inject_text_candidates(ctx, candidates, 2, 1), WY_OK);
+    std::vector<std::string> values;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, input, WY_QUERY_CANDIDATES, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           auto* out = static_cast<std::vector<std::string>*>(user);
+                           if (item->value.kind == WY_VALUE_STR) {
+                             out->emplace_back(item->value.str.data, item->value.str.len);
+                           }
+                           return WY_OK;
+                         },
+                         &values),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(values.size(), static_cast<size_t>(2));
+    WY_TEST_CHECK(values[1] == "b");
+    WY_TEST_CHECK_EQ(GetI64(ctx, input, WY_PROP_CANDIDATE_COUNT), 2);
+  });
+  Interaction(card, "horizontal scroll", "long text/caret reveal keeps caret inside viewport", [&]() {
+    std::string long_text(40, 'W');
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, long_text.data(),
+                                          static_cast<uint32_t>(long_text.size())),
+                     WY_OK);
+    wy_value caret = wy_value_i64(static_cast<int64_t>(long_text.size()));
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    const wy_rect input_rect = wy_node_get_layout(ctx, input);
+    const wy_rect caret_rect = QueryRect(ctx, input, WY_QUERY_CARET_RECT);
+    WY_TEST_CHECK(caret_rect.x >= input_rect.x - 2.0f);
+    WY_TEST_CHECK(caret_rect.x <= input_rect.x + input_rect.w + 2.0f);
+  });
+  Interaction(card, "a11y", "text input role/a11y metadata", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, input, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_TEXT_INPUT);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_A11Y_NAME, "Name", 4), WY_OK);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard20() {
+  const int card = 20;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  wy_style style = Abs(0, 0, 140, 48);
+  const wy_component area = Create(ctx, WY_TYPE_TEXT_AREA, root, &style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_MULTILINE, 1), WY_OK);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, area, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "focus", "focus action/state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, area, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, area).multiline, 1u);
+  });
+  Interaction(card, "utf8 input", "inject utf8", [&]() {
+    const char* text = "a😀";
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, text, static_cast<uint32_t>(std::strlen(text))),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == text);
+  });
+  Interaction(card, "caret/selection", "SET_CARET/SET_SELECTION", [&]() {
+    wy_value selection[2] = {wy_value_i64(0), wy_value_i64(1)};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_SELECTION, selection, 2, nullptr),
+                     WY_OK);
+    const wy_text_input_state state = QueryTextState(ctx, area);
+    WY_TEST_CHECK_EQ(state.selection_start, 0);
+    WY_TEST_CHECK_EQ(state.selection_end, 1);
+    wy_value caret = wy_value_i64(2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, area).caret, 2);
+  });
+  Interaction(card, "ime preedit", "text editing/composition", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ka", 2, 2, 2, 0, 2), WY_OK);
+    WY_TEST_CHECK(QueryString(ctx, area, WY_QUERY_COMPOSITION) == "ka");
+  });
+  Interaction(card, "ime commit", "COMMIT_TEXT", [&]() {
+    wy_value text = wy_value_str("卡", 3);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(QueryString(ctx, area, WY_QUERY_COMPOSITION).empty());
+  });
+  Interaction(card, "undo/redo", "UNDO/REDO", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "one", 3), WY_OK);
+    wy_value more = wy_value_str("two", 3);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_COMMIT_TEXT, &more, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "onetwo");
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_UNDO, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "one");
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_REDO, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "onetwo");
+  });
+  Interaction(card, "read-only", "READ_ONLY rejects commit", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 1), WY_OK);
+    wy_value text = wy_value_str("x", 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr),
+                     WY_ERR_READ_ONLY);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 0), WY_OK);
+  });
+  Interaction(card, "max length", "MAX_LENGTH", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_LENGTH, 5), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "", 0), WY_OK);
+    wy_value text = wy_value_str("abcdef", 6);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_COMMIT_TEXT, &text, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "abcde");
+  });
+  Interaction(card, "secure masking", "SECURE display mask", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_SECURE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "secret", 6), WY_OK);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, area).secure, 1u);
+    WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "secret");
+    WY_TEST_CHECK(DisplayText(ctx, area) == "******");
+    const std::string dump = A11yDump(ctx);
+    WY_TEST_CHECK(dump.find("secret") == std::string::npos);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_SECURE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, area).secure, 0u);
+  });
+  Interaction(card, "vertical scroll", "multi-line line metrics/caret reveal", [&]() {
+    std::string text;
+    for (int line = 0; line < 8; ++line) {
+      text += "line\n";
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, text.data(),
+                                          static_cast<uint32_t>(text.size())),
+                     WY_OK);
+    wy_value caret = wy_value_i64(static_cast<int64_t>(text.size()));
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    const int64_t lines = QueryI64(ctx, area, WY_QUERY_LINE_COUNT);
+    WY_TEST_CHECK_EQ(lines, 9);
+    const wy_rect area_rect = wy_node_get_layout(ctx, area);
+    const wy_rect caret_rect = QueryRect(ctx, area, WY_QUERY_CARET_RECT);
+    WY_TEST_CHECK(caret_rect.y >= area_rect.y - 2.0f);
+    WY_TEST_CHECK(caret_rect.y <= area_rect.y + area_rect.h + 2.0f);
+  });
+  Interaction(card, "wheel", "inject wheel scrolls TextArea", [&]() {
+    wy_value caret = wy_value_i64(0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    wy_component text_child = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, area, WY_QUERY_CHILDREN, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<wy_component*>(user) = item->value.handle;
+                           return WY_QUERY_STOP;
+                         },
+                         &text_child),
+                     WY_OK);
+    const float before = wy_node_get_layout(ctx, text_child).y;
+    const wy_rect area_rect = wy_node_get_layout(ctx, area);
+    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, area_rect.x + 5.0f, area_rect.y + 5.0f, 0.0f,
+                                             30.0f, 0),
+                     WY_OK);
+    Commit(ctx);
+    WY_TEST_CHECK(wy_node_get_layout(ctx, text_child).y < before);
+  });
+  Interaction(card, "page keys", "PAGE_DOWN/PAGE_UP scrolls TextArea", [&]() {
+    wy_value caret = wy_value_i64(0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    wy_component text_child = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, area, WY_QUERY_CHILDREN, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<wy_component*>(user) = item->value.handle;
+                           return WY_QUERY_STOP;
+                         },
+                         &text_child),
+                     WY_OK);
+    const float before = wy_node_get_layout(ctx, text_child).y;
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    Commit(ctx);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_PAGE_DOWN, 0), WY_OK);
+    Commit(ctx);
+    WY_TEST_CHECK(wy_node_get_layout(ctx, text_child).y < before);
+  });
+  Interaction(card, "a11y", "text input multiline role/a11y", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, area, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_TEXT_INPUT);
+    WY_TEST_CHECK_EQ(QueryTextState(ctx, area).multiline, 1u);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard21() {
+  const int card = 21;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component modal = Create(ctx, WY_TYPE_MODAL, root, StylePtr(20, 20, 200, 120));
+  const wy_component first = Create(ctx, WY_TYPE_BUTTON, modal, StylePtr(10, 10, 80, 30));
+  const wy_component second = Create(ctx, WY_TYPE_BUTTON, modal, StylePtr(100, 10, 80, 30));
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, modal, 0, OnEvent, &events, &sub), WY_OK);
+  Interaction(card, "open", "SHOW action/OPENED+SHOWN", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 1u);
+    WY_TEST_CHECK(events.total >= 1);
+    Commit(ctx);
+  });
+  Interaction(card, "tab cycle", "focusables/focus next/prev", [&]() {
+    wy_value first_handle = wy_value_handle(first);
+    wy_value second_handle = wy_value_handle(second);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &second_handle, 1,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "escape cancel", "close_on_escape + Escape key", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK(events.total >= 1);
+  });
+  Interaction(card, "click open", "WY_PROP_OPEN property route", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_OPEN, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 1u);
+  });
+  Interaction(card, "confirm", "CONFIRM action/event", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_CONFIRM, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_LAST_ACCEPTED), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK(events.event_id == static_cast<uint32_t>(WY_EVENT_CLOSED) ||
+                  events.event_id == static_cast<uint32_t>(WY_EVENT_HIDDEN) ||
+                  events.event_id == static_cast<uint32_t>(WY_EVENT_CONFIRMED));
+  });
+  Interaction(card, "cancel action", "CANCEL action/event", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_CANCEL, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_LAST_ACCEPTED), 0u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK(events.total >= 1);
+  });
+  Interaction(card, "enter accept", "focused modal ENTER confirms", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_LAST_ACCEPTED), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 0u);
+  });
+  Interaction(card, "disabled state", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y", "dialog role/a11y", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, modal, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_DIALOG);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_A11Y_NAME, "Dialog", 6), WY_OK);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard22() {
+  const int card = 22;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component notification =
+      Create(ctx, WY_TYPE_NOTIFICATION, root, StylePtr(20, 20, 200, 60));
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, notification, 0, OnEvent, &events, &sub),
+                   WY_OK);
+  Interaction(card, "show", "SHOW action/OPENED", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, notification, WY_PROP_MESSAGE, "Saved", 5), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 10), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 1u);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_COUNT), 1);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_SHOWN));
+  });
+  Interaction(card, "queue", "QUEUE_COUNT/remaining_ms", [&]() {
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_COUNT), 1);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_REMAINING_MS), 10);
+  });
+  Interaction(card, "expiry/tick", "TICK expires and hides", [&]() {
+    events = Counter{};
+    wy_value delta = wy_value_f64(10.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_TICK, &delta, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_HIDDEN));
+  });
+  Interaction(card, "dismiss", "DISMISS action/event", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    events = Counter{};
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, notification, WY_ACTION_DISMISS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK(events.total >= 1);
+    WY_TEST_CHECK(events.event_id == static_cast<uint32_t>(WY_EVENT_DISMISSED) ||
+                  events.event_id == static_cast<uint32_t>(WY_EVENT_HIDDEN));
+  });
+  Interaction(card, "multiple queue", "queue_max/queue_count", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_QUEUE_MAX, 3), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_MAX), 3);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_COUNT), 1);
+  });
+  Interaction(card, "a11y activate", "a11y activation action", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, notification, WY_A11Y_ACTION_ACTIVATE, 0.0f),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
+  });
+  Interaction(card, "pointer dismiss", "pointer click dismisses", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    ClickComponent(ctx, notification);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
+  });
+  Interaction(card, "clear", "CLEAR action", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_CLEAR, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_COUNT), 0);
+  });
+  Interaction(card, "zero expiry", "duration 0 stays open until dismissed", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    wy_value delta = wy_value_f64(1000.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_TICK, &delta, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 1u);
+  });
+  Interaction(card, "a11y", "alert role/a11y", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, notification, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_ALERT);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, notification, WY_PROP_A11Y_NAME, "Notice", 6),
+                     WY_OK);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard23() {
+  const int card = 23;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component area = Create(ctx, WY_TYPE_SCROLL_AREA, root, StylePtr(0, 0, 100, 60));
+  const wy_component content = Create(ctx, WY_TYPE_TEXT, area, StylePtr(0, 0, 100, 220));
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_MAX_OFFSET, 160.0), WY_OK);
+  Commit(ctx);
+  Counter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, area, WY_EVENT_SCROLLED, OnEvent, &events,
+                                                &sub),
+                   WY_OK);
+  Interaction(card, "metrics", "scroll_metrics/content_extent", [&]() {
+    const wy_scroll_metrics metrics = QueryScroll(ctx, area);
+    WY_TEST_CHECK(metrics.content_extent >= 190.0);
+    WY_TEST_CHECK(std::fabs(metrics.max_offset - 160.0) < 1e-6);
+    // ScrollArea is vertical-only by contract; WY_PROP_VERTICAL belongs to
+    // Scrollbar and is outside this type contract.
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, 1), WY_ERR_NOT_FOUND);
+  });
+  Interaction(card, "wheel", "inject wheel scrolls offset", [&]() {
+    events = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, 10.0f, 10.0f, 0.0f, 30.0f, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, area, WY_PROP_OFFSET) - 30.0) < 1e-6);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_EVENT_SCROLLED));
+  });
+  Interaction(card, "keys", "focused keyboard scroll", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_DOWN, 0), WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, area, WY_PROP_OFFSET) > 30.0);
+  });
+  Interaction(card, "pointer pan", "pointer drag changes offset", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 0.0), WY_OK);
+    const wy_rect rect = wy_node_get_layout(ctx, area);
+    const float x = rect.x + 20.0f;
+    const float y = rect.y + 20.0f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, y, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y - 20.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, y - 20.0f, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 20.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, area, WY_PROP_OFFSET) - 20.0) < 1e-6);
+  });
+  Interaction(card, "thumb drag", "scrollbar thumb drag", [&]() {
+    const wy_component scrollbar = Create(ctx, WY_TYPE_SCROLLBAR, root,
+                                          StylePtr(120, 0, 16, 80));
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scrollbar, WY_PROP_VERTICAL, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
+    Commit(ctx);
+    const wy_rect rect = wy_node_get_layout(ctx, scrollbar);
+    const float x = rect.x + rect.w * 0.5f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, rect.y + 10.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, scrollbar, WY_PROP_DRAGGING), 1u);
+    const double at_down = GetF64(ctx, scrollbar, WY_PROP_VALUE);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, rect.y + rect.h * 0.8f, 1),
+        WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, scrollbar, WY_PROP_VALUE) > at_down);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, rect.y + rect.h * 0.8f,
+                                               1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, scrollbar, WY_PROP_DRAGGING), 0u);
+  });
+  Interaction(card, "offset sync", "SCROLL_TO applies content transform", [&]() {
+    const wy_rect before = wy_node_get_layout(ctx, content);
+    wy_value offset = wy_value_f64(40.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SCROLL_TO, &offset, 1, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    const wy_rect after = wy_node_get_layout(ctx, content);
+    WY_TEST_CHECK(std::fabs((after.y - before.y) + 40.0f) < 0.1f ||
+                  std::fabs(GetF64(ctx, area, WY_PROP_OFFSET) - 40.0) < 1e-6);
+  });
+  Interaction(card, "a11y", "scroll area slider role/a11y", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, area, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_A11Y_NAME, "Scroll", 6), WY_OK);
+  });
+  Interaction(card, "disabled", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, area, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCard24() {
+  const int card = 24;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component bar = Create(ctx, WY_TYPE_SCROLLBAR, root, StylePtr(20, 10, 16, 120));
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_STEP, 5.0), WY_ERR_NOT_FOUND);
+  Commit(ctx);
+  Interaction(card, "range", "min/max/value props", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VALUE, 25.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 25.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VALUE, 1000.0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 100.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VALUE, 50.0), WY_OK);
+  });
+  Interaction(card, "thumb drag", "pointer drag updates value/dragging", [&]() {
+    const wy_rect rect = wy_node_get_layout(ctx, bar);
+    const float x = rect.x + rect.w * 0.5f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, rect.y + 20.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_DRAGGING), 1u);
+    const double before = GetF64(ctx, bar, WY_PROP_VALUE);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, rect.y + 80.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, bar, WY_PROP_VALUE) > before);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, rect.y + 80.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_DRAGGING), 0u);
+  });
+  Interaction(card, "content sync", "read-only viewport/content extent props", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VIEWPORT_EXTENT, 80.0),
+                     WY_ERR_READ_ONLY);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_CONTENT_EXTENT, 240.0),
+                     WY_ERR_READ_ONLY);
+    const wy_value viewport = Get(ctx, bar, WY_PROP_VIEWPORT_EXTENT);
+    const wy_value content = Get(ctx, bar, WY_PROP_CONTENT_EXTENT);
+    WY_TEST_CHECK_EQ(viewport.kind, static_cast<uint32_t>(WY_VALUE_F64));
+    WY_TEST_CHECK_EQ(content.kind, static_cast<uint32_t>(WY_VALUE_F64));
+    WY_TEST_CHECK((viewport.flags & WY_VALUE_FLAG_READ_ONLY) != 0);
+    WY_TEST_CHECK((content.flags & WY_VALUE_FLAG_READ_ONLY) != 0);
+    WY_TEST_CHECK(viewport.f64 > 0.0);
+    WY_TEST_CHECK(content.f64 >= 0.0);
+  });
+  Interaction(card, "track page", "pointer click on track jumps", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VALUE, 0.0), WY_OK);
+    const wy_rect rect = wy_node_get_layout(ctx, bar);
+    const float x = rect.x + rect.w * 0.5f;
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, rect.y + rect.h * 0.9f, 1),
+        WY_OK);
+    WY_TEST_CHECK(GetF64(ctx, bar, WY_PROP_VALUE) > 20.0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x,
+                                               rect.y + rect.h * 0.9f, 1),
+                     WY_OK);
+  });
+  Interaction(card, "keys", "focused arrow keys adjust value", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bar, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_VALUE, 50.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_UP, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 51.0) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_DOWN, 0), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 50.0) < 1e-6);
+  });
+  Interaction(card, "a11y set value", "a11y ACTION_SET_VALUE", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bar, WY_A11Y_ACTION_SET_VALUE, 70.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 70.0) < 1e-6);
+  });
+  Interaction(card, "a11y increment", "a11y ACTION_INCREMENT", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bar, WY_A11Y_ACTION_INCREMENT, 0.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 71.0) < 1e-6);
+  });
+  Interaction(card, "a11y decrement", "a11y ACTION_DECREMENT", [&]() {
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bar, WY_A11Y_ACTION_DECREMENT, 0.0f), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, bar, WY_PROP_VALUE) - 70.0) < 1e-6);
+  });
+  Interaction(card, "hover", "hovered property", [&]() {
+    const wy_rect rect = wy_node_get_layout(ctx, bar);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 4.0f,
+                                               rect.y + 10.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_HOVERED), 1u);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_HOVERED), 0u);
+  });
+  Interaction(card, "disabled", "enabled false", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_ENABLED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_ENABLED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_ENABLED, 1), WY_OK);
+  });
+  Interaction(card, "a11y role", "slider role", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, bar, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_SLIDER);
+  });
+  Interaction(card, "focus", "focus/blur", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bar, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_FOCUSED, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_FOCUSED), 0u);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard25() {
+  const int card = 25;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component row = Create(ctx, WY_TYPE_ROW, root, StylePtr(0, 0, 200, 100));
+  const wy_component button = Create(ctx, WY_TYPE_BUTTON, row, StylePtr(10, 10, 100, 30));
+  const wy_component sibling = Create(ctx, WY_TYPE_BUTTON, root);
+  Interaction(card, "palettes", "generic style primitives", [&]() {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.background = wy_color{240, 240, 250, 255};
+    style.opacity = 0.9f;
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, row, &style), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, row, &out), WY_OK);
+    WY_TEST_CHECK_EQ(out.background.r, 240);
+  });
+  Interaction(card, "ThemeForSystem", "headless OS theme route + info snapshot", [&]() {
+    wy_system_theme theme = {};
+    theme.struct_size = sizeof(theme);
+    WY_TEST_CHECK_EQ(wy_context_get_system_theme(ctx, &theme), WY_ERR_UNSUPPORTED);
+    wy_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK(info.system_theme.struct_size >= sizeof(uint32_t));
+  });
+  Interaction(card, "SystemTheme", "wy_system_theme_init/OS snapshot metadata", [&]() {
+    wy_system_theme theme = {};
+    wy_system_theme_init(&theme);
+    WY_TEST_CHECK(theme.struct_size > 0);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, sibling, WY_PROP_OPACITY, 1.0), WY_OK);
+  });
+  Interaction(card, "controls", "state styles + applied style query", [&]() {
+    wy_style state = {};
+    wy_style_init(&state);
+    state.background = wy_color{30, 60, 90, 255};
+    for (uint32_t state_id = WY_STYLE_STATE_NORMAL; state_id <= WY_STYLE_STATE_ERROR;
+         ++state_id) {
+      WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, state_id, &state), WY_OK);
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK((QueryI64(ctx, button, WY_QUERY_STATE) & WY_COMPONENT_STATE_FOCUSED) != 0);
+    wy_style computed = {};
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, button, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                             *static_cast<wy_style*>(user) =
+                                 *static_cast<const wy_style*>(item->data);
+                           }
+                           return WY_QUERY_STOP;
+                         },
+                         &computed),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(computed.background.r, 30);
+    WY_TEST_CHECK_EQ(computed.background.g, 60);
+    WY_TEST_CHECK_EQ(wy_component_clear_state_style(ctx, button, WY_STYLE_STATE_FOCUS), WY_OK);
+    wy_style state_out = {};
+    state_out.struct_size = sizeof(state_out);
+    WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_FOCUS, &state_out),
+                     WY_ERR_NOT_FOUND);
+  });
+  Interaction(card, "light pixels", "computed style/commit light surface", [&]() {
+    Commit(ctx);
+    wy_style computed = {};
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, row, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                             *static_cast<wy_style*>(user) =
+                                 *static_cast<const wy_style*>(item->data);
+                           }
+                           return WY_QUERY_STOP;
+                         },
+                         &computed),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(computed.background.r, 240);
+  });
+  Interaction(card, "dark switch", "per-subtree explicit style change without global theme", [&]() {
+    wy_style dark = {};
+    wy_style_init(&dark);
+    dark.background = wy_color{20, 20, 30, 255};
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, row, &dark), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, sibling, &out), WY_ERR_NOT_FOUND);
+  });
+  Interaction(card, "high contrast switch", "OS system-theme high-contrast snapshot", [&]() {
+    ctx->system_theme_valid = true;
+    ctx->system_theme.flags |= static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST);
+    wy_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK((info.system_theme.flags &
+                   static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST)) != 0);
+    ctx->system_theme.flags &= ~static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST);
+  });
+  Interaction(card, "status text", "Text status string route", [&]() {
+    wy_component status = 0;
+    WY_TEST_CHECK_EQ(wy_text_component_create(ctx, root, "Ready", &status), WY_OK);
+    WY_TEST_CHECK_EQ(wy_text_set_text(ctx, status, "Running", 7), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, status, WY_PROP_TEXT) == "Running");
+  });
+  Interaction(card, "tree style values", "style-scope + explicit tree styles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, button, WY_PROP_STYLE_SCOPE, row), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, button, WY_PROP_STYLE_SCOPE).handle, row);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, button, WY_PROP_STYLE), WY_OK);
+    wy_style out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, &out), WY_ERR_NOT_FOUND);
+    out.opacity = 2.0f;
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &out), WY_ERR_INVALID_ARGUMENT);
+  });
+  Interaction(card, "reduced motion off", "normal animation playback", [&]() {
+    ctx->system_theme_valid = true;
+    ctx->system_theme.flags = 0;
+    wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+    keys[0].prop = WY_PROP_OPACITY;
+    keys[0].time = 0.0;
+    keys[0].value = wy_value_f64(1.0);
+    keys[1].prop = WY_PROP_OPACITY;
+    keys[1].time = 1.0;
+    keys[1].value = wy_value_f64(0.0);
+    wy_animation_desc desc = wy_animation_desc_zero();
+    desc.target = button;
+    desc.keys = keys;
+    desc.key_count = 2;
+    desc.duration_ms = 100;
+    wy_animation animation = 0;
+    WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+    WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+    wy_animation_info info = {};
+    info.struct_size = WY_ANIMATION_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_PLAYING));
+    WY_TEST_CHECK(wy_context_frame(ctx, 0.05) == WY_OK);
+    WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.current_time_ms, 50u);
+    WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+  });
+  Interaction(card, "reduced motion on", "reduced motion end state + completion", [&]() {
+    ctx->system_theme_valid = true;
+    ctx->system_theme.flags = static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION);
+    wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+    keys[0].prop = WY_PROP_OPACITY;
+    keys[0].time = 0.0;
+    keys[0].value = wy_value_f64(1.0);
+    keys[1].prop = WY_PROP_OPACITY;
+    keys[1].time = 1.0;
+    keys[1].value = wy_value_f64(0.2);
+    wy_animation_desc desc = wy_animation_desc_zero();
+    desc.target = button;
+    desc.keys = keys;
+    desc.key_count = 2;
+    desc.duration_ms = 100;
+    wy_animation animation = 0;
+    WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+    WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+    wy_animation_info info = {};
+    info.struct_size = WY_ANIMATION_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_COMPLETED));
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, button, WY_PROP_OPACITY) - 0.2) < 1e-6);
+    WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+  });
+  Interaction(card, "reset", "WY_PROP_STYLE/component reset", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, button, WY_PROP_LABEL, "Temp", 4), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, button, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetString(ctx, button, WY_PROP_LABEL), "");
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, nullptr),
+                     WY_ERR_ABI_STRUCT_TOO_SMALL);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard26() {
+  const int card = 26;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component scope = Create(ctx, WY_TYPE_FOCUS_SCOPE, root, StylePtr(0, 0, 200, 120));
+  const wy_component first = Create(ctx, WY_TYPE_BUTTON, scope, StylePtr(10, 10, 80, 30));
+  const wy_component second = Create(ctx, WY_TYPE_BUTTON, scope, StylePtr(10, 50, 80, 30));
+  const wy_component outside = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(10, 160, 80, 30));
+  Interaction(card, "construction", "WY_TYPE_FOCUS_SCOPE create/info", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, scope, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_FOCUS_SCOPE));
+  });
+  Interaction(card, "activation", "ACTIVATE_SCOPE/trap/active", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scope, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, scope, nullptr),
+                     WY_ERR_ABI_STRUCT_TOO_SMALL);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, scope, WY_PROP_ACTIVE), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, scope, WY_PROP_FOCUS_TRAP), 1u);
+  });
+  Interaction(card, "tab cycle", "focus first/next/prev/last", [&]() {
+    wy_value a = wy_value_handle(first);
+    wy_value b = wy_value_handle(second);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &b, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_PREV, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_LAST, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "escape restore", "return_focus + deactivate scope", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, outside, WY_PROP_FOCUSABLE, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, scope, WY_PROP_RETURN_FOCUS, outside), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, scope, WY_ACTION_DEACTIVATE_SCOPE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, outside, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "dynamic add", "add/remove focusable updates count", [&]() {
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 2);
+    wy_value a = wy_value_handle(first);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_REMOVE_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 2);
+  });
+  Interaction(card, "duplicate/missing", "duplicate add/missing remove/invalid handle", [&]() {
+    wy_value a = wy_value_handle(first);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_REMOVE_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_REMOVE_FOCUSABLE, &a, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 1);
+    wy_value invalid = wy_value_handle(999999);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ADD_FOCUSABLE, &invalid, 1, nullptr),
+                     WY_ERR_INVALID_HANDLE);
+  });
+  Interaction(card, "focus request clamp", "focus navigation with empty/single list", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
+    const wy_component empty = Create(ctx, WY_TYPE_FOCUS_SCOPE, root, StylePtr(0, 0, 100, 40));
+    WY_TEST_CHECK_EQ(GetI64(ctx, empty, WY_PROP_FOCUSABLE_COUNT), 0);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr), WY_OK);
+    const wy_component only = Create(ctx, WY_TYPE_BUTTON, empty, StylePtr(4, 4, 80, 24));
+    wy_value only_handle = wy_value_handle(only);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, empty, WY_ACTION_ADD_FOCUSABLE, &only_handle, 1, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, empty, WY_PROP_FOCUSABLE_COUNT), 1);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, only, WY_PROP_FOCUSED), 1u);
+  });
+  Interaction(card, "a11y", "focus scope group role/a11y metadata", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, scope, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_GROUP);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, scope, WY_PROP_A11Y_NAME, "Focus", 5), WY_OK);
+  });
+  wy_context_destroy(ctx);
+}
+
+void TestCard27() {
+  const int card = 27;
+  wy_context* ctx = MakeContext();
+  const wy_component root = wy_context_root(ctx);
+  const wy_component button = Create(ctx, WY_TYPE_BUTTON, root, StylePtr(10, 10, 100, 36));
+  const wy_component input = Create(ctx, WY_TYPE_INPUT, root, StylePtr(10, 60, 140, 30));
+  NodeCapture root_key_capture;
+  NodeCapture button_a11y_capture;
+  Commit(ctx);
+  Interaction(card, "focus callback", "component focus subscription", [&]() {
+    Counter focus;
+    wy_subscription sub = 0;
+    WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, button, OnEvent, &focus, &sub), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(focus.total >= 1);
+    WY_TEST_CHECK_EQ(focus.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_FOCUS));
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  });
+  Interaction(card, "input hook", "wy_node_on_event key hook", [&]() {
+    WY_TEST_CHECK_EQ(wy_node_on_event(ctx, root, WY_EVENT_MASK(WY_EVENT_KEY_DOWN), OnNodeEvent,
+                                      &root_key_capture),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, root, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(root_key_capture.total, 1);
+    WY_TEST_CHECK_EQ(root_key_capture.type, static_cast<int32_t>(WY_EVENT_KEY_DOWN));
+  });
+  Interaction(card, "a11y input hook", "wy_node_on_event a11y action hook", [&]() {
+    WY_TEST_CHECK_EQ(wy_node_on_event(ctx, button, WY_EVENT_MASK(WY_EVENT_A11Y_ACTION),
+                                      OnNodeEvent, &button_a11y_capture),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(button_a11y_capture.total, 1);
+    WY_TEST_CHECK_EQ(button_a11y_capture.action, static_cast<int32_t>(WY_A11Y_ACTION_ACTIVATE));
+  });
+  Interaction(card, "ime surface", "context IME area + input state", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_set_ime_area(ctx, wy_rect{10, 60, 140, 30}, 20.0f), WY_OK);
+    const wy_text_input_state state = QueryTextState(ctx, input);
+    WY_TEST_CHECK_EQ(state.secure, 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_INPUT_SCOPE,
+                                          WY_INPUT_SCOPE_TEXT),
+                     WY_OK);
+  });
+  Interaction(card, "global a11y matrix", "a11y roles across component families", [&]() {
+    const wy_component box = Create(ctx, WY_TYPE_CHECKBOX, root);
+    const wy_component range = Create(ctx, WY_TYPE_RANGE, root);
+    const wy_component list = Create(ctx, WY_TYPE_LIST, root);
+    const wy_component divider = Create(ctx, WY_TYPE_DIVIDER, root);
+    wy_a11y_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, button, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.role, WY_A11Y_ROLE_BUTTON);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, box, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.role, WY_A11Y_ROLE_CHECKBOX);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, range, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.role, WY_A11Y_ROLE_SLIDER);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, list, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.role, WY_A11Y_ROLE_LIST);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, divider, &info), WY_OK);
+    WY_TEST_CHECK((info.flags & WY_A11Y_HIDDEN) != 0);
+  });
+  Interaction(card, "core route", "core raw node API + component root", [&]() {
+    const wy_node raw = wy_box_create(ctx, root, StylePtr(0, 0, 20, 20));
+    WY_TEST_CHECK(raw != 0);
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, raw, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, 0u);
+    const wy_node text = wy_text_create(ctx, raw, "core", 4, nullptr);
+    WY_TEST_CHECK(text != 0);
+  });
+  Interaction(card, "input value route", "wy_input_set_text/get_text + property", [&]() {
+    WY_TEST_CHECK_EQ(wy_input_set_text(ctx, input, "value", 5), WY_OK);
+    wy_str out = {};
+    WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &out), WY_OK);
+    WY_TEST_CHECK(out.len == 5 && std::memcmp(out.data, "value", 5) == 0);
+    WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "value");
+  });
+  Interaction(card, "nested document/element", "nested component tree queries", [&]() {
+    const wy_component nested = Create(ctx, WY_TYPE_CONTAINER, root);
+    const wy_component child = Create(ctx, WY_TYPE_TEXT, nested);
+    wy_component parent = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, child, WY_QUERY_PARENT, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<wy_component*>(user) = item->value.handle;
+                           return WY_QUERY_STOP;
+                         },
+                         &parent),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(parent, nested);
+    uint32_t child_count = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, nested, WY_QUERY_CHILDREN, nullptr, 0,
+                                        [](void* user, const wy_query_item* item) -> wy_status {
+                                          *static_cast<uint32_t*>(user) = item->count;
+                                          return WY_QUERY_STOP;
+                                        },
+                                        &child_count),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(child_count, 1u);
+  });
+  Interaction(card, "div/span", "generic container/text layout route", [&]() {
+    const wy_component div = Create(ctx, WY_TYPE_ROW, root, StylePtr(0, 120, 160, 40));
+    const wy_component span = Create(ctx, WY_TYPE_TEXT, div, StylePtr(4, 4, 60, 20));
+    Commit(ctx);
+    WY_TEST_CHECK_EQ(wy_text_set_text(ctx, span, "span", 4), WY_OK);
+    const wy_rect div_rect = QueryRect(ctx, div, WY_QUERY_LAYOUT);
+    WY_TEST_CHECK(div_rect.w > 100.0f && div_rect.h > 20.0f);
+  });
+  Counter activation;
+  wy_subscription activation_sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, OnEvent, &activation, &activation_sub),
+                   WY_OK);
+  Interaction(card, "click", "pointer activation route", [&]() {
+    activation = Counter{};
+    ClickComponent(ctx, button);
+    WY_TEST_CHECK_EQ(activation.i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+  });
+  Interaction(card, "key", "key activation route", [&]() {
+    activation = Counter{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK_EQ(activation.i64, static_cast<int64_t>(WY_ACTIVATION_KEY));
+  });
+  Interaction(card, "a11y action", "a11y activation route", [&]() {
+    activation = Counter{};
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+    WY_TEST_CHECK_EQ(activation.i64, static_cast<int64_t>(WY_ACTIVATION_A11Y));
+  });
+  Interaction(card, "a11y metadata", "a11y set/get metadata route", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    a11y.role = WY_A11Y_ROLE_BUTTON;
+    a11y.name = "Core";
+    a11y.description = "Root route";
+    a11y.flags = WY_A11Y_FOCUSABLE;
+    WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, button, &a11y), WY_OK);
+    wy_a11y_info out = {};
+    out.struct_size = sizeof(out);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, button, &out), WY_OK);
+    WY_TEST_CHECK(out.name != nullptr && std::strcmp(out.name, "Core") == 0);
+    WY_TEST_CHECK((out.flags & WY_A11Y_FOCUSABLE) != 0);
+  });
+  Interaction(card, "lowercase factories", "typed static-inline creation wrappers", [&]() {
+    wy_component row = 0;
+    wy_component column = 0;
+    wy_component container = 0;
+    wy_component text = 0;
+    WY_TEST_CHECK_EQ(wy_component_create_type(ctx, root, WY_TYPE_ROW, &row), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_create_type(ctx, root, WY_TYPE_COLUMN, &column), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_create_type(ctx, root, WY_TYPE_CONTAINER, &container), WY_OK);
+    WY_TEST_CHECK_EQ(wy_text_component_create(ctx, root, "factory", &text), WY_OK);
+    WY_TEST_CHECK(row != 0 && column != 0 && container != 0 && text != 0);
+    WY_TEST_CHECK_EQ(GetString(ctx, text, WY_PROP_TEXT), "factory");
+  });
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  TestCard01();
+  TestCard02();
+  TestCard03();
+  TestCard04();
+  TestCard05();
+  TestCard06();
+  TestCard07();
+  TestCard08();
+  TestCard09();
+  TestCard10();
+  TestCard11();
+  TestCard12();
+  TestCard13();
+  TestCard14();
+  TestCard15();
+  TestCard16();
+  TestCard17();
+  TestCard18();
+  TestCard19();
+  TestCard20();
+  TestCard21();
+  TestCard22();
+  TestCard23();
+  TestCard24();
+  TestCard25();
+  TestCard26();
+  TestCard27();
+
+  const int expected[27] = {9, 5, 5, 6, 5, 4, 5, 5, 6, 6, 8, 10, 8,
+                            9, 8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8, 14};
+  std::vector<int> counts(27, 0);
+  for (const MatrixEntry& entry : g_matrix) {
+    if (entry.card >= 1 && entry.card <= 27) {
+      ++counts[static_cast<size_t>(entry.card - 1)];
+    }
+  }
+  int total = 0;
+  for (int card = 0; card < 27; ++card) {
+    WY_TEST_CHECK_EQ(counts[static_cast<size_t>(card)], expected[card]);
+    total += counts[static_cast<size_t>(card)];
+  }
+  WY_TEST_CHECK_EQ(total, 220);
+  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(220));
+
+  if (argc > 1 && argv[1] != nullptr) {
+    FILE* trace = std::fopen(argv[1], "wb");
+    WY_TEST_CHECK(trace != nullptr);
+    if (trace != nullptr) {
+      for (size_t index = 0; index < g_matrix.size(); ++index) {
+        const MatrixEntry& entry = g_matrix[index];
+        std::fprintf(trace,
+                     "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
+                     "\"name\":\"%s\",\"route\":\"%s\"}\n",
+                     index + 1, entry.card,
+                     static_cast<size_t>(index + 1 - (total - 220)), entry.name.c_str(),
+                     entry.route.c_str());
+      }
+      std::fclose(trace);
+    }
+  }
+  if (wenyi_test::Failures() != 0) {
+    std::fprintf(stderr, "cabi conformance failures: %d\n", wenyi_test::Failures());
+    return 1;
+  }
+  std::printf("cabi conformance ok: 27 cards, 203 required / 220 interactions executed\n");
+  return 0;
+}

@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.mcp.v1.schema.json",
+  "title": "wenyi optional MCP bridge envelopes",
+  "description": "Versioned tool, resource, capability, session and audit envelopes emitted by the optional wenyi-mcp stdio bridge. MCP is external tooling and is not part of any wenyi C ABI.",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/toolResult" },
+    { "$ref": "#/$defs/resource" },
+    { "$ref": "#/$defs/capabilities" },
+    { "$ref": "#/$defs/bundleIndex" },
+    { "$ref": "#/$defs/audit" }
+  ],
+  "$defs": {
+    "mode": {
+      "enum": ["observe", "control", "admin"]
+    },
+    "toolResult": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "ok",
+        "tool",
+        "mode",
+        "required_mode",
+        "schema_ref"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.mcp.tool_result" },
+        "schema_version": { "const": 1 },
+        "ok": { "type": "boolean" },
+        "tool": { "type": "string" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "required_mode": { "$ref": "#/$defs/mode" },
+        "schema_ref": { "type": "string" },
+        "command": { "type": "string" },
+        "result": {},
+        "bundle_id": { "type": "string" },
+        "bundle_uri": { "type": "string" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string" },
+            "message": { "type": "string" },
+            "mode": { "$ref": "#/$defs/mode" },
+            "required_mode": { "$ref": "#/$defs/mode" },
+            "status_name": { "type": "string" },
+            "limit_bytes": { "type": "integer", "minimum": 0 },
+            "actual_bytes": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "resource": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "ok",
+        "uri",
+        "mode",
+        "schema_ref",
+        "data"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.mcp.resource" },
+        "schema_version": { "const": 1 },
+        "ok": { "const": true },
+        "uri": { "type": "string", "pattern": "^wenyi://" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "schema_ref": { "type": "string" },
+        "data": {}
+      },
+      "additionalProperties": true
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "server",
+        "mode",
+        "allowed_modes",
+        "transport",
+        "audit",
+        "redaction",
+        "takeover",
+        "limits",
+        "tools",
+        "resources"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.mcp.capabilities" },
+        "schema_version": { "const": 1 },
+        "server": {
+          "type": "object",
+          "required": ["name", "version"],
+          "properties": {
+            "name": { "const": "wenyi-mcp" },
+            "version": { "type": "string" }
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "properties": {
+            "protocol": { "type": "string" },
+            "supported_versions": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "mode": { "$ref": "#/$defs/mode" },
+        "mode_index": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "allowed_modes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mode" }
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "actor": { "type": "string" }
+          }
+        },
+        "transport": {
+          "type": "object",
+          "properties": {
+            "type": { "const": "stdio" },
+            "network": { "const": false },
+            "opt_in": { "const": true },
+            "target": { "enum": ["session", "attach"] }
+          }
+        },
+        "audit": {
+          "type": "object",
+          "properties": {
+            "enabled": { "const": true },
+            "scope": { "type": "string" },
+            "params": { "const": "redacted" }
+          }
+        },
+        "redaction": { "type": "object" },
+        "framework_session": {
+          "type": "object",
+          "properties": {
+            "lease_active": { "type": "boolean" },
+            "mode": { "$ref": "#/$defs/mode" },
+            "error_code": { "type": "string" },
+            "error_message": { "type": "string" }
+          }
+        },
+        "takeover": {
+          "type": "object",
+          "properties": {
+            "configured": { "type": "boolean" },
+            "active": { "type": "boolean" },
+            "policy": { "const": "control-admin-denied" }
+          }
+        },
+        "limits": { "type": "object" },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "required_mode", "allowed"],
+            "properties": {
+              "name": { "type": "string" },
+              "required_mode": { "$ref": "#/$defs/mode" },
+              "allowed": { "type": "boolean" },
+              "read_only": { "type": "boolean" },
+              "schema_ref": { "type": "string" }
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "diagnostics": {},
+        "schema_ref": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "bundleIndex": {
+      "type": "object",
+      "required": ["schema", "schema_version", "count", "items"],
+      "properties": {
+        "schema": { "const": "wenyi.mcp.bundles" },
+        "schema_version": { "const": 1 },
+        "count": { "type": "integer", "minimum": 0 },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "uri", "manifest"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^bundle-[0-9]+$" },
+              "uri": { "type": "string", "pattern": "^wenyi://" },
+              "manifest": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "seq",
+        "time_utc",
+        "actor",
+        "session",
+        "mode",
+        "tool",
+        "required_mode",
+        "params",
+        "status"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.mcp.audit" },
+        "schema_version": { "const": 1 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "time_utc": { "type": "string" },
+        "actor": { "type": "string" },
+        "session": { "type": "string" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "tool": { "type": "string" },
+        "required_mode": { "$ref": "#/$defs/mode" },
+        "params": {},
+        "status": {
+          "enum": ["ok", "error", "denied", "canceled"]
+        },
+        "error_code": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "request_id": {}
+      },
+      "additionalProperties": true
+    }
+  }
+}

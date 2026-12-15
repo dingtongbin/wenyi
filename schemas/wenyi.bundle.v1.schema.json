@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wenyi.dev/schemas/wenyi.bundle.v1.schema.json",
+  "title": "wenyi diagnostic bundle manifest and hash manifest",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/bundle" },
+    { "$ref": "#/$defs/hashes" },
+    { "$ref": "#/$defs/stack" },
+    { "$ref": "#/$defs/errorContext" },
+    { "$ref": "#/$defs/environment" }
+  ],
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "required": ["path", "bytes", "sha256"],
+      "properties": {
+        "path": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "bundle": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "available", "diagnostics_abi",
+        "snapshot_schema", "debug_protocol", "environment", "redaction",
+        "artifacts", "capture_included", "truncated", "hashes_file",
+        "manifest_file"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.bundle" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "diagnostic-bundle" },
+        "available": { "type": "boolean" },
+        "diagnostics_abi": { "type": "string" },
+        "snapshot_schema": { "const": 1 },
+        "debug_protocol": { "const": 1 },
+        "environment": { "type": "object" },
+        "redaction": { "type": "object" },
+        "store_values_redacted": { "type": "boolean" },
+        "crash": {
+          "type": "object",
+          "properties": {
+            "handler_installed": { "type": "boolean" },
+            "artifact_included": { "type": "boolean" },
+            "artifact": { "const": "crash.json" }
+          }
+        },
+        "commands": { "type": "integer", "minimum": 0 },
+        "artifacts": { "type": "array", "items": { "$ref": "#/$defs/artifact" } },
+        "capture_included": { "type": "boolean" },
+        "truncated": { "type": "boolean" },
+        "hashes_file": { "const": "hashes.json" },
+        "manifest_file": { "const": "bundle.json" }
+      }
+    },
+    "hashes": {
+      "type": "object",
+      "required": ["schema", "schema_version", "artifacts"],
+      "properties": {
+        "schema": { "const": "wenyi.bundle.hashes" },
+        "schema_version": { "const": 1 },
+        "artifacts": { "type": "array", "items": { "$ref": "#/$defs/artifact" } }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "required": ["schema", "schema_version", "kind", "available", "frames", "redaction"],
+      "properties": {
+        "schema": { "const": "wenyi.stack" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "native-stack" },
+        "available": { "type": "boolean" },
+        "symbolized": { "type": "boolean" },
+        "symbolizer": { "type": "string" },
+        "symbols_unavailable_reason": { "type": "string" },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "module", "offset"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0 },
+              "module": { "type": "string" },
+              "offset": { "type": "string" },
+              "symbolized": { "type": "boolean" },
+              "function": { "type": "string" },
+              "source": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "count": { "type": "integer", "minimum": 0 },
+        "redaction": { "type": "string" }
+      }
+    },
+    "errorContext": {
+      "type": "object",
+      "required": ["schema", "schema_version", "kind", "available"],
+      "properties": {
+        "schema": { "const": "wenyi.error.context" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "error-context" },
+        "available": { "type": "boolean" },
+        "context": { "type": "object" },
+        "app": { "type": "object" },
+        "ids": { "type": "object" },
+        "environment": { "type": "object" },
+        "stack": { "$ref": "#/$defs/stack" },
+        "links": { "type": "object" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "schema", "schema_version", "kind", "os", "arch", "process_bits",
+        "compiler", "build", "wenyi_version", "abi", "snapshot_schema",
+        "debug_protocol"
+      ],
+      "properties": {
+        "schema": { "const": "wenyi.environment" },
+        "schema_version": { "const": 1 },
+        "kind": { "const": "environment" },
+        "os": { "type": "string" },
+        "os_version": { "type": "string" },
+        "arch": { "type": "string" },
+        "process_bits": { "enum": [32, 64] },
+        "compiler": { "type": "string" },
+        "build": { "enum": ["debug", "release"] },
+        "wenyi_version": { "type": "string" },
+        "abi": {
+          "type": "object",
+          "required": ["core", "runtime", "diagnostics"],
+          "properties": {
+            "core": { "type": "string" },
+            "runtime": { "type": "string" },
+            "diagnostics": { "type": "string" }
+          }
+        },
+        "snapshot_schema": { "const": 1 },
+        "debug_protocol": { "const": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,721 @@
+// SPDX-FileCopyrightText: 2026 dingtongbin
+// SPDX-License-Identifier: Apache-2.0
+#include "paint/frame_snapshot.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <utility>
+
+#include "core/internal.h"
+
+namespace wenyi {
+namespace {
+
+void EmitRect(FrameSnapshot& snapshot, wy_rect rect, wy_color color, const float radius[4],
+              const PaintState& state) {
+  if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  PaintCommand command;
+  command.kind = PaintCommandKind::kRect;
+  command.rect.rect = rect;
+  command.rect.color = color;
+  if (radius != nullptr) {
+    std::memcpy(command.rect.radius, radius, sizeof(command.rect.radius));
+  }
+  command.rect.state = state;
+  snapshot.commands.push_back(std::move(command));
+}
+
+void EmitBorder(FrameSnapshot& snapshot, const Node& node, const PaintState& state) {
+  const wy_style& style = node.style;
+  const wy_color color = style.border_color;
+  if (color.a == 0) {
+    return;
+  }
+  const wy_rect rect = node.layout;
+  const float top = style.border_width[0];
+  const float right = style.border_width[1];
+  const float bottom = style.border_width[2];
+  const float left = style.border_width[3];
+  if (top > 0.0f) {
+    EmitRect(snapshot, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
+  }
+  if (bottom > 0.0f) {
+    EmitRect(snapshot, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
+             state);
+  }
+  if (left > 0.0f) {
+    EmitRect(snapshot, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
+             state);
+  }
+  if (right > 0.0f) {
+    EmitRect(snapshot, wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom},
+             color, nullptr, state);
+  }
+}
+
+PathVerb ToVerb(const CanvasCommand& command, float offset_x, float offset_y) {
+  PathVerb verb;
+  switch (command.type) {
+    case CanvasCommandType::kMoveTo:
+      verb.kind = PathVerbKind::kMoveTo;
+      verb.values[0] = command.x[0] + offset_x;
+      verb.values[1] = command.x[1] + offset_y;
+      break;
+    case CanvasCommandType::kLineTo:
+      verb.kind = PathVerbKind::kLineTo;
+      verb.values[0] = command.x[0] + offset_x;
+      verb.values[1] = command.x[1] + offset_y;
+      break;
+    case CanvasCommandType::kQuadTo:
+      verb.kind = PathVerbKind::kQuadTo;
+      verb.values[0] = command.x[0] + offset_x;
+      verb.values[1] = command.x[1] + offset_y;
+      verb.values[2] = command.x[2] + offset_x;
+      verb.values[3] = command.x[3] + offset_y;
+      break;
+    case CanvasCommandType::kCubicTo:
+      verb.kind = PathVerbKind::kCubicTo;
+      verb.values[0] = command.x[0] + offset_x;
+      verb.values[1] = command.x[1] + offset_y;
+      verb.values[2] = command.x[2] + offset_x;
+      verb.values[3] = command.x[3] + offset_y;
+      verb.values[4] = command.x[4] + offset_x;
+      verb.values[5] = command.x[5] + offset_y;
+      break;
+    case CanvasCommandType::kClose:
+      verb.kind = PathVerbKind::kClose;
+      break;
+    default:
+      break;
+  }
+  return verb;
+}
+
+void TranslateVerb(PathVerb* verb, float offset_x, float offset_y) {
+  if (verb->kind == PathVerbKind::kRect) {
+    verb->rect.x += offset_x;
+    verb->rect.y += offset_y;
+    return;
+  }
+  int count = 0;
+  if (verb->kind == PathVerbKind::kCubicTo) {
+    count = 6;
+  } else if (verb->kind == PathVerbKind::kQuadTo) {
+    count = 4;
+  } else if (verb->kind == PathVerbKind::kMoveTo || verb->kind == PathVerbKind::kLineTo) {
+    count = 2;
+  }
+  for (int index = 0; index + 1 < count; index += 2) {
+    verb->values[index] += offset_x;
+    verb->values[index + 1] += offset_y;
+  }
+}
+
+PaintPath MakePath(const std::vector<PathVerb>& verbs, const PaintState& state) {
+  PaintPath path;
+  path.verbs = verbs;
+  path.state = state;
+  return path;
+}
+
+PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& command) {
+  PaintState state = node_state;
+  state.opacity *= command.opacity;
+  state.blend = command.blend_mode;
+  state.blur = command.blur;
+  state.shadow_color = command.shadow_color;
+  state.shadow_offset_x = command.shadow_offset_x;
+  state.shadow_offset_y = command.shadow_offset_y;
+  state.shadow_blur = command.shadow_blur;
+  return state;
+}
+
+void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& node_state) {
+  std::vector<PathVerb> path;
+  PaintShapeKind path_shape = PaintShapeKind::kNone;
+  wy_rect path_rect = {};
+  float path_radius[4] = {};
+  Affine2D path_transform;
+  uint32_t clip_depth = 0;
+  const float offset_x = node.layout.x;
+  const float offset_y = node.layout.y;
+
+  auto pop_clips = [&](uint32_t target) {
+    while (clip_depth > target) {
+      PaintCommand command;
+      command.kind = PaintCommandKind::kPopClip;
+      snapshot.commands.push_back(std::move(command));
+      --clip_depth;
+    }
+  };
+
+  for (const CanvasCommand& command : node.Extras().canvas) {
+    switch (command.type) {
+      case CanvasCommandType::kBeginPath:
+        path.clear();
+        path_shape = PaintShapeKind::kNone;
+        break;
+      case CanvasCommandType::kMoveTo:
+      case CanvasCommandType::kLineTo:
+      case CanvasCommandType::kQuadTo:
+      case CanvasCommandType::kCubicTo:
+      case CanvasCommandType::kClose:
+        path_shape = PaintShapeKind::kNone;
+        path.push_back(ToVerb(command, offset_x, offset_y));
+        break;
+      case CanvasCommandType::kRect:
+      case CanvasCommandType::kCircle:
+      case CanvasCommandType::kEllipse:
+        if (!path.empty()) {
+          path_shape = PaintShapeKind::kNone;
+        } else if (command.type == CanvasCommandType::kCircle ||
+                   command.type == CanvasCommandType::kEllipse) {
+          path_shape = PaintShapeKind::kCircle;
+          path_rect = command.rect;
+          path_radius[0] = command.radius;
+          path_radius[1] = command.radius_y;
+          path_transform = AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform);
+        } else {
+          path_shape = PaintShapeKind::kRoundedRect;
+          path_rect = command.rect;
+          path_radius[0] = command.radius;
+          path_radius[1] = command.radius;
+          path_radius[2] = command.radius;
+          path_radius[3] = command.radius;
+          path_transform = AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform);
+        }
+        for (PathVerb verb : command.shape_verbs) {
+          TranslateVerb(&verb, offset_x, offset_y);
+          path.push_back(verb);
+        }
+        break;
+      case CanvasCommandType::kFill:
+      case CanvasCommandType::kFillGradient: {
+        if (path.empty()) {
+          break;
+        }
+        PaintCommand paint;
+        paint.kind = PaintCommandKind::kPath;
+        paint.path = MakePath(path, CanvasPaint(node_state, command));
+        paint.path.color = command.color;
+        paint.path.fill_rule = command.rule;
+        paint.path.shape = path_shape;
+        paint.path.shape_rect = path_rect;
+        paint.path.shape_radius[0] = path_radius[0];
+        paint.path.shape_radius[1] = path_radius[1];
+        paint.path.shape_radius[2] = path_radius[2];
+        paint.path.shape_radius[3] = path_radius[3];
+        paint.path.shape_transform = path_transform;
+        paint.path.stroke = false;
+        if (command.type == CanvasCommandType::kFillGradient) {
+          paint.path.use_gradient = true;
+          paint.path.gradient.type = command.gradient_type;
+          paint.path.gradient.spread = command.gradient_spread;
+          paint.path.gradient.start = command.gradient_start;
+          paint.path.gradient.end = command.gradient_end;
+          paint.path.gradient.radius = command.gradient_radius;
+          paint.path.gradient.angle = command.gradient_angle;
+          paint.path.gradient.stops = command.gradient_stops;
+        }
+        snapshot.commands.push_back(std::move(paint));
+        break;
+      }
+      case CanvasCommandType::kStroke: {
+        if (path.empty()) {
+          break;
+        }
+        PaintCommand paint;
+        paint.kind = PaintCommandKind::kPath;
+        paint.path = MakePath(path, CanvasPaint(node_state, command));
+        paint.path.color = command.stroke.color;
+        paint.path.stroke = true;
+        paint.path.stroke_width = command.stroke.width;
+        paint.path.cap = command.stroke.cap;
+        paint.path.join = command.stroke.join;
+        paint.path.miter_limit = command.stroke.miter_limit;
+        paint.path.dash = command.dash;
+        paint.path.dash_offset = command.stroke.dash_offset;
+        snapshot.commands.push_back(std::move(paint));
+        break;
+      }
+      case CanvasCommandType::kClip: {
+        PaintCommand paint;
+        paint.kind = PaintCommandKind::kPushClipPath;
+        paint.clip.rect = false;
+        paint.clip.fill_rule = command.rule;
+        paint.clip.transform = CanvasPaint(node_state, command).transform;
+        paint.clip.verbs = path;
+        snapshot.commands.push_back(std::move(paint));
+        ++clip_depth;
+        break;
+      }
+      case CanvasCommandType::kDrawImage: {
+        PaintCommand paint;
+        paint.kind = PaintCommandKind::kImage;
+        paint.image.texture = command.texture;
+        paint.image.dst = command.dst;
+        paint.image.src = command.src;
+        paint.image.tint = command.tint;
+        paint.image.filter = command.image_filter;
+        paint.image.state = CanvasPaint(node_state, command);
+        paint.image.state.transform =
+            AffineMultiply(paint.image.state.transform,
+                           AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        snapshot.commands.push_back(std::move(paint));
+        break;
+      }
+      case CanvasCommandType::kDrawText: {
+        PaintCommand paint;
+        paint.kind = PaintCommandKind::kText;
+        paint.text.text = command.text;
+        paint.text.style = command.text_style;
+        // Canvas text coordinates are local; the state transform below already
+        // contains the node offset. Adding it here double-translates text only.
+        paint.text.position = wy_point{command.text_pos.x, command.text_pos.y};
+        paint.text.state = CanvasPaint(node_state, command);
+        paint.text.state.transform =
+            AffineMultiply(paint.text.state.transform,
+                           AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        snapshot.commands.push_back(std::move(paint));
+        break;
+      }
+      case CanvasCommandType::kRestore:
+        pop_clips(command.clip_depth);
+        break;
+      case CanvasCommandType::kSave:
+      case CanvasCommandType::kSetTransform:
+      case CanvasCommandType::kConcatTransform:
+      case CanvasCommandType::kSetOpacity:
+      case CanvasCommandType::kSetBlend:
+      case CanvasCommandType::kSetBlur:
+      case CanvasCommandType::kSetShadow:
+        break;
+    }
+  }
+  pop_clips(0);
+}
+
+Affine2D NodeTransform(const Node& node) {
+  Affine2D transform;
+  std::memcpy(transform.m, node.style.transform, sizeof(transform.m));
+  const bool identity = transform.m[0] == 1.0f && transform.m[1] == 0.0f &&
+                        transform.m[2] == 0.0f && transform.m[3] == 1.0f &&
+                        transform.m[4] == 0.0f && transform.m[5] == 0.0f;
+  if (identity) {
+    return AffineIdentity();
+  }
+  const float cx = node.layout.x + node.layout.w * 0.5f;
+  const float cy = node.layout.y + node.layout.h * 0.5f;
+  return AffineMultiply(AffineTranslate(cx, cy),
+                        AffineMultiply(transform, AffineTranslate(-cx, -cy)));
+}
+
+void EmitView3D(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+                const PaintState& state) {
+  PaintCommand command;
+  command.kind = PaintCommandKind::kView3D;
+  command.view3d.rect = node.layout;
+  command.view3d.camera = node.Extras().view3d.camera;
+  command.view3d.clear_color = node.Extras().view3d.clear_color;
+  command.view3d.state = state;
+  command.view3d.msaa = node.Extras().view3d.msaa;
+  command.view3d.depth = node.Extras().view3d.depth;
+  command.view3d.render_scale = node.Extras().view3d.render_scale;
+  command.view3d.instances.reserve(node.Extras().view3d_instances.size());
+  for (wy_instance instance_handle : node.Extras().view3d_instances) {
+    const InstanceResource* instance = ctx->instances.Get(instance_handle);
+    if (instance == nullptr || ctx->meshes.Get(instance->mesh) == nullptr ||
+        ctx->materials.Get(instance->material) == nullptr) {
+      continue;
+    }
+    PaintInstance paint_instance;
+    paint_instance.mesh = instance->mesh;
+    paint_instance.material = instance->material;
+    std::memcpy(paint_instance.transform, instance->transform, sizeof(paint_instance.transform));
+    command.view3d.instances.push_back(paint_instance);
+  }
+  snapshot.commands.push_back(std::move(command));
+}
+
+void EmitImage(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+               const PaintState& state) {
+  const TextureResource* texture = ctx->textures.Get(node.texture);
+  if (texture == nullptr || texture->width == 0 || texture->height == 0) {
+    return;
+  }
+  wy_rect src = node.image_src;
+  if (src.w <= 0.0f || src.h <= 0.0f) {
+    src = wy_rect{0.0f, 0.0f, static_cast<float>(texture->width),
+                  static_cast<float>(texture->height)};
+  }
+  wy_rect dst = node.layout;
+  if (dst.w <= 0.0f || dst.h <= 0.0f) {
+    return;
+  }
+  const float src_aspect = src.w / src.h;
+  const float dst_aspect = dst.w / dst.h;
+  if (node.image_fit == WY_FIT_CONTAIN) {
+    if (src_aspect > dst_aspect) {
+      const float height = dst.w / src_aspect;
+      dst.y += (dst.h - height) * 0.5f;
+      dst.h = height;
+    } else {
+      const float width = dst.h * src_aspect;
+      dst.x += (dst.w - width) * 0.5f;
+      dst.w = width;
+    }
+  } else if (node.image_fit == WY_FIT_COVER) {
+    if (src_aspect > dst_aspect) {
+      const float width = src.h * dst_aspect;
+      src.x += (src.w - width) * 0.5f;
+      src.w = width;
+    } else {
+      const float height = src.w / dst_aspect;
+      src.y += (src.h - height) * 0.5f;
+      src.h = height;
+    }
+  }
+  PaintCommand command;
+  command.kind = PaintCommandKind::kImage;
+  command.image.texture = node.texture;
+  command.image.dst = dst;
+  command.image.src = src;
+  command.image.tint = wy_color{255, 255, 255, 255};
+  command.image.filter = WY_IMAGE_LINEAR;
+  command.image.state = state;
+  snapshot.commands.push_back(std::move(command));
+}
+
+void EmitText(const Node& node, FrameSnapshot& snapshot, const PaintState& state,
+              bool single_line_editor_text) {
+  if (node.text.empty()) {
+    return;
+  }
+  PaintCommand command;
+  command.kind = PaintCommandKind::kText;
+  command.text.text = node.text;
+  command.text.style = node.text_style;
+  command.text.position = wy_point{node.layout.x, node.layout.y + node.text_style.size};
+  command.text.box_width = node.layout.w;
+  // A single-line input clips its own horizontal scroll window. Disabling the
+  // painter's box ellipsis keeps the translated text run intact; otherwise the
+  // renderer would append "..." at the original box edge while the scrolled
+  // glyphs move underneath it.
+  command.text.wrap_width =
+      single_line_editor_text || node.style.width.kind == WY_LENGTH_AUTO ? 0.0f : node.layout.w;
+  command.text.snap_origin = true;
+  command.text.state = state;
+  snapshot.commands.push_back(std::move(command));
+}
+
+bool RectsIntersect(const wy_rect& a, const wy_rect& b) {
+  return a.w > 0.0f && a.h > 0.0f && b.w > 0.0f && b.h > 0.0f && a.x < b.x + b.w &&
+         a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+wy_rect IntersectRects(const wy_rect& a, const wy_rect& b) {
+  const float x0 = std::max(a.x, b.x);
+  const float y0 = std::max(a.y, b.y);
+  const float x1 = std::min(a.x + a.w, b.x + b.w);
+  const float y1 = std::min(a.y + a.h, b.y + b.h);
+  return wy_rect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+}
+
+wy_rect ExpandRect(const wy_rect& rect, float margin) {
+  return wy_rect{rect.x - margin, rect.y - margin, rect.w + margin * 2.0f, rect.h + margin * 2.0f};
+}
+
+wy_rect TransformedBounds(const Affine2D& transform, const wy_rect& rect) {
+  const float xs[4] = {rect.x, rect.x + rect.w, rect.x, rect.x + rect.w};
+  const float ys[4] = {rect.y, rect.y, rect.y + rect.h, rect.y + rect.h};
+  float min_x = 0.0f;
+  float min_y = 0.0f;
+  float max_x = 0.0f;
+  float max_y = 0.0f;
+  for (int index = 0; index < 4; ++index) {
+    float x = 0.0f;
+    float y = 0.0f;
+    AffineApply(transform, xs[index], ys[index], &x, &y);
+    if (index == 0) {
+      min_x = max_x = x;
+      min_y = max_y = y;
+    } else {
+      min_x = std::min(min_x, x);
+      min_y = std::min(min_y, y);
+      max_x = std::max(max_x, x);
+      max_y = std::max(max_y, y);
+    }
+  }
+  return wy_rect{min_x, min_y, max_x - min_x, max_y - min_y};
+}
+
+bool ShouldCullLazy(const Node& node, const PaintState& state, const wy_rect& clip) {
+  if (node.lazy_policy == WY_LAZY_NORMAL || node.layout.w <= 0.0f || node.layout.h <= 0.0f) {
+    return false;
+  }
+  wy_rect bounds = TransformedBounds(state.transform, node.layout);
+  wy_rect active_clip = clip;
+  if (node.lazy_policy == WY_LAZY_CONTENT_VISIBILITY_AUTO && node.lazy_margin > 0.0f) {
+    const float determinant =
+        state.transform.m[0] * state.transform.m[3] - state.transform.m[1] * state.transform.m[2];
+    const float scale = std::sqrt(std::fabs(determinant));
+    active_clip = ExpandRect(active_clip, node.lazy_margin * (scale > 0.0f ? scale : 1.0f));
+  }
+  return !RectsIntersect(bounds, active_clip);
+}
+
+// Gray translucent selection highlight and the black caret bar of a text input.
+// Selection is painted before the text child so glyphs stay readable on top;
+// the caret is painted after the children so it is never covered.
+constexpr wy_color kInputSelectionColor = {0x9E, 0x9E, 0x9E, 0x80};
+constexpr wy_color kInputCaretColor = {0x00, 0x00, 0x00, 0xFF};
+
+wy_rect ClipToNode(const wy_rect& rect, const wy_rect& node) { return IntersectRects(rect, node); }
+
+void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& data,
+                        FrameSnapshot& snapshot, const PaintState& state) {
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  if (!node.enabled || data.selection_start == data.selection_end) {
+    return;
+  }
+  const InputTextBox box = ResolveInputTextBox(ctx, node, data);
+  if (!box.valid || box.width <= 0.0f) {
+    return;
+  }
+  const size_t size = data.text.size();
+  const int32_t max_offset = static_cast<int32_t>(size);
+  const int32_t start = std::clamp<int32_t>(data.selection_start, 0, max_offset);
+  const int32_t end = std::clamp<int32_t>(data.selection_end, 0, max_offset);
+  wy_text_caret begin = {};
+  begin.struct_size = sizeof(begin);
+  wy_text_caret finish = {};
+  finish.struct_size = sizeof(finish);
+  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &box.style, box.width,
+                       box.style.wrap, start, &begin) != WY_OK ||
+      wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &box.style, box.width,
+                       box.style.wrap, end, &finish) != WY_OK) {
+    return;
+  }
+  const float line_height = InputLineHeight(box.style);
+  if (line_height <= 0.0f) {
+    return;
+  }
+  const wy_rect viewport = InputContentViewport(node);
+  if (begin.line_index == finish.line_index) {
+    const float left = std::min(begin.x, finish.x);
+    const float width = std::fabs(finish.x - begin.x);
+    const wy_rect highlight = ClipToNode(
+        wy_rect{box.origin.x + left, box.origin.y + begin.y, width, line_height}, viewport);
+    EmitRect(snapshot, highlight, kInputSelectionColor, nullptr, state);
+    return;
+  }
+  const int32_t first_line = std::min(begin.line_index, finish.line_index);
+  const int32_t last_line = std::max(begin.line_index, finish.line_index);
+  const wy_text_caret& head = begin.line_index <= finish.line_index ? begin : finish;
+  const wy_text_caret& tail = begin.line_index <= finish.line_index ? finish : begin;
+  for (int32_t line = first_line; line <= last_line && line - first_line < 512; ++line) {
+    const float top = box.origin.y + static_cast<float>(line) * line_height;
+    if (top + line_height <= viewport.y || top >= viewport.y + viewport.h) {
+      continue;
+    }
+    float left = 0.0f;
+    float right = std::min(box.width, std::max(0.0f, viewport.x + viewport.w - box.origin.x));
+    if (line == first_line) {
+      left = std::max(0.0f, head.x);
+    }
+    if (line == last_line) {
+      right = std::min(right, std::max(left, tail.x));
+    }
+    const wy_rect highlight =
+        ClipToNode(wy_rect{box.origin.x + left, top, right - left, line_height}, viewport);
+    EmitRect(snapshot, highlight, kInputSelectionColor, nullptr, state);
+  }
+}
+
+void EmitInputCaret(wy_context* ctx, const Node& node, const ComponentData& data,
+                    FrameSnapshot& snapshot, const PaintState& state) {
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+    return;
+  }
+  // Only an enabled, editable, focused field owns an active caret.
+  if (!node.focused || !node.enabled || data.read_only) {
+    return;
+  }
+  const InputTextBox box = ResolveInputTextBox(ctx, node, data);
+  if (!box.valid) {
+    return;
+  }
+  const int32_t caret_offset =
+      std::clamp<int32_t>(data.caret, 0, static_cast<int32_t>(data.text.size()));
+  wy_text_caret caret = {};
+  caret.struct_size = sizeof(caret);
+  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &box.style,
+                       box.width, box.style.wrap, caret_offset, &caret) != WY_OK) {
+    return;
+  }
+  const float bar_height = InputCaretBarHeight(box.style);
+  if (bar_height <= 0.0f) {
+    return;
+  }
+  // Keep the bar inside the text box. Without horizontal scrolling a caret at
+  // the trailing edge of a full line would otherwise be clipped away.
+  const float min_x = box.origin.x;
+  const float max_x = box.origin.x + std::max(0.0f, box.width - 1.0f);
+  const float x = std::min(std::max(box.origin.x + caret.x, min_x), max_x);
+  const float y = box.origin.y + caret.y + InputCaretTopOffset(box.style);
+  EmitRect(snapshot, ClipToNode(wy_rect{x, y, 1.0f, bar_height}, node.layout), kInputCaretColor,
+           nullptr, state);
+}
+
+void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+              const PaintState& parent_state, const wy_rect& visible_clip,
+              bool single_line_editor_text = false) {
+  if (!node.visible || node.style.display == WY_DISPLAY_NONE || node.style.opacity <= 0.0f) {
+    return;
+  }
+
+  const bool needs_layer = node.style.opacity < 0.999f || node.style.blur_radius > 0.0f ||
+                           node.style.shadow_color.a != 0 ||
+                           node.style.blend_mode != WY_BLEND_SRC_OVER;
+  PaintState state = parent_state;
+  state.transform = AffineMultiply(parent_state.transform, NodeTransform(node));
+  state.opacity = parent_state.opacity;
+  state.antialias = parent_state.antialias && node.antialias;
+  if (!needs_layer) {
+    state.opacity *= node.style.opacity;
+  }
+  if (!needs_layer && node.style.blend_mode != WY_BLEND_SRC_OVER) {
+    state.blend = node.style.blend_mode;
+  }
+  state.blur = needs_layer ? 0.0f : node.style.blur_radius;
+  state.shadow_color = needs_layer ? wy_color{} : node.style.shadow_color;
+  state.shadow_offset_x = needs_layer ? 0.0f : node.style.shadow_offset_x;
+  state.shadow_offset_y = needs_layer ? 0.0f : node.style.shadow_offset_y;
+  state.shadow_blur = needs_layer ? 0.0f : node.style.shadow_blur;
+
+  if (ShouldCullLazy(node, state, visible_clip)) {
+    return;
+  }
+
+  if (needs_layer) {
+    PaintCommand layer;
+    layer.kind = PaintCommandKind::kPushLayer;
+    layer.layer.identity = node.id;
+    layer.layer.opacity = node.style.opacity;
+    layer.layer.blend = node.style.blend_mode;
+    layer.layer.blur = node.style.blur_radius;
+    layer.layer.shadow_color = node.style.shadow_color;
+    layer.layer.shadow_offset_x = node.style.shadow_offset_x;
+    layer.layer.shadow_offset_y = node.style.shadow_offset_y;
+    layer.layer.shadow_blur = node.style.shadow_blur;
+    snapshot.commands.push_back(std::move(layer));
+  }
+
+  if (node.style.background.a != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {
+    EmitRect(snapshot, node.layout, node.style.background, node.style.border_radius, state);
+  }
+  EmitBorder(snapshot, node, state);
+
+  if (node.kind == WY_NODE_CANVAS) {
+    EmitCanvas(node, snapshot, state);
+  } else if (node.kind == WY_NODE_VIEW3D) {
+    EmitView3D(ctx, node, snapshot, state);
+  } else if (node.kind == WY_NODE_IMAGE) {
+    EmitImage(ctx, node, snapshot, state);
+  } else if (node.kind == WY_NODE_TEXT) {
+    EmitText(node, snapshot, state, single_line_editor_text);
+  }
+
+  wy_rect child_clip = visible_clip;
+  const bool clip_children = (node.style.overflow_x != WY_OVERFLOW_VISIBLE ||
+                              node.style.overflow_y != WY_OVERFLOW_VISIBLE) &&
+                             !node.children.empty();
+  if (clip_children) {
+    PaintCommand clip;
+    clip.kind = PaintCommandKind::kPushClipRect;
+    clip.clip.rect = true;
+    clip.clip.rect_value = node.layout;
+    clip.clip.transform = state.transform;
+    snapshot.commands.push_back(std::move(clip));
+    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, node.layout));
+  }
+
+  const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;
+  if (component != nullptr) {
+    EmitInputSelection(ctx, node, *component, snapshot, state);
+  }
+
+  std::vector<const Node*> children;
+  children.reserve(node.children.size());
+  for (wy_node child_id : node.children) {
+    const Node* child = ctx->nodes.Get(child_id);
+    if (child != nullptr) {
+      children.push_back(child);
+    }
+  }
+  std::stable_sort(children.begin(), children.end(), [](const Node* a, const Node* b) {
+    return a->style.z_index < b->style.z_index;
+  });
+  const bool editor_text_child = component != nullptr && component->type_id == WY_TYPE_INPUT;
+  for (const Node* child : children) {
+    EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
+  }
+
+  if (component != nullptr) {
+    EmitInputCaret(ctx, node, *component, snapshot, state);
+  }
+
+  if (clip_children) {
+    PaintCommand pop;
+    pop.kind = PaintCommandKind::kPopClip;
+    snapshot.commands.push_back(std::move(pop));
+  }
+  if (needs_layer) {
+    PaintCommand pop;
+    pop.kind = PaintCommandKind::kPopLayer;
+    snapshot.commands.push_back(std::move(pop));
+  }
+}
+
+}  // namespace
+
+std::unique_ptr<FrameSnapshot> BuildFrameSnapshot(wy_context* ctx) {
+  if (ctx == nullptr) {
+    return nullptr;
+  }
+  auto snapshot = std::make_unique<FrameSnapshot>();
+  snapshot->frame_id = ctx->frame_index;
+  snapshot->width = static_cast<uint32_t>(
+      ctx->pixel_width > 0
+          ? ctx->pixel_width
+          : std::lround(static_cast<float>(ctx->config.width) * ctx->device_scale));
+  snapshot->height = static_cast<uint32_t>(
+      ctx->pixel_height > 0
+          ? ctx->pixel_height
+          : std::lround(static_cast<float>(ctx->config.height) * ctx->device_scale));
+  snapshot->content_offset_x = ctx->content_offset_x;
+  snapshot->content_offset_y = ctx->content_offset_y;
+  snapshot->device_scale = ctx->device_scale;
+  snapshot->page_zoom = ctx->page_zoom;
+  snapshot->pinch_zoom = ctx->pinch_zoom;
+  snapshot->render_scale = ctx->render_scale;
+  snapshot->scale_epoch = ctx->scale_epoch;
+  snapshot->clear_color = wy_color{0, 0, 0, 255};
+  const Node* root = ctx->nodes.Get(wenyi::SceneRoot(ctx));
+  if (root != nullptr) {
+    PaintState state;
+    state.transform = AffineMultiply(AffineTranslate(ctx->content_offset_x, ctx->content_offset_y),
+                                     AffineScale(ctx->render_scale, ctx->render_scale));
+    const wy_rect viewport{0.0f, 0.0f, static_cast<float>(snapshot->width),
+                           static_cast<float>(snapshot->height)};
+    EmitNode(ctx, *root, *snapshot, state, viewport);
+  }
+  return snapshot;
+}
+
+}  // namespace wenyi

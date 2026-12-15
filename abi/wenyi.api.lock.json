@@ -1,0 +1,4737 @@
+{
+  "c_api": {
+    "app": [
+      "const char* wy_buffer_data(wy_buffer* buffer, uint32_t* size)",
+      "const char* wy_context_last_error(wy_context* ctx)",
+      "float wy_context_get_page_zoom(wy_context* ctx)",
+      "float wy_context_get_pinch_zoom(wy_context* ctx)",
+      "int32_t WY_CALL wy_abi_supports(uint64_t feature_bit)",
+      "int32_t WY_CALL wy_component_is_valid(wy_context* ctx, wy_component component)",
+      "int32_t WY_CALL wy_context_is_owner_thread(wy_context* ctx)",
+      "uint32_t wy_context_get_damage_rects(wy_context* ctx, wy_rect* out, uint32_t capacity)",
+      "uint32_t wy_context_get_display_count(wy_context* ctx)",
+      "uint32_t wy_context_get_window_count(wy_context* ctx)",
+      "uint32_t wy_version(void)",
+      "uint32_t wy_window_get_damage_rects(wy_window* window, wy_rect* out, uint32_t capacity)",
+      "uint8_t wy_context_should_quit(wy_context* ctx)",
+      "uint8_t wy_node_is_visible(wy_context* ctx, wy_node node)",
+      "uint8_t wy_window_get_custom_chrome(wy_window* window)",
+      "uint8_t wy_window_needs_frame(wy_window* window)",
+      "void wy_buffer_release(wy_buffer* buffer)",
+      "void wy_canvas_begin_path(wy_canvas* canvas)",
+      "void wy_canvas_circle(wy_canvas* canvas, float cx, float cy, float r)",
+      "void wy_canvas_clip(wy_canvas* canvas, wy_fill_rule rule)",
+      "void wy_canvas_close(wy_canvas* canvas)",
+      "void wy_canvas_concat_transform(wy_canvas* canvas, const float transform[6])",
+      "void wy_canvas_cubic_to(wy_canvas* canvas, float c1x, float c1y, float c2x, float c2y, float x, float y)",
+      "void wy_canvas_desc_init(wy_canvas_desc* desc)",
+      "void wy_canvas_draw_image(wy_canvas* canvas, wy_texture texture, wy_rect dst, wy_rect src, wy_color tint, int32_t filter)",
+      "void wy_canvas_draw_image_nine(wy_canvas* canvas, wy_texture texture, wy_rect dst, wy_rect src, wy_insets insets, wy_color tint, int32_t filter)",
+      "void wy_canvas_draw_text(wy_canvas* canvas, const char* utf8, uint32_t len, wy_point pos, const wy_text_style* style)",
+      "void wy_canvas_ellipse(wy_canvas* canvas, float cx, float cy, float rx, float ry)",
+      "void wy_canvas_fill(wy_canvas* canvas, wy_color color, wy_fill_rule rule)",
+      "void wy_canvas_fill_gradient(wy_canvas* canvas, const wy_gradient* gradient, wy_fill_rule rule)",
+      "void wy_canvas_line_to(wy_canvas* canvas, float x, float y)",
+      "void wy_canvas_move_to(wy_canvas* canvas, float x, float y)",
+      "void wy_canvas_quad_to(wy_canvas* canvas, float cx, float cy, float x, float y)",
+      "void wy_canvas_rect(wy_canvas* canvas, wy_rect rect, float rx, float ry)",
+      "void wy_canvas_rotate(wy_canvas* canvas, float radians)",
+      "void wy_canvas_scale(wy_canvas* canvas, float sx, float sy)",
+      "void wy_canvas_set_blend(wy_canvas* canvas, int32_t mode)",
+      "void wy_canvas_set_blur(wy_canvas* canvas, float radius)",
+      "void wy_canvas_set_opacity(wy_canvas* canvas, float opacity)",
+      "void wy_canvas_set_shadow(wy_canvas* canvas, float offset_x, float offset_y, float blur, wy_color color)",
+      "void wy_canvas_set_transform(wy_canvas* canvas, const float transform[6])",
+      "void wy_canvas_stroke(wy_canvas* canvas, const wy_stroke* stroke)",
+      "void wy_canvas_translate(wy_canvas* canvas, float x, float y)",
+      "void wy_config_init(wy_config* config)",
+      "void wy_context_destroy(wy_context* ctx)",
+      "void wy_context_request_frame(wy_context* ctx)",
+      "void wy_context_request_quit(wy_context* ctx)",
+      "void wy_font_release(wy_context* ctx, wy_font font)",
+      "void wy_node_destroy(wy_context* ctx, wy_node node)",
+      "void wy_style_init(wy_style* style)",
+      "void wy_surface_desc_init(wy_surface_desc* desc)",
+      "void wy_surface_destroy(wy_surface* surface)",
+      "void wy_text_style_init(wy_text_style* style)",
+      "void wy_texture_desc_init(wy_texture_desc* desc)",
+      "void wy_texture_release(wy_context* ctx, wy_texture texture)",
+      "void wy_window_chrome_metrics_init(wy_window_chrome_metrics* metrics)",
+      "void wy_window_desc_init(wy_window_desc* desc)",
+      "void wy_window_destroy(wy_window* window)",
+      "void wy_window_request_frame(wy_window* window)",
+      "wy_canvas* wy_canvas_begin(wy_context* ctx, wy_node node)",
+      "wy_context* wy_context_create(const wy_config* config)",
+      "wy_context* wy_window_context(wy_window* window)",
+      "wy_font wy_font_default(wy_context* ctx)",
+      "wy_font wy_font_load(wy_context* ctx, const void* data, uint64_t size)",
+      "wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags)",
+      "wy_frame_id wy_window_commit(wy_window* window, uint32_t flags)",
+      "wy_node wy_box_create(wy_context* ctx, wy_node parent, const wy_style* style)",
+      "wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas_desc* desc)",
+      "wy_node wy_context_hit_test(wy_context* ctx, float x, float y)",
+      "wy_node wy_context_root(wy_context* ctx)",
+      "wy_node wy_image_node_create(wy_context* ctx, wy_node parent, wy_texture texture, wy_rect src, uint8_t fit)",
+      "wy_node wy_text_create(wy_context* ctx, wy_node parent, const char* utf8, uint32_t len, const wy_text_style* text_style)",
+      "wy_node wy_window_root(wy_window* window)",
+      "wy_rect wy_node_get_layout(wy_context* ctx, wy_node node)",
+      "wy_status WY_CALL wy_abi_build_id(wy_str* out)",
+      "wy_status WY_CALL wy_abi_check(const wy_abi_request* request, wy_abi_report* out)",
+      "wy_status WY_CALL wy_abi_lock_hash(wy_str* out)",
+      "wy_status WY_CALL wy_abi_query(wy_abi_identity* out)",
+      "wy_status WY_CALL wy_animation_create(wy_context* ctx, const wy_animation_desc* desc, wy_animation* out)",
+      "wy_status WY_CALL wy_animation_destroy(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_get_info(wy_context* ctx, wy_animation animation, wy_animation_info* out)",
+      "wy_status WY_CALL wy_animation_pause(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_play(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_seek(wy_context* ctx, wy_animation animation, uint32_t time_ms)",
+      "wy_status WY_CALL wy_animation_stop(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_component_clear_state_style(wy_context* ctx, wy_component component, uint32_t state)",
+      "wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* desc, wy_component* out)",
+      "wy_status WY_CALL wy_component_destroy(wy_context* ctx, wy_component component)",
+      "wy_status WY_CALL wy_component_get(wy_context* ctx, wy_component component, uint32_t prop, wy_value* out)",
+      "wy_status WY_CALL wy_component_get_a11y(wy_context* ctx, wy_component component, wy_a11y_info* out)",
+      "wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component component, wy_data_provider* out)",
+      "wy_status WY_CALL wy_component_get_info(wy_context* ctx, wy_component component, wy_component_info* out)",
+      "wy_status WY_CALL wy_component_get_many(wy_context* ctx, wy_component component, wy_prop* props, uint32_t count)",
+      "wy_status WY_CALL wy_component_get_state_style(wy_context* ctx, wy_component component, uint32_t state, wy_style* out)",
+      "wy_status WY_CALL wy_component_get_style(wy_context* ctx, wy_component component, wy_style* out)",
+      "wy_status WY_CALL wy_component_get_text_style(wy_context* ctx, wy_component component, wy_text_style* out)",
+      "wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, uint32_t action, const wy_value* args, uint32_t argc, wy_value* result)",
+      "wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component component, uint32_t start, uint32_t count)",
+      "wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, uint32_t query, const wy_value* args, uint32_t argc, wy_query_fn fn, void* user)",
+      "wy_status WY_CALL wy_component_reset(wy_context* ctx, wy_component component, uint32_t prop)",
+      "wy_status WY_CALL wy_component_set(wy_context* ctx, wy_component component, uint32_t prop, const wy_value* value)",
+      "wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component, const wy_a11y_info* info)",
+      "wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component component, const wy_data_provider* provider)",
+      "wy_status WY_CALL wy_component_set_many(wy_context* ctx, wy_component component, const wy_prop* props, uint32_t count)",
+      "wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component component, wy_component parent, uint32_t index)",
+      "wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component component, uint32_t state, const wy_style* style)",
+      "wy_status WY_CALL wy_component_set_style(wy_context* ctx, wy_component component, const wy_style* style)",
+      "wy_status WY_CALL wy_component_set_text_style(wy_context* ctx, wy_component component, const wy_text_style* style)",
+      "wy_status WY_CALL wy_component_subscribe(wy_context* ctx, wy_component component, uint64_t class_mask, uint32_t event_id, wy_component_event_fn fn, void* user, wy_subscription* out)",
+      "wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx, wy_subscription subscription)",
+      "wy_status WY_CALL wy_context_clear_error(wy_context* ctx)",
+      "wy_status WY_CALL wy_context_get_error(wy_context* ctx, wy_error* out)",
+      "wy_status WY_CALL wy_error_domain_name(int32_t domain, wy_str* out)",
+      "wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata* out)",
+      "wy_status WY_CALL wy_registry_count(uint32_t kind, uint32_t owner, uint32_t* out_count)",
+      "wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id, wy_metadata* out)",
+      "wy_status WY_CALL wy_status_name(wy_status status, wy_str* out)",
+      "wy_status WY_CALL wy_value_copy(wy_value* dst, const wy_value* src)",
+      "wy_status WY_CALL wy_value_release(wy_value* value)",
+      "wy_status wy_canvas_end(wy_canvas* canvas)",
+      "wy_status wy_canvas_restore(wy_canvas* canvas)",
+      "wy_status wy_canvas_save(wy_canvas* canvas)",
+      "wy_status wy_context_a11y_action(wy_context* ctx, wy_node node, int32_t action, float value)",
+      "wy_status wy_context_clipboard_read_text(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_clipboard_write_text(wy_context* ctx, const char* utf8, uint32_t len)",
+      "wy_status wy_context_create_ex(const wy_config* config, wy_context** out)",
+      "wy_status wy_context_focus_next(wy_context* ctx, int32_t direction)",
+      "wy_status wy_context_frame(wy_context* ctx, double dt)",
+      "wy_status wy_context_get_display_info(wy_context* ctx, uint32_t index, wy_display_info* out)",
+      "wy_status wy_context_get_frame_stats(wy_context* ctx, wy_frame_stats* out)",
+      "wy_status wy_context_get_info(wy_context* ctx, wy_info* out)",
+      "wy_status wy_context_get_present_stats(wy_context* ctx, wy_present_stats* out)",
+      "wy_status wy_context_get_scale_info(wy_context* ctx, wy_scale_info* out)",
+      "wy_status wy_context_get_system_theme(wy_context* ctx, wy_system_theme* out)",
+      "wy_status wy_context_poll_events(wy_context* ctx)",
+      "wy_status wy_context_present(wy_context* ctx)",
+      "wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logical_height, int32_t pixel_width, int32_t pixel_height, float content_scale)",
+      "wy_status wy_context_run(wy_context* ctx)",
+      "wy_status wy_context_set_ime_area(wy_context* ctx, wy_rect rect, float caret_x)",
+      "wy_status wy_context_set_page_zoom(wy_context* ctx, float zoom)",
+      "wy_status wy_context_set_pinch_zoom(wy_context* ctx, float zoom)",
+      "wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms)",
+      "wy_status wy_node_on_event(wy_context* ctx, wy_node node, uint32_t event_mask, wy_event_fn fn, void* user)",
+      "wy_status wy_node_set_a11y(wy_context* ctx, wy_node node, const wy_a11y_info* info)",
+      "wy_status wy_node_set_debug_name(wy_context* ctx, wy_node node, const char* utf8)",
+      "wy_status wy_node_set_enabled(wy_context* ctx, wy_node node, uint8_t enabled)",
+      "wy_status wy_node_set_estimated_size(wy_context* ctx, wy_node node, float width, float height)",
+      "wy_status wy_node_set_focus(wy_context* ctx, wy_node node, uint8_t focused)",
+      "wy_status wy_node_set_lazy(wy_context* ctx, wy_node node, wy_lazy_policy policy, float prefetch_margin)",
+      "wy_status wy_node_set_style(wy_context* ctx, wy_node node, const wy_style* style)",
+      "wy_status wy_node_set_text(wy_context* ctx, wy_node node, const char* utf8, uint32_t len)",
+      "wy_status wy_node_set_text_style(wy_context* ctx, wy_node node, const wy_text_style* style)",
+      "wy_status wy_node_set_visible(wy_context* ctx, wy_node node, uint8_t visible)",
+      "wy_status wy_present(wy_context* ctx, wy_surface* surface)",
+      "wy_status wy_surface_create_ex(wy_context* ctx, const wy_surface_desc* desc, wy_surface** out)",
+      "wy_status wy_surface_get_present_mode(wy_surface* surface, int32_t* out_mode)",
+      "wy_status wy_surface_query_present_mode(wy_surface* surface, int32_t mode, uint8_t* out_supported)",
+      "wy_status wy_surface_resize(wy_surface* surface, int32_t width, int32_t height)",
+      "wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, int32_t byte_offset, wy_text_caret* out)",
+      "wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, float x, float y, int32_t* out_byte_offset)",
+      "wy_status wy_window_begin_drag(wy_window* window)",
+      "wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out)",
+      "wy_status wy_window_focus(wy_window* window)",
+      "wy_status wy_window_frame(wy_window* window, double dt)",
+      "wy_status wy_window_get_display(wy_window* window, wy_display_info* out)",
+      "wy_status wy_window_get_frame_stats(wy_window* window, wy_frame_stats* out)",
+      "wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out)",
+      "wy_status wy_window_get_present_mode(wy_window* window, int32_t* out_mode)",
+      "wy_status wy_window_get_present_stats(wy_window* window, wy_present_stats* out)",
+      "wy_status wy_window_get_scale_info(wy_window* window, wy_scale_info* out)",
+      "wy_status wy_window_hit_test_chrome(wy_window* window, float x, float y, int32_t* out_region)",
+      "wy_status wy_window_maximize(wy_window* window)",
+      "wy_status wy_window_minimize(wy_window* window)",
+      "wy_status wy_window_open_file_dialog(wy_window* window, const wy_file_dialog_desc* desc, wy_file_dialog_fn fn, void* user)",
+      "wy_status wy_window_poll_event(wy_window* window, wy_window_event* out)",
+      "wy_status wy_window_present(wy_window* window)",
+      "wy_status wy_window_pump_events(wy_window* window, wy_window_event_fn fn, void* user)",
+      "wy_status wy_window_query_present_mode(wy_window* window, int32_t mode, uint8_t* out_supported)",
+      "wy_status wy_window_raise(wy_window* window)",
+      "wy_status wy_window_request_close(wy_window* window)",
+      "wy_status wy_window_resize(wy_window* window, int32_t width, int32_t height)",
+      "wy_status wy_window_restore(wy_window* window)",
+      "wy_status wy_window_save_file_dialog(wy_window* window, const wy_file_dialog_desc* desc, wy_file_dialog_fn fn, void* user)",
+      "wy_status wy_window_set_a11y_enabled(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_chrome_metrics(wy_window* window, const wy_window_chrome_metrics* metrics)",
+      "wy_status wy_window_set_cursor(wy_window* window, int32_t shape)",
+      "wy_status wy_window_set_custom_chrome(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_fullscreen(wy_window* window, uint8_t fullscreen)",
+      "wy_status wy_window_set_modal(wy_window* window, uint8_t modal)",
+      "wy_status wy_window_set_page_zoom(wy_window* window, float zoom)",
+      "wy_status wy_window_set_parent(wy_window* window, wy_window* parent)",
+      "wy_status wy_window_set_pinch_zoom(wy_window* window, float zoom)",
+      "wy_status wy_window_set_pointer_capture(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_title(wy_window* window, const char* title)",
+      "wy_status wy_window_show(wy_window* window, uint8_t show)",
+      "wy_status wy_window_show_message_dialog(wy_window* window, const wy_message_dialog_desc* desc, int32_t* out_button)",
+      "wy_status wy_window_show_system_menu(wy_window* window, int32_t x, int32_t y)",
+      "wy_surface* wy_surface_create(wy_context* ctx, const wy_surface_desc* desc)",
+      "wy_texture wy_texture_create(wy_context* ctx, const wy_texture_desc* desc)",
+      "wy_window* wy_context_get_window(wy_context* ctx, uint32_t index)"
+    ],
+    "app_core": [
+      "const char* wy_buffer_data(wy_buffer* buffer, uint32_t* size)",
+      "const char* wy_context_last_error(wy_context* ctx)",
+      "float wy_context_get_page_zoom(wy_context* ctx)",
+      "float wy_context_get_pinch_zoom(wy_context* ctx)",
+      "uint32_t wy_context_get_damage_rects(wy_context* ctx, wy_rect* out, uint32_t capacity)",
+      "uint32_t wy_context_get_display_count(wy_context* ctx)",
+      "uint32_t wy_context_get_window_count(wy_context* ctx)",
+      "uint32_t wy_version(void)",
+      "uint32_t wy_window_get_damage_rects(wy_window* window, wy_rect* out, uint32_t capacity)",
+      "uint8_t wy_context_should_quit(wy_context* ctx)",
+      "uint8_t wy_node_is_visible(wy_context* ctx, wy_node node)",
+      "uint8_t wy_window_get_custom_chrome(wy_window* window)",
+      "uint8_t wy_window_needs_frame(wy_window* window)",
+      "void wy_buffer_release(wy_buffer* buffer)",
+      "void wy_canvas_begin_path(wy_canvas* canvas)",
+      "void wy_canvas_circle(wy_canvas* canvas, float cx, float cy, float r)",
+      "void wy_canvas_clip(wy_canvas* canvas, wy_fill_rule rule)",
+      "void wy_canvas_close(wy_canvas* canvas)",
+      "void wy_canvas_concat_transform(wy_canvas* canvas, const float transform[6])",
+      "void wy_canvas_cubic_to(wy_canvas* canvas, float c1x, float c1y, float c2x, float c2y, float x, float y)",
+      "void wy_canvas_desc_init(wy_canvas_desc* desc)",
+      "void wy_canvas_draw_image(wy_canvas* canvas, wy_texture texture, wy_rect dst, wy_rect src, wy_color tint, int32_t filter)",
+      "void wy_canvas_draw_image_nine(wy_canvas* canvas, wy_texture texture, wy_rect dst, wy_rect src, wy_insets insets, wy_color tint, int32_t filter)",
+      "void wy_canvas_draw_text(wy_canvas* canvas, const char* utf8, uint32_t len, wy_point pos, const wy_text_style* style)",
+      "void wy_canvas_ellipse(wy_canvas* canvas, float cx, float cy, float rx, float ry)",
+      "void wy_canvas_fill(wy_canvas* canvas, wy_color color, wy_fill_rule rule)",
+      "void wy_canvas_fill_gradient(wy_canvas* canvas, const wy_gradient* gradient, wy_fill_rule rule)",
+      "void wy_canvas_line_to(wy_canvas* canvas, float x, float y)",
+      "void wy_canvas_move_to(wy_canvas* canvas, float x, float y)",
+      "void wy_canvas_quad_to(wy_canvas* canvas, float cx, float cy, float x, float y)",
+      "void wy_canvas_rect(wy_canvas* canvas, wy_rect rect, float rx, float ry)",
+      "void wy_canvas_rotate(wy_canvas* canvas, float radians)",
+      "void wy_canvas_scale(wy_canvas* canvas, float sx, float sy)",
+      "void wy_canvas_set_blend(wy_canvas* canvas, int32_t mode)",
+      "void wy_canvas_set_blur(wy_canvas* canvas, float radius)",
+      "void wy_canvas_set_opacity(wy_canvas* canvas, float opacity)",
+      "void wy_canvas_set_shadow(wy_canvas* canvas, float offset_x, float offset_y, float blur, wy_color color)",
+      "void wy_canvas_set_transform(wy_canvas* canvas, const float transform[6])",
+      "void wy_canvas_stroke(wy_canvas* canvas, const wy_stroke* stroke)",
+      "void wy_canvas_translate(wy_canvas* canvas, float x, float y)",
+      "void wy_config_init(wy_config* config)",
+      "void wy_context_destroy(wy_context* ctx)",
+      "void wy_context_request_frame(wy_context* ctx)",
+      "void wy_context_request_quit(wy_context* ctx)",
+      "void wy_font_release(wy_context* ctx, wy_font font)",
+      "void wy_node_destroy(wy_context* ctx, wy_node node)",
+      "void wy_style_init(wy_style* style)",
+      "void wy_surface_desc_init(wy_surface_desc* desc)",
+      "void wy_surface_destroy(wy_surface* surface)",
+      "void wy_text_style_init(wy_text_style* style)",
+      "void wy_texture_desc_init(wy_texture_desc* desc)",
+      "void wy_texture_release(wy_context* ctx, wy_texture texture)",
+      "void wy_window_chrome_metrics_init(wy_window_chrome_metrics* metrics)",
+      "void wy_window_desc_init(wy_window_desc* desc)",
+      "void wy_window_destroy(wy_window* window)",
+      "void wy_window_request_frame(wy_window* window)",
+      "wy_canvas* wy_canvas_begin(wy_context* ctx, wy_node node)",
+      "wy_context* wy_context_create(const wy_config* config)",
+      "wy_context* wy_window_context(wy_window* window)",
+      "wy_font wy_font_default(wy_context* ctx)",
+      "wy_font wy_font_load(wy_context* ctx, const void* data, uint64_t size)",
+      "wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags)",
+      "wy_frame_id wy_window_commit(wy_window* window, uint32_t flags)",
+      "wy_node wy_box_create(wy_context* ctx, wy_node parent, const wy_style* style)",
+      "wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas_desc* desc)",
+      "wy_node wy_context_hit_test(wy_context* ctx, float x, float y)",
+      "wy_node wy_context_root(wy_context* ctx)",
+      "wy_node wy_image_node_create(wy_context* ctx, wy_node parent, wy_texture texture, wy_rect src, uint8_t fit)",
+      "wy_node wy_text_create(wy_context* ctx, wy_node parent, const char* utf8, uint32_t len, const wy_text_style* text_style)",
+      "wy_node wy_window_root(wy_window* window)",
+      "wy_rect wy_node_get_layout(wy_context* ctx, wy_node node)",
+      "wy_status wy_canvas_end(wy_canvas* canvas)",
+      "wy_status wy_canvas_restore(wy_canvas* canvas)",
+      "wy_status wy_canvas_save(wy_canvas* canvas)",
+      "wy_status wy_context_a11y_action(wy_context* ctx, wy_node node, int32_t action, float value)",
+      "wy_status wy_context_clipboard_read_text(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_clipboard_write_text(wy_context* ctx, const char* utf8, uint32_t len)",
+      "wy_status wy_context_create_ex(const wy_config* config, wy_context** out)",
+      "wy_status wy_context_focus_next(wy_context* ctx, int32_t direction)",
+      "wy_status wy_context_frame(wy_context* ctx, double dt)",
+      "wy_status wy_context_get_display_info(wy_context* ctx, uint32_t index, wy_display_info* out)",
+      "wy_status wy_context_get_frame_stats(wy_context* ctx, wy_frame_stats* out)",
+      "wy_status wy_context_get_info(wy_context* ctx, wy_info* out)",
+      "wy_status wy_context_get_present_stats(wy_context* ctx, wy_present_stats* out)",
+      "wy_status wy_context_get_scale_info(wy_context* ctx, wy_scale_info* out)",
+      "wy_status wy_context_get_system_theme(wy_context* ctx, wy_system_theme* out)",
+      "wy_status wy_context_poll_events(wy_context* ctx)",
+      "wy_status wy_context_present(wy_context* ctx)",
+      "wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logical_height, int32_t pixel_width, int32_t pixel_height, float content_scale)",
+      "wy_status wy_context_run(wy_context* ctx)",
+      "wy_status wy_context_set_ime_area(wy_context* ctx, wy_rect rect, float caret_x)",
+      "wy_status wy_context_set_page_zoom(wy_context* ctx, float zoom)",
+      "wy_status wy_context_set_pinch_zoom(wy_context* ctx, float zoom)",
+      "wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms)",
+      "wy_status wy_node_on_event(wy_context* ctx, wy_node node, uint32_t event_mask, wy_event_fn fn, void* user)",
+      "wy_status wy_node_set_a11y(wy_context* ctx, wy_node node, const wy_a11y_info* info)",
+      "wy_status wy_node_set_debug_name(wy_context* ctx, wy_node node, const char* utf8)",
+      "wy_status wy_node_set_enabled(wy_context* ctx, wy_node node, uint8_t enabled)",
+      "wy_status wy_node_set_estimated_size(wy_context* ctx, wy_node node, float width, float height)",
+      "wy_status wy_node_set_focus(wy_context* ctx, wy_node node, uint8_t focused)",
+      "wy_status wy_node_set_lazy(wy_context* ctx, wy_node node, wy_lazy_policy policy, float prefetch_margin)",
+      "wy_status wy_node_set_style(wy_context* ctx, wy_node node, const wy_style* style)",
+      "wy_status wy_node_set_text(wy_context* ctx, wy_node node, const char* utf8, uint32_t len)",
+      "wy_status wy_node_set_text_style(wy_context* ctx, wy_node node, const wy_text_style* style)",
+      "wy_status wy_node_set_visible(wy_context* ctx, wy_node node, uint8_t visible)",
+      "wy_status wy_present(wy_context* ctx, wy_surface* surface)",
+      "wy_status wy_surface_create_ex(wy_context* ctx, const wy_surface_desc* desc, wy_surface** out)",
+      "wy_status wy_surface_get_present_mode(wy_surface* surface, int32_t* out_mode)",
+      "wy_status wy_surface_query_present_mode(wy_surface* surface, int32_t mode, uint8_t* out_supported)",
+      "wy_status wy_surface_resize(wy_surface* surface, int32_t width, int32_t height)",
+      "wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, int32_t byte_offset, wy_text_caret* out)",
+      "wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, float x, float y, int32_t* out_byte_offset)",
+      "wy_status wy_window_begin_drag(wy_window* window)",
+      "wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out)",
+      "wy_status wy_window_focus(wy_window* window)",
+      "wy_status wy_window_frame(wy_window* window, double dt)",
+      "wy_status wy_window_get_display(wy_window* window, wy_display_info* out)",
+      "wy_status wy_window_get_frame_stats(wy_window* window, wy_frame_stats* out)",
+      "wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out)",
+      "wy_status wy_window_get_present_mode(wy_window* window, int32_t* out_mode)",
+      "wy_status wy_window_get_present_stats(wy_window* window, wy_present_stats* out)",
+      "wy_status wy_window_get_scale_info(wy_window* window, wy_scale_info* out)",
+      "wy_status wy_window_hit_test_chrome(wy_window* window, float x, float y, int32_t* out_region)",
+      "wy_status wy_window_maximize(wy_window* window)",
+      "wy_status wy_window_minimize(wy_window* window)",
+      "wy_status wy_window_open_file_dialog(wy_window* window, const wy_file_dialog_desc* desc, wy_file_dialog_fn fn, void* user)",
+      "wy_status wy_window_poll_event(wy_window* window, wy_window_event* out)",
+      "wy_status wy_window_present(wy_window* window)",
+      "wy_status wy_window_pump_events(wy_window* window, wy_window_event_fn fn, void* user)",
+      "wy_status wy_window_query_present_mode(wy_window* window, int32_t mode, uint8_t* out_supported)",
+      "wy_status wy_window_raise(wy_window* window)",
+      "wy_status wy_window_request_close(wy_window* window)",
+      "wy_status wy_window_resize(wy_window* window, int32_t width, int32_t height)",
+      "wy_status wy_window_restore(wy_window* window)",
+      "wy_status wy_window_save_file_dialog(wy_window* window, const wy_file_dialog_desc* desc, wy_file_dialog_fn fn, void* user)",
+      "wy_status wy_window_set_a11y_enabled(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_chrome_metrics(wy_window* window, const wy_window_chrome_metrics* metrics)",
+      "wy_status wy_window_set_cursor(wy_window* window, int32_t shape)",
+      "wy_status wy_window_set_custom_chrome(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_fullscreen(wy_window* window, uint8_t fullscreen)",
+      "wy_status wy_window_set_modal(wy_window* window, uint8_t modal)",
+      "wy_status wy_window_set_page_zoom(wy_window* window, float zoom)",
+      "wy_status wy_window_set_parent(wy_window* window, wy_window* parent)",
+      "wy_status wy_window_set_pinch_zoom(wy_window* window, float zoom)",
+      "wy_status wy_window_set_pointer_capture(wy_window* window, uint8_t enabled)",
+      "wy_status wy_window_set_title(wy_window* window, const char* title)",
+      "wy_status wy_window_show(wy_window* window, uint8_t show)",
+      "wy_status wy_window_show_message_dialog(wy_window* window, const wy_message_dialog_desc* desc, int32_t* out_button)",
+      "wy_status wy_window_show_system_menu(wy_window* window, int32_t x, int32_t y)",
+      "wy_surface* wy_surface_create(wy_context* ctx, const wy_surface_desc* desc)",
+      "wy_texture wy_texture_create(wy_context* ctx, const wy_texture_desc* desc)",
+      "wy_window* wy_context_get_window(wy_context* ctx, uint32_t index)"
+    ],
+    "app_runtime": [
+      "int32_t WY_CALL wy_app_supports(uint64_t feature_bit)",
+      "uint64_t WY_CALL wy_app_now_ns(wy_app* app)",
+      "void WY_CALL wy_app_config_init(wy_app_config* config)",
+      "void WY_CALL wy_app_destroy(wy_app* app)",
+      "void WY_CALL wy_app_request_frame(wy_app* app)",
+      "wy_context* WY_CALL wy_app_context(wy_app* app)",
+      "wy_status WY_CALL wy_app_cancel_task(wy_app* app, wy_app_task task)",
+      "wy_status WY_CALL wy_app_clear_error(wy_app* app)",
+      "wy_status WY_CALL wy_app_component_create( wy_app* app, const wy_app_component_instance_desc* desc, wy_app_component_instance* out_instance)",
+      "wy_status WY_CALL wy_app_component_def_register( wy_app* app, const wy_app_component_def_desc* desc, wy_app_component_def* out_definition)",
+      "wy_status WY_CALL wy_app_component_def_require_context( wy_app* app, wy_app_component_def definition, const wy_store_field_desc* context, uint32_t context_count)",
+      "wy_status WY_CALL wy_app_component_def_unregister( wy_app* app, wy_app_component_def definition)",
+      "wy_status WY_CALL wy_app_component_destroy( wy_app* app, wy_app_component_instance instance)",
+      "wy_status WY_CALL wy_app_component_effect_add( wy_app* app, wy_app_component_instance instance, const wy_app_effect_desc* desc, wy_app_effect* out_effect)",
+      "wy_status WY_CALL wy_app_component_effect_remove( wy_app* app, wy_app_component_instance instance, wy_app_effect effect)",
+      "wy_status WY_CALL wy_app_component_find( wy_app* app, wy_app_component_instance parent, uint64_t key, wy_app_component_instance* out_instance)",
+      "wy_status WY_CALL wy_app_component_get_boundary_info( wy_app* app, wy_app_component_instance instance, wy_app_boundary_info* out)",
+      "wy_status WY_CALL wy_app_component_get_context( wy_app* app, wy_app_component_instance instance, uint64_t key, wy_value* out)",
+      "wy_status WY_CALL wy_app_component_get_error( wy_app* app, wy_app_component_instance instance, wy_error* out)",
+      "wy_status WY_CALL wy_app_component_get_prop( wy_app* app, wy_app_component_instance instance, uint64_t key, wy_value* out)",
+      "wy_status WY_CALL wy_app_component_get_props( wy_app* app, wy_app_component_instance instance, wy_app_value* out, uint32_t capacity, uint32_t* out_count)",
+      "wy_status WY_CALL wy_app_component_get_root( wy_app* app, wy_app_component_instance instance, wy_component* out_root)",
+      "wy_status WY_CALL wy_app_component_get_state( wy_app* app, wy_app_component_instance instance, uint64_t key, wy_value* out)",
+      "wy_status WY_CALL wy_app_component_reconcile_children( wy_app* app, wy_app_component_instance parent, const wy_app_component_child_desc* children, uint32_t child_count)",
+      "wy_status WY_CALL wy_app_component_request_rebuild( wy_app* app, wy_app_component_instance instance)",
+      "wy_status WY_CALL wy_app_component_retry( wy_app* app, wy_app_component_instance instance)",
+      "wy_status WY_CALL wy_app_component_run_effects( wy_app* app, wy_app_component_instance instance, uint32_t* out_ran)",
+      "wy_status WY_CALL wy_app_component_set_context( wy_app* app, wy_app_component_instance instance, uint64_t key, const wy_value* value)",
+      "wy_status WY_CALL wy_app_component_set_error_boundary( wy_app* app, wy_app_component_instance instance, const wy_app_component_error_boundary_desc* desc)",
+      "wy_status WY_CALL wy_app_component_set_error_handler( wy_app* app, wy_app_component_instance instance, wy_app_component_error_fn callback, void* user)",
+      "wy_status WY_CALL wy_app_component_set_key( wy_app* app, wy_app_component_instance instance, uint64_t key)",
+      "wy_status WY_CALL wy_app_component_set_props( wy_app* app, wy_app_component_instance instance, const wy_app_value* props, uint32_t prop_count)",
+      "wy_status WY_CALL wy_app_component_set_state( wy_app* app, wy_app_component_instance instance, uint64_t key, const wy_value* value)",
+      "wy_status WY_CALL wy_app_component_slot_attach( wy_app* app, wy_app_component_instance instance, uint64_t slot_key, wy_component native_component)",
+      "wy_status WY_CALL wy_app_component_slot_detach( wy_app* app, wy_app_component_instance instance, uint64_t slot_key)",
+      "wy_status WY_CALL wy_app_component_slot_get( wy_app* app, wy_app_component_instance instance, uint64_t slot_key, wy_component* out_native_component)",
+      "wy_status WY_CALL wy_app_create(const wy_app_config* config, wy_app** out_app)",
+      "wy_status WY_CALL wy_app_get_error(wy_app* app, wy_error* out)",
+      "wy_status WY_CALL wy_app_get_info(wy_app* app, wy_app_info* out)",
+      "wy_status WY_CALL wy_app_message_broadcast( wy_app* app, wy_app_window sender, wy_app_message message, const wy_value* payload)",
+      "wy_status WY_CALL wy_app_message_cancel_request(wy_app* app, wy_app_request request)",
+      "wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request, wy_status status, const wy_value* payload)",
+      "wy_status WY_CALL wy_app_message_request( wy_app* app, const wy_app_message_request_desc* desc, wy_app_request* out_request)",
+      "wy_status WY_CALL wy_app_message_send( wy_app* app, wy_app_window sender, wy_app_window target, wy_app_message message, const wy_value* payload)",
+      "wy_status WY_CALL wy_app_message_subscribe( wy_app* app, const wy_app_message_subscription_desc* desc, wy_app_message_subscription* out_subscription)",
+      "wy_status WY_CALL wy_app_message_subscribe_requests( wy_app* app, const wy_app_message_request_subscription_desc* desc, wy_app_message_subscription* out_subscription)",
+      "wy_status WY_CALL wy_app_message_unsubscribe( wy_app* app, wy_app_message_subscription subscription)",
+      "wy_status WY_CALL wy_app_page_capture_view_state( wy_app* app, wy_app_page page)",
+      "wy_status WY_CALL wy_app_page_get_boundary_info( wy_app* app, wy_app_page page, wy_app_boundary_info* out)",
+      "wy_status WY_CALL wy_app_page_get_load_state( wy_app* app, wy_app_page page, wy_app_page_load_info* out)",
+      "wy_status WY_CALL wy_app_page_get_param( wy_app* app, wy_app_page page, uint64_t key, wy_value* out)",
+      "wy_status WY_CALL wy_app_page_get_root( wy_app* app, wy_app_page page, wy_component* out_root)",
+      "wy_status WY_CALL wy_app_page_get_route( wy_app* app, wy_app_page page, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_page_get_scroll_state( wy_app* app, wy_app_page page, uint32_t index, wy_app_page_scroll_state* out)",
+      "wy_status WY_CALL wy_app_page_get_view_state( wy_app* app, wy_app_page page, wy_app_page_view_state* out)",
+      "wy_status WY_CALL wy_app_page_get_window( wy_app* app, wy_app_page page, wy_app_window* out_window)",
+      "wy_status WY_CALL wy_app_page_load_complete( wy_app* app, wy_app_page_load load, wy_status status, const wy_value* value)",
+      "wy_status WY_CALL wy_app_page_load_retry( wy_app* app, wy_app_page page, wy_app_page_load* out_load)",
+      "wy_status WY_CALL wy_app_page_restore_view_state( wy_app* app, wy_app_page page)",
+      "wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page)",
+      "wy_status WY_CALL wy_app_post_task(wy_app* app, wy_app_task_fn callback, void* user, wy_app_task* out_task)",
+      "wy_status WY_CALL wy_app_post_task_after( wy_app* app, wy_app_window window, uint64_t delay_ns, wy_app_task_fn callback, void* user, wy_app_task* out_task)",
+      "wy_status WY_CALL wy_app_post_task_for_page( wy_app* app, wy_app_page page, uint64_t delay_ns, wy_app_task_fn callback, void* user, wy_app_task* out_task)",
+      "wy_status WY_CALL wy_app_post_task_for_window( wy_app* app, wy_app_window window, wy_app_task_fn callback, void* user, wy_app_task* out_task)",
+      "wy_status WY_CALL wy_app_pump_messages(wy_app* app, uint32_t max_messages, uint32_t* out_delivered)",
+      "wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* out_ran)",
+      "wy_status WY_CALL wy_app_route_register( wy_app* app, const wy_app_route_desc* desc, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_route_set_error_boundary( wy_app* app, wy_app_route route, const wy_app_page_error_boundary_desc* desc)",
+      "wy_status WY_CALL wy_app_route_set_loader( wy_app* app, wy_app_route route, const wy_app_page_loader_desc* desc)",
+      "wy_status WY_CALL wy_app_route_unregister(wy_app* app, wy_app_route route)",
+      "wy_status WY_CALL wy_app_router_back(wy_app* app)",
+      "wy_status WY_CALL wy_app_router_current( wy_app* app, wy_app_page* out_page, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_router_forward(wy_app* app)",
+      "wy_status WY_CALL wy_app_router_navigate( wy_app* app, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_router_navigate_path( wy_app* app, wy_str path, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_router_pop_modal(wy_app* app)",
+      "wy_status WY_CALL wy_app_router_push_modal( wy_app* app, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_router_replace( wy_app* app, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_router_restore( wy_app* app, const wy_app_route_entry* entries, uint32_t count, uint32_t active_index)",
+      "wy_status WY_CALL wy_app_router_stack_at( wy_app* app, uint32_t index, wy_app_page* out_page, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_router_stack_size(wy_app* app, uint32_t* out_size)",
+      "wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now, void* user)",
+      "wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index, wy_app_window* out_window)",
+      "wy_status WY_CALL wy_app_window_cancel_close(wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_count(wy_app* app, uint32_t* out_count)",
+      "wy_status WY_CALL wy_app_window_get_info( wy_app* app, wy_app_window window, wy_app_window_info* out)",
+      "wy_status WY_CALL wy_app_window_register( wy_app* app, const wy_app_window_desc* desc, wy_app_window* out_window)",
+      "wy_status WY_CALL wy_app_window_request_close(wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_request_focus(wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_router_back( wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_router_current( wy_app* app, wy_app_window window, wy_app_page* out_page, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_window_router_forward( wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_router_navigate( wy_app* app, wy_app_window window, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_window_router_navigate_path( wy_app* app, wy_app_window window, wy_str path, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_window_router_pop_modal( wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_router_push_modal( wy_app* app, wy_app_window window, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_window_router_replace( wy_app* app, wy_app_window window, wy_app_route route, const wy_app_value* params, uint32_t param_count)",
+      "wy_status WY_CALL wy_app_window_router_restore( wy_app* app, wy_app_window window, const wy_app_route_entry* entries, uint32_t count, uint32_t active_index)",
+      "wy_status WY_CALL wy_app_window_router_stack_at( wy_app* app, wy_app_window window, uint32_t index, wy_app_page* out_page, wy_app_route* out_route)",
+      "wy_status WY_CALL wy_app_window_router_stack_size( wy_app* app, wy_app_window window, uint32_t* out_size)",
+      "wy_status WY_CALL wy_app_window_set_native(wy_app* app, wy_app_window window, wy_window* native_window)",
+      "wy_status WY_CALL wy_app_window_set_parent(wy_app* app, wy_app_window window, wy_app_window parent, uint32_t modal)",
+      "wy_status WY_CALL wy_app_window_sync_native(wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_app_window_unregister(wy_app* app, wy_app_window window)",
+      "wy_status WY_CALL wy_selector_create(wy_store* store, const wy_selector_desc* desc, wy_selector* out_selector)",
+      "wy_status WY_CALL wy_selector_destroy(wy_store* store, wy_selector selector)",
+      "wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector, wy_value* out)",
+      "wy_status WY_CALL wy_selector_subscribe(wy_store* store, wy_selector selector, wy_selector_change_fn callback, void* user, wy_selector_subscription* out_subscription)",
+      "wy_status WY_CALL wy_selector_unsubscribe(wy_store* store, wy_selector_subscription subscription)",
+      "wy_status WY_CALL wy_store_bind(wy_store* store, const wy_store_binding_desc* desc, wy_binding* out_binding)",
+      "wy_status WY_CALL wy_store_contains(wy_store* store, wy_store_slice slice, uint64_t key, uint8_t* out_contains)",
+      "wy_status WY_CALL wy_store_get(wy_store* store, wy_store_slice slice, uint64_t key, wy_value* out)",
+      "wy_status WY_CALL wy_store_remove(wy_store* store, wy_store_slice slice, uint64_t key)",
+      "wy_status WY_CALL wy_store_set(wy_store* store, wy_store_slice slice, uint64_t key, const wy_value* value)",
+      "wy_status WY_CALL wy_store_slice_create(wy_store* store, const wy_store_slice_desc* desc, wy_store_slice* out_slice)",
+      "wy_status WY_CALL wy_store_slice_destroy(wy_store* store, wy_store_slice slice)",
+      "wy_status WY_CALL wy_store_subscribe(wy_store* store, wy_store_slice slice, uint64_t key, wy_store_change_fn callback, void* user, wy_store_subscription* out_subscription)",
+      "wy_status WY_CALL wy_store_transaction_begin(wy_store* store, wy_store_transaction* out_transaction)",
+      "wy_status WY_CALL wy_store_transaction_commit(wy_store* store, wy_store_transaction transaction)",
+      "wy_status WY_CALL wy_store_transaction_rollback(wy_store* store, wy_store_transaction transaction)",
+      "wy_status WY_CALL wy_store_unbind(wy_store* store, wy_binding binding)",
+      "wy_status WY_CALL wy_store_unsubscribe(wy_store* store, wy_store_subscription subscription)",
+      "wy_store* WY_CALL wy_app_store(wy_app* app)"
+    ],
+    "backend": [
+      "wy_status wy_register_render_backend_adapter(const wy_render_backend_adapter* adapter)"
+    ],
+    "components": [
+      "int32_t WY_CALL wy_abi_supports(uint64_t feature_bit)",
+      "int32_t WY_CALL wy_component_is_valid(wy_context* ctx, wy_component component)",
+      "int32_t WY_CALL wy_context_is_owner_thread(wy_context* ctx)",
+      "wy_status WY_CALL wy_abi_build_id(wy_str* out)",
+      "wy_status WY_CALL wy_abi_check(const wy_abi_request* request, wy_abi_report* out)",
+      "wy_status WY_CALL wy_abi_lock_hash(wy_str* out)",
+      "wy_status WY_CALL wy_abi_query(wy_abi_identity* out)",
+      "wy_status WY_CALL wy_animation_create(wy_context* ctx, const wy_animation_desc* desc, wy_animation* out)",
+      "wy_status WY_CALL wy_animation_destroy(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_get_info(wy_context* ctx, wy_animation animation, wy_animation_info* out)",
+      "wy_status WY_CALL wy_animation_pause(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_play(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_animation_seek(wy_context* ctx, wy_animation animation, uint32_t time_ms)",
+      "wy_status WY_CALL wy_animation_stop(wy_context* ctx, wy_animation animation)",
+      "wy_status WY_CALL wy_component_clear_state_style(wy_context* ctx, wy_component component, uint32_t state)",
+      "wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* desc, wy_component* out)",
+      "wy_status WY_CALL wy_component_destroy(wy_context* ctx, wy_component component)",
+      "wy_status WY_CALL wy_component_get(wy_context* ctx, wy_component component, uint32_t prop, wy_value* out)",
+      "wy_status WY_CALL wy_component_get_a11y(wy_context* ctx, wy_component component, wy_a11y_info* out)",
+      "wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component component, wy_data_provider* out)",
+      "wy_status WY_CALL wy_component_get_info(wy_context* ctx, wy_component component, wy_component_info* out)",
+      "wy_status WY_CALL wy_component_get_many(wy_context* ctx, wy_component component, wy_prop* props, uint32_t count)",
+      "wy_status WY_CALL wy_component_get_state_style(wy_context* ctx, wy_component component, uint32_t state, wy_style* out)",
+      "wy_status WY_CALL wy_component_get_style(wy_context* ctx, wy_component component, wy_style* out)",
+      "wy_status WY_CALL wy_component_get_text_style(wy_context* ctx, wy_component component, wy_text_style* out)",
+      "wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, uint32_t action, const wy_value* args, uint32_t argc, wy_value* result)",
+      "wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component component, uint32_t start, uint32_t count)",
+      "wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, uint32_t query, const wy_value* args, uint32_t argc, wy_query_fn fn, void* user)",
+      "wy_status WY_CALL wy_component_reset(wy_context* ctx, wy_component component, uint32_t prop)",
+      "wy_status WY_CALL wy_component_set(wy_context* ctx, wy_component component, uint32_t prop, const wy_value* value)",
+      "wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component, const wy_a11y_info* info)",
+      "wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component component, const wy_data_provider* provider)",
+      "wy_status WY_CALL wy_component_set_many(wy_context* ctx, wy_component component, const wy_prop* props, uint32_t count)",
+      "wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component component, wy_component parent, uint32_t index)",
+      "wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component component, uint32_t state, const wy_style* style)",
+      "wy_status WY_CALL wy_component_set_style(wy_context* ctx, wy_component component, const wy_style* style)",
+      "wy_status WY_CALL wy_component_set_text_style(wy_context* ctx, wy_component component, const wy_text_style* style)",
+      "wy_status WY_CALL wy_component_subscribe(wy_context* ctx, wy_component component, uint64_t class_mask, uint32_t event_id, wy_component_event_fn fn, void* user, wy_subscription* out)",
+      "wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx, wy_subscription subscription)",
+      "wy_status WY_CALL wy_context_clear_error(wy_context* ctx)",
+      "wy_status WY_CALL wy_context_get_error(wy_context* ctx, wy_error* out)",
+      "wy_status WY_CALL wy_error_domain_name(int32_t domain, wy_str* out)",
+      "wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata* out)",
+      "wy_status WY_CALL wy_registry_count(uint32_t kind, uint32_t owner, uint32_t* out_count)",
+      "wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id, wy_metadata* out)",
+      "wy_status WY_CALL wy_status_name(wy_status status, wy_str* out)",
+      "wy_status WY_CALL wy_value_copy(wy_value* dst, const wy_value* src)",
+      "wy_status WY_CALL wy_value_release(wy_value* value)"
+    ],
+    "diagnostics": [
+      "const uint8_t* wy_image_data(wy_image* image, uint32_t* width, uint32_t* height, uint32_t* stride)",
+      "uint32_t wy_context_get_debug_flags(wy_context* ctx)",
+      "uint32_t wy_diagnostics_schema_version(void)",
+      "void wy_context_clear_events(wy_context* ctx)",
+      "void wy_context_set_debug_flags(wy_context* ctx, uint32_t flags)",
+      "void wy_image_release(wy_image* image)",
+      "wy_status wy_app_debug_command_json( struct wy_app* app, const char* command_json, uint32_t size, wy_buffer** out)",
+      "wy_status wy_app_snapshot_json(struct wy_app* app, uint32_t category, wy_buffer** out)",
+      "wy_status wy_app_snapshot_json_ex(struct wy_app* app, uint32_t category, uint32_t flags, wy_buffer** out)",
+      "wy_status wy_app_wait_for(struct wy_app* app, uint32_t condition, wy_diag_wait_predicate predicate, void* user, uint32_t timeout_ms)",
+      "wy_status wy_context_automation_invoke_json(wy_context* ctx, const char* automation_id, uint32_t action, const struct wy_value* value, wy_buffer** out)",
+      "wy_status wy_context_automation_query_json(wy_context* ctx, const wy_automation_query_desc* query, wy_buffer** out)",
+      "wy_status wy_context_capture(wy_context* ctx, wy_image** out)",
+      "wy_status wy_context_capture_bmp(wy_context* ctx, const char* path)",
+      "wy_status wy_context_debug_command_json( wy_context* ctx, const char* command_json, uint32_t size, wy_buffer** out)",
+      "wy_status wy_context_dump_a11y(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_dump_display_list(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_dump_events(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_dump_font_provider(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_dump_tree(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_hit_test_json(wy_context* ctx, float x, float y, wy_buffer** out)",
+      "wy_status wy_context_inject_file_drop(wy_context* ctx, const char* const* paths, uint32_t path_count, const char* utf8, uint32_t utf8_len, float x, float y)",
+      "wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, uint32_t modifiers)",
+      "wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y, uint32_t button)",
+      "wy_status wy_context_inject_text(wy_context* ctx, const char* utf8, uint32_t len)",
+      "wy_status wy_context_inject_text_candidates(wy_context* ctx, const char* const* candidates, uint32_t candidate_count, int32_t selected_candidate)",
+      "wy_status wy_context_inject_text_editing(wy_context* ctx, const char* utf8, uint32_t len, int32_t selection_start, int32_t selection_end, int32_t composition_start, int32_t composition_end)",
+      "wy_status wy_context_inject_wheel(wy_context* ctx, float x, float y, float dx, float dy, uint32_t modifiers)",
+      "wy_status wy_context_replay_events(wy_context* ctx, const char* path)",
+      "wy_status wy_context_replay_jsonl(wy_context* ctx, const char* jsonl, uint32_t size, uint32_t flags, wy_buffer** out)",
+      "wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t flags, wy_buffer** out)",
+      "wy_status wy_context_wait_for(wy_context* ctx, uint32_t condition, uint32_t timeout_ms)",
+      "wy_status wy_diagnostics_bmp_diff_json(const char* before_path, const char* after_path, uint32_t tolerance, wy_buffer** out)",
+      "wy_status wy_diagnostics_bundle_write(wy_context* ctx, struct wy_app* app, const char* directory, uint32_t flags, wy_buffer** out)",
+      "wy_status wy_diagnostics_crash_context_json(const wy_diag_crash_info* info, wy_buffer** out)",
+      "wy_status wy_diagnostics_diff_json(const wy_diff_desc* desc, wy_buffer** out)",
+      "wy_status wy_diagnostics_error_context_json(wy_context* ctx, struct wy_app* app, wy_buffer** out)",
+      "wy_status wy_diagnostics_get_redaction_mode(wy_context* ctx, uint32_t* out_mode)",
+      "wy_status wy_diagnostics_info_json(wy_buffer** out)",
+      "wy_status wy_diagnostics_install_crash_handler(const char* directory, uint32_t flags)",
+      "wy_status wy_diagnostics_set_redaction_mode(wy_context* ctx, uint32_t mode)",
+      "wy_status wy_diagnostics_set_value_sensitivity(struct wy_app* app, uint32_t target, uint64_t id, uint64_t key, uint32_t secret)",
+      "wy_status wy_diagnostics_stack_json(uint32_t max_frames, wy_buffer** out)",
+      "wy_status wy_diagnostics_uninstall_crash_handler(void)",
+      "wy_status wy_image_diff_json(wy_image* before, wy_image* after, uint32_t tolerance, wy_buffer** out)",
+      "wy_status wy_image_save_bmp(const wy_image* image, const char* path)",
+      "wy_status wy_window_capture(wy_window* window, wy_image** out)",
+      "wy_status wy_window_capture_bmp(wy_window* window, const char* path)",
+      "wy_status wy_window_dump_a11y(wy_window* window, wy_buffer** out)",
+      "wy_status wy_window_dump_display_list(wy_window* window, wy_buffer** out)",
+      "wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out)"
+    ],
+    "platform": [
+      "wy_status wy_register_platform_adapter(const wy_platform_adapter* adapter)"
+    ]
+  },
+  "format": 2,
+  "headers": {
+    "include/wenyi/wenyi.h": "1a0511939b9005b644130832888536cf67e46547f13584ac37d6b6507f230c0c",
+    "include/wenyi/wenyi.hpp": "c4afcb6052fad63b97a1d584d6c55f10336f287b739dbb657e05d4360e18adb5",
+    "include/wenyi/wenyi_app.h": "f3c872b00923bea3fc3bdd884700b4d49fc178912f5fd4d3560856635e8c37d1",
+    "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
+    "include/wenyi/wenyi_components.h": "4a9db34c8bafa6f56e36ad098a6e144f29a79a33717642b750ae7e828fa61db9",
+    "include/wenyi/wenyi_diagnostics.h": "71fa1bfc0b4582bcfed9863508f6a929dcbf31ca8691595ae1edf65e05a7e271",
+    "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
+  },
+  "layout": [
+    {
+      "align": 8,
+      "name": "wy_a11y_info",
+      "offsets": {
+        "description": 24,
+        "flags": 8,
+        "input_scope": 44,
+        "name": 16,
+        "role": 4,
+        "struct_size": 0,
+        "value_max": 36,
+        "value_min": 32,
+        "value_now": 40
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_event",
+      "offsets": {
+        "a11y_action": 96,
+        "a11y_value": 100,
+        "button": 32,
+        "candidate_count": 104,
+        "candidates": 112,
+        "composition_end": 92,
+        "composition_start": 88,
+        "dx": 24,
+        "dy": 28,
+        "gesture": 128,
+        "gesture_scale": 132,
+        "key": 44,
+        "modifiers": 48,
+        "path_count": 144,
+        "paths": 136,
+        "pointer_id": 36,
+        "pointer_type": 124,
+        "pressure": 40,
+        "repeat": 120,
+        "selected_candidate": 108,
+        "selection_end": 84,
+        "selection_start": 80,
+        "struct_size": 0,
+        "target": 8,
+        "text": 56,
+        "text_len": 64,
+        "timestamp": 72,
+        "type": 4,
+        "x": 16,
+        "y": 20
+      },
+      "size": 152
+    },
+    {
+      "align": 1,
+      "name": "wy_color",
+      "offsets": {
+        "a": 3,
+        "b": 2,
+        "g": 1,
+        "r": 0
+      },
+      "size": 4
+    },
+    {
+      "align": 4,
+      "name": "wy_system_theme",
+      "offsets": {
+        "accent": 12,
+        "background": 16,
+        "color_scheme": 4,
+        "flags": 8,
+        "struct_size": 0,
+        "surface": 20,
+        "text": 24
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_point",
+      "offsets": {
+        "x": 0,
+        "y": 4
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_rect",
+      "offsets": {
+        "h": 12,
+        "w": 8,
+        "x": 0,
+        "y": 4
+      },
+      "size": 16
+    },
+    {
+      "align": 4,
+      "name": "wy_insets",
+      "offsets": {
+        "bottom": 8,
+        "left": 12,
+        "right": 4,
+        "top": 0
+      },
+      "size": 16
+    },
+    {
+      "align": 4,
+      "name": "wy_length",
+      "offsets": {
+        "kind": 0,
+        "value": 4
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_gradient_stop",
+      "offsets": {
+        "color": 4,
+        "offset": 0
+      },
+      "size": 8
+    },
+    {
+      "align": 8,
+      "name": "wy_gradient",
+      "offsets": {
+        "angle": 32,
+        "end": 20,
+        "radius": 28,
+        "spread": 8,
+        "start": 12,
+        "stop_count": 48,
+        "stops": 40,
+        "struct_size": 0,
+        "type": 4
+      },
+      "size": 56
+    },
+    {
+      "align": 4,
+      "name": "wy_style",
+      "offsets": {
+        "align_items": 188,
+        "align_self": 192,
+        "background": 144,
+        "blend_mode": 244,
+        "blur_radius": 248,
+        "border_color": 148,
+        "border_radius": 152,
+        "border_width": 128,
+        "bottom": 56,
+        "box_sizing": 12,
+        "cursor": 240,
+        "display": 4,
+        "flex_basis": 180,
+        "flex_grow": 172,
+        "flex_shrink": 176,
+        "gap": 168,
+        "height": 24,
+        "justify_content": 196,
+        "left": 32,
+        "margin": 96,
+        "max_height": 88,
+        "max_width": 80,
+        "min_height": 72,
+        "min_width": 64,
+        "opacity": 208,
+        "overflow_x": 200,
+        "overflow_y": 204,
+        "padding": 112,
+        "position": 8,
+        "right": 48,
+        "shadow_blur": 264,
+        "shadow_color": 252,
+        "shadow_offset_x": 256,
+        "shadow_offset_y": 260,
+        "struct_size": 0,
+        "top": 40,
+        "transform": 216,
+        "width": 16,
+        "z_index": 212
+      },
+      "size": 268
+    },
+    {
+      "align": 8,
+      "name": "wy_text_style",
+      "offsets": {
+        "align": 28,
+        "color": 24,
+        "font": 8,
+        "letter_spacing": 36,
+        "line_height": 20,
+        "size": 16,
+        "struct_size": 0,
+        "wrap": 32
+      },
+      "size": 40
+    },
+    {
+      "align": 4,
+      "name": "wy_text_caret",
+      "offsets": {
+        "byte_offset": 20,
+        "height": 12,
+        "line_index": 16,
+        "struct_size": 0,
+        "x": 4,
+        "y": 8
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_stroke",
+      "offsets": {
+        "cap": 12,
+        "color": 8,
+        "dash": 24,
+        "dash_count": 32,
+        "dash_offset": 36,
+        "join": 16,
+        "miter_limit": 20,
+        "struct_size": 0,
+        "width": 4
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_config",
+      "offsets": {
+        "allow_software_fallback": 20,
+        "backend_id": 64,
+        "content_scale": 32,
+        "font_dir": 48,
+        "gpu_driver": 24,
+        "headless": 21,
+        "height": 8,
+        "max_fps": 36,
+        "max_frames_in_flight": 44,
+        "output_color_space": 72,
+        "platform_id": 56,
+        "present_mode": 16,
+        "raster_threads": 40,
+        "renderer": 12,
+        "struct_size": 0,
+        "width": 4
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_surface_desc",
+      "offsets": {
+        "height": 28,
+        "native_display": 16,
+        "native_window": 8,
+        "present_mode": 32,
+        "struct_size": 0,
+        "width": 24
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_window_desc",
+      "offsets": {
+        "centered": 45,
+        "custom_chrome": 48,
+        "display_index": 32,
+        "fit_to_work_area": 46,
+        "fullscreen": 27,
+        "height": 20,
+        "hidden": 26,
+        "high_dpi": 25,
+        "maximized": 47,
+        "modal": 64,
+        "parent": 56,
+        "positioned": 44,
+        "present_mode": 28,
+        "resizable": 24,
+        "struct_size": 0,
+        "title": 8,
+        "width": 16,
+        "x": 36,
+        "y": 40
+      },
+      "size": 72
+    },
+    {
+      "align": 4,
+      "name": "wy_window_chrome_metrics",
+      "offsets": {
+        "caption_button_width": 8,
+        "caption_buttons": 12,
+        "resize_border": 16,
+        "struct_size": 0,
+        "titlebar_height": 4
+      },
+      "size": 20
+    },
+    {
+      "align": 4,
+      "name": "wy_display_info",
+      "offsets": {
+        "bounds": 12,
+        "index": 4,
+        "primary": 8,
+        "scale": 44,
+        "struct_size": 0,
+        "work_area": 28
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_window_event",
+      "offsets": {
+        "height": 12,
+        "scale": 16,
+        "struct_size": 0,
+        "timestamp": 24,
+        "type": 4,
+        "width": 8
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_window_metrics",
+      "offsets": {
+        "display_scale": 24,
+        "focused": 30,
+        "fullscreen": 29,
+        "logical_height": 8,
+        "logical_width": 4,
+        "maximized": 32,
+        "minimized": 28,
+        "pixel_height": 16,
+        "pixel_width": 12,
+        "scale": 20,
+        "struct_size": 0,
+        "visible": 31
+      },
+      "size": 36
+    },
+    {
+      "align": 8,
+      "name": "wy_scale_info",
+      "offsets": {
+        "content_offset_x": 36,
+        "content_offset_y": 40,
+        "device_scale": 20,
+        "layout_height": 8,
+        "layout_passes": 48,
+        "layout_skips": 56,
+        "layout_width": 4,
+        "page_zoom": 24,
+        "physical_height": 16,
+        "physical_width": 12,
+        "pinch_zoom": 28,
+        "render_scale": 32,
+        "scale_epoch": 64,
+        "struct_size": 0,
+        "tile_cache_resets": 72
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_dialog_filter",
+      "offsets": {
+        "name": 8,
+        "pattern": 16,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_file_dialog_desc",
+      "offsets": {
+        "allow_multiple": 36,
+        "default_location": 16,
+        "filter_count": 32,
+        "filters": 24,
+        "struct_size": 0,
+        "title": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_message_dialog_desc",
+      "offsets": {
+        "button_count": 32,
+        "buttons": 24,
+        "cancel_button": 40,
+        "default_button": 36,
+        "flags": 44,
+        "message": 16,
+        "struct_size": 0,
+        "title": 8
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_info",
+      "offsets": {
+        "adapter": 16,
+        "backend_id": 48,
+        "capabilities": 56,
+        "display_scale": 32,
+        "driver": 8,
+        "font_capabilities": 100,
+        "hdr": 36,
+        "input_capabilities": 64,
+        "output_color_space": 60,
+        "pixel_height": 28,
+        "pixel_width": 24,
+        "platform_id": 40,
+        "renderer": 4,
+        "service_capabilities": 68,
+        "software_fallback": 37,
+        "struct_size": 0,
+        "system_theme": 72
+      },
+      "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_frame_stats",
+      "offsets": {
+        "command_acquire_us": 104,
+        "composite_us": 32,
+        "dirty_rects": 36,
+        "draw_calls": 40,
+        "encode_us": 76,
+        "frame_index": 8,
+        "frame_target_reused": 112,
+        "glyph_atlas_draws": 120,
+        "glyph_atlas_glyphs": 124,
+        "glyph_path_draws": 128,
+        "gpu_draw_calls": 116,
+        "gpu_timing_valid": 100,
+        "gpu_us": 92,
+        "gpu_wait_us": 88,
+        "instances": 44,
+        "layer_cache_bytes": 144,
+        "layer_cache_entries": 140,
+        "layer_cache_hits": 132,
+        "layer_cache_misses": 136,
+        "layout_us": 16,
+        "paint_us": 20,
+        "present_tile_blits": 108,
+        "present_wait_us": 84,
+        "raster_us": 24,
+        "skipped": 52,
+        "struct_size": 0,
+        "submit_us": 80,
+        "tile_cache_hits": 64,
+        "tile_cache_misses": 68,
+        "tile_count": 56,
+        "tile_draw_calls": 72,
+        "tile_rasterized": 60,
+        "timing_capabilities": 96,
+        "triangles": 48,
+        "upload_us": 28
+      },
+      "size": 152
+    },
+    {
+      "align": 8,
+      "name": "wy_present_stats",
+      "offsets": {
+        "damage_pixels": 56,
+        "device_lost_count": 52,
+        "frame_cache_hits": 44,
+        "frame_cache_misses": 48,
+        "frame_target_allocations": 196,
+        "frame_target_reuses": 200,
+        "frames_in_flight_limit": 112,
+        "glyph_atlas_bytes": 280,
+        "glyph_atlas_entries": 292,
+        "glyph_atlas_fallbacks": 272,
+        "glyph_atlas_pages": 288,
+        "glyph_atlas_uploads": 264,
+        "gpu_downloads": 40,
+        "gpu_idle_waits": 96,
+        "gpu_memory_bytes": 72,
+        "gpu_readbacks": 36,
+        "gpu_submits": 32,
+        "layer_cache_bytes": 320,
+        "layer_cache_entries": 328,
+        "layer_cache_evictions": 312,
+        "layer_cache_hits": 296,
+        "layer_cache_misses": 304,
+        "pacing_sleep_us": 128,
+        "pacing_sleeps": 120,
+        "path_geometry_cache_hits": 248,
+        "path_geometry_cache_misses": 256,
+        "present_acquires": 12,
+        "present_attempts": 4,
+        "present_command_acquire_max_us": 216,
+        "present_command_acquire_us": 176,
+        "present_configures": 116,
+        "present_downloads": 28,
+        "present_encode_max_us": 204,
+        "present_encode_us": 136,
+        "present_frames": 8,
+        "present_fullframe_presents": 192,
+        "present_gpu_wait_us": 160,
+        "present_mode": 108,
+        "present_readbacks": 24,
+        "present_submit_max_us": 208,
+        "present_submit_us": 144,
+        "present_submits": 20,
+        "present_tile_blits": 184,
+        "present_wait_max_us": 212,
+        "present_wait_us": 152,
+        "present_waits": 16,
+        "rendered_pixels": 64,
+        "software_presents": 104,
+        "stream_buffer_allocations": 220,
+        "stream_buffer_reuses": 224,
+        "struct_size": 0,
+        "tile_cache_bytes": 80,
+        "tile_cache_capacity_bytes": 88,
+        "tile_presents": 100,
+        "timing_capabilities": 168,
+        "transient_target_allocations": 232,
+        "transient_target_reuses": 240
+      },
+      "size": 336
+    },
+    {
+      "align": 4,
+      "name": "wy_canvas_desc",
+      "offsets": {
+        "antialias": 272,
+        "struct_size": 0,
+        "style": 4
+      },
+      "size": 276
+    },
+    {
+      "align": 4,
+      "name": "wy_camera",
+      "offsets": {
+        "far_z": 56,
+        "fov_y_degrees": 44,
+        "near_z": 52,
+        "ortho_height": 48,
+        "position": 8,
+        "projection": 4,
+        "struct_size": 0,
+        "target": 20,
+        "up": 32
+      },
+      "size": 60
+    },
+    {
+      "align": 4,
+      "name": "wy_vertex",
+      "offsets": {
+        "normal": 12,
+        "position": 0,
+        "uv": 24
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_mesh_desc",
+      "offsets": {
+        "index_count": 32,
+        "indices": 24,
+        "struct_size": 0,
+        "vertex_count": 16,
+        "vertices": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_texture_desc",
+      "offsets": {
+        "format": 28,
+        "height": 20,
+        "pixels": 8,
+        "stride": 24,
+        "struct_size": 0,
+        "width": 16
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_material_desc",
+      "offsets": {
+        "base_color": 8,
+        "base_texture": 16,
+        "cull_backfaces": 24,
+        "model": 4,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_instance_desc",
+      "offsets": {
+        "material": 16,
+        "mesh": 8,
+        "struct_size": 0,
+        "transform": 24
+      },
+      "size": 88
+    },
+    {
+      "align": 4,
+      "name": "wy_view3d_desc",
+      "offsets": {
+        "camera": 272,
+        "clear_color": 332,
+        "continuous": 338,
+        "depth": 337,
+        "msaa": 336,
+        "render_scale": 340,
+        "struct_size": 0,
+        "style": 4
+      },
+      "size": 344
+    },
+    {
+      "align": 8,
+      "name": "wy_str",
+      "offsets": {
+        "data": 8,
+        "flags": 4,
+        "len": 0
+      },
+      "size": 16
+    },
+    {
+      "align": 8,
+      "name": "wy_value",
+      "offsets": {
+        "color": 56,
+        "domain": 12,
+        "f64": 32,
+        "flags": 8,
+        "handle": 104,
+        "i64": 16,
+        "insets": 76,
+        "kind": 4,
+        "ptr": 96,
+        "rect": 60,
+        "reserved": 112,
+        "str": 40,
+        "struct_size": 0,
+        "u64": 24
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_caps",
+      "offsets": {
+        "words": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_identity",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "build_id": 24,
+        "capabilities": 56,
+        "feature_level": 16,
+        "flags": 20,
+        "lock_hash": 40,
+        "reserved": 88,
+        "struct_size": 0
+      },
+      "size": 120
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_request",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "required_features": 16,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_report",
+      "offsets": {
+        "library_feature_level": 20,
+        "library_major": 8,
+        "library_minor": 12,
+        "library_revision": 16,
+        "missing_features": 24,
+        "reserved": 56,
+        "status": 4,
+        "struct_size": 0
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_error",
+      "offsets": {
+        "code": 12,
+        "detail": 56,
+        "domain": 8,
+        "message": 24,
+        "operation": 40,
+        "reserved": 64,
+        "severity": 16,
+        "status": 4,
+        "struct_size": 0
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_metadata",
+      "offsets": {
+        "base_type": 28,
+        "description": 48,
+        "event_class": 24,
+        "flags": 16,
+        "id": 8,
+        "kind": 4,
+        "max_i64": 72,
+        "min_i64": 64,
+        "name": 32,
+        "owner": 12,
+        "reserved": 80,
+        "struct_size": 0,
+        "value_kind": 20
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_prop",
+      "offsets": {
+        "id": 4,
+        "struct_size": 0,
+        "value": 8
+      },
+      "size": 136
+    },
+    {
+      "align": 8,
+      "name": "wy_data_item",
+      "offsets": {
+        "a11y_name": 40,
+        "a11y_role": 12,
+        "flags": 4,
+        "height": 8,
+        "reserved": 56,
+        "reserved0": 16,
+        "struct_size": 0,
+        "text": 24
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_data_provider",
+      "offsets": {
+        "count": 16,
+        "flags": 4,
+        "item": 24,
+        "reserved": 40,
+        "struct_size": 0,
+        "text": 32,
+        "user": 8
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_scroll_metrics",
+      "offsets": {
+        "content_extent": 32,
+        "first_visible": 40,
+        "flags": 4,
+        "item_count": 56,
+        "last_visible": 48,
+        "max_offset": 16,
+        "offset": 8,
+        "reserved": 64,
+        "struct_size": 0,
+        "viewport_extent": 24
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_visible_range",
+      "offsets": {
+        "count": 4,
+        "first": 8,
+        "last": 16,
+        "reserved": 24,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_text_input_state",
+      "offsets": {
+        "candidate_count": 28,
+        "caret": 8,
+        "composition_end": 24,
+        "composition_start": 20,
+        "flags": 4,
+        "ime_active": 32,
+        "multiline": 44,
+        "read_only": 40,
+        "reserved": 48,
+        "secure": 36,
+        "selection_end": 16,
+        "selection_start": 12,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_line_metrics",
+      "offsets": {
+        "byte_end": 12,
+        "byte_start": 8,
+        "height": 28,
+        "line_index": 4,
+        "reserved": 32,
+        "struct_size": 0,
+        "width": 24,
+        "x": 16,
+        "y": 20
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_slot",
+      "offsets": {
+        "child": 16,
+        "flags": 8,
+        "name": 24,
+        "reserved": 40,
+        "reserved0": 12,
+        "slot_id": 4,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_component_desc",
+      "offsets": {
+        "a11y_flags": 60,
+        "a11y_name": 40,
+        "a11y_role": 56,
+        "debug_name": 24,
+        "flags": 8,
+        "parent": 16,
+        "prop_count": 72,
+        "props": 64,
+        "reserved": 112,
+        "reserved0": 12,
+        "reserved1": 76,
+        "reserved2": 92,
+        "slot_count": 88,
+        "slots": 80,
+        "struct_size": 0,
+        "style": 96,
+        "text_style": 104,
+        "type_id": 4
+      },
+      "size": 144
+    },
+    {
+      "align": 8,
+      "name": "wy_component_info",
+      "offsets": {
+        "child_count": 48,
+        "flags": 12,
+        "index": 52,
+        "node_kind": 8,
+        "parent": 24,
+        "reserved": 56,
+        "reserved0": 20,
+        "stable_id": 40,
+        "state": 16,
+        "struct_size": 0,
+        "type_id": 4,
+        "window": 32
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_component_event",
+      "offsets": {
+        "button": 248,
+        "candidate_count": 280,
+        "composition_end": 276,
+        "composition_start": 272,
+        "current_target": 32,
+        "delta_x": 224,
+        "delta_y": 228,
+        "event_class": 8,
+        "event_id": 4,
+        "flags": 16,
+        "gesture": 260,
+        "gesture_scale": 236,
+        "index": 212,
+        "key": 252,
+        "modifiers": 48,
+        "payload": 56,
+        "phase": 12,
+        "pointer_id": 240,
+        "pointer_type": 244,
+        "pointer_x": 216,
+        "pointer_y": 220,
+        "pressure": 232,
+        "repeat": 256,
+        "reserved": 288,
+        "reserved0": 20,
+        "selected_candidate": 284,
+        "selection_end": 268,
+        "selection_start": 264,
+        "string_count": 208,
+        "strings": 200,
+        "struct_size": 0,
+        "target": 24,
+        "text": 184,
+        "timestamp_us": 40
+      },
+      "size": 304
+    },
+    {
+      "align": 8,
+      "name": "wy_query_item",
+      "offsets": {
+        "count": 12,
+        "data": 184,
+        "data_size": 192,
+        "flags": 16,
+        "index": 8,
+        "key": 24,
+        "query_id": 4,
+        "reserved": 200,
+        "reserved0": 20,
+        "struct_size": 0,
+        "text": 168,
+        "value": 40
+      },
+      "size": 216
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_key",
+      "offsets": {
+        "easing": 12,
+        "flags": 4,
+        "prop": 8,
+        "reserved": 152,
+        "struct_size": 0,
+        "time": 16,
+        "value": 24
+      },
+      "size": 168
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_desc",
+      "offsets": {
+        "delay_ms": 36,
+        "direction": 44,
+        "duration_ms": 32,
+        "fill_mode": 48,
+        "flags": 4,
+        "iteration_count": 40,
+        "key_count": 16,
+        "keys": 24,
+        "reserved": 56,
+        "reserved0": 20,
+        "reserved1": 52,
+        "struct_size": 0,
+        "target": 8
+      },
+      "size": 88
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_info",
+      "offsets": {
+        "current_time_ms": 8,
+        "duration_ms": 12,
+        "flags": 20,
+        "iteration": 16,
+        "reserved": 24,
+        "state": 4,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_config",
+      "offsets": {
+        "context": 8,
+        "flags": 4,
+        "reserved": 16,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_info",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "binding_count": 40,
+        "component_def_count": 48,
+        "component_instance_count": 52,
+        "feature_bits": 24,
+        "feature_level": 16,
+        "message_subscription_count": 60,
+        "pending_request_count": 72,
+        "queued_message_count": 64,
+        "reserved": 20,
+        "reserved2": 68,
+        "reserved3": 76,
+        "selector_count": 36,
+        "slice_count": 32,
+        "struct_size": 0,
+        "subscription_count": 44,
+        "window_count": 56
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_store_field_desc",
+      "offsets": {
+        "flags": 8,
+        "key": 16,
+        "name": 24,
+        "reserved": 12,
+        "struct_size": 0,
+        "value_kind": 4
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_store_slice_desc",
+      "offsets": {
+        "field_count": 56,
+        "fields": 48,
+        "flags": 8,
+        "id": 16,
+        "name": 32,
+        "owner": 24,
+        "reserved": 12,
+        "reserved2": 60,
+        "scope": 4,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_selector_dep",
+      "offsets": {
+        "key": 16,
+        "reserved": 4,
+        "slice": 8,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_selector_desc",
+      "offsets": {
+        "compute": 48,
+        "dependencies": 32,
+        "dependency_count": 40,
+        "flags": 4,
+        "id": 8,
+        "name": 16,
+        "reserved": 44,
+        "struct_size": 0,
+        "user": 56
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_store_binding_desc",
+      "offsets": {
+        "component": 48,
+        "context": 40,
+        "flags": 8,
+        "key": 24,
+        "property": 12,
+        "selector": 32,
+        "slice": 16,
+        "source_kind": 4,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_app_value",
+      "offsets": {
+        "key": 0,
+        "value": 8
+      },
+      "size": 136
+    },
+    {
+      "align": 8,
+      "name": "wy_app_slot_def",
+      "offsets": {
+        "flags": 4,
+        "key": 8,
+        "name": 16,
+        "required": 32,
+        "reserved": 36,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_build_context",
+      "offsets": {
+        "app": 8,
+        "flags": 4,
+        "instance": 16,
+        "parent": 24,
+        "reserved2": 40,
+        "reserved3": 44,
+        "scene_context": 32,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_def_desc",
+      "offsets": {
+        "build": 80,
+        "flags": 4,
+        "id": 8,
+        "name": 16,
+        "prop_count": 40,
+        "props": 32,
+        "reserved": 44,
+        "reserved2": 60,
+        "reserved3": 76,
+        "reserved4": 100,
+        "slot_count": 72,
+        "slots": 64,
+        "state": 48,
+        "state_count": 56,
+        "struct_size": 0,
+        "update_policy": 96,
+        "user": 88
+      },
+      "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_instance_desc",
+      "offsets": {
+        "definition": 8,
+        "flags": 4,
+        "key": 24,
+        "owner": 32,
+        "parent": 16,
+        "parent_instance": 56,
+        "prop_count": 48,
+        "props": 40,
+        "reserved": 52,
+        "reserved2": 64,
+        "reserved3": 68,
+        "reserved4": 80,
+        "scene_context": 72,
+        "struct_size": 0
+      },
+      "size": 88
+    },
+    {
+      "align": 8,
+      "name": "wy_app_effect_desc",
+      "offsets": {
+        "callback": 24,
+        "dependencies": 8,
+        "dependency_count": 16,
+        "flags": 4,
+        "reserved": 20,
+        "struct_size": 0,
+        "user": 32
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_child_desc",
+      "offsets": {
+        "definition": 8,
+        "flags": 4,
+        "key": 16,
+        "prop_count": 32,
+        "props": 24,
+        "reserved": 36,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_error_boundary_desc",
+      "offsets": {
+        "fallback": 8,
+        "flags": 4,
+        "max_retries": 24,
+        "reserved": 28,
+        "struct_size": 0,
+        "user": 16
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_boundary_info",
+      "offsets": {
+        "configured": 4,
+        "error_origin": 24,
+        "error_status": 16,
+        "fallback_active": 8,
+        "fallback_builds": 32,
+        "reserved": 20,
+        "retry_count": 12,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_context",
+      "offsets": {
+        "app": 8,
+        "flags": 4,
+        "page": 16,
+        "param_count": 48,
+        "params": 40,
+        "parent": 32,
+        "reserved": 52,
+        "reserved2": 72,
+        "reserved3": 76,
+        "route": 24,
+        "scene_context": 64,
+        "struct_size": 0,
+        "window": 56
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_ops",
+      "offsets": {
+        "build": 8,
+        "can_leave": 32,
+        "dispose": 40,
+        "enter": 16,
+        "flags": 4,
+        "leave": 24,
+        "struct_size": 0,
+        "user": 48
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_app_route_desc",
+      "offsets": {
+        "cache_policy": 72,
+        "flags": 4,
+        "id": 8,
+        "name": 32,
+        "ops": 64,
+        "param_count": 56,
+        "params": 48,
+        "path": 16,
+        "presentation": 76,
+        "reserved": 60,
+        "struct_size": 0
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_loader_desc",
+      "offsets": {
+        "cancel": 16,
+        "complete": 24,
+        "flags": 4,
+        "reserved": 40,
+        "start": 8,
+        "struct_size": 0,
+        "user": 32
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_load_info",
+      "offsets": {
+        "attempts": 16,
+        "load": 8,
+        "reserved": 20,
+        "reserved2": 28,
+        "state": 4,
+        "status": 24,
+        "struct_size": 0,
+        "value": 32
+      },
+      "size": 160
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_error_boundary_desc",
+      "offsets": {
+        "fallback": 8,
+        "flags": 4,
+        "max_retries": 24,
+        "reserved": 28,
+        "struct_size": 0,
+        "user": 16
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_scroll_state",
+      "offsets": {
+        "component": 8,
+        "key": 32,
+        "max_offset": 24,
+        "name": 40,
+        "offset": 16,
+        "reserved": 56,
+        "reserved2": 60,
+        "resolved": 4,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_view_state",
+      "offsets": {
+        "captured": 4,
+        "focus_component": 16,
+        "focus_key": 24,
+        "has_focus": 8,
+        "scroll_count": 12,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_route_entry",
+      "offsets": {
+        "flags": 4,
+        "param_count": 24,
+        "params": 16,
+        "reserved": 28,
+        "route": 8,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_window_desc",
+      "offsets": {
+        "flags": 4,
+        "id": 8,
+        "modal": 24,
+        "name": 40,
+        "native_window": 32,
+        "parent": 16,
+        "reserved": 28,
+        "reserved2": 56,
+        "struct_size": 0
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_app_window_info",
+      "offsets": {
+        "close_requests": 56,
+        "focus_requests": 48,
+        "focused": 28,
+        "modal": 24,
+        "native_attached": 32,
+        "native_modal_forwards": 72,
+        "native_parent_forwards": 64,
+        "page_stack_index": 44,
+        "page_stack_size": 40,
+        "parent": 16,
+        "reserved": 36,
+        "state": 4,
+        "struct_size": 0,
+        "window": 8
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_subscription_desc",
+      "offsets": {
+        "callback": 24,
+        "flags": 4,
+        "message": 16,
+        "struct_size": 0,
+        "user": 32,
+        "window": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_request_desc",
+      "offsets": {
+        "flags": 4,
+        "message": 24,
+        "payload": 32,
+        "reply": 40,
+        "reserved": 56,
+        "sender": 8,
+        "struct_size": 0,
+        "target": 16,
+        "user": 48
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_request_subscription_desc",
+      "offsets": {
+        "callback": 24,
+        "flags": 4,
+        "message": 16,
+        "struct_size": 0,
+        "user": 32,
+        "window": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_automation_query_desc",
+      "offsets": {
+        "automation_id": 8,
+        "flags": 4,
+        "limit": 32,
+        "name": 24,
+        "reserved": 36,
+        "role": 16,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_diff_desc",
+      "offsets": {
+        "after_json": 24,
+        "after_size": 32,
+        "before_json": 8,
+        "before_size": 16,
+        "flags": 4,
+        "ignore_count": 48,
+        "ignore_paths": 40,
+        "reserved": 52,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_paint_state",
+      "offsets": {
+        "antialias": 32,
+        "blend": 28,
+        "blur": 36,
+        "opacity": 24,
+        "reserved": 33,
+        "shadow_blur": 52,
+        "shadow_color": 40,
+        "shadow_offset_x": 44,
+        "shadow_offset_y": 48,
+        "transform": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_gradient",
+      "offsets": {
+        "angle": 28,
+        "end": 16,
+        "radius": 24,
+        "spread": 4,
+        "start": 8,
+        "stop_count": 40,
+        "stops": 32,
+        "type": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_path_verb",
+      "offsets": {
+        "kind": 0,
+        "radius": 48,
+        "radius_y": 52,
+        "rect": 32,
+        "reserved": 4,
+        "values": 8
+      },
+      "size": 56
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_rect",
+      "offsets": {
+        "color": 16,
+        "radius": 20,
+        "rect": 0,
+        "state": 36
+      },
+      "size": 92
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_path",
+      "offsets": {
+        "cap": 16,
+        "color": 0,
+        "dash": 32,
+        "dash_count": 40,
+        "dash_offset": 44,
+        "fill_rule": 4,
+        "gradient": 120,
+        "join": 20,
+        "miter_limit": 24,
+        "reserved": 112,
+        "reserved2": 180,
+        "shape": 48,
+        "shape_radius": 68,
+        "shape_rect": 52,
+        "shape_transform": 84,
+        "state": 184,
+        "stroke": 8,
+        "stroke_width": 12,
+        "use_gradient": 108,
+        "verb_count": 176,
+        "verbs": 168
+      },
+      "size": 240
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_image",
+      "offsets": {
+        "dst": 8,
+        "filter": 44,
+        "reserved": 48,
+        "src": 24,
+        "state": 52,
+        "texture": 0,
+        "tint": 40
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_text",
+      "offsets": {
+        "box_width": 64,
+        "position": 56,
+        "reserved": 12,
+        "state": 72,
+        "style": 16,
+        "text": 0,
+        "text_len": 8,
+        "wrap_width": 68
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_clip",
+      "offsets": {
+        "fill_rule": 4,
+        "rect": 0,
+        "rect_value": 8,
+        "reserved": 36,
+        "transform": 40,
+        "verb_count": 32,
+        "verbs": 24
+      },
+      "size": 64
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_layer",
+      "offsets": {
+        "blend": 4,
+        "blur": 8,
+        "opacity": 0,
+        "shadow_blur": 24,
+        "shadow_color": 12,
+        "shadow_offset_x": 16,
+        "shadow_offset_y": 20
+      },
+      "size": 28
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_instance",
+      "offsets": {
+        "material": 8,
+        "mesh": 0,
+        "transform": 16
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_view3d",
+      "offsets": {
+        "camera": 16,
+        "clear_color": 76,
+        "depth": 153,
+        "instance_count": 88,
+        "instances": 80,
+        "msaa": 152,
+        "rect": 0,
+        "render_scale": 156,
+        "reserved": 92,
+        "reserved2": 154,
+        "state": 96
+      },
+      "size": 160
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_command",
+      "offsets": {
+        "clip": 584,
+        "image": 344,
+        "kind": 0,
+        "layer": 648,
+        "path": 104,
+        "rect": 8,
+        "reserved": 4,
+        "text": 456,
+        "view3d": 680
+      },
+      "size": 840
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_texture_info",
+      "offsets": {
+        "format": 28,
+        "height": 20,
+        "pixels": 8,
+        "stride": 24,
+        "struct_size": 0,
+        "width": 16
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_font_info",
+      "offsets": {
+        "data": 8,
+        "size": 16,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_mesh_info",
+      "offsets": {
+        "index_count": 32,
+        "indices": 24,
+        "reserved": 20,
+        "struct_size": 0,
+        "vertex_count": 16,
+        "vertices": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_material_info",
+      "offsets": {
+        "base_color": 8,
+        "base_texture": 16,
+        "cull_backfaces": 24,
+        "model": 4,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_resources",
+      "offsets": {
+        "font": 24,
+        "material": 40,
+        "mesh": 32,
+        "reserved": 4,
+        "struct_size": 0,
+        "texture": 16,
+        "user": 8
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_config",
+      "offsets": {
+        "allow_software_fallback": 16,
+        "gpu_driver": 8,
+        "renderer": 4,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_frame",
+      "offsets": {
+        "abi_version": 4,
+        "clear_color": 40,
+        "command_count": 64,
+        "commands": 56,
+        "content_offset_x": 32,
+        "content_offset_y": 36,
+        "frame_id": 16,
+        "height": 28,
+        "kind": 8,
+        "pixels": 48,
+        "reserved": 12,
+        "reserved2": 68,
+        "resources": 72,
+        "stride": 44,
+        "struct_size": 0,
+        "width": 24
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_surface",
+      "offsets": {
+        "height": 28,
+        "max_frames_in_flight": 40,
+        "native_display": 16,
+        "native_window": 8,
+        "present_mode": 36,
+        "scale": 32,
+        "struct_size": 0,
+        "width": 24
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_render_backend_adapter",
+      "offsets": {
+        "abi_version": 4,
+        "attach_surface": 48,
+        "capabilities": 16,
+        "create": 24,
+        "destroy": 32,
+        "detach_surface": 56,
+        "id": 8,
+        "present": 64,
+        "present_mode_supported": 72,
+        "render_software": 40,
+        "struct_size": 0
+      },
+      "size": 80
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_config",
+      "offsets": {
+        "struct_size": 0
+      },
+      "size": 4
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_window_desc",
+      "offsets": {
+        "custom_chrome": 41,
+        "fullscreen": 27,
+        "height": 20,
+        "hidden": 26,
+        "high_dpi": 25,
+        "modal": 56,
+        "parent": 48,
+        "positioned": 40,
+        "present_mode": 28,
+        "resizable": 24,
+        "struct_size": 0,
+        "title": 8,
+        "width": 16,
+        "x": 32,
+        "y": 36
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_native_surface",
+      "offsets": {
+        "display": 16,
+        "height": 28,
+        "present_mode": 36,
+        "scale": 32,
+        "struct_size": 0,
+        "width": 24,
+        "window": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_dpi",
+      "offsets": {
+        "logical_height": 20,
+        "logical_width": 16,
+        "pixel_height": 12,
+        "pixel_width": 8,
+        "scale": 4,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_display_info",
+      "offsets": {
+        "bounds": 16,
+        "display": 8,
+        "primary": 52,
+        "scale": 48,
+        "struct_size": 0,
+        "work_area": 32
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_event",
+      "offsets": {
+        "button": 32,
+        "candidate_count": 60,
+        "candidates": 88,
+        "dx": 24,
+        "dy": 28,
+        "gesture": 112,
+        "gesture_scale": 116,
+        "key": 36,
+        "modifiers": 40,
+        "path_count": 136,
+        "paths": 128,
+        "pointer_id": 104,
+        "pointer_type": 100,
+        "pressure": 108,
+        "repeat": 120,
+        "scale": 96,
+        "selected_candidate": 64,
+        "selection_end": 56,
+        "selection_start": 52,
+        "struct_size": 0,
+        "text": 72,
+        "text_len": 80,
+        "timestamp": 8,
+        "type": 4,
+        "window_height": 48,
+        "window_width": 44,
+        "x": 16,
+        "y": 20
+      },
+      "size": 144
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_dialog_filter",
+      "offsets": {
+        "name": 0,
+        "pattern": 8
+      },
+      "size": 16
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_file_dialog_desc",
+      "offsets": {
+        "allow_multiple": 36,
+        "default_location": 16,
+        "filter_count": 32,
+        "filters": 24,
+        "struct_size": 0,
+        "title": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_file_dialog_result",
+      "offsets": {
+        "canceled": 20,
+        "path_count": 32,
+        "paths": 24,
+        "request_id": 8,
+        "status": 16,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_message_dialog_desc",
+      "offsets": {
+        "button_count": 32,
+        "buttons": 24,
+        "cancel_button": 40,
+        "default_button": 36,
+        "flags": 44,
+        "message": 16,
+        "struct_size": 0,
+        "title": 8
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_font_discovery",
+      "offsets": {
+        "path_count": 16,
+        "paths": 8,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_adapter",
+      "offsets": {
+        "abi_version": 4,
+        "begin_window_drag": 376,
+        "capabilities": 16,
+        "clipboard_read_text": 248,
+        "clipboard_write_text": 256,
+        "create": 24,
+        "create_surface": 120,
+        "create_window": 40,
+        "destroy": 32,
+        "destroy_surface": 128,
+        "destroy_window": 48,
+        "display_count": 152,
+        "display_info": 160,
+        "focus_window": 328,
+        "get_fallback_fonts": 304,
+        "get_system_theme": 296,
+        "id": 8,
+        "maximize_window": 88,
+        "minimize_window": 72,
+        "open_file_dialog": 264,
+        "poll_event": 184,
+        "poll_file_dialog": 280,
+        "present_software": 224,
+        "query_present_mode": 312,
+        "raise_window": 336,
+        "resize_window": 112,
+        "restore_window": 80,
+        "save_file_dialog": 272,
+        "set_chrome_metrics": 368,
+        "set_cursor": 232,
+        "set_custom_chrome": 360,
+        "set_fullscreen": 104,
+        "set_pointer_capture": 240,
+        "set_text_input_area": 216,
+        "set_window_modal": 352,
+        "set_window_parent": 344,
+        "set_window_title": 56,
+        "show_message_dialog": 288,
+        "show_system_menu": 384,
+        "show_window": 64,
+        "start_text_input": 192,
+        "stop_text_input": 200,
+        "struct_size": 0,
+        "text_input_active": 208,
+        "window_at": 144,
+        "window_count": 136,
+        "window_display": 168,
+        "window_dpi": 176,
+        "window_focused": 320,
+        "window_minimized": 96
+      },
+      "size": 392
+    }
+  ],
+  "layout32": [
+    {
+      "align": 4,
+      "name": "wy_a11y_info",
+      "offsets": {
+        "description": 16,
+        "flags": 8,
+        "input_scope": 32,
+        "name": 12,
+        "role": 4,
+        "struct_size": 0,
+        "value_max": 24,
+        "value_min": 20,
+        "value_now": 28
+      },
+      "size": 36
+    },
+    {
+      "align": 8,
+      "name": "wy_event",
+      "offsets": {
+        "a11y_action": 88,
+        "a11y_value": 92,
+        "button": 32,
+        "candidate_count": 96,
+        "candidates": 104,
+        "composition_end": 84,
+        "composition_start": 80,
+        "dx": 24,
+        "dy": 28,
+        "gesture": 116,
+        "gesture_scale": 120,
+        "key": 44,
+        "modifiers": 48,
+        "path_count": 128,
+        "paths": 124,
+        "pointer_id": 36,
+        "pointer_type": 112,
+        "pressure": 40,
+        "repeat": 108,
+        "selected_candidate": 100,
+        "selection_end": 76,
+        "selection_start": 72,
+        "struct_size": 0,
+        "target": 8,
+        "text": 52,
+        "text_len": 56,
+        "timestamp": 64,
+        "type": 4,
+        "x": 16,
+        "y": 20
+      },
+      "size": 136
+    },
+    {
+      "align": 1,
+      "name": "wy_color",
+      "offsets": {
+        "a": 3,
+        "b": 2,
+        "g": 1,
+        "r": 0
+      },
+      "size": 4
+    },
+    {
+      "align": 4,
+      "name": "wy_system_theme",
+      "offsets": {
+        "accent": 12,
+        "background": 16,
+        "color_scheme": 4,
+        "flags": 8,
+        "struct_size": 0,
+        "surface": 20,
+        "text": 24
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_point",
+      "offsets": {
+        "x": 0,
+        "y": 4
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_rect",
+      "offsets": {
+        "h": 12,
+        "w": 8,
+        "x": 0,
+        "y": 4
+      },
+      "size": 16
+    },
+    {
+      "align": 4,
+      "name": "wy_insets",
+      "offsets": {
+        "bottom": 8,
+        "left": 12,
+        "right": 4,
+        "top": 0
+      },
+      "size": 16
+    },
+    {
+      "align": 4,
+      "name": "wy_length",
+      "offsets": {
+        "kind": 0,
+        "value": 4
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_gradient_stop",
+      "offsets": {
+        "color": 4,
+        "offset": 0
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_gradient",
+      "offsets": {
+        "angle": 32,
+        "end": 20,
+        "radius": 28,
+        "spread": 8,
+        "start": 12,
+        "stop_count": 40,
+        "stops": 36,
+        "struct_size": 0,
+        "type": 4
+      },
+      "size": 44
+    },
+    {
+      "align": 4,
+      "name": "wy_style",
+      "offsets": {
+        "align_items": 188,
+        "align_self": 192,
+        "background": 144,
+        "blend_mode": 244,
+        "blur_radius": 248,
+        "border_color": 148,
+        "border_radius": 152,
+        "border_width": 128,
+        "bottom": 56,
+        "box_sizing": 12,
+        "cursor": 240,
+        "display": 4,
+        "flex_basis": 180,
+        "flex_grow": 172,
+        "flex_shrink": 176,
+        "gap": 168,
+        "height": 24,
+        "justify_content": 196,
+        "left": 32,
+        "margin": 96,
+        "max_height": 88,
+        "max_width": 80,
+        "min_height": 72,
+        "min_width": 64,
+        "opacity": 208,
+        "overflow_x": 200,
+        "overflow_y": 204,
+        "padding": 112,
+        "position": 8,
+        "right": 48,
+        "shadow_blur": 264,
+        "shadow_color": 252,
+        "shadow_offset_x": 256,
+        "shadow_offset_y": 260,
+        "struct_size": 0,
+        "top": 40,
+        "transform": 216,
+        "width": 16,
+        "z_index": 212
+      },
+      "size": 268
+    },
+    {
+      "align": 8,
+      "name": "wy_text_style",
+      "offsets": {
+        "align": 28,
+        "color": 24,
+        "font": 8,
+        "letter_spacing": 36,
+        "line_height": 20,
+        "size": 16,
+        "struct_size": 0,
+        "wrap": 32
+      },
+      "size": 40
+    },
+    {
+      "align": 4,
+      "name": "wy_text_caret",
+      "offsets": {
+        "byte_offset": 20,
+        "height": 12,
+        "line_index": 16,
+        "struct_size": 0,
+        "x": 4,
+        "y": 8
+      },
+      "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_stroke",
+      "offsets": {
+        "cap": 12,
+        "color": 8,
+        "dash": 24,
+        "dash_count": 28,
+        "dash_offset": 32,
+        "join": 16,
+        "miter_limit": 20,
+        "struct_size": 0,
+        "width": 4
+      },
+      "size": 36
+    },
+    {
+      "align": 4,
+      "name": "wy_config",
+      "offsets": {
+        "allow_software_fallback": 20,
+        "backend_id": 52,
+        "content_scale": 28,
+        "font_dir": 44,
+        "gpu_driver": 24,
+        "headless": 21,
+        "height": 8,
+        "max_fps": 32,
+        "max_frames_in_flight": 40,
+        "output_color_space": 56,
+        "platform_id": 48,
+        "present_mode": 16,
+        "raster_threads": 36,
+        "renderer": 12,
+        "struct_size": 0,
+        "width": 4
+      },
+      "size": 60
+    },
+    {
+      "align": 4,
+      "name": "wy_surface_desc",
+      "offsets": {
+        "height": 16,
+        "native_display": 8,
+        "native_window": 4,
+        "present_mode": 20,
+        "struct_size": 0,
+        "width": 12
+      },
+      "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_window_desc",
+      "offsets": {
+        "centered": 37,
+        "custom_chrome": 40,
+        "display_index": 24,
+        "fit_to_work_area": 38,
+        "fullscreen": 19,
+        "height": 12,
+        "hidden": 18,
+        "high_dpi": 17,
+        "maximized": 39,
+        "modal": 48,
+        "parent": 44,
+        "positioned": 36,
+        "present_mode": 20,
+        "resizable": 16,
+        "struct_size": 0,
+        "title": 4,
+        "width": 8,
+        "x": 28,
+        "y": 32
+      },
+      "size": 52
+    },
+    {
+      "align": 4,
+      "name": "wy_window_chrome_metrics",
+      "offsets": {
+        "caption_button_width": 8,
+        "caption_buttons": 12,
+        "resize_border": 16,
+        "struct_size": 0,
+        "titlebar_height": 4
+      },
+      "size": 20
+    },
+    {
+      "align": 4,
+      "name": "wy_display_info",
+      "offsets": {
+        "bounds": 12,
+        "index": 4,
+        "primary": 8,
+        "scale": 44,
+        "struct_size": 0,
+        "work_area": 28
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_window_event",
+      "offsets": {
+        "height": 12,
+        "scale": 16,
+        "struct_size": 0,
+        "timestamp": 24,
+        "type": 4,
+        "width": 8
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_window_metrics",
+      "offsets": {
+        "display_scale": 24,
+        "focused": 30,
+        "fullscreen": 29,
+        "logical_height": 8,
+        "logical_width": 4,
+        "maximized": 32,
+        "minimized": 28,
+        "pixel_height": 16,
+        "pixel_width": 12,
+        "scale": 20,
+        "struct_size": 0,
+        "visible": 31
+      },
+      "size": 36
+    },
+    {
+      "align": 8,
+      "name": "wy_scale_info",
+      "offsets": {
+        "content_offset_x": 36,
+        "content_offset_y": 40,
+        "device_scale": 20,
+        "layout_height": 8,
+        "layout_passes": 48,
+        "layout_skips": 56,
+        "layout_width": 4,
+        "page_zoom": 24,
+        "physical_height": 16,
+        "physical_width": 12,
+        "pinch_zoom": 28,
+        "render_scale": 32,
+        "scale_epoch": 64,
+        "struct_size": 0,
+        "tile_cache_resets": 72
+      },
+      "size": 80
+    },
+    {
+      "align": 4,
+      "name": "wy_dialog_filter",
+      "offsets": {
+        "name": 4,
+        "pattern": 8,
+        "struct_size": 0
+      },
+      "size": 12
+    },
+    {
+      "align": 4,
+      "name": "wy_file_dialog_desc",
+      "offsets": {
+        "allow_multiple": 20,
+        "default_location": 8,
+        "filter_count": 16,
+        "filters": 12,
+        "struct_size": 0,
+        "title": 4
+      },
+      "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_message_dialog_desc",
+      "offsets": {
+        "button_count": 16,
+        "buttons": 12,
+        "cancel_button": 24,
+        "default_button": 20,
+        "flags": 28,
+        "message": 8,
+        "struct_size": 0,
+        "title": 4
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_info",
+      "offsets": {
+        "adapter": 12,
+        "backend_id": 36,
+        "capabilities": 40,
+        "display_scale": 24,
+        "driver": 8,
+        "font_capabilities": 84,
+        "hdr": 28,
+        "input_capabilities": 48,
+        "output_color_space": 44,
+        "pixel_height": 20,
+        "pixel_width": 16,
+        "platform_id": 32,
+        "renderer": 4,
+        "service_capabilities": 52,
+        "software_fallback": 29,
+        "struct_size": 0,
+        "system_theme": 56
+      },
+      "size": 88
+    },
+    {
+      "align": 8,
+      "name": "wy_frame_stats",
+      "offsets": {
+        "command_acquire_us": 104,
+        "composite_us": 32,
+        "dirty_rects": 36,
+        "draw_calls": 40,
+        "encode_us": 76,
+        "frame_index": 8,
+        "frame_target_reused": 112,
+        "glyph_atlas_draws": 120,
+        "glyph_atlas_glyphs": 124,
+        "glyph_path_draws": 128,
+        "gpu_draw_calls": 116,
+        "gpu_timing_valid": 100,
+        "gpu_us": 92,
+        "gpu_wait_us": 88,
+        "instances": 44,
+        "layer_cache_bytes": 144,
+        "layer_cache_entries": 140,
+        "layer_cache_hits": 132,
+        "layer_cache_misses": 136,
+        "layout_us": 16,
+        "paint_us": 20,
+        "present_tile_blits": 108,
+        "present_wait_us": 84,
+        "raster_us": 24,
+        "skipped": 52,
+        "struct_size": 0,
+        "submit_us": 80,
+        "tile_cache_hits": 64,
+        "tile_cache_misses": 68,
+        "tile_count": 56,
+        "tile_draw_calls": 72,
+        "tile_rasterized": 60,
+        "timing_capabilities": 96,
+        "triangles": 48,
+        "upload_us": 28
+      },
+      "size": 152
+    },
+    {
+      "align": 8,
+      "name": "wy_present_stats",
+      "offsets": {
+        "damage_pixels": 56,
+        "device_lost_count": 52,
+        "frame_cache_hits": 44,
+        "frame_cache_misses": 48,
+        "frame_target_allocations": 196,
+        "frame_target_reuses": 200,
+        "frames_in_flight_limit": 112,
+        "glyph_atlas_bytes": 280,
+        "glyph_atlas_entries": 292,
+        "glyph_atlas_fallbacks": 272,
+        "glyph_atlas_pages": 288,
+        "glyph_atlas_uploads": 264,
+        "gpu_downloads": 40,
+        "gpu_idle_waits": 96,
+        "gpu_memory_bytes": 72,
+        "gpu_readbacks": 36,
+        "gpu_submits": 32,
+        "layer_cache_bytes": 320,
+        "layer_cache_entries": 328,
+        "layer_cache_evictions": 312,
+        "layer_cache_hits": 296,
+        "layer_cache_misses": 304,
+        "pacing_sleep_us": 128,
+        "pacing_sleeps": 120,
+        "path_geometry_cache_hits": 248,
+        "path_geometry_cache_misses": 256,
+        "present_acquires": 12,
+        "present_attempts": 4,
+        "present_command_acquire_max_us": 216,
+        "present_command_acquire_us": 176,
+        "present_configures": 116,
+        "present_downloads": 28,
+        "present_encode_max_us": 204,
+        "present_encode_us": 136,
+        "present_frames": 8,
+        "present_fullframe_presents": 192,
+        "present_gpu_wait_us": 160,
+        "present_mode": 108,
+        "present_readbacks": 24,
+        "present_submit_max_us": 208,
+        "present_submit_us": 144,
+        "present_submits": 20,
+        "present_tile_blits": 184,
+        "present_wait_max_us": 212,
+        "present_wait_us": 152,
+        "present_waits": 16,
+        "rendered_pixels": 64,
+        "software_presents": 104,
+        "stream_buffer_allocations": 220,
+        "stream_buffer_reuses": 224,
+        "struct_size": 0,
+        "tile_cache_bytes": 80,
+        "tile_cache_capacity_bytes": 88,
+        "tile_presents": 100,
+        "timing_capabilities": 168,
+        "transient_target_allocations": 232,
+        "transient_target_reuses": 240
+      },
+      "size": 336
+    },
+    {
+      "align": 4,
+      "name": "wy_canvas_desc",
+      "offsets": {
+        "antialias": 272,
+        "struct_size": 0,
+        "style": 4
+      },
+      "size": 276
+    },
+    {
+      "align": 4,
+      "name": "wy_camera",
+      "offsets": {
+        "far_z": 56,
+        "fov_y_degrees": 44,
+        "near_z": 52,
+        "ortho_height": 48,
+        "position": 8,
+        "projection": 4,
+        "struct_size": 0,
+        "target": 20,
+        "up": 32
+      },
+      "size": 60
+    },
+    {
+      "align": 4,
+      "name": "wy_vertex",
+      "offsets": {
+        "normal": 12,
+        "position": 0,
+        "uv": 24
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_mesh_desc",
+      "offsets": {
+        "index_count": 16,
+        "indices": 12,
+        "struct_size": 0,
+        "vertex_count": 8,
+        "vertices": 4
+      },
+      "size": 20
+    },
+    {
+      "align": 4,
+      "name": "wy_texture_desc",
+      "offsets": {
+        "format": 20,
+        "height": 12,
+        "pixels": 4,
+        "stride": 16,
+        "struct_size": 0,
+        "width": 8
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_material_desc",
+      "offsets": {
+        "base_color": 8,
+        "base_texture": 16,
+        "cull_backfaces": 24,
+        "model": 4,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_instance_desc",
+      "offsets": {
+        "material": 16,
+        "mesh": 8,
+        "struct_size": 0,
+        "transform": 24
+      },
+      "size": 88
+    },
+    {
+      "align": 4,
+      "name": "wy_view3d_desc",
+      "offsets": {
+        "camera": 272,
+        "clear_color": 332,
+        "continuous": 338,
+        "depth": 337,
+        "msaa": 336,
+        "render_scale": 340,
+        "struct_size": 0,
+        "style": 4
+      },
+      "size": 344
+    },
+    {
+      "align": 4,
+      "name": "wy_str",
+      "offsets": {
+        "data": 8,
+        "flags": 4,
+        "len": 0
+      },
+      "size": 12
+    },
+    {
+      "align": 8,
+      "name": "wy_value",
+      "offsets": {
+        "color": 52,
+        "domain": 12,
+        "f64": 32,
+        "flags": 8,
+        "handle": 96,
+        "i64": 16,
+        "insets": 72,
+        "kind": 4,
+        "ptr": 88,
+        "rect": 56,
+        "reserved": 104,
+        "str": 40,
+        "struct_size": 0,
+        "u64": 24
+      },
+      "size": 120
+    },
+    {
+      "align": 8,
+      "name": "wy_caps",
+      "offsets": {
+        "words": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_identity",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "build_id": 24,
+        "capabilities": 48,
+        "feature_level": 16,
+        "flags": 20,
+        "lock_hash": 36,
+        "reserved": 80,
+        "struct_size": 0
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_request",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "required_features": 16,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_abi_report",
+      "offsets": {
+        "library_feature_level": 20,
+        "library_major": 8,
+        "library_minor": 12,
+        "library_revision": 16,
+        "missing_features": 24,
+        "reserved": 56,
+        "status": 4,
+        "struct_size": 0
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_error",
+      "offsets": {
+        "code": 12,
+        "detail": 48,
+        "domain": 8,
+        "message": 20,
+        "operation": 32,
+        "reserved": 56,
+        "severity": 16,
+        "status": 4,
+        "struct_size": 0
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_metadata",
+      "offsets": {
+        "base_type": 28,
+        "description": 44,
+        "event_class": 24,
+        "flags": 16,
+        "id": 8,
+        "kind": 4,
+        "max_i64": 64,
+        "min_i64": 56,
+        "name": 32,
+        "owner": 12,
+        "reserved": 72,
+        "struct_size": 0,
+        "value_kind": 20
+      },
+      "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_prop",
+      "offsets": {
+        "id": 4,
+        "struct_size": 0,
+        "value": 8
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_data_item",
+      "offsets": {
+        "a11y_name": 32,
+        "a11y_role": 12,
+        "flags": 4,
+        "height": 8,
+        "reserved": 48,
+        "reserved0": 16,
+        "struct_size": 0,
+        "text": 20
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_data_provider",
+      "offsets": {
+        "count": 12,
+        "flags": 4,
+        "item": 16,
+        "reserved": 24,
+        "struct_size": 0,
+        "text": 20,
+        "user": 8
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_scroll_metrics",
+      "offsets": {
+        "content_extent": 32,
+        "first_visible": 40,
+        "flags": 4,
+        "item_count": 56,
+        "last_visible": 48,
+        "max_offset": 16,
+        "offset": 8,
+        "reserved": 64,
+        "struct_size": 0,
+        "viewport_extent": 24
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_visible_range",
+      "offsets": {
+        "count": 4,
+        "first": 8,
+        "last": 16,
+        "reserved": 24,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_text_input_state",
+      "offsets": {
+        "candidate_count": 28,
+        "caret": 8,
+        "composition_end": 24,
+        "composition_start": 20,
+        "flags": 4,
+        "ime_active": 32,
+        "multiline": 44,
+        "read_only": 40,
+        "reserved": 48,
+        "secure": 36,
+        "selection_end": 16,
+        "selection_start": 12,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_line_metrics",
+      "offsets": {
+        "byte_end": 12,
+        "byte_start": 8,
+        "height": 28,
+        "line_index": 4,
+        "reserved": 32,
+        "struct_size": 0,
+        "width": 24,
+        "x": 16,
+        "y": 20
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_slot",
+      "offsets": {
+        "child": 16,
+        "flags": 8,
+        "name": 24,
+        "reserved": 40,
+        "reserved0": 12,
+        "slot_id": 4,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_component_desc",
+      "offsets": {
+        "a11y_flags": 52,
+        "a11y_name": 36,
+        "a11y_role": 48,
+        "debug_name": 24,
+        "flags": 8,
+        "parent": 16,
+        "prop_count": 60,
+        "props": 56,
+        "reserved": 88,
+        "reserved0": 12,
+        "reserved1": 64,
+        "reserved2": 76,
+        "slot_count": 72,
+        "slots": 68,
+        "struct_size": 0,
+        "style": 80,
+        "text_style": 84,
+        "type_id": 4
+      },
+      "size": 120
+    },
+    {
+      "align": 8,
+      "name": "wy_component_info",
+      "offsets": {
+        "child_count": 48,
+        "flags": 12,
+        "index": 52,
+        "node_kind": 8,
+        "parent": 24,
+        "reserved": 56,
+        "reserved0": 20,
+        "stable_id": 40,
+        "state": 16,
+        "struct_size": 0,
+        "type_id": 4,
+        "window": 32
+      },
+      "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_component_event",
+      "offsets": {
+        "button": 232,
+        "candidate_count": 264,
+        "composition_end": 260,
+        "composition_start": 256,
+        "current_target": 32,
+        "delta_x": 208,
+        "delta_y": 212,
+        "event_class": 8,
+        "event_id": 4,
+        "flags": 16,
+        "gesture": 244,
+        "gesture_scale": 220,
+        "index": 196,
+        "key": 236,
+        "modifiers": 48,
+        "payload": 56,
+        "phase": 12,
+        "pointer_id": 224,
+        "pointer_type": 228,
+        "pointer_x": 200,
+        "pointer_y": 204,
+        "pressure": 216,
+        "repeat": 240,
+        "reserved": 272,
+        "reserved0": 20,
+        "selected_candidate": 268,
+        "selection_end": 252,
+        "selection_start": 248,
+        "string_count": 192,
+        "strings": 188,
+        "struct_size": 0,
+        "target": 24,
+        "text": 176,
+        "timestamp_us": 40
+      },
+      "size": 288
+    },
+    {
+      "align": 8,
+      "name": "wy_query_item",
+      "offsets": {
+        "count": 12,
+        "data": 172,
+        "data_size": 176,
+        "flags": 16,
+        "index": 8,
+        "key": 24,
+        "query_id": 4,
+        "reserved": 184,
+        "reserved0": 20,
+        "struct_size": 0,
+        "text": 160,
+        "value": 40
+      },
+      "size": 200
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_key",
+      "offsets": {
+        "easing": 12,
+        "flags": 4,
+        "prop": 8,
+        "reserved": 144,
+        "struct_size": 0,
+        "time": 16,
+        "value": 24
+      },
+      "size": 160
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_desc",
+      "offsets": {
+        "delay_ms": 32,
+        "direction": 40,
+        "duration_ms": 28,
+        "fill_mode": 44,
+        "flags": 4,
+        "iteration_count": 36,
+        "key_count": 16,
+        "keys": 24,
+        "reserved": 56,
+        "reserved0": 20,
+        "reserved1": 48,
+        "struct_size": 0,
+        "target": 8
+      },
+      "size": 88
+    },
+    {
+      "align": 8,
+      "name": "wy_animation_info",
+      "offsets": {
+        "current_time_ms": 8,
+        "duration_ms": 12,
+        "flags": 20,
+        "iteration": 16,
+        "reserved": 24,
+        "state": 4,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_config",
+      "offsets": {
+        "context": 8,
+        "flags": 4,
+        "reserved": 16,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_info",
+      "offsets": {
+        "abi_major": 4,
+        "abi_minor": 8,
+        "abi_revision": 12,
+        "binding_count": 40,
+        "component_def_count": 48,
+        "component_instance_count": 52,
+        "feature_bits": 24,
+        "feature_level": 16,
+        "message_subscription_count": 60,
+        "pending_request_count": 72,
+        "queued_message_count": 64,
+        "reserved": 20,
+        "reserved2": 68,
+        "reserved3": 76,
+        "selector_count": 36,
+        "slice_count": 32,
+        "struct_size": 0,
+        "subscription_count": 44,
+        "window_count": 56
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_store_field_desc",
+      "offsets": {
+        "flags": 8,
+        "key": 16,
+        "name": 24,
+        "reserved": 12,
+        "struct_size": 0,
+        "value_kind": 4
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_store_slice_desc",
+      "offsets": {
+        "field_count": 48,
+        "fields": 44,
+        "flags": 8,
+        "id": 16,
+        "name": 32,
+        "owner": 24,
+        "reserved": 12,
+        "reserved2": 52,
+        "scope": 4,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_selector_dep",
+      "offsets": {
+        "key": 16,
+        "reserved": 4,
+        "slice": 8,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_selector_desc",
+      "offsets": {
+        "compute": 40,
+        "dependencies": 28,
+        "dependency_count": 32,
+        "flags": 4,
+        "id": 8,
+        "name": 16,
+        "reserved": 36,
+        "struct_size": 0,
+        "user": 44
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_store_binding_desc",
+      "offsets": {
+        "component": 48,
+        "context": 40,
+        "flags": 8,
+        "key": 24,
+        "property": 12,
+        "selector": 32,
+        "slice": 16,
+        "source_kind": 4,
+        "struct_size": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_app_value",
+      "offsets": {
+        "key": 0,
+        "value": 8
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_app_slot_def",
+      "offsets": {
+        "flags": 4,
+        "key": 8,
+        "name": 16,
+        "required": 28,
+        "reserved": 32,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_build_context",
+      "offsets": {
+        "app": 8,
+        "flags": 4,
+        "instance": 16,
+        "parent": 24,
+        "reserved2": 36,
+        "reserved3": 40,
+        "scene_context": 32,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_def_desc",
+      "offsets": {
+        "build": 64,
+        "flags": 4,
+        "id": 8,
+        "name": 16,
+        "prop_count": 32,
+        "props": 28,
+        "reserved": 36,
+        "reserved2": 48,
+        "reserved3": 60,
+        "reserved4": 76,
+        "slot_count": 56,
+        "slots": 52,
+        "state": 40,
+        "state_count": 44,
+        "struct_size": 0,
+        "update_policy": 72,
+        "user": 68
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_instance_desc",
+      "offsets": {
+        "definition": 8,
+        "flags": 4,
+        "key": 24,
+        "owner": 32,
+        "parent": 16,
+        "parent_instance": 56,
+        "prop_count": 44,
+        "props": 40,
+        "reserved": 48,
+        "reserved2": 64,
+        "reserved3": 68,
+        "reserved4": 80,
+        "scene_context": 72,
+        "struct_size": 0
+      },
+      "size": 88
+    },
+    {
+      "align": 4,
+      "name": "wy_app_effect_desc",
+      "offsets": {
+        "callback": 20,
+        "dependencies": 8,
+        "dependency_count": 12,
+        "flags": 4,
+        "reserved": 16,
+        "struct_size": 0,
+        "user": 24
+      },
+      "size": 28
+    },
+    {
+      "align": 8,
+      "name": "wy_app_component_child_desc",
+      "offsets": {
+        "definition": 8,
+        "flags": 4,
+        "key": 16,
+        "prop_count": 28,
+        "props": 24,
+        "reserved": 32,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 4,
+      "name": "wy_app_component_error_boundary_desc",
+      "offsets": {
+        "fallback": 8,
+        "flags": 4,
+        "max_retries": 16,
+        "reserved": 20,
+        "struct_size": 0,
+        "user": 12
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_app_boundary_info",
+      "offsets": {
+        "configured": 4,
+        "error_origin": 24,
+        "error_status": 16,
+        "fallback_active": 8,
+        "fallback_builds": 32,
+        "reserved": 20,
+        "retry_count": 12,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_context",
+      "offsets": {
+        "app": 8,
+        "flags": 4,
+        "page": 16,
+        "param_count": 44,
+        "params": 40,
+        "parent": 32,
+        "reserved": 48,
+        "reserved2": 68,
+        "reserved3": 72,
+        "route": 24,
+        "scene_context": 64,
+        "struct_size": 0,
+        "window": 56
+      },
+      "size": 80
+    },
+    {
+      "align": 4,
+      "name": "wy_app_page_ops",
+      "offsets": {
+        "build": 8,
+        "can_leave": 20,
+        "dispose": 24,
+        "enter": 12,
+        "flags": 4,
+        "leave": 16,
+        "struct_size": 0,
+        "user": 28
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_route_desc",
+      "offsets": {
+        "cache_policy": 56,
+        "flags": 4,
+        "id": 8,
+        "name": 28,
+        "ops": 52,
+        "param_count": 44,
+        "params": 40,
+        "path": 16,
+        "presentation": 60,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_loader_desc",
+      "offsets": {
+        "cancel": 12,
+        "complete": 16,
+        "flags": 4,
+        "reserved": 24,
+        "start": 8,
+        "struct_size": 0,
+        "user": 20
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_load_info",
+      "offsets": {
+        "attempts": 16,
+        "load": 8,
+        "reserved": 20,
+        "reserved2": 28,
+        "state": 4,
+        "status": 24,
+        "struct_size": 0,
+        "value": 32
+      },
+      "size": 152
+    },
+    {
+      "align": 4,
+      "name": "wy_app_page_error_boundary_desc",
+      "offsets": {
+        "fallback": 8,
+        "flags": 4,
+        "max_retries": 16,
+        "reserved": 20,
+        "struct_size": 0,
+        "user": 12
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_scroll_state",
+      "offsets": {
+        "component": 8,
+        "key": 32,
+        "max_offset": 24,
+        "name": 40,
+        "offset": 16,
+        "reserved": 52,
+        "reserved2": 56,
+        "resolved": 4,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_app_page_view_state",
+      "offsets": {
+        "captured": 4,
+        "focus_component": 16,
+        "focus_key": 24,
+        "has_focus": 8,
+        "scroll_count": 12,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_route_entry",
+      "offsets": {
+        "flags": 4,
+        "param_count": 20,
+        "params": 16,
+        "reserved": 24,
+        "route": 8,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_window_desc",
+      "offsets": {
+        "flags": 4,
+        "id": 8,
+        "modal": 24,
+        "name": 36,
+        "native_window": 32,
+        "parent": 16,
+        "reserved": 28,
+        "reserved2": 48,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_app_window_info",
+      "offsets": {
+        "close_requests": 56,
+        "focus_requests": 48,
+        "focused": 28,
+        "modal": 24,
+        "native_attached": 32,
+        "native_modal_forwards": 72,
+        "native_parent_forwards": 64,
+        "page_stack_index": 44,
+        "page_stack_size": 40,
+        "parent": 16,
+        "reserved": 36,
+        "state": 4,
+        "struct_size": 0,
+        "window": 8
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_subscription_desc",
+      "offsets": {
+        "callback": 24,
+        "flags": 4,
+        "message": 16,
+        "struct_size": 0,
+        "user": 28,
+        "window": 8
+      },
+      "size": 32
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_request_desc",
+      "offsets": {
+        "flags": 4,
+        "message": 24,
+        "payload": 32,
+        "reply": 36,
+        "reserved": 48,
+        "sender": 8,
+        "struct_size": 0,
+        "target": 16,
+        "user": 40
+      },
+      "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_app_message_request_subscription_desc",
+      "offsets": {
+        "callback": 24,
+        "flags": 4,
+        "message": 16,
+        "struct_size": 0,
+        "user": 28,
+        "window": 8
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_automation_query_desc",
+      "offsets": {
+        "automation_id": 8,
+        "flags": 4,
+        "limit": 20,
+        "name": 16,
+        "reserved": 24,
+        "role": 12,
+        "struct_size": 0
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_diff_desc",
+      "offsets": {
+        "after_json": 16,
+        "after_size": 20,
+        "before_json": 8,
+        "before_size": 12,
+        "flags": 4,
+        "ignore_count": 28,
+        "ignore_paths": 24,
+        "reserved": 32,
+        "struct_size": 0
+      },
+      "size": 36
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_paint_state",
+      "offsets": {
+        "antialias": 32,
+        "blend": 28,
+        "blur": 36,
+        "opacity": 24,
+        "reserved": 33,
+        "shadow_blur": 52,
+        "shadow_color": 40,
+        "shadow_offset_x": 44,
+        "shadow_offset_y": 48,
+        "transform": 0
+      },
+      "size": 56
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_gradient",
+      "offsets": {
+        "angle": 28,
+        "end": 16,
+        "radius": 24,
+        "spread": 4,
+        "start": 8,
+        "stop_count": 36,
+        "stops": 32,
+        "type": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_path_verb",
+      "offsets": {
+        "kind": 0,
+        "radius": 48,
+        "radius_y": 52,
+        "rect": 32,
+        "reserved": 4,
+        "values": 8
+      },
+      "size": 56
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_rect",
+      "offsets": {
+        "color": 16,
+        "radius": 20,
+        "rect": 0,
+        "state": 36
+      },
+      "size": 92
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_path",
+      "offsets": {
+        "cap": 16,
+        "color": 0,
+        "dash": 28,
+        "dash_count": 32,
+        "dash_offset": 36,
+        "fill_rule": 4,
+        "gradient": 108,
+        "join": 20,
+        "miter_limit": 24,
+        "reserved": 104,
+        "reserved2": 156,
+        "shape": 40,
+        "shape_radius": 60,
+        "shape_rect": 44,
+        "shape_transform": 76,
+        "state": 160,
+        "stroke": 8,
+        "stroke_width": 12,
+        "use_gradient": 100,
+        "verb_count": 152,
+        "verbs": 148
+      },
+      "size": 216
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_image",
+      "offsets": {
+        "dst": 8,
+        "filter": 44,
+        "reserved": 48,
+        "src": 24,
+        "state": 52,
+        "texture": 0,
+        "tint": 40
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_text",
+      "offsets": {
+        "box_width": 64,
+        "position": 56,
+        "reserved": 8,
+        "state": 72,
+        "style": 16,
+        "text": 0,
+        "text_len": 4,
+        "wrap_width": 68
+      },
+      "size": 128
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_clip",
+      "offsets": {
+        "fill_rule": 4,
+        "rect": 0,
+        "rect_value": 8,
+        "reserved": 32,
+        "transform": 36,
+        "verb_count": 28,
+        "verbs": 24
+      },
+      "size": 60
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_layer",
+      "offsets": {
+        "blend": 4,
+        "blur": 8,
+        "opacity": 0,
+        "shadow_blur": 24,
+        "shadow_color": 12,
+        "shadow_offset_x": 16,
+        "shadow_offset_y": 20
+      },
+      "size": 28
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_instance",
+      "offsets": {
+        "material": 8,
+        "mesh": 0,
+        "transform": 16
+      },
+      "size": 80
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_view3d",
+      "offsets": {
+        "camera": 16,
+        "clear_color": 76,
+        "depth": 149,
+        "instance_count": 84,
+        "instances": 80,
+        "msaa": 148,
+        "rect": 0,
+        "render_scale": 152,
+        "reserved": 88,
+        "reserved2": 150,
+        "state": 92
+      },
+      "size": 156
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_command",
+      "offsets": {
+        "clip": 560,
+        "image": 320,
+        "kind": 0,
+        "layer": 620,
+        "path": 100,
+        "rect": 8,
+        "reserved": 4,
+        "text": 432,
+        "view3d": 648
+      },
+      "size": 808
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_texture_info",
+      "offsets": {
+        "format": 20,
+        "height": 12,
+        "pixels": 4,
+        "stride": 16,
+        "struct_size": 0,
+        "width": 8
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_font_info",
+      "offsets": {
+        "data": 4,
+        "size": 8,
+        "struct_size": 0
+      },
+      "size": 16
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_mesh_info",
+      "offsets": {
+        "index_count": 20,
+        "indices": 16,
+        "reserved": 12,
+        "struct_size": 0,
+        "vertex_count": 8,
+        "vertices": 4
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_material_info",
+      "offsets": {
+        "base_color": 8,
+        "base_texture": 16,
+        "cull_backfaces": 24,
+        "model": 4,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_resources",
+      "offsets": {
+        "font": 16,
+        "material": 24,
+        "mesh": 20,
+        "reserved": 4,
+        "struct_size": 0,
+        "texture": 12,
+        "user": 8
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_config",
+      "offsets": {
+        "allow_software_fallback": 12,
+        "gpu_driver": 8,
+        "renderer": 4,
+        "struct_size": 0
+      },
+      "size": 16
+    },
+    {
+      "align": 8,
+      "name": "wy_backend_frame",
+      "offsets": {
+        "abi_version": 4,
+        "clear_color": 40,
+        "command_count": 56,
+        "commands": 52,
+        "content_offset_x": 32,
+        "content_offset_y": 36,
+        "frame_id": 16,
+        "height": 28,
+        "kind": 8,
+        "pixels": 48,
+        "reserved": 12,
+        "reserved2": 60,
+        "resources": 64,
+        "stride": 44,
+        "struct_size": 0,
+        "width": 24
+      },
+      "size": 72
+    },
+    {
+      "align": 4,
+      "name": "wy_backend_surface",
+      "offsets": {
+        "height": 16,
+        "max_frames_in_flight": 28,
+        "native_display": 8,
+        "native_window": 4,
+        "present_mode": 24,
+        "scale": 20,
+        "struct_size": 0,
+        "width": 12
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_render_backend_adapter",
+      "offsets": {
+        "abi_version": 4,
+        "attach_surface": 28,
+        "capabilities": 12,
+        "create": 16,
+        "destroy": 20,
+        "detach_surface": 32,
+        "id": 8,
+        "present": 36,
+        "present_mode_supported": 40,
+        "render_software": 24,
+        "struct_size": 0
+      },
+      "size": 44
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_config",
+      "offsets": {
+        "struct_size": 0
+      },
+      "size": 4
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_window_desc",
+      "offsets": {
+        "custom_chrome": 33,
+        "fullscreen": 19,
+        "height": 12,
+        "hidden": 18,
+        "high_dpi": 17,
+        "modal": 40,
+        "parent": 36,
+        "positioned": 32,
+        "present_mode": 20,
+        "resizable": 16,
+        "struct_size": 0,
+        "title": 4,
+        "width": 8,
+        "x": 24,
+        "y": 28
+      },
+      "size": 44
+    },
+    {
+      "align": 4,
+      "name": "wy_native_surface",
+      "offsets": {
+        "display": 8,
+        "height": 16,
+        "present_mode": 24,
+        "scale": 20,
+        "struct_size": 0,
+        "width": 12,
+        "window": 4
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_dpi",
+      "offsets": {
+        "logical_height": 20,
+        "logical_width": 16,
+        "pixel_height": 12,
+        "pixel_width": 8,
+        "scale": 4,
+        "struct_size": 0
+      },
+      "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_display_info",
+      "offsets": {
+        "bounds": 8,
+        "display": 4,
+        "primary": 44,
+        "scale": 40,
+        "struct_size": 0,
+        "work_area": 24
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_event",
+      "offsets": {
+        "button": 32,
+        "candidate_count": 60,
+        "candidates": 76,
+        "dx": 24,
+        "dy": 28,
+        "gesture": 96,
+        "gesture_scale": 100,
+        "key": 36,
+        "modifiers": 40,
+        "path_count": 112,
+        "paths": 108,
+        "pointer_id": 88,
+        "pointer_type": 84,
+        "pressure": 92,
+        "repeat": 104,
+        "scale": 80,
+        "selected_candidate": 64,
+        "selection_end": 56,
+        "selection_start": 52,
+        "struct_size": 0,
+        "text": 68,
+        "text_len": 72,
+        "timestamp": 8,
+        "type": 4,
+        "window_height": 48,
+        "window_width": 44,
+        "x": 16,
+        "y": 20
+      },
+      "size": 120
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_dialog_filter",
+      "offsets": {
+        "name": 0,
+        "pattern": 4
+      },
+      "size": 8
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_file_dialog_desc",
+      "offsets": {
+        "allow_multiple": 20,
+        "default_location": 8,
+        "filter_count": 16,
+        "filters": 12,
+        "struct_size": 0,
+        "title": 4
+      },
+      "size": 24
+    },
+    {
+      "align": 8,
+      "name": "wy_platform_file_dialog_result",
+      "offsets": {
+        "canceled": 20,
+        "path_count": 28,
+        "paths": 24,
+        "request_id": 8,
+        "status": 16,
+        "struct_size": 0
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_message_dialog_desc",
+      "offsets": {
+        "button_count": 16,
+        "buttons": 12,
+        "cancel_button": 24,
+        "default_button": 20,
+        "flags": 28,
+        "message": 8,
+        "struct_size": 0,
+        "title": 4
+      },
+      "size": 32
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_font_discovery",
+      "offsets": {
+        "path_count": 8,
+        "paths": 4,
+        "struct_size": 0
+      },
+      "size": 12
+    },
+    {
+      "align": 4,
+      "name": "wy_platform_adapter",
+      "offsets": {
+        "abi_version": 4,
+        "begin_window_drag": 192,
+        "capabilities": 12,
+        "clipboard_read_text": 128,
+        "clipboard_write_text": 132,
+        "create": 16,
+        "create_surface": 64,
+        "create_window": 24,
+        "destroy": 20,
+        "destroy_surface": 68,
+        "destroy_window": 28,
+        "display_count": 80,
+        "display_info": 84,
+        "focus_window": 168,
+        "get_fallback_fonts": 156,
+        "get_system_theme": 152,
+        "id": 8,
+        "maximize_window": 48,
+        "minimize_window": 40,
+        "open_file_dialog": 136,
+        "poll_event": 96,
+        "poll_file_dialog": 144,
+        "present_software": 116,
+        "query_present_mode": 160,
+        "raise_window": 172,
+        "resize_window": 60,
+        "restore_window": 44,
+        "save_file_dialog": 140,
+        "set_chrome_metrics": 188,
+        "set_cursor": 120,
+        "set_custom_chrome": 184,
+        "set_fullscreen": 56,
+        "set_pointer_capture": 124,
+        "set_text_input_area": 112,
+        "set_window_modal": 180,
+        "set_window_parent": 176,
+        "set_window_title": 32,
+        "show_message_dialog": 148,
+        "show_system_menu": 196,
+        "show_window": 36,
+        "start_text_input": 100,
+        "stop_text_input": 104,
+        "struct_size": 0,
+        "text_input_active": 108,
+        "window_at": 76,
+        "window_count": 72,
+        "window_display": 88,
+        "window_dpi": 92,
+        "window_focused": 164,
+        "window_minimized": 52
+      },
+      "size": 200
+    }
+  ],
+  "layout32_key": "x86",
+  "layout_key": "x64",
+  "version": {
+    "major": 0,
+    "minor": 1,
+    "patch": 0
+  }
+}

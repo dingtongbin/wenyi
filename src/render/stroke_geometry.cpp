@@ -17,8 +17,8 @@ void AddSegment(std::vector<Segment>& segments, float ax, float ay, float bx, fl
   segments.push_back(Segment{ax, ay, bx, by});
 }
 
-std::vector<Segment> ApplyDash(const std::vector<Segment>& segments,
-                               const std::vector<float>& dash, float offset) {
+std::vector<Segment> ApplyDash(const std::vector<Segment>& segments, const std::vector<float>& dash,
+                               float offset) {
   if (dash.empty()) {
     return segments;
   }
@@ -77,8 +77,7 @@ std::vector<Segment> ApplyDash(const std::vector<Segment>& segments,
 
 }  // namespace
 
-StrokeGeometry BuildStrokeGeometry(const PaintPath& path,
-                                   const std::vector<Segment>& flatten) {
+StrokeGeometry BuildStrokeGeometry(const PaintPath& path, const std::vector<Segment>& flatten) {
   StrokeGeometry geometry;
   const float half = std::max(0.25f, path.stroke_width * 0.5f);
   const std::vector<Segment> segments = ApplyDash(flatten, path.dash, path.dash_offset);
@@ -190,8 +189,8 @@ StrokeGeometry BuildStrokeGeometry(const PaintPath& path,
       add_join(previous, current);
     }
   }
-  if (segments.size() > 1 && same_point(segments.back().bx, segments.back().by,
-                                        segments.front().ax, segments.front().ay)) {
+  if (segments.size() > 1 && same_point(segments.back().bx, segments.back().by, segments.front().ax,
+                                        segments.front().ay)) {
     add_join(segments.back(), segments.front());
   }
   return geometry;

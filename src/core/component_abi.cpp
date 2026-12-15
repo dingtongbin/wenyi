@@ -1364,8 +1364,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
         // remaining 70% as WY_ACTION_TICK advances tick_accum_ms. The initial
         // state is a valid static segment at the start of the track.
         const double cycle_ms = 1200.0;
-        const double phase =
-            std::fmod(std::max(0.0, data->tick_accum_ms), cycle_ms) / cycle_ms;
+        const double phase = std::fmod(std::max(0.0, data->tick_accum_ms), cycle_ms) / cycle_ms;
         style.position = WY_POSITION_ABSOLUTE;
         style.width.kind = WY_LENGTH_PERCENT;
         style.width.value = 30.0f;
@@ -3670,13 +3669,10 @@ double NormalizedAt(const wenyi::ComponentAnimation& animation, double elapsed_m
     *completed = finished;
   }
   const uint32_t iteration =
-      finished ? iterations - 1u
-               : static_cast<uint32_t>(std::floor(active / duration));
+      finished ? iterations - 1u : static_cast<uint32_t>(std::floor(active / duration));
   // Completion resolves to the exact end of the last iteration so step easing
   // and end-state reduced-motion values do not land on an epsilon-short frame.
-  double local = finished
-                     ? duration
-                     : active - static_cast<double>(iteration) * duration;
+  double local = finished ? duration : active - static_cast<double>(iteration) * duration;
   switch (animation.direction) {
     case WY_ANIMATION_DIRECTION_REVERSE:
       local = duration - local;

@@ -46,12 +46,12 @@ wy_status AtMeta(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata* out
 }
 
 bool SameMeta(const wy_metadata& left, const wy_metadata& right) {
-  return left.struct_size == right.struct_size && left.kind == right.kind &&
-         left.id == right.id && left.owner == right.owner && left.flags == right.flags &&
+  return left.struct_size == right.struct_size && left.kind == right.kind && left.id == right.id &&
+         left.owner == right.owner && left.flags == right.flags &&
          left.value_kind == right.value_kind && left.event_class == right.event_class &&
          left.base_type == right.base_type && StrText(left.name) == StrText(right.name) &&
-         StrText(left.description) == StrText(right.description) &&
-         left.min_i64 == right.min_i64 && left.max_i64 == right.max_i64;
+         StrText(left.description) == StrText(right.description) && left.min_i64 == right.min_i64 &&
+         left.max_i64 == right.max_i64;
 }
 
 void CheckCatalogParity(uint32_t kind, uint32_t owner) {
@@ -93,8 +93,7 @@ void TestAbiIdentity() {
   const std::string lock_hash = StrText(identity.lock_hash);
   WY_TEST_CHECK_EQ(lock_hash.size(), 64u);
   for (char character : lock_hash) {
-    WY_TEST_CHECK((character >= '0' && character <= '9') ||
-                  (character >= 'a' && character <= 'f'));
+    WY_TEST_CHECK((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'));
   }
   wy_str build_id = {};
   WY_TEST_CHECK_EQ(wy_abi_build_id(&build_id), WY_OK);
@@ -110,10 +109,8 @@ void TestAbiIdentity() {
   WY_TEST_CHECK_EQ(wy_abi_query(&too_small), WY_ERR_ABI_STRUCT_TOO_SMALL);
 
   const uint64_t supported_bits =
-      (UINT64_C(1) << WY_FEATURE_COMPONENT_RUNTIME) |
-      (UINT64_C(1) << WY_FEATURE_CONTENT_REGISTRY) |
-      (UINT64_C(1) << WY_FEATURE_STYLE_PRIMITIVES) |
-      (UINT64_C(1) << WY_FEATURE_TEXT_INPUT) |
+      (UINT64_C(1) << WY_FEATURE_COMPONENT_RUNTIME) | (UINT64_C(1) << WY_FEATURE_CONTENT_REGISTRY) |
+      (UINT64_C(1) << WY_FEATURE_STYLE_PRIMITIVES) | (UINT64_C(1) << WY_FEATURE_TEXT_INPUT) |
       (UINT64_C(1) << WY_FEATURE_COMPONENT_SUBSCRIPTIONS) |
       (UINT64_C(1) << WY_FEATURE_2D_ANIMATION);
   WY_TEST_CHECK_EQ(identity.capabilities.words[0], supported_bits);
@@ -160,8 +157,7 @@ void TestAbiIdentity() {
   report.struct_size = WY_ABI_REPORT_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_abi_check(&request, &report), WY_ERR_ABI_FEATURE_MISSING);
   WY_TEST_CHECK_EQ(report.status, WY_ERR_ABI_FEATURE_MISSING);
-  WY_TEST_CHECK((report.missing_features.words[0] &
-                 (UINT64_C(1) << WY_FEATURE_DIAGNOSTICS)) != 0);
+  WY_TEST_CHECK((report.missing_features.words[0] & (UINT64_C(1) << WY_FEATURE_DIAGNOSTICS)) != 0);
   request.required_features.words[0] = UINT64_C(1) << WY_FEATURE_3D;
   report.struct_size = WY_ABI_REPORT_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_abi_check(&request, &report), WY_ERR_ABI_FEATURE_MISSING);
@@ -217,9 +213,9 @@ void TestAbiIdentity() {
   WY_TEST_CHECK(StrText(unknown_name) == "unknown");
   WY_TEST_CHECK_EQ(wy_status_name(WY_OK, nullptr), WY_ERR_INVALID_ARGUMENT);
 
-  const char* domains[] = {"unknown", "abi",    "argument", "state",     "memory", "io",
-                           "gpu",     "platform", "component", "query", "resource", "a11y",
-                           "style",   "data",   "dialog",   "animation", "diagnostics", "3d"};
+  const char* domains[] = {"unknown", "abi",      "argument",  "state",     "memory",      "io",
+                           "gpu",     "platform", "component", "query",     "resource",    "a11y",
+                           "style",   "data",     "dialog",    "animation", "diagnostics", "3d"};
   for (int32_t domain = 0; domain <= 17; ++domain) {
     wy_str name = {};
     WY_TEST_CHECK_EQ(wy_error_domain_name(domain, &name), WY_OK);
@@ -233,11 +229,11 @@ void TestAbiIdentity() {
 
 void TestTypesAndReservedMetadata() {
   const char* expected_names[26] = {
-      "",           "Component", "Button",    "IconButton",  "Checkbox",    "Radio",
-      "Toggle",     "Range",     "Input",     "TextArea",    "ScrollArea",  "Scrollbar",
-      "List",       "Text",      "ProgressBar", "Spinner",   "Badge",       "Divider",
-      "Spacer",     "Tooltip",   "Modal",     "Notification", "FocusScope", "Row",
-      "Column",     "Container"};
+      "",       "Component", "Button",      "IconButton",   "Checkbox",   "Radio",
+      "Toggle", "Range",     "Input",       "TextArea",     "ScrollArea", "Scrollbar",
+      "List",   "Text",      "ProgressBar", "Spinner",      "Badge",      "Divider",
+      "Spacer", "Tooltip",   "Modal",       "Notification", "FocusScope", "Row",
+      "Column", "Container"};
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
   WY_TEST_CHECK_EQ(count, 25u);
@@ -273,8 +269,7 @@ void TestTypesAndReservedMetadata() {
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 1, &too_small),
                    WY_ERR_ABI_STRUCT_TOO_SMALL);
   too_small.struct_size = WY_METADATA_MIN_SIZE - 1;
-  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &too_small),
-                   WY_ERR_ABI_STRUCT_TOO_SMALL);
+  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &too_small), WY_ERR_ABI_STRUCT_TOO_SMALL);
   uint32_t invalid_count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, nullptr), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_registry_count(0, 0, &invalid_count), WY_ERR_INVALID_ARGUMENT);
@@ -284,21 +279,16 @@ void TestTypesAndReservedMetadata() {
 
 void TestPropertyEventActionQueryCatalogs() {
   const uint32_t common_props[] = {
-      WY_PROP_VISIBLE,    WY_PROP_ENABLED,      WY_PROP_FOCUSABLE,
-      WY_PROP_FOCUSED,    WY_PROP_DEBUG_NAME,   WY_PROP_STYLE_SCOPE,
-      WY_PROP_TOOLTIP,    WY_PROP_CURSOR,       WY_PROP_OPACITY,
-      WY_PROP_STYLE,      WY_PROP_LAYOUT_RECT,  WY_PROP_BOUNDS,
-      WY_PROP_LIFECYCLE_STATE, WY_PROP_EXPANDED, WY_PROP_A11Y_ROLE,
-      WY_PROP_A11Y_NAME,  WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,
-      WY_PROP_A11Y_VALUE_NOW};
-  const uint32_t common_events[] = {WY_EVENT_FOCUS_CHANGED,
-                                    WY_COMPONENT_EVENT_ANIMATION_COMPLETED};
+      WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,     WY_PROP_FOCUSED,
+      WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,       WY_PROP_CURSOR,
+      WY_PROP_OPACITY,          WY_PROP_STYLE,       WY_PROP_LAYOUT_RECT,   WY_PROP_BOUNDS,
+      WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,    WY_PROP_A11Y_ROLE,     WY_PROP_A11Y_NAME,
+      WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,  WY_PROP_A11Y_VALUE_NOW};
+  const uint32_t common_events[] = {WY_EVENT_FOCUS_CHANGED, WY_COMPONENT_EVENT_ANIMATION_COMPLETED};
   const uint32_t common_actions[] = {WY_ACTION_FOCUS, WY_ACTION_BLUR};
   const uint32_t common_queries[] = {
-      WY_QUERY_INFO,      WY_QUERY_LAYOUT,   WY_QUERY_BOUNDS,
-      WY_QUERY_A11Y,      WY_QUERY_COMPUTED_STYLE, WY_QUERY_STYLE,
-      WY_QUERY_CHILDREN,  WY_QUERY_PARENT,   WY_QUERY_STATE,
-      WY_QUERY_SLOTS};
+      WY_QUERY_INFO,  WY_QUERY_LAYOUT,   WY_QUERY_BOUNDS, WY_QUERY_A11Y,  WY_QUERY_COMPUTED_STYLE,
+      WY_QUERY_STYLE, WY_QUERY_CHILDREN, WY_QUERY_PARENT, WY_QUERY_STATE, WY_QUERY_SLOTS};
 
   CheckCatalogParity(WY_REGISTRY_PROPERTY, 0);
   CheckCatalogParity(WY_REGISTRY_EVENT, 0);
@@ -358,12 +348,10 @@ void TestPropertyEventActionQueryCatalogs() {
     WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, 0xF000, &missing), WY_ERR_NOT_FOUND);
   }
   wy_metadata missing = {};
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 26, WY_PROP_OPACITY, &missing),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 26, WY_PROP_OPACITY, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 26, WY_EVENT_FOCUS_CHANGED, &missing),
                    WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_VALUE, &missing),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_VALUE, &missing), WY_ERR_NOT_FOUND);
 
   wy_metadata meta = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_LABEL, &meta), WY_OK);
@@ -376,8 +364,8 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_ACTIVATION));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 13, WY_EVENT_FOCUS_CHANGED, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_FOCUS));
-  WY_TEST_CHECK_EQ(
-      GetMeta(WY_REGISTRY_EVENT, 2, WY_COMPONENT_EVENT_ANIMATION_COMPLETED, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 2, WY_COMPONENT_EVENT_ANIMATION_COMPLETED, &meta),
+                   WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 8, WY_COMPONENT_EVENT_POINTER_DOWN, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_POINTER));
@@ -385,8 +373,7 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_KEY));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 8, WY_COMPONENT_EVENT_TEXT_INPUT, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 8, WY_COMPONENT_EVENT_TEXT_CANDIDATES, &meta),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 8, WY_COMPONENT_EVENT_TEXT_CANDIDATES, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
 
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 2, WY_ACTION_ACTIVATE, &meta), WY_OK);
@@ -399,27 +386,31 @@ void TestPropertyEventActionQueryCatalogs() {
 }
 
 void TestStyleA11yCapabilitiesAndDomains() {
-  const char* style_properties[10] = {"color",  "background", "border", "radius", "shadow",
-                                      "opacity", "cursor",    "typography", "spacing",
-                                      "layout"};
-  const char* style_states[7] = {"normal", "hover", "pressed", "disabled",
+  const char* style_properties[10] = {"color",   "background", "border",     "radius",  "shadow",
+                                      "opacity", "cursor",     "typography", "spacing", "layout"};
+  const char* style_states[7] = {"normal", "hover",    "pressed", "disabled",
                                  "focus",  "selected", "error"};
-  const char* roles[18] = {"none",   "generic", "button",    "checkbox", "radio",   "switch",
-                           "slider", "text_input", "label", "image",  "list",    "list_item",
-                           "dialog", "progress", "group",    "tooltip", "status",  "alert"};
-  const char* features[11] = {"component_runtime", "content_registry", "style_primitives",
-                              "text_input",        "component_subscriptions",
-                              "2d_animation",      "diagnostics",      "3d",
-                              "context_post",      "app_subscriptions",
+  const char* roles[18] = {"none",   "generic",    "button", "checkbox", "radio",  "switch",
+                           "slider", "text_input", "label",  "image",    "list",   "list_item",
+                           "dialog", "progress",   "group",  "tooltip",  "status", "alert"};
+  const char* features[11] = {"component_runtime",
+                              "content_registry",
+                              "style_primitives",
+                              "text_input",
+                              "component_subscriptions",
+                              "2d_animation",
+                              "diagnostics",
+                              "3d",
+                              "context_post",
+                              "app_subscriptions",
                               "app_defined_types"};
-  const char* animation_caps[6] = {"transform", "camera",  "material",
+  const char* animation_caps[6] = {"transform",      "camera",   "material",
                                    "reduced_motion", "timeline", "callback"};
-  const char* resources[7] = {"mesh",  "material", "texture", "camera",
-                              "instance", "light", "render_target"};
-  const char* domains[17] = {"abi",   "argument", "state",     "memory",      "io",
-                             "gpu",   "platform", "component", "query",       "resource",
-                             "a11y",  "style",    "data",      "dialog",      "animation",
-                             "diagnostics", "3d"};
+  const char* resources[7] = {"mesh",     "material", "texture",      "camera",
+                              "instance", "light",    "render_target"};
+  const char* domains[17] = {"abi",      "argument",  "state",     "memory",      "io",   "gpu",
+                             "platform", "component", "query",     "resource",    "a11y", "style",
+                             "data",     "dialog",    "animation", "diagnostics", "3d"};
 
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_PROPERTY, 0, &count), WY_OK);
@@ -466,7 +457,7 @@ void TestStyleA11yCapabilitiesAndDomains() {
   uint32_t capability_count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_CAPABILITY, 0, &capability_count), WY_OK);
   WY_TEST_CHECK_EQ(capability_count, 11u);
-  const bool expected_supported[11] = {true, true, true, true, true, true,
+  const bool expected_supported[11] = {true,  true,  true,  true,  true, true,
                                        false, false, false, false, false};
   for (uint32_t bit = 0; bit <= 10; ++bit) {
     wy_metadata meta = {};
@@ -492,8 +483,7 @@ void TestStyleA11yCapabilitiesAndDomains() {
     const bool current = id == 1 || id == 4 || id == 5 || id == 6;
     WY_TEST_CHECK_EQ((meta.flags & WY_META_FLAG_RESERVED) != 0, !current);
   }
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ANIMATION_CAPABILITY, 0, 7, &missing),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ANIMATION_CAPABILITY, 0, 7, &missing), WY_ERR_NOT_FOUND);
 
   CheckCatalogParity(WY_REGISTRY_RESOURCE_3D, 0);
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_RESOURCE_3D, 0, &count), WY_OK);
@@ -532,8 +522,7 @@ int32_t WY_CALL CaptureSlots(void* user, const wy_query_item* item) {
   if (item == nullptr || item->query_id != WY_QUERY_SLOTS) {
     return WY_ERR_QUERY;
   }
-  if (capture->calls < 2 && item->data != nullptr &&
-      item->data_size >= sizeof(wy_slot)) {
+  if (capture->calls < 2 && item->data != nullptr && item->data_size >= sizeof(wy_slot)) {
     const auto* slot = static_cast<const wy_slot*>(item->data);
     capture->ids[capture->calls] = slot->slot_id;
     capture->children[capture->calls] = slot->child;
@@ -595,9 +584,8 @@ void TestSlotsAndQueries() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &host_desc, &host), WY_OK);
 
   SlotCapture capture;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots,
-                                      &capture),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots, &capture), WY_OK);
   WY_TEST_CHECK_EQ(capture.calls, 2u);
   WY_TEST_CHECK_EQ(capture.count, 2u);
   WY_TEST_CHECK_EQ(capture.data_size, static_cast<uint64_t>(sizeof(wy_slot)));
@@ -610,17 +598,17 @@ void TestSlotsAndQueries() {
   WY_TEST_CHECK(capture.names[1] == "body");
 
   uint32_t stopped_calls = 0;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, StopAfterFirstSlot,
-                                      &stopped_calls),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, StopAfterFirstSlot, &stopped_calls),
+      WY_OK);
   WY_TEST_CHECK_EQ(stopped_calls, 1u);
   WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, AbortSlots, nullptr),
                    WY_ERR_QUERY);
   WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, nullptr, nullptr),
                    WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_IME_AREA, nullptr, 0, CaptureSlots,
-                                      &capture),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, host, WY_QUERY_IME_AREA, nullptr, 0, CaptureSlots, &capture),
+      WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_component_query(ctx, 0, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots, &capture),
                    WY_ERR_INVALID_HANDLE);
 
@@ -630,16 +618,16 @@ void TestSlotsAndQueries() {
   wy_component created_button = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &button_desc, &created_button), WY_OK);
   SlotCapture empty_capture;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, created_button, WY_QUERY_SLOTS, nullptr, 0,
-                                      CaptureSlots, &empty_capture),
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, created_button, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots,
+                                      &empty_capture),
                    WY_OK);
   WY_TEST_CHECK_EQ(empty_capture.calls, 0u);
 
   WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child_a), WY_OK);
   SlotCapture after_destroy;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots,
-                                      &after_destroy),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlots, &after_destroy),
+      WY_OK);
   WY_TEST_CHECK_EQ(after_destroy.calls, 1u);
   WY_TEST_CHECK_EQ(after_destroy.count, 1u);
   WY_TEST_CHECK_EQ(after_destroy.ids[0], 42u);

@@ -1009,15 +1009,15 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     // then scaling it costs a full-frame memcpy plus a blit on every present.
     // At 1:1 use the non-scaling blit; only a DPI/content-scale change needs the
     // scaled path.
-    SDL_Surface* source = SDL_CreateSurfaceFrom(
-        width, height, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(pixels), stride);
+    SDL_Surface* source = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+                                                const_cast<uint8_t*>(pixels), stride);
     if (source == nullptr) {
       return false;
     }
-    const bool blitted = target->w == width && target->h == height
-                             ? SDL_BlitSurface(source, nullptr, target, nullptr)
-                             : SDL_BlitSurfaceScaled(source, nullptr, target, nullptr,
-                                                    SDL_SCALEMODE_LINEAR);
+    const bool blitted =
+        target->w == width && target->h == height
+            ? SDL_BlitSurface(source, nullptr, target, nullptr)
+            : SDL_BlitSurfaceScaled(source, nullptr, target, nullptr, SDL_SCALEMODE_LINEAR);
     SDL_DestroySurface(source);
     if (!blitted) {
       return false;
@@ -1045,8 +1045,8 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (target->w != width || target->h != height) {
       return present_software(native_window, pixels, width, height, stride);
     }
-    SDL_Surface* source = SDL_CreateSurfaceFrom(
-        width, height, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(pixels), stride);
+    SDL_Surface* source = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+                                                const_cast<uint8_t*>(pixels), stride);
     if (source == nullptr) {
       return false;
     }

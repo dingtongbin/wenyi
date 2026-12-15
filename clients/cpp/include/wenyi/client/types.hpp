@@ -52,16 +52,15 @@ class Color {
   // 0xRRGGBB
   static constexpr Color rgb(uint32_t value, uint8_t alpha = 255) {
     return Color(static_cast<uint8_t>((value >> 16) & 0xffu),
-                 static_cast<uint8_t>((value >> 8) & 0xffu),
-                 static_cast<uint8_t>(value & 0xffu), alpha);
+                 static_cast<uint8_t>((value >> 8) & 0xffu), static_cast<uint8_t>(value & 0xffu),
+                 alpha);
   }
 
   // 0xRRGGBBAA
   static constexpr Color rgba(uint32_t value) {
     return Color(static_cast<uint8_t>((value >> 24) & 0xffu),
                  static_cast<uint8_t>((value >> 16) & 0xffu),
-                 static_cast<uint8_t>((value >> 8) & 0xffu),
-                 static_cast<uint8_t>(value & 0xffu));
+                 static_cast<uint8_t>((value >> 8) & 0xffu), static_cast<uint8_t>(value & 0xffu));
   }
 
   static constexpr Color from_wy(wy_color color) {
@@ -108,9 +107,7 @@ class Length {
 
   static constexpr Length auto_value() { return Length(WY_LENGTH_AUTO, 0.0f); }
   static constexpr Length px(float pixels) { return Length(WY_LENGTH_PX, pixels); }
-  static constexpr Length percent(float percent) {
-    return Length(WY_LENGTH_PERCENT, percent);
-  }
+  static constexpr Length percent(float percent) { return Length(WY_LENGTH_PERCENT, percent); }
 
   constexpr wy_length to_wy() const { return wy_length{kind_, value_}; }
   constexpr int32_t kind() const { return kind_; }

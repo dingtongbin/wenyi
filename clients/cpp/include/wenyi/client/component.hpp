@@ -51,8 +51,7 @@ int32_t WY_CALL ComponentCallbackThunk(void* user, const wy_component_event* eve
 }
 
 template <typename Event, typename F>
-int32_t WY_CALL TypedComponentCallbackThunk(void* user,
-                                            const wy_component_event* event) {
+int32_t WY_CALL TypedComponentCallbackThunk(void* user, const wy_component_event* event) {
   auto* callback = static_cast<F*>(user);
   if (callback == nullptr || event == nullptr) {
     return WY_EVENT_STOP;
@@ -83,8 +82,8 @@ void DestroyCallback(void* user) {
 class Subscription {
  public:
   Subscription() = default;
-  Subscription(Context* context, wy_component target, wy_subscription subscription,
-               void* user, void (*destroy)(void*))
+  Subscription(Context* context, wy_component target, wy_subscription subscription, void* user,
+               void (*destroy)(void*))
       : context_(context),
         target_(target),
         subscription_(subscription),
@@ -227,8 +226,7 @@ class Component {
   }
 
   // A Canvas node is a public immediate-drawing escape hatch, not a UI box.
-  static Component create_canvas(Context& context, wy_component parent,
-                                 const Style& style) {
+  static Component create_canvas(Context& context, wy_component parent, const Style& style) {
     wy_canvas_desc desc{};
     wy_canvas_desc_init(&desc);
     desc.style = style.wy();
@@ -301,8 +299,7 @@ class Component {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status =
-        wy_component_set(context_->native_handle(), handle_, property, &value);
+    const wy_status status = wy_component_set(context_->native_handle(), handle_, property, &value);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -319,9 +316,8 @@ class Component {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status =
-        wy_component_set_str(context_->native_handle(), handle_, property, text.data(),
-                             static_cast<uint32_t>(text.size()));
+    const wy_status status = wy_component_set_str(context_->native_handle(), handle_, property,
+                                                  text.data(), static_cast<uint32_t>(text.size()));
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
   Result<void> set_color(uint32_t property, Color color) {
@@ -340,8 +336,7 @@ class Component {
       return Result<wy_value>(Status(WY_ERR_INVALID_HANDLE));
     }
     wy_value value = wy_value_zero();
-    const wy_status status =
-        wy_component_get(context_->native_handle(), handle_, property, &value);
+    const wy_status status = wy_component_get(context_->native_handle(), handle_, property, &value);
     if (status != WY_OK) {
       return Result<wy_value>(Status(status), context_->error());
     }
@@ -367,8 +362,7 @@ class Component {
     }
     wy_component_info raw{};
     raw.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
-    const wy_status status =
-        wy_component_get_info(context_->native_handle(), handle_, &raw);
+    const wy_status status = wy_component_get_info(context_->native_handle(), handle_, &raw);
     if (status != WY_OK) {
       return Result<ComponentInfo>(Status(status), context_->error());
     }
@@ -419,8 +413,7 @@ class Component {
     }
     wy_style raw{};
     raw.struct_size = static_cast<uint32_t>(sizeof(wy_style));
-    const wy_status status =
-        wy_component_get_style(context_->native_handle(), handle_, &raw);
+    const wy_status status = wy_component_get_style(context_->native_handle(), handle_, &raw);
     if (status != WY_OK) {
       return Result<Style>(Status(status), context_->error());
     }
@@ -431,8 +424,8 @@ class Component {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status = wy_component_set_state_style(context_->native_handle(), handle_,
-                                                          state, &style.wy());
+    const wy_status status =
+        wy_component_set_state_style(context_->native_handle(), handle_, state, &style.wy());
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -449,8 +442,8 @@ class Component {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status = wy_component_set_text_style(context_->native_handle(), handle_,
-                                                         &style.wy());
+    const wy_status status =
+        wy_component_set_text_style(context_->native_handle(), handle_, &style.wy());
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -460,16 +453,15 @@ class Component {
     }
     wy_text_style raw{};
     raw.struct_size = static_cast<uint32_t>(sizeof(wy_text_style));
-    const wy_status status =
-        wy_component_get_text_style(context_->native_handle(), handle_, &raw);
+    const wy_status status = wy_component_get_text_style(context_->native_handle(), handle_, &raw);
     if (status != WY_OK) {
       return Result<TextStyle>(Status(status), context_->error());
     }
     return Result<TextStyle>(TextStyle::from_wy(raw));
   }
 
-  Result<void> set_a11y(A11yRole role, std::string_view name,
-                        std::string_view description = {}, uint32_t flags = 0) {
+  Result<void> set_a11y(A11yRole role, std::string_view name, std::string_view description = {},
+                        uint32_t flags = 0) {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
@@ -490,8 +482,7 @@ class Component {
     }
     wy_a11y_info raw = info;
     raw.struct_size = static_cast<uint32_t>(sizeof(raw));
-    const wy_status status =
-        wy_component_set_a11y(context_->native_handle(), handle_, &raw);
+    const wy_status status = wy_component_set_a11y(context_->native_handle(), handle_, &raw);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -505,8 +496,7 @@ class Component {
     }
     if (value) {
       Result<wy_value> focused = invoke(WY_ACTION_FOCUS);
-      return focused.ok() ? success()
-                          : Result<void>(focused.status(), focused.error());
+      return focused.ok() ? success() : Result<void>(focused.status(), focused.error());
     }
     const wy_component root = context_->root_handle();
     if (root == 0 || root == handle_) {
@@ -514,10 +504,8 @@ class Component {
     }
     // Move focus to the scene root. FocusNode dispatches focus-out to this
     // component through the public node event route and leaves the root focused.
-    Result<wy_value> focused =
-        Component::view(*context_, root).invoke(WY_ACTION_FOCUS);
-    return focused.ok() ? success()
-                        : Result<void>(focused.status(), focused.error());
+    Result<wy_value> focused = Component::view(*context_, root).invoke(WY_ACTION_FOCUS);
+    return focused.ok() ? success() : Result<void>(focused.status(), focused.error());
   }
   Result<void> set_focusable(bool value) { return set_bool(WY_PROP_FOCUSABLE, value); }
 
@@ -614,13 +602,13 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
-  Result<void> query(uint32_t query_id, const wy_value* args, uint32_t argc,
-                     wy_query_fn callback, void* user) {
+  Result<void> query(uint32_t query_id, const wy_value* args, uint32_t argc, wy_query_fn callback,
+                     void* user) {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status = wy_component_query(context_->native_handle(), handle_, query_id,
-                                                args, argc, callback, user);
+    const wy_status status = wy_component_query(context_->native_handle(), handle_, query_id, args,
+                                                argc, callback, user);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -676,14 +664,13 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
-  Result<wy_value> invoke(uint32_t action, const wy_value* args = nullptr,
-                          uint32_t argc = 0) {
+  Result<wy_value> invoke(uint32_t action, const wy_value* args = nullptr, uint32_t argc = 0) {
     if (!valid()) {
       return Result<wy_value>(Status(WY_ERR_INVALID_HANDLE));
     }
     wy_value result = wy_value_zero();
-    const wy_status status = wy_component_invoke(context_->native_handle(), handle_, action,
-                                                 args, argc, &result);
+    const wy_status status =
+        wy_component_invoke(context_->native_handle(), handle_, action, args, argc, &result);
     if (status != WY_OK) {
       return Result<wy_value>(Status(status), context_->error());
     }
@@ -694,8 +681,7 @@ class Component {
     if (!valid()) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status =
-        wy_component_invoke_activate(context_->native_handle(), handle_);
+    const wy_status status = wy_component_invoke_activate(context_->native_handle(), handle_);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -710,8 +696,7 @@ class Component {
   }
 
   Result<wy_value> invoke_str(uint32_t action, std::string_view text) {
-    const wy_value argument =
-        wy_value_str(text.data(), static_cast<uint32_t>(text.size()));
+    const wy_value argument = wy_value_str(text.data(), static_cast<uint32_t>(text.size()));
     return invoke(action, &argument, 1);
   }
 
@@ -739,8 +724,8 @@ class Component {
       return Result<Subscription>(Status(status), context_->error());
     }
     Holder* user = holder.release();
-    return Result<Subscription>(Subscription(context_, handle_, subscription, user,
-                                             &detail::DestroyCallback<Holder>));
+    return Result<Subscription>(
+        Subscription(context_, handle_, subscription, user, &detail::DestroyCallback<Holder>));
   }
 
   template <typename F>
@@ -754,75 +739,67 @@ class Component {
   // act once typically ignore capture_phase().
   template <typename F>
   Result<Subscription> on_pointer(F&& callback) {
-    return subscribe_typed<PointerEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER), 0,
-        std::forward<F>(callback));
+    return subscribe_typed<PointerEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER), 0,
+                                         std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_key(F&& callback) {
-    return subscribe_typed<KeyInputEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_KEY), 0,
-        std::forward<F>(callback));
+    return subscribe_typed<KeyInputEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_KEY), 0,
+                                          std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_wheel(F&& callback) {
-    return subscribe_typed<WheelEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER),
-        WY_COMPONENT_EVENT_WHEEL, std::forward<F>(callback));
+    return subscribe_typed<WheelEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER),
+                                       WY_COMPONENT_EVENT_WHEEL, std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_text(F&& callback) {
-    return subscribe_typed<TextEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT),
-        WY_COMPONENT_EVENT_TEXT_INPUT, std::forward<F>(callback));
+    return subscribe_typed<TextEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT),
+                                      WY_COMPONENT_EVENT_TEXT_INPUT, std::forward<F>(callback));
   }
 
   // Matches the core helper: the complete INPUT_TEXT class, including commit,
   // editing and candidate events. Callers distinguish them with event_id.
   template <typename F>
   Result<Subscription> on_ime(F&& callback) {
-    return subscribe_typed<ImeEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT), 0,
-        std::forward<F>(callback));
+    return subscribe_typed<ImeEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT), 0,
+                                     std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_focus(F&& callback) {
-    return subscribe_typed<FocusEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS), WY_EVENT_FOCUS_CHANGED,
-        std::forward<F>(callback));
+    return subscribe_typed<FocusEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS),
+                                       WY_EVENT_FOCUS_CHANGED, std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_drag(F&& callback) {
-    return subscribe_typed<DragEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_DRAG_DROP), 0,
-        std::forward<F>(callback));
+    return subscribe_typed<DragEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_DRAG_DROP), 0,
+                                      std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_gesture(F&& callback) {
-    return subscribe_typed<GestureEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_GESTURE), 0,
-        std::forward<F>(callback));
+    return subscribe_typed<GestureEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_GESTURE), 0,
+                                         std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_a11y_action(F&& callback) {
     // A11Y_ACTION is class-scoped but is not listed in every type contract, so
     // subscribe to the class and let the typed view expose the action payload.
-    return subscribe_typed<A11yEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_A11Y), 0, std::forward<F>(callback));
+    return subscribe_typed<A11yEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_A11Y), 0,
+                                      std::forward<F>(callback));
   }
 
   template <typename F>
   Result<Subscription> on_animation_completed(F&& callback) {
-    return subscribe_typed<AnimationCompletedEvent>(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
-        WY_COMPONENT_EVENT_ANIMATION_COMPLETED, std::forward<F>(callback));
+    return subscribe_typed<AnimationCompletedEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                                    WY_COMPONENT_EVENT_ANIMATION_COMPLETED,
+                                                    std::forward<F>(callback));
   }
 
   // Compatibility alias for the committed text-input event. The callback now
@@ -834,8 +811,7 @@ class Component {
 
  private:
   template <typename Event, typename F>
-  Result<Subscription> subscribe_typed(uint64_t class_mask, uint32_t event_id,
-                                       F&& callback) {
+  Result<Subscription> subscribe_typed(uint64_t class_mask, uint32_t event_id, F&& callback) {
     if (!valid()) {
       return Result<Subscription>(Status(WY_ERR_INVALID_HANDLE));
     }
@@ -849,8 +825,8 @@ class Component {
       return Result<Subscription>(Status(status), context_->error());
     }
     Holder* user = holder.release();
-    return Result<Subscription>(Subscription(context_, handle_, subscription, user,
-                                             &detail::DestroyCallback<Holder>));
+    return Result<Subscription>(
+        Subscription(context_, handle_, subscription, user, &detail::DestroyCallback<Holder>));
   }
 
   Component(Context* context, wy_component handle, bool owns)

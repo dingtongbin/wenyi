@@ -75,7 +75,6 @@ void AppendQuadVertices(std::vector<Vertex>* vertices, const Target* target,
 
 void AppendWorldQuad(std::vector<Vertex>* vertices, const Target* target, float x0, float y0,
                      float x1, float y1, const Color& color, int width, int height,
-                     const wy_rect* screen_uv_rect = nullptr,
-                     const Target* clip_target = nullptr);
+                     const wy_rect* screen_uv_rect = nullptr, const Target* clip_target = nullptr);
 
 }  // namespace wenyi::gpu

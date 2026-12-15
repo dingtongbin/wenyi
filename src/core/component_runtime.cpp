@@ -1250,9 +1250,8 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event) {
   if (data->type_id == WY_TYPE_TEXT_AREA &&
       (event.key == WY_KEY_PAGE_UP || event.key == WY_KEY_PAGE_DOWN)) {
     const Node* node = FindNode(ctx, ctx->focused);
-    const double page = node != nullptr && node->layout.h > 0.0f
-                            ? static_cast<double>(node->layout.h)
-                            : 80.0;
+    const double page =
+        node != nullptr && node->layout.h > 0.0f ? static_cast<double>(node->layout.h) : 80.0;
     ScrollTextAreaBy(ctx, ctx->focused, event.key == WY_KEY_PAGE_DOWN ? page : -page);
     return;
   }
@@ -1475,9 +1474,8 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
                  event.a11y_action == WY_A11Y_ACTION_DECREMENT) {
         if (data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR) {
           wy_component_invoke(ctx, component,
-                              event.a11y_action == WY_A11Y_ACTION_INCREMENT
-                                  ? WY_ACTION_INCREMENT
-                                  : WY_ACTION_DECREMENT,
+                              event.a11y_action == WY_A11Y_ACTION_INCREMENT ? WY_ACTION_INCREMENT
+                                                                            : WY_ACTION_DECREMENT,
                               nullptr, 0, nullptr);
         }
       } else if (event.a11y_action == WY_A11Y_ACTION_SET_VALUE) {

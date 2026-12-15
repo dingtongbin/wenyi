@@ -65,10 +65,9 @@ void ShiftRect(wy_rect* rect, float translate_dx, float translate_dy) {
 }
 
 void ShiftVerb(PathVerb* verb, float translate_dx, float translate_dy) {
-  const int count = verb->kind == PathVerbKind::kCubicTo   ? 6
-                    : verb->kind == PathVerbKind::kQuadTo  ? 4
-                    : verb->kind == PathVerbKind::kMoveTo ||
-                              verb->kind == PathVerbKind::kLineTo
+  const int count = verb->kind == PathVerbKind::kCubicTo  ? 6
+                    : verb->kind == PathVerbKind::kQuadTo ? 4
+                    : verb->kind == PathVerbKind::kMoveTo || verb->kind == PathVerbKind::kLineTo
                         ? 2
                         : 0;
   for (int index = 0; index + 1 < count; index += 2) {

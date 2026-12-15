@@ -1492,8 +1492,7 @@ void TestStoreRuntimeWrappers() {
   Check(slice_id == 7001, "slice stable id");
   Check(slice.valid(), "slice handle valid");
   CheckOk(store.set(slice_id, 1, wenyi::client::Value::from_i64(3)), "store set i64");
-  CheckOk(store.set(slice_id, 2, wenyi::client::Value::from_string("alpha")),
-          "store set string");
+  CheckOk(store.set(slice_id, 2, wenyi::client::Value::from_string("alpha")), "store set string");
   auto stored_i = store.get(slice_id, 1);
   CheckOk(stored_i, "store get i64");
   if (stored_i.ok()) {
@@ -1505,8 +1504,9 @@ void TestStoreRuntimeWrappers() {
     const auto text = stored_text->as_string();
     Check(text.ok() && text.value() == "alpha", "store string value");
   }
-  Check(store.set(slice_id, 1, wenyi::client::Value::from_string("wrong")).status().is(
-            WY_ERR_INVALID_ARGUMENT),
+  Check(store.set(slice_id, 1, wenyi::client::Value::from_string("wrong"))
+            .status()
+            .is(WY_ERR_INVALID_ARGUMENT),
         "store schema rejects wrong kind");
   Check(store.set(slice_id, 3, wenyi::client::Value::from_i64(1)).status().is(WY_ERR_READ_ONLY),
         "store read-only field rejects write");
@@ -1548,8 +1548,7 @@ void TestStoreRuntimeWrappers() {
       CheckOk(auto_tx, "auto rollback tx begin");
       if (auto_tx.ok()) {
         auto transaction = std::move(auto_tx).value();
-        CheckOk(store.set(slice_id, 1, wenyi::client::Value::from_i64(11)),
-                "auto rollback set");
+        CheckOk(store.set(slice_id, 1, wenyi::client::Value::from_i64(11)), "auto rollback set");
       }
     }
     auto after_auto = store.get(slice_id, 1);
@@ -1562,9 +1561,9 @@ void TestStoreRuntimeWrappers() {
   int64_t last_old = 0;
   int64_t last_new = 0;
   auto change_subscription = store.subscribe(
-      slice_id, 1, [&changes, &last_old, &last_new](uint64_t key,
-                                                    const wenyi::client::Value* old_value,
-                                                    const wenyi::client::Value* new_value) {
+      slice_id, 1,
+      [&changes, &last_old, &last_new](uint64_t key, const wenyi::client::Value* old_value,
+                                       const wenyi::client::Value* new_value) {
         Check(key == 1, "store subscription key");
         ++changes;
         if (old_value != nullptr) {
@@ -1613,8 +1612,7 @@ void TestStoreRuntimeWrappers() {
 
   // Selectors, selector subscriptions and bindings.
   auto selector = store.create_selector(
-      7501, "double-count",
-      {{slice_id, 1}, {slice_id, 3}},
+      7501, "double-count", {{slice_id, 1}, {slice_id, 3}},
       [store, slice_id]() -> wenyi::client::Result<wenyi::client::Value> {
         auto first = store.get(slice_id, 1);
         if (!first.ok()) {
@@ -1664,8 +1662,7 @@ void TestStoreRuntimeWrappers() {
   }
   CheckOk(store.set(slice_id, 2, wenyi::client::Value::from_string("initial")),
           "binding source initial");
-  auto binding = store.bind_slice(slice_id, 2, *context, text_component.value(),
-                                  WY_PROP_TEXT);
+  auto binding = store.bind_slice(slice_id, 2, *context, text_component.value(), WY_PROP_TEXT);
   CheckOk(binding, "slice bind");
   if (binding.ok()) {
     auto bound = std::move(binding).value();
@@ -1696,8 +1693,8 @@ void TestStoreRuntimeWrappers() {
   CheckOk(string_selector, "string selector create");
   if (string_selector.ok()) {
     auto selector_handle = std::move(string_selector).value();
-    auto selector_binding = store.bind_selector(selector_handle.id(), *context,
-                                                text_component.value(), WY_PROP_TEXT);
+    auto selector_binding =
+        store.bind_selector(selector_handle.id(), *context, text_component.value(), WY_PROP_TEXT);
     CheckOk(selector_binding, "selector bind");
     if (selector_binding.ok()) {
       auto bound = std::move(selector_binding).value();
@@ -1869,9 +1866,8 @@ void TestTasksWindowsAndMessages() {
   CheckOk(task_window, "task window register");
   if (task_window.ok()) {
     int window_task_ran = 0;
-    auto window_task = tasks.post_for_window(task_window->id(), [&window_task_ran] {
-      ++window_task_ran;
-    });
+    auto window_task =
+        tasks.post_for_window(task_window->id(), [&window_task_ran] { ++window_task_ran; });
     CheckOk(window_task, "window task post");
     CheckOk(task_window->unregister(), "task window unregister");
     auto after_unregister = tasks.pump(8);
@@ -1898,10 +1894,9 @@ void TestTasksWindowsAndMessages() {
   int64_t last_payload = 0;
   auto subscription = bus.subscribe(
       820, 500,
-      [&messages, &last_payload](wenyi::client::AppWindowId sender,
-                                 wenyi::client::AppWindowId target,
-                                 wenyi::client::MessageId message,
-                                 const wenyi::client::Value* payload) {
+      [&messages, &last_payload](
+          wenyi::client::AppWindowId sender, wenyi::client::AppWindowId target,
+          wenyi::client::MessageId message, const wenyi::client::Value* payload) {
         Check(sender == 821 && target == 820 && message == 500, "message routing metadata");
         ++messages;
         if (payload != nullptr) {
@@ -1931,18 +1926,17 @@ void TestTasksWindowsAndMessages() {
 
   int broadcasts = 0;
   int64_t broadcast_payload = 0;
-  auto broadcast_sub = bus.subscribe(
-      0, WY_APP_MESSAGE_ANY,
-      [&broadcasts, &broadcast_payload](wenyi::client::AppWindowId sender,
-                                        wenyi::client::AppWindowId target,
-                                        wenyi::client::MessageId message,
-                                        const wenyi::client::Value* value) {
-        Check(sender == 821 && target == 0 && message == 501, "broadcast metadata");
-        ++broadcasts;
-        if (value != nullptr) {
-          broadcast_payload = value->as_i64().value_or(0);
-        }
-      });
+  auto broadcast_sub =
+      bus.subscribe(0, WY_APP_MESSAGE_ANY,
+                    [&broadcasts, &broadcast_payload](
+                        wenyi::client::AppWindowId sender, wenyi::client::AppWindowId target,
+                        wenyi::client::MessageId message, const wenyi::client::Value* value) {
+                      Check(sender == 821 && target == 0 && message == 501, "broadcast metadata");
+                      ++broadcasts;
+                      if (value != nullptr) {
+                        broadcast_payload = value->as_i64().value_or(0);
+                      }
+                    });
   CheckOk(broadcast_sub, "broadcast subscribe");
   auto broadcast_value = wenyi::client::Value::from_i64(77);
   CheckOk(bus.broadcast(821, 501, &broadcast_value), "broadcast queues");
@@ -1954,11 +1948,10 @@ void TestTasksWindowsAndMessages() {
   int request_handlers = 0;
   auto request_sub = bus.subscribe_requests(
       820, 600,
-      [&bus, &request_handlers, &payload](wenyi::client::AppWindowId sender,
-                                          wenyi::client::AppWindowId target,
-                                          wenyi::client::MessageId message,
-                                          wenyi::client::RequestId request,
-                                          const wenyi::client::Value* value) {
+      [&bus, &request_handlers, &payload](
+          wenyi::client::AppWindowId sender, wenyi::client::AppWindowId target,
+          wenyi::client::MessageId message, wenyi::client::RequestId request,
+          const wenyi::client::Value* value) {
         Check(sender == 821 && target == 820 && message == 600, "request routing metadata");
         ++request_handlers;
         Check(value != nullptr && value->as_i64().value_or(0) == 42, "request payload");
@@ -1969,18 +1962,17 @@ void TestTasksWindowsAndMessages() {
   int replies = 0;
   wenyi::client::Status reply_status(WY_ERR_INVALID_STATE);
   int64_t reply_value = 0;
-  auto request = bus.request(
-      821, 820, 600, &payload,
-      [&replies, &reply_status, &reply_value](wenyi::client::RequestId request_id,
-                                              wenyi::client::Status status,
-                                              const wenyi::client::Value* value) {
-        Check(request_id != 0, "reply correlation id");
-        ++replies;
-        reply_status = status;
-        if (value != nullptr) {
-          reply_value = value->as_i64().value_or(0);
-        }
-      });
+  auto request = bus.request(821, 820, 600, &payload,
+                             [&replies, &reply_status, &reply_value](
+                                 wenyi::client::RequestId request_id, wenyi::client::Status status,
+                                 const wenyi::client::Value* value) {
+                               Check(request_id != 0, "reply correlation id");
+                               ++replies;
+                               reply_status = status;
+                               if (value != nullptr) {
+                                 reply_value = value->as_i64().value_or(0);
+                               }
+                             });
   CheckOk(request, "message request");
   auto pump_request = bus.pump(8);
   CheckOk(pump_request, "request pump delivery");
@@ -1993,8 +1985,7 @@ void TestTasksWindowsAndMessages() {
   wenyi::client::Status missing_status;
   auto missing_request = bus.request(
       821, 820, 602, nullptr,
-      [&missing_replies, &missing_status](wenyi::client::RequestId,
-                                          wenyi::client::Status status,
+      [&missing_replies, &missing_status](wenyi::client::RequestId, wenyi::client::Status status,
                                           const wenyi::client::Value*) {
         ++missing_replies;
         missing_status = status;
@@ -2005,10 +1996,10 @@ void TestTasksWindowsAndMessages() {
         "request without handler completes NOT_FOUND");
 
   int canceled_replies = 0;
-  auto canceled_request = bus.request(
-      821, 820, 601, nullptr,
-      [&canceled_replies](wenyi::client::RequestId, wenyi::client::Status,
-                          const wenyi::client::Value*) { ++canceled_replies; });
+  auto canceled_request =
+      bus.request(821, 820, 601, nullptr,
+                  [&canceled_replies](wenyi::client::RequestId, wenyi::client::Status,
+                                      const wenyi::client::Value*) { ++canceled_replies; });
   CheckOk(canceled_request, "cancellable request");
   if (canceled_request.ok()) {
     CheckOk(bus.cancel_request(canceled_request.value()), "cancel request");
@@ -2018,10 +2009,8 @@ void TestTasksWindowsAndMessages() {
 
   auto throwing_message = bus.subscribe(
       820, 700,
-      [](wenyi::client::AppWindowId, wenyi::client::AppWindowId,
-         wenyi::client::MessageId, const wenyi::client::Value*) {
-        throw std::runtime_error("message callback failure");
-      });
+      [](wenyi::client::AppWindowId, wenyi::client::AppWindowId, wenyi::client::MessageId,
+         const wenyi::client::Value*) { throw std::runtime_error("message callback failure"); });
   CheckOk(throwing_message, "throwing message subscribe");
   CheckOk(bus.send(821, 820, 700, nullptr), "throwing message send");
   auto throwing_pump = bus.pump(8);
@@ -2046,9 +2035,8 @@ void TestTasksWindowsAndMessages() {
 
   // Wrong-thread task pump rejection.
   wenyi::client::Status pump_thread_status;
-  std::thread pump_thread([&tasks, &pump_thread_status]() {
-    pump_thread_status = tasks.pump(1).status();
-  });
+  std::thread pump_thread(
+      [&tasks, &pump_thread_status]() { pump_thread_status = tasks.pump(1).status(); });
   pump_thread.join();
   Check(pump_thread_status.is(WY_ERR_WRONG_THREAD), "task pump off owner thread rejected");
 }
@@ -2091,8 +2079,7 @@ void TestComponentModelWrappers() {
     desc.type_id = WY_TYPE_BUTTON;
     desc.parent = build_context.parent;
     wy_component root = 0;
-    const wy_status status =
-        wy_component_create(build_context.scene_context, &desc, &root);
+    const wy_status status = wy_component_create(build_context.scene_context, &desc, &root);
     if (status != WY_OK) {
       return wenyi::client::Result<wy_component>(wenyi::client::Status(status));
     }
@@ -2106,13 +2093,12 @@ void TestComponentModelWrappers() {
   main_desc.state = {{10, WY_VALUE_I64, 0, "local"}};
   main_desc.slots = {{100, "body", false}};
   main_desc.update_policy = wenyi::client::ComponentUpdatePolicy::kManual;
-  main_desc.build = [&main_builds, &fail_build, &make_button](
-                        const wenyi::client::ComponentBuildContext& build_context)
+  main_desc.build = [&main_builds, &fail_build,
+                     &make_button](const wenyi::client::ComponentBuildContext& build_context)
       -> wenyi::client::Result<wy_component> {
     ++main_builds;
     if (fail_build) {
-      return wenyi::client::Result<wy_component>(
-          wenyi::client::Status(WY_ERR_INVALID_STATE));
+      return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
     return make_button(build_context);
   };
@@ -2152,8 +2138,7 @@ void TestComponentModelWrappers() {
   CheckOk(instance.set_props({{1, wenyi::client::Value::from_i64(5)}}), "set props");
   auto updated_prop = instance.get_prop(1);
   Check(updated_prop.ok() && updated_prop->as_i64().value_or(0) == 5, "prop updated");
-  Check(instance.set_props({{99, wenyi::client::Value::from_i64(1)}}).status().is(
-            WY_ERR_NOT_FOUND),
+  Check(instance.set_props({{99, wenyi::client::Value::from_i64(1)}}).status().is(WY_ERR_NOT_FOUND),
         "unknown prop rejected");
   Check(instance.get_state(10).status().is(WY_ERR_NOT_FOUND), "state initially unset");
   CheckOk(instance.set_state(10, wenyi::client::Value::from_i64(42)), "set state");
@@ -2191,11 +2176,10 @@ void TestComponentModelWrappers() {
   }
 
   // Effects: run, dependency update cleanup/run, remove cleanup.
-  auto effect = instance.add_effect(
-      {10},
-      [&effect_runs, &effect_cleanups](wenyi::client::ComponentInstanceId,
-                                       wenyi::client::EffectPhase phase,
-                                       wenyi::client::EffectId) {
+  auto effect =
+      instance.add_effect({10}, [&effect_runs, &effect_cleanups](wenyi::client::ComponentInstanceId,
+                                                                 wenyi::client::EffectPhase phase,
+                                                                 wenyi::client::EffectId) {
         if (phase == wenyi::client::EffectPhase::kCleanup) {
           ++effect_cleanups;
         } else {
@@ -2213,19 +2197,17 @@ void TestComponentModelWrappers() {
   }
 
   // Error handler and boundary fallback/retry.
-  CheckOk(instance.set_error_handler(
-              [&error_calls, &last_error_status, &last_error_message](
-                  wenyi::client::ComponentInstanceId, wenyi::client::Status status,
-                  std::string_view message) {
-                ++error_calls;
-                last_error_status = status;
-                last_error_message = std::string(message);
-              }),
+  CheckOk(instance.set_error_handler([&error_calls, &last_error_status, &last_error_message](
+                                         wenyi::client::ComponentInstanceId,
+                                         wenyi::client::Status status, std::string_view message) {
+    ++error_calls;
+    last_error_status = status;
+    last_error_message = std::string(message);
+  }),
           "set component error handler");
   fail_build = true;
   auto rebuild_failed = instance.request_rebuild();
-  Check(rebuild_failed.status().is(WY_ERR_INVALID_STATE),
-        "failing rebuild reports error");
+  Check(rebuild_failed.status().is(WY_ERR_INVALID_STATE), "failing rebuild reports error");
   Check(error_calls >= 1 && last_error_status.is(WY_ERR_INVALID_STATE),
         "component error handler called");
   Check(instance.error().status.is(WY_ERR_INVALID_STATE), "component error snapshot");
@@ -2234,8 +2216,9 @@ void TestComponentModelWrappers() {
 
   // Throwing error handler must not cross the C boundary.
   CheckOk(instance.set_error_handler(
-              [](wenyi::client::ComponentInstanceId, wenyi::client::Status,
-                 std::string_view) { throw std::runtime_error("handler failure"); }),
+              [](wenyi::client::ComponentInstanceId, wenyi::client::Status, std::string_view) {
+                throw std::runtime_error("handler failure");
+              }),
           "set throwing error handler");
   fail_build = true;
   Check(instance.request_rebuild().status().is(WY_ERR_INVALID_STATE),
@@ -2247,8 +2230,8 @@ void TestComponentModelWrappers() {
   boundary_desc.max_retries = 1;
   boundary_desc.fallback = [&fallback_builds, &make_button](
                                const wenyi::client::ComponentBuildContext& build_context,
-                               wenyi::client::Status, std::string_view)
-      -> wenyi::client::Result<wy_component> {
+                               wenyi::client::Status,
+                               std::string_view) -> wenyi::client::Result<wy_component> {
     ++fallback_builds;
     return make_button(build_context);
   };
@@ -2266,8 +2249,7 @@ void TestComponentModelWrappers() {
   fail_build = false;
   CheckOk(instance.retry(), "boundary retry recovers");
   auto recovered_info = instance.boundary_info();
-  Check(recovered_info.ok() && !recovered_info->fallback_active &&
-            recovered_info->retry_count == 1,
+  Check(recovered_info.ok() && !recovered_info->fallback_active && recovered_info->retry_count == 1,
         "boundary retry clears fallback");
 
   // Component context provider/consumer and required-context failure.
@@ -2282,13 +2264,12 @@ void TestComponentModelWrappers() {
   consumer_desc.id = 9003;
   consumer_desc.name = "test.consumer";
   consumer_desc.update_policy = wenyi::client::ComponentUpdatePolicy::kRebuild;
-  consumer_desc.build = [&consumer_builds, &consumer_fail, &make_button](
-                            const wenyi::client::ComponentBuildContext& c)
-      -> wenyi::client::Result<wy_component> {
+  consumer_desc.build =
+      [&consumer_builds, &consumer_fail, &make_button](
+          const wenyi::client::ComponentBuildContext& c) -> wenyi::client::Result<wy_component> {
     ++consumer_builds;
     if (consumer_fail) {
-      return wenyi::client::Result<wy_component>(
-          wenyi::client::Status(WY_ERR_INVALID_STATE));
+      return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
     return make_button(c);
   };
@@ -2351,9 +2332,9 @@ void TestComponentModelWrappers() {
   child_keyed_desc.id = 9011;
   child_keyed_desc.name = "test.keyed.child";
   child_keyed_desc.state = {{10, WY_VALUE_I64, 0, "local"}};
-  child_keyed_desc.build = [&child_builds, &make_button](
-                               const wenyi::client::ComponentBuildContext& c)
-      -> wenyi::client::Result<wy_component> {
+  child_keyed_desc.build =
+      [&child_builds, &make_button](
+          const wenyi::client::ComponentBuildContext& c) -> wenyi::client::Result<wy_component> {
     ++child_builds;
     return make_button(c);
   };
@@ -2369,25 +2350,21 @@ void TestComponentModelWrappers() {
     CheckOk(parent_instance, "keyed parent instance");
     if (parent_instance.ok()) {
       CheckOk(parent_instance->reconcile_children(
-                  {{child_definition.id(), 1, {}},
-                   {child_definition.id(), 2, {}}}),
+                  {{child_definition.id(), 1, {}}, {child_definition.id(), 2, {}}}),
               "reconcile two keyed children");
       auto first = parent_instance->find_child(1);
       auto second = parent_instance->find_child(2);
       CheckOk(first, "find keyed child 1");
       CheckOk(second, "find keyed child 2");
       if (first.ok() && second.ok()) {
-        CheckOk(second->set_state(10, wenyi::client::Value::from_i64(77)),
-                "set child state");
+        CheckOk(second->set_state(10, wenyi::client::Value::from_i64(77)), "set child state");
         CheckOk(parent_instance->reconcile_children(
-                    {{child_definition.id(), 3, {}},
-                     {child_definition.id(), 2, {}}}),
+                    {{child_definition.id(), 3, {}}, {child_definition.id(), 2, {}}}),
                 "reconcile retain/remove/add");
         Check(parent_instance->find_child(1).status().is(WY_ERR_NOT_FOUND),
               "removed keyed child gone");
         auto retained = parent_instance->find_child(2);
-        Check(retained.ok() && retained->id() == second->id(),
-              "retained child keeps identity");
+        Check(retained.ok() && retained->id() == second->id(), "retained child keeps identity");
         if (retained.ok()) {
           auto retained_state = retained->get_state(10);
           Check(retained_state.ok() && retained_state->as_i64().value_or(0) == 77,
@@ -2408,8 +2385,8 @@ void TestComponentModelWrappers() {
   wenyi::client::ComponentDefDesc throwing_desc;
   throwing_desc.id = 9020;
   throwing_desc.name = "test.throwing";
-  throwing_desc.build = [](const wenyi::client::ComponentBuildContext&)
-      -> wenyi::client::Result<wy_component> {
+  throwing_desc.build =
+      [](const wenyi::client::ComponentBuildContext&) -> wenyi::client::Result<wy_component> {
     throw std::runtime_error("build failure");
   };
   auto throwing_def = components.register_definition(throwing_desc);
@@ -2417,8 +2394,7 @@ void TestComponentModelWrappers() {
   if (throwing_def.ok()) {
     wenyi::client::ComponentInstanceDesc throwing_instance_desc;
     throwing_instance_desc.definition = throwing_def->id();
-    Check(components.create_instance(throwing_instance_desc).status().is(
-              WY_ERR_INVALID_STATE),
+    Check(components.create_instance(throwing_instance_desc).status().is(WY_ERR_INVALID_STATE),
           "throwing builder returns status");
     CheckOk(throwing_def->unregister(), "unregister throwing definition");
   }
@@ -2459,8 +2435,8 @@ void TestPagesRouterWrappers() {
   if (!app.ok()) {
     return;
   }
-  auto make_button = [](const wenyi::client::PageContext& page_context)
-      -> wenyi::client::Result<wy_component> {
+  auto make_button =
+      [](const wenyi::client::PageContext& page_context) -> wenyi::client::Result<wy_component> {
     if (page_context.scene_context == nullptr) {
       return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
@@ -2468,8 +2444,7 @@ void TestPagesRouterWrappers() {
     desc.type_id = WY_TYPE_BUTTON;
     desc.parent = page_context.parent;
     wy_component root = 0;
-    const wy_status status =
-        wy_component_create(page_context.scene_context, &desc, &root);
+    const wy_status status = wy_component_create(page_context.scene_context, &desc, &root);
     if (status != WY_OK) {
       return wenyi::client::Result<wy_component>(wenyi::client::Status(status));
     }
@@ -2481,8 +2456,8 @@ void TestPagesRouterWrappers() {
   route_a.id = 1101;
   route_a.path = "/a";
   route_a.name = "page.a";
-  route_a.build = [&a_builds, &make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_a.build = [&a_builds, &make_button](
+                      const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     ++a_builds;
     return make_button(pc);
   };
@@ -2494,15 +2469,15 @@ void TestPagesRouterWrappers() {
     ++a_leaves;
     return wenyi::client::success();
   };
-  route_a.can_leave = [&a_deny_leave](const wenyi::client::PageContext&)
-      -> wenyi::client::Result<void> {
+  route_a.can_leave =
+      [&a_deny_leave](const wenyi::client::PageContext&) -> wenyi::client::Result<void> {
     if (a_deny_leave) {
       return wenyi::client::failure(wenyi::client::Status(WY_ERR_DENIED));
     }
     return wenyi::client::success();
   };
-  route_a.dispose = [&a_disposes](const wenyi::client::PageContext&)
-      -> wenyi::client::Result<void> {
+  route_a.dispose =
+      [&a_disposes](const wenyi::client::PageContext&) -> wenyi::client::Result<void> {
     ++a_disposes;
     return wenyi::client::success();
   };
@@ -2517,8 +2492,8 @@ void TestPagesRouterWrappers() {
   route_b.id = 1102;
   route_b.path = "/b";
   route_b.name = "page.b";
-  route_b.build = [&b_builds, &make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_b.build = [&b_builds, &make_button](
+                      const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     ++b_builds;
     return make_button(pc);
   };
@@ -2535,13 +2510,14 @@ void TestPagesRouterWrappers() {
   route_modal.path = "/modal";
   route_modal.name = "page.modal";
   route_modal.presentation = wenyi::client::RoutePresentation::kModal;
-  route_modal.build = [&modal_builds, &make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_modal.build =
+      [&modal_builds,
+       &make_button](const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     ++modal_builds;
     return make_button(pc);
   };
-  route_modal.enter = [&modal_enters](const wenyi::client::PageContext&)
-      -> wenyi::client::Result<void> {
+  route_modal.enter =
+      [&modal_enters](const wenyi::client::PageContext&) -> wenyi::client::Result<void> {
     ++modal_enters;
     return wenyi::client::success();
   };
@@ -2558,12 +2534,11 @@ void TestPagesRouterWrappers() {
   route_user.path = "/user/:id";
   route_user.name = "page.user";
   route_user.params = {{1, WY_VALUE_I64, WY_STORE_FIELD_REQUIRED, "id"}};
-  route_user.build = [&make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_user.build =
+      [&make_button](const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     auto param = pc.param(1);
     if (!param.ok() || param->as_i64().value_or(0) != 42) {
-      return wenyi::client::Result<wy_component>(
-          wenyi::client::Status(WY_ERR_INVALID_ARGUMENT));
+      return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_ARGUMENT));
     }
     return make_button(pc);
   };
@@ -2624,8 +2599,7 @@ void TestPagesRouterWrappers() {
   entry_b.route = route_b_result.id();
   CheckOk(router.restore({entry_a, entry_b}, 1), "restore stack");
   auto restored = router.current();
-  Check(restored.ok() && restored->route().ok() &&
-            restored->route().value() == route_b_result.id(),
+  Check(restored.ok() && restored->route().ok() && restored->route().value() == route_b_result.id(),
         "restore active route b");
   auto restored_size = router.stack_size();
   Check(restored_size.ok() && restored_size.value() == 2, "restore stack size");
@@ -2640,9 +2614,9 @@ void TestPagesRouterWrappers() {
   auto scoped_page = router.current();
   CheckOk(scoped_page, "scoped page current");
   if (scoped_page.ok()) {
-    auto scoped_state = wenyi::ui::State<int>::create(
-        app.value(), 0x9101, 5, 1, wenyi::client::StoreScope::kPage, scoped_page->id(),
-        "page.state");
+    auto scoped_state =
+        wenyi::ui::State<int>::create(app.value(), 0x9101, 5, 1, wenyi::client::StoreScope::kPage,
+                                      scoped_page->id(), "page.state");
     CheckOk(scoped_state, "page scoped state create");
     if (scoped_state.ok()) {
       page_state.emplace(std::move(scoped_state).value());
@@ -2652,9 +2626,8 @@ void TestPagesRouterWrappers() {
       Check(page_state->get() == 9, "page state update");
       auto tasks = app->tasks();
       int page_task_ran = 0;
-      auto page_task = tasks.post_for_page(scoped_page->id(), 0, [&page_task_ran] {
-        ++page_task_ran;
-      });
+      auto page_task =
+          tasks.post_for_page(scoped_page->id(), 0, [&page_task_ran] { ++page_task_ran; });
       CheckOk(page_task, "page task post");
       CheckOk(tasks.pump(4), "page task pump");
       Check(page_task_ran == 1, "page task ran");
@@ -2669,21 +2642,18 @@ void TestPagesRouterWrappers() {
 
   // Async page loader lifecycle on a fresh route so registration precedes use.
   wenyi::client::PageLoaderDesc loader_desc;
-  loader_desc.start = [&loader_starts, &last_load](const wenyi::client::PageContext&,
-                                                   wenyi::client::PageLoadId load)
-      -> wenyi::client::Result<void> {
+  loader_desc.start = [&loader_starts, &last_load](
+                          const wenyi::client::PageContext&,
+                          wenyi::client::PageLoadId load) -> wenyi::client::Result<void> {
     ++loader_starts;
     last_load = load;
     return wenyi::client::success();
   };
   loader_desc.cancel = [&loader_cancels](const wenyi::client::PageContext&,
-                                         wenyi::client::PageLoadId) {
-    ++loader_cancels;
-  };
+                                         wenyi::client::PageLoadId) { ++loader_cancels; };
   loader_desc.complete = [&loader_completes, &loader_result_status](
-                             const wenyi::client::PageContext&,
-                             wenyi::client::PageLoadId, wenyi::client::Status status,
-                             const wenyi::client::Value*) {
+                             const wenyi::client::PageContext&, wenyi::client::PageLoadId,
+                             wenyi::client::Status status, const wenyi::client::Value*) {
     ++loader_completes;
     loader_result_status = status;
   };
@@ -2691,8 +2661,10 @@ void TestPagesRouterWrappers() {
   route_load.id = 1108;
   route_load.path = "/load";
   route_load.name = "page.load";
-  route_load.build = [&make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> { return make_button(pc); };
+  route_load.build =
+      [&make_button](const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
+    return make_button(pc);
+  };
   auto route_load_handle = router.register_route(route_load);
   CheckOk(route_load_handle, "register loader route");
   if (route_load_handle.ok()) {
@@ -2717,9 +2689,9 @@ void TestPagesRouterWrappers() {
       auto retry = loading_page->load_retry();
       CheckOk(retry, "loader retry");
       if (retry.ok()) {
-        CheckOk(loading_page->load_complete(retry.value(), wenyi::client::Status(WY_ERR_IO),
-                                            nullptr),
-                "loader complete error");
+        CheckOk(
+            loading_page->load_complete(retry.value(), wenyi::client::Status(WY_ERR_IO), nullptr),
+            "loader complete error");
         auto error_state = loading_page->load_state();
         Check(error_state.ok() && error_state->state == wenyi::client::PageLoadState::kError &&
                   error_state->status.is(WY_ERR_IO) && error_state->attempts == 2,
@@ -2727,8 +2699,7 @@ void TestPagesRouterWrappers() {
         CheckOk(loading_page->load_retry(), "second loader retry");
         CheckOk(router.replace(route_a_result.id()), "leave to cancel loader");
         Check(loader_cancels >= 1, "loader canceled on replace");
-        auto stale = loading_page->load_complete(last_load, wenyi::client::Status(WY_OK),
-                                                 nullptr);
+        auto stale = loading_page->load_complete(last_load, wenyi::client::Status(WY_OK), nullptr);
         Check(stale.status().is(WY_ERR_INVALID_HANDLE), "stale load completion rejected");
       }
     }
@@ -2739,11 +2710,11 @@ void TestPagesRouterWrappers() {
   route_error.id = 1105;
   route_error.path = "/error-page";
   route_error.name = "page.error";
-  route_error.build = [&fail_page_build, &make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_error.build =
+      [&fail_page_build,
+       &make_button](const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     if (fail_page_build) {
-      return wenyi::client::Result<wy_component>(
-          wenyi::client::Status(WY_ERR_INVALID_STATE));
+      return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
     return make_button(pc);
   };
@@ -2754,14 +2725,12 @@ void TestPagesRouterWrappers() {
     wenyi::client::PageErrorBoundaryDesc page_boundary;
     page_boundary.max_retries = 1;
     page_boundary.fallback = [&page_fallbacks, &make_button](
-                                 const wenyi::client::PageContext& pc,
-                                 wenyi::client::Status, std::string_view)
-        -> wenyi::client::Result<wy_component> {
+                                 const wenyi::client::PageContext& pc, wenyi::client::Status,
+                                 std::string_view) -> wenyi::client::Result<wy_component> {
       ++page_fallbacks;
       return make_button(pc);
     };
-    CheckOk(route_error_result.set_error_boundary(page_boundary),
-            "set route error boundary");
+    CheckOk(route_error_result.set_error_boundary(page_boundary), "set route error boundary");
     fail_page_build = true;
     CheckOk(router.navigate(route_error_result.id()), "fallback page navigate");
     auto fallback_page = router.current();
@@ -2778,8 +2747,7 @@ void TestPagesRouterWrappers() {
       auto info = fallback_page->boundary_info();
       Check(info.ok() && !info->fallback_active && info->retry_count == 1,
             "page retry clears fallback");
-      Check(fallback_page->retry().status().is(WY_ERR_LIMIT),
-            "page retry respects max_retries");
+      Check(fallback_page->retry().status().is(WY_ERR_LIMIT), "page retry respects max_retries");
     }
     fail_page_build = true;
     auto retry_limited = router.navigate(route_a_result.id());
@@ -2792,8 +2760,9 @@ void TestPagesRouterWrappers() {
   route_scroll.id = 1106;
   route_scroll.path = "/scroll-page";
   route_scroll.name = "page.scroll";
-  route_scroll.build = [&initial_scroll_offset](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> {
+  route_scroll.build =
+      [&initial_scroll_offset](
+          const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
     if (pc.scene_context == nullptr) {
       return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
@@ -2830,8 +2799,7 @@ void TestPagesRouterWrappers() {
             "view state captured scroll entry");
       if (view.ok() && view->scroll_count >= 1) {
         auto scroll = scroll_page->scroll_state(0);
-        Check(scroll.ok() && std::fabs(scroll->offset - 40.0) < 0.01,
-              "captured scroll offset");
+        Check(scroll.ok() && std::fabs(scroll->offset - 40.0) < 0.01, "captured scroll offset");
       }
       auto root = scroll_page->root();
       if (root.ok()) {
@@ -2839,11 +2807,9 @@ void TestPagesRouterWrappers() {
       }
       CheckOk(scroll_page->restore_view_state(), "restore scroll view state");
       wy_value restored_raw = wy_value_zero();
-      const wy_status restored_status =
-          wy_component_get(context->native_handle(), root.ok() ? root.value() : 0,
-                           WY_PROP_OFFSET, &restored_raw);
-      Check(restored_status == WY_OK &&
-                restored_raw.kind == static_cast<uint32_t>(WY_VALUE_F64) &&
+      const wy_status restored_status = wy_component_get(
+          context->native_handle(), root.ok() ? root.value() : 0, WY_PROP_OFFSET, &restored_raw);
+      Check(restored_status == WY_OK && restored_raw.kind == static_cast<uint32_t>(WY_VALUE_F64) &&
                 std::fabs(restored_raw.f64 - 40.0) < 0.01,
             "scroll offset restored");
     }
@@ -2854,8 +2820,9 @@ void TestPagesRouterWrappers() {
   route_throw.id = 1107;
   route_throw.path = "/throw";
   route_throw.name = "page.throw";
-  route_throw.build = [&throwing_route_builds](const wenyi::client::PageContext&)
-      -> wenyi::client::Result<wy_component> {
+  route_throw.build =
+      [&throwing_route_builds](
+          const wenyi::client::PageContext&) -> wenyi::client::Result<wy_component> {
     ++throwing_route_builds;
     throw std::runtime_error("page build failure");
   };
@@ -2884,8 +2851,7 @@ void TestPagesRouterWrappers() {
           "window router current");
     if (window_page.ok()) {
       auto page_window = window_page->window();
-      Check(page_window.ok() && page_window.value() == 1201,
-            "page reports owning window");
+      Check(page_window.ok() && page_window.value() == 1201, "page reports owning window");
     }
     CheckOk(window_router.navigate(route_b_result.id()), "window router second page");
     CheckOk(window_router.back(), "window router back");
@@ -2899,14 +2865,15 @@ void TestPagesRouterWrappers() {
   }
 
   // Routed routes with page history stay busy; an unused route unregisters.
-  Check(route_a_result.unregister().status().is(WY_ERR_BUSY),
-        "used route unregister stays busy");
+  Check(route_a_result.unregister().status().is(WY_ERR_BUSY), "used route unregister stays busy");
   wenyi::client::RouteDesc unused_route;
   unused_route.id = 1199;
   unused_route.path = "/unused";
   unused_route.name = "page.unused";
-  unused_route.build = [&make_button](const wenyi::client::PageContext& pc)
-      -> wenyi::client::Result<wy_component> { return make_button(pc); };
+  unused_route.build =
+      [&make_button](const wenyi::client::PageContext& pc) -> wenyi::client::Result<wy_component> {
+    return make_button(pc);
+  };
   auto unused = router.register_route(unused_route);
   CheckOk(unused, "register unused route");
   if (unused.ok()) {
@@ -2957,8 +2924,7 @@ void TestReactiveRuntimeBacking() {
   auto custom_sub = custom.subscribe(
       [&custom_seen](const CustomStateValue& value) { custom_seen = value.value; });
   custom.set(CustomStateValue{11});
-  Check(custom.get().value == 11 && custom_seen == 11,
-        "custom state compatibility listeners work");
+  Check(custom.get().value == 11 && custom_seen == 11, "custom state compatibility listeners work");
   custom_sub.reset();
 
   // Application runtime integration and core property bindings.
@@ -3000,8 +2966,7 @@ void TestReactiveRuntimeBacking() {
 
   wenyi::ui::State<bool> checked_state{false};
   wenyi::ui::Checkbox bound_checkbox(page, "Bound checkbox");
-  wenyi::ui::Subscription checkbox_binding =
-      wenyi::ui::bind_checked(bound_checkbox, checked_state);
+  wenyi::ui::Subscription checkbox_binding = wenyi::ui::bind_checked(bound_checkbox, checked_state);
   checked_state.set(true);
   Check(bound_checkbox.checked(), "bind_checked updates checkbox");
   checkbox_binding.reset();
@@ -3041,13 +3006,12 @@ void TestReactiveRuntimeBacking() {
   CheckOk(wired, "ui-wired state create");
   if (wired.ok()) {
     auto wired_state = std::move(wired).value();
-    Check(wired_state.runtime_app() == &application->runtime(),
-          "state uses application runtime");
+    Check(wired_state.runtime_app() == &application->runtime(), "state uses application runtime");
     Check(wired_state.get() == 12, "wired state initial");
     wired_state.set(15);
     Check(wired_state.get() == 15, "wired state set");
-    auto stored = application->runtime().store().get(wired_state.store_slice(),
-                                                     wired_state.store_key());
+    auto stored =
+        application->runtime().store().get(wired_state.store_slice(), wired_state.store_key());
     Check(stored.ok() && stored->as_i64().value_or(0) == 15,
           "wired state stored in application AppStore");
   }
@@ -3059,9 +3023,9 @@ void TestReactiveRuntimeBacking() {
   auto runtime_window = runtime_windows.register_window(runtime_window_desc);
   CheckOk(runtime_window, "state scope window register");
   if (runtime_window.ok()) {
-    auto window_state = wenyi::ui::State<int>::create(
-        application->runtime(), 0x9301, 21, 1, wenyi::client::StoreScope::kWindow,
-        runtime_window->id());
+    auto window_state =
+        wenyi::ui::State<int>::create(application->runtime(), 0x9301, 21, 1,
+                                      wenyi::client::StoreScope::kWindow, runtime_window->id());
     CheckOk(window_state, "window scoped state create");
     if (window_state.ok()) {
       auto state = std::move(window_state).value();
@@ -3112,20 +3076,20 @@ void TestDiagnosticsWrapper() {
   CheckOk(scene_snapshot, "diagnostics core snapshot");
   Check(scene_snapshot.ok() && scene_snapshot.value().find("\"schema\"") != std::string::npos,
         "diagnostics core snapshot JSON");
-  auto app_snapshot = wenyi::client::Diagnostics::app_snapshot_json(
-      application->runtime(), WY_DIAG_RUNTIME_STORES);
+  auto app_snapshot =
+      wenyi::client::Diagnostics::app_snapshot_json(application->runtime(), WY_DIAG_RUNTIME_STORES);
   CheckOk(app_snapshot, "diagnostics app snapshot");
   auto strict_snapshot = wenyi::client::Diagnostics::app_snapshot_json_ex(
       application->runtime(), WY_DIAG_RUNTIME_STORES, WY_DIAG_SNAPSHOT_STRICT_REDACTION);
   CheckOk(strict_snapshot, "diagnostics strict snapshot");
-  CheckOk(wenyi::client::Diagnostics::set_redaction_mode(window->context(),
-                                                         WY_DIAG_REDACTION_STRICT),
-          "diagnostics set redaction");
+  CheckOk(
+      wenyi::client::Diagnostics::set_redaction_mode(window->context(), WY_DIAG_REDACTION_STRICT),
+      "diagnostics set redaction");
   auto mode = wenyi::client::Diagnostics::get_redaction_mode(window->context());
   Check(mode.ok() && mode.value() == WY_DIAG_REDACTION_STRICT, "diagnostics redaction read");
-  CheckOk(wenyi::client::Diagnostics::set_redaction_mode(window->context(),
-                                                         WY_DIAG_REDACTION_DEFAULT),
-          "diagnostics restore redaction");
+  CheckOk(
+      wenyi::client::Diagnostics::set_redaction_mode(window->context(), WY_DIAG_REDACTION_DEFAULT),
+      "diagnostics restore redaction");
 
   auto image = wenyi::client::Diagnostics::capture(window->context());
   CheckOk(image, "diagnostics capture");
@@ -3140,14 +3104,14 @@ void TestDiagnosticsWrapper() {
   }
   auto stack = wenyi::client::Diagnostics::stack_json(4);
   CheckOk(stack, "diagnostics stack json");
-  auto error_context = wenyi::client::Diagnostics::error_context_json(
-      window->context(), &application->runtime());
+  auto error_context =
+      wenyi::client::Diagnostics::error_context_json(window->context(), &application->runtime());
   CheckOk(error_context, "diagnostics error context json");
-  auto wait = wenyi::client::Diagnostics::context_wait_for(
-      window->context(), WY_DIAG_WAIT_SETTLED, 100);
+  auto wait =
+      wenyi::client::Diagnostics::context_wait_for(window->context(), WY_DIAG_WAIT_SETTLED, 100);
   CheckOk(wait, "diagnostics context wait");
-  auto app_wait = wenyi::client::Diagnostics::app_wait_for(
-      application->runtime(), WY_DIAG_WAIT_SETTLED, {}, 100);
+  auto app_wait = wenyi::client::Diagnostics::app_wait_for(application->runtime(),
+                                                           WY_DIAG_WAIT_SETTLED, {}, 100);
   CheckOk(app_wait, "diagnostics app wait");
   auto command = wenyi::client::Diagnostics::app_debug_command_json(
       application->runtime(),
@@ -3181,8 +3145,8 @@ void TestVariantSizeStateContract() {
   auto page = wenyi::ui::Column(root);
 
   auto state_style = [&](wenyi::ui::Element& element, uint32_t state, wy_style* out) {
-    return wy_component_get_state_style(window->context().native_handle(), element.handle(),
-                                        state, out) == WY_OK;
+    return wy_component_get_state_style(window->context().native_handle(), element.handle(), state,
+                                        out) == WY_OK;
   };
   const wenyi::ui::ButtonVariant variants[] = {
       wenyi::ui::ButtonVariant::kSolid,
@@ -3213,15 +3177,13 @@ void TestVariantSizeStateContract() {
     Check(hover.background.r != 0 || hover.background.a != 0, "button hover style has color");
     wy_style pressed = {};
     wy_style_init(&pressed);
-    Check(state_style(button, WY_STYLE_STATE_PRESSED, &pressed),
-          "button variant pressed style");
+    Check(state_style(button, WY_STYLE_STATE_PRESSED, &pressed), "button variant pressed style");
     wy_style focus = {};
     wy_style_init(&focus);
     Check(state_style(button, WY_STYLE_STATE_FOCUS, &focus), "button variant focus style");
     wy_style disabled = {};
     wy_style_init(&disabled);
-    Check(state_style(button, WY_STYLE_STATE_DISABLED, &disabled),
-          "button variant disabled style");
+    Check(state_style(button, WY_STYLE_STATE_DISABLED, &disabled), "button variant disabled style");
   }
   wenyi::ui::Button small_button(page, "Small", wenyi::ui::ButtonVariant::kOutline,
                                  wenyi::ui::ControlSize::kSmall);
@@ -3244,8 +3206,7 @@ void TestVariantSizeStateContract() {
   const auto input_large_style = input_large.component().get_style();
   Check(input_small_style.ok() && input_large_style.ok(), "input size styles");
   if (input_small_style.ok() && input_large_style.ok()) {
-    Check(input_small_style.value().wy().height.value <
-              input_large_style.value().wy().height.value,
+    Check(input_small_style.value().wy().height.value < input_large_style.value().wy().height.value,
           "input size heights increase");
   }
   wy_style input_focus = {};
@@ -3262,8 +3223,7 @@ void TestVariantSizeStateContract() {
   const auto area_large_style = text_area_large.component().get_style();
   Check(area_small_style.ok() && area_large_style.ok(), "text area size styles");
   if (area_small_style.ok() && area_large_style.ok()) {
-    Check(area_small_style.value().wy().height.value <
-              area_large_style.value().wy().height.value,
+    Check(area_small_style.value().wy().height.value < area_large_style.value().wy().height.value,
           "text area size heights increase");
   }
   wy_style area_focus = {};
@@ -3273,8 +3233,7 @@ void TestVariantSizeStateContract() {
 
   wenyi::ui::IconButton icon(page, "*");
   Check(icon.glyph() == "*", "icon button glyph retained");
-  icon.variant(wenyi::ui::ButtonVariant::kSolid)
-      .size(wenyi::ui::ControlSize::kLarge);
+  icon.variant(wenyi::ui::ButtonVariant::kSolid).size(wenyi::ui::ControlSize::kLarge);
   Check(icon.control_size() == wenyi::ui::ControlSize::kLarge && icon.diameter() > 36.0f,
         "icon button size variant");
   wy_style icon_hover = {};

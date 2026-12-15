@@ -41,8 +41,8 @@ wy_value MakeString(const char* text) {
   return wy_value_str(text, static_cast<uint32_t>(std::char_traits<char>::length(text)));
 }
 
-wy_store_slice MakeCountSlice(wy_store* store, uint64_t id, uint64_t count_key,
-                              uint64_t text_key, bool text_read_only = false) {
+wy_store_slice MakeCountSlice(wy_store* store, uint64_t id, uint64_t count_key, uint64_t text_key,
+                              bool text_read_only = false) {
   wy_store_field_desc fields[2] = {};
   fields[0].struct_size = WY_STORE_FIELD_DESC_MIN_SIZE;
   fields[0].key = count_key;
@@ -243,14 +243,12 @@ void TestStoreTransactionsAndSubscriptions() {
 
   ChangeLog log;
   wy_store_subscription subscription = 0;
-  WY_TEST_CHECK_EQ(wy_store_subscribe(store, slice, 1, OnStoreChange, &log, &subscription),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_subscribe(store, slice, 1, OnStoreChange, &log, &subscription), WY_OK);
   WY_TEST_CHECK(subscription != 0);
   ChangeLog text_log;
   wy_store_subscription text_subscription = 0;
   WY_TEST_CHECK_EQ(
-      wy_store_subscribe(store, slice, 2, OnStoreChange, &text_log, &text_subscription),
-      WY_OK);
+      wy_store_subscribe(store, slice, 2, OnStoreChange, &text_log, &text_subscription), WY_OK);
 
   WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &initial), WY_OK);
   WY_TEST_CHECK_EQ(log.count, 0);
@@ -472,7 +470,8 @@ struct TaskLog {
   int ran = 0;
   wy_status cancel_status = WY_OK;
   wy_status pump_status = WY_OK;
-};void WY_CALL CountTask(void* user) {
+};
+void WY_CALL CountTask(void* user) {
   TaskLog* log = static_cast<TaskLog*>(user);
   if (log != nullptr) {
     ++log->ran;
@@ -562,9 +561,8 @@ struct BuildRecord {
   wy_component last_parent = 0;
 };
 
-wy_status WY_CALL BuildButton(void* user,
-                             const wy_app_component_build_context* context,
-                             wy_component* out_root) {
+wy_status WY_CALL BuildButton(void* user, const wy_app_component_build_context* context,
+                              wy_component* out_root) {
   BuildRecord* record = static_cast<BuildRecord*>(user);
   if (record == nullptr || context == nullptr || out_root == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -585,8 +583,7 @@ wy_status WY_CALL BuildButton(void* user,
   style.height.value = 32.0f;
   desc.style = &style;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(wy_app_context(context->app), &desc, &root);
+  const wy_status status = wy_component_create(wy_app_context(context->app), &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -600,8 +597,8 @@ struct EventLog {
   wy_status run_status = WY_OK;
 };
 
-wy_status WY_CALL TrackEffect(void* user, wy_app_component_instance instance,
-                              uint32_t phase, wy_app_effect effect) {
+wy_status WY_CALL TrackEffect(void* user, wy_app_component_instance instance, uint32_t phase,
+                              wy_app_effect effect) {
   (void)instance;
   (void)effect;
   EventLog* log = static_cast<EventLog*>(user);
@@ -622,8 +619,8 @@ struct ComponentErrorLog {
   std::string message;
 };
 
-void WY_CALL OnComponentError(void* user, wy_app_component_instance instance,
-                              wy_status status, wy_str message) {
+void WY_CALL OnComponentError(void* user, wy_app_component_instance instance, wy_status status,
+                              wy_str message) {
   (void)instance;
   ComponentErrorLog* log = static_cast<ComponentErrorLog*>(user);
   if (log == nullptr) {
@@ -689,8 +686,7 @@ void TestComponents() {
   WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def, &definition), WY_OK);
   WY_TEST_CHECK_EQ(definition, 900);
   wy_app_component_def duplicate = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def, &duplicate),
-                   WY_ERR_ALREADY_EXISTS);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def, &duplicate), WY_ERR_ALREADY_EXISTS);
 
   const wy_app_value initial_props[2] = {
       {1, MakeI64(3)},
@@ -721,8 +717,7 @@ void TestComponents() {
 
     wy_app_value all[2] = {};
     uint32_t count = 0;
-    WY_TEST_CHECK_EQ(wy_app_component_get_props(app, instance, all, 1, &count),
-                     WY_ERR_LIMIT);
+    WY_TEST_CHECK_EQ(wy_app_component_get_props(app, instance, all, 1, &count), WY_ERR_LIMIT);
     WY_TEST_CHECK_EQ(count, 2);
     WY_TEST_CHECK_EQ(wy_app_component_get_props(app, instance, all, 2, &count), WY_OK);
     WY_TEST_CHECK_EQ(count, 2);
@@ -743,11 +738,9 @@ void TestComponents() {
     WY_TEST_CHECK_EQ(wy_value_release(&value), WY_OK);
   }
   const wy_app_value read_only_prop = {1, MakeI64(4)};
-  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, instance, &read_only_prop, 1),
-                   WY_ERR_READ_ONLY);
+  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, instance, &read_only_prop, 1), WY_ERR_READ_ONLY);
   const wy_app_value unknown_prop = {99, MakeI64(1)};
-  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, instance, &unknown_prop, 1),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, instance, &unknown_prop, 1), WY_ERR_NOT_FOUND);
 
   wy_app_component_instance found = 0;
   WY_TEST_CHECK_EQ(wy_app_component_find(app, 0, 7, &found), WY_OK);
@@ -775,8 +768,7 @@ void TestComponents() {
 
   {
     wy_value state_value = wy_value_zero();
-    WY_TEST_CHECK_EQ(wy_app_component_get_state(app, instance, 10, &state_value),
-                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(wy_app_component_get_state(app, instance, 10, &state_value), WY_ERR_NOT_FOUND);
     const wy_value four = MakeI64(4);
     WY_TEST_CHECK_EQ(wy_app_component_set_state(app, instance, 10, &four), WY_OK);
     WY_TEST_CHECK_EQ(wy_app_component_get_state(app, instance, 10, &state_value), WY_OK);
@@ -796,8 +788,7 @@ void TestComponents() {
   effect_desc.callback = TrackEffect;
   effect_desc.user = &effect_log;
   wy_app_effect effect = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_effect_add(app, instance, &effect_desc, &effect),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_effect_add(app, instance, &effect_desc, &effect), WY_OK);
   WY_TEST_CHECK_EQ(effect_log.runs, 1);
   const wy_value five = MakeI64(5);
   WY_TEST_CHECK_EQ(wy_app_component_set_state(app, instance, 10, &five), WY_OK);
@@ -811,8 +802,7 @@ void TestComponents() {
   slot_desc.type_id = WY_TYPE_TEXT;
   slot_desc.parent = build.last_parent;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &slot_desc, &slot_component), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_slot_attach(app, instance, 100, slot_component),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_slot_attach(app, instance, 100, slot_component), WY_OK);
   wy_component attached = 0;
   WY_TEST_CHECK_EQ(wy_app_component_slot_get(app, instance, 100, &attached), WY_OK);
   WY_TEST_CHECK_EQ(attached, slot_component);
@@ -832,10 +822,8 @@ void TestComponents() {
 
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, definition), WY_ERR_BUSY);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, instance), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, instance, 2, &found),
-                   WY_ERR_INVALID_HANDLE);
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, instance, &new_root),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, instance, 2, &found), WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, instance, &new_root), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, instance), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, definition), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, definition), WY_ERR_INVALID_HANDLE);
@@ -858,9 +846,8 @@ void TestComponents() {
   WY_TEST_CHECK_EQ(wy_app_component_get_error(app, failed, &error), WY_OK);
   WY_TEST_CHECK_EQ(error.status, WY_ERR_INVALID_STATE);
   ComponentErrorLog error_log;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_set_error_handler(app, failed, OnComponentError, &error_log),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_error_handler(app, failed, OnComponentError, &error_log),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_request_rebuild(app, failed), WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(error_log.calls, 1);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, failed), WY_OK);
@@ -900,9 +887,8 @@ void TestThreadConfinedAndReentrantCalls() {
   reentrant.slice = slice;
   reentrant.key = 1;
   wy_store_subscription subscription = 0;
-  WY_TEST_CHECK_EQ(wy_store_subscribe(store, slice, 1, TryReentrantMutation, &reentrant,
-                                      &subscription),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_store_subscribe(store, slice, 1, TryReentrantMutation, &reentrant, &subscription), WY_OK);
   const wy_value two = MakeI64(2);
   WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &two), WY_OK);
   WY_TEST_CHECK_EQ(reentrant.mutation_status, WY_ERR_REENTRANT);

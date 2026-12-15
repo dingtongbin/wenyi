@@ -87,18 +87,11 @@ typedef enum wy_store_scope {
   WY_STORE_SCOPE_COMPONENT = 3
 } wy_store_scope;
 
-enum {
-  WY_STORE_FIELD_READ_ONLY = 1u << 0,
-  WY_STORE_FIELD_REQUIRED = 1u << 1
-};
+enum { WY_STORE_FIELD_READ_ONLY = 1u << 0, WY_STORE_FIELD_REQUIRED = 1u << 1 };
 
-enum {
-  WY_STORE_SLICE_READ_ONLY = 1u << 0
-};
+enum { WY_STORE_SLICE_READ_ONLY = 1u << 0 };
 
-enum {
-  WY_BINDING_RESET_ON_MISSING = 1u << 0
-};
+enum { WY_BINDING_RESET_ON_MISSING = 1u << 0 };
 
 typedef enum wy_binding_source {
   WY_BINDING_SOURCE_SLICE = 0,
@@ -266,16 +259,15 @@ typedef struct wy_app_component_build_context {
   uint32_t reserved3;
 } wy_app_component_build_context;
 
-#define WY_APP_COMPONENT_BUILD_CONTEXT_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_component_build_context))
+#define WY_APP_COMPONENT_BUILD_CONTEXT_MIN_SIZE ((uint32_t)sizeof(wy_app_component_build_context))
 
 /* The builder creates a native subtree through the normal component API. The
  * returned root is owned by the application component instance and is destroyed
  * with it. A zero root is allowed for state-only components. The callback runs
  * on the owner thread, must not block, and must not retain borrowed strings. */
-typedef wy_status(WY_CALL* wy_app_component_build_fn)(
-    void* user, const wy_app_component_build_context* context,
-    wy_component* out_root);
+typedef wy_status(WY_CALL* wy_app_component_build_fn)(void* user,
+                                                      const wy_app_component_build_context* context,
+                                                      wy_component* out_root);
 
 typedef struct wy_app_component_def_desc {
   uint32_t struct_size;
@@ -297,8 +289,7 @@ typedef struct wy_app_component_def_desc {
   uint32_t reserved4;
 } wy_app_component_def_desc;
 
-#define WY_APP_COMPONENT_DEF_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_component_def_desc))
+#define WY_APP_COMPONENT_DEF_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_component_def_desc))
 
 typedef struct wy_app_component_instance_desc {
   uint32_t struct_size;
@@ -320,16 +311,13 @@ typedef struct wy_app_component_instance_desc {
   uint64_t reserved4;
 } wy_app_component_instance_desc;
 
-#define WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_component_instance_desc))
+#define WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_component_instance_desc))
 
 /* Effects are bound to local-state dependency keys. They run after mount and
  * after a dependent state key changes. Cleanup runs before a re-run and on
  * destroy. CALLBACKS RUN ON THE OWNER THREAD. */
-typedef wy_status(WY_CALL* wy_app_effect_fn)(void* user,
-                                             wy_app_component_instance instance,
-                                             uint32_t phase,
-                                             wy_app_effect effect);
+typedef wy_status(WY_CALL* wy_app_effect_fn)(void* user, wy_app_component_instance instance,
+                                             uint32_t phase, wy_app_effect effect);
 
 typedef struct wy_app_effect_desc {
   uint32_t struct_size;
@@ -357,16 +345,14 @@ typedef struct wy_app_component_child_desc {
   uint32_t reserved;
 } wy_app_component_child_desc;
 
-#define WY_APP_COMPONENT_CHILD_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_component_child_desc))
+#define WY_APP_COMPONENT_CHILD_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_component_child_desc))
 
-typedef void(WY_CALL* wy_app_component_error_fn)(
-    void* user, wy_app_component_instance instance, wy_status status,
-    wy_str message);
+typedef void(WY_CALL* wy_app_component_error_fn)(void* user, wy_app_component_instance instance,
+                                                 wy_status status, wy_str message);
 
 typedef wy_status(WY_CALL* wy_app_component_fallback_fn)(
-    void* user, const wy_app_component_build_context* context,
-    wy_status status, wy_str message, wy_component* out_root);
+    void* user, const wy_app_component_build_context* context, wy_status status, wy_str message,
+    wy_component* out_root);
 
 typedef struct wy_app_component_error_boundary_desc {
   uint32_t struct_size;
@@ -431,14 +417,14 @@ typedef struct wy_app_page_context {
 
 #define WY_APP_PAGE_CONTEXT_MIN_SIZE ((uint32_t)sizeof(wy_app_page_context))
 
-typedef wy_status(WY_CALL* wy_app_page_build_fn)(
-    void* user, const wy_app_page_context* context, wy_component* out_root);
-typedef wy_status(WY_CALL* wy_app_page_lifecycle_fn)(
-    void* user, const wy_app_page_context* context);
+typedef wy_status(WY_CALL* wy_app_page_build_fn)(void* user, const wy_app_page_context* context,
+                                                 wy_component* out_root);
+typedef wy_status(WY_CALL* wy_app_page_lifecycle_fn)(void* user,
+                                                     const wy_app_page_context* context);
 /* Return WY_ERR_DENIED to cancel the transition. Any other non-OK status is
  * reported as a failed transition. */
-typedef wy_status(WY_CALL* wy_app_page_can_leave_fn)(
-    void* user, const wy_app_page_context* context);
+typedef wy_status(WY_CALL* wy_app_page_can_leave_fn)(void* user,
+                                                     const wy_app_page_context* context);
 
 typedef struct wy_app_page_ops {
   uint32_t struct_size;
@@ -463,8 +449,8 @@ typedef struct wy_app_route_desc {
   uint32_t param_count;
   uint32_t reserved;
   const wy_app_page_ops* ops;
-  uint32_t cache_policy;  /* wy_app_page_cache_policy */
-  uint32_t presentation;  /* wy_app_route_presentation */
+  uint32_t cache_policy; /* wy_app_page_cache_policy */
+  uint32_t presentation; /* wy_app_route_presentation */
 } wy_app_route_desc;
 
 #define WY_APP_ROUTE_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_route_desc))
@@ -483,13 +469,14 @@ typedef enum wy_app_page_load_state {
  * the load immediately without invoking complete again. Cancel runs when the
  * page leaves, is replaced/disposed, a retry supersedes the load, or the
  * window/app is torn down; stale completion handles are rejected and ignored. */
-typedef wy_status(WY_CALL* wy_app_page_loader_start_fn)(
-    void* user, const wy_app_page_context* context, wy_app_page_load load);
-typedef void(WY_CALL* wy_app_page_loader_cancel_fn)(
-    void* user, const wy_app_page_context* context, wy_app_page_load load);
-typedef void(WY_CALL* wy_app_page_loader_result_fn)(
-    void* user, const wy_app_page_context* context, wy_app_page_load load,
-    wy_status status, const wy_value* value);
+typedef wy_status(WY_CALL* wy_app_page_loader_start_fn)(void* user,
+                                                        const wy_app_page_context* context,
+                                                        wy_app_page_load load);
+typedef void(WY_CALL* wy_app_page_loader_cancel_fn)(void* user, const wy_app_page_context* context,
+                                                    wy_app_page_load load);
+typedef void(WY_CALL* wy_app_page_loader_result_fn)(void* user, const wy_app_page_context* context,
+                                                    wy_app_page_load load, wy_status status,
+                                                    const wy_value* value);
 
 typedef struct wy_app_page_loader_desc {
   uint32_t struct_size;
@@ -501,8 +488,7 @@ typedef struct wy_app_page_loader_desc {
   uint64_t reserved;
 } wy_app_page_loader_desc;
 
-#define WY_APP_PAGE_LOADER_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_page_loader_desc))
+#define WY_APP_PAGE_LOADER_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_page_loader_desc))
 
 /* `value` is owned when present and must be released with wy_value_release. */
 typedef struct wy_app_page_load_info {
@@ -518,9 +504,9 @@ typedef struct wy_app_page_load_info {
 
 #define WY_APP_PAGE_LOAD_INFO_MIN_SIZE ((uint32_t)sizeof(wy_app_page_load_info))
 
-typedef wy_status(WY_CALL* wy_app_page_fallback_fn)(
-    void* user, const wy_app_page_context* context, wy_status status,
-    wy_str message, wy_component* out_root);
+typedef wy_status(WY_CALL* wy_app_page_fallback_fn)(void* user, const wy_app_page_context* context,
+                                                    wy_status status, wy_str message,
+                                                    wy_component* out_root);
 
 typedef struct wy_app_page_error_boundary_desc {
   uint32_t struct_size;
@@ -533,8 +519,7 @@ typedef struct wy_app_page_error_boundary_desc {
   uint32_t reserved;
 } wy_app_page_error_boundary_desc;
 
-#define WY_APP_PAGE_ERROR_BOUNDARY_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_page_error_boundary_desc))
+#define WY_APP_PAGE_ERROR_BOUNDARY_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_page_error_boundary_desc))
 
 typedef struct wy_app_page_scroll_state {
   uint32_t struct_size;
@@ -548,8 +533,7 @@ typedef struct wy_app_page_scroll_state {
   uint32_t reserved2;
 } wy_app_page_scroll_state;
 
-#define WY_APP_PAGE_SCROLL_STATE_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_page_scroll_state))
+#define WY_APP_PAGE_SCROLL_STATE_MIN_SIZE ((uint32_t)sizeof(wy_app_page_scroll_state))
 
 typedef struct wy_app_page_view_state {
   uint32_t struct_size;
@@ -560,8 +544,7 @@ typedef struct wy_app_page_view_state {
   uint64_t focus_key;
 } wy_app_page_view_state;
 
-#define WY_APP_PAGE_VIEW_STATE_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_page_view_state))
+#define WY_APP_PAGE_VIEW_STATE_MIN_SIZE ((uint32_t)sizeof(wy_app_page_view_state))
 
 /* One restored navigation-stack entry. Params are copied. The route must still
  * be registered. Restored entries keep their order and parameters; only the
@@ -630,10 +613,8 @@ typedef struct wy_app_window_info {
 /* A message callback receives a borrowed payload valid only for the duration of
  * the call. The callback runs on the owner thread; retains nothing. `target` is
  * the subscription window for broadcasts. */
-typedef void(WY_CALL* wy_app_message_fn)(void* user, wy_app_window sender,
-                                         wy_app_window target,
-                                         wy_app_message message,
-                                         const wy_value* payload);
+typedef void(WY_CALL* wy_app_message_fn)(void* user, wy_app_window sender, wy_app_window target,
+                                         wy_app_message message, const wy_value* payload);
 
 typedef struct wy_app_message_subscription_desc {
   uint32_t struct_size;
@@ -654,18 +635,17 @@ typedef struct wy_app_message_subscription_desc {
  * normal send/broadcast. Handlers run on the owner thread while the message
  * queue is pumped. The handler receives a correlation handle and may reply
  * later on the owner thread with wy_app_message_reply. */
-typedef void(WY_CALL* wy_app_message_request_fn)(
-    void* user, wy_app_window sender, wy_app_window target,
-    wy_app_message message, wy_app_request request, const wy_value* payload);
+typedef void(WY_CALL* wy_app_message_request_fn)(void* user, wy_app_window sender,
+                                                 wy_app_window target, wy_app_message message,
+                                                 wy_app_request request, const wy_value* payload);
 
 /* Reply delivery is always queued on the owner thread. `status` is WY_OK for an
  * application reply, or a runtime failure such as WY_ERR_NOT_FOUND (no handler)
  * or WY_ERR_CANCELED (the target window closed before delivery). The payload is
  * borrowed for the call. Requester-window/app close and explicit cancellation
  * do not invoke the reply callback. */
-typedef void(WY_CALL* wy_app_message_reply_fn)(
-    void* user, wy_app_request request, wy_status status,
-    const wy_value* payload);
+typedef void(WY_CALL* wy_app_message_reply_fn)(void* user, wy_app_request request, wy_status status,
+                                               const wy_value* payload);
 
 /* Asynchronous request descriptor. `sender` is the requester window (0 for the
  * application) and `target` is the handler window (0 for the application). The
@@ -684,8 +664,7 @@ typedef struct wy_app_message_request_desc {
   uint64_t reserved;
 } wy_app_message_request_desc;
 
-#define WY_APP_MESSAGE_REQUEST_DESC_MIN_SIZE \
-  ((uint32_t)sizeof(wy_app_message_request_desc))
+#define WY_APP_MESSAGE_REQUEST_DESC_MIN_SIZE ((uint32_t)sizeof(wy_app_message_request_desc))
 
 typedef struct wy_app_message_request_subscription_desc {
   uint32_t struct_size;
@@ -721,13 +700,12 @@ WY_API void WY_CALL wy_app_request_frame(wy_app* app);
  * window is unregistered. Window unregister returns WY_ERR_BUSY while one of
  * its tasks is running. */
 WY_API wy_status WY_CALL wy_app_post_task(wy_app* app, wy_app_task_fn callback, void* user,
-                                         wy_app_task* out_task);
-WY_API wy_status WY_CALL wy_app_post_task_for_window(
-    wy_app* app, wy_app_window window, wy_app_task_fn callback, void* user,
-    wy_app_task* out_task);
+                                          wy_app_task* out_task);
+WY_API wy_status WY_CALL wy_app_post_task_for_window(wy_app* app, wy_app_window window,
+                                                     wy_app_task_fn callback, void* user,
+                                                     wy_app_task* out_task);
 WY_API wy_status WY_CALL wy_app_cancel_task(wy_app* app, wy_app_task task);
-WY_API wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks,
-                                          uint32_t* out_ran);
+WY_API wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* out_ran);
 
 /* Owner-thread monotonic clock and delayed tasks. Delays are relative to the
  * clock at post time and never sleep the owner thread; wy_app_pump_tasks runs a
@@ -737,60 +715,51 @@ WY_API wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks,
  * restores the default clock. */
 typedef uint64_t(WY_CALL* wy_app_clock_fn)(void* user);
 WY_API uint64_t WY_CALL wy_app_now_ns(wy_app* app);
-WY_API wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now,
-                                          void* user);
+WY_API wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now, void* user);
 /* `window`/`page` own the delayed task for teardown; pass 0 for app scope.
  * wy_app_post_task_after is owner-thread confined like the clock; the
  * callback still runs only from wy_app_pump_tasks on the owner thread. */
-WY_API wy_status WY_CALL wy_app_post_task_after(
-    wy_app* app, wy_app_window window, uint64_t delay_ns,
-    wy_app_task_fn callback, void* user, wy_app_task* out_task);
+WY_API wy_status WY_CALL wy_app_post_task_after(wy_app* app, wy_app_window window,
+                                                uint64_t delay_ns, wy_app_task_fn callback,
+                                                void* user, wy_app_task* out_task);
 /* Posts an owner-thread page-scoped task (delay_ns == 0 queues immediately).
  * Page deactivation/disposal cancels queued page tasks; disposal returns
  * WY_ERR_BUSY while a page-owned task is running. Page-scoped AppStore slices
  * owned by the page are destroyed with the page. */
-WY_API wy_status WY_CALL wy_app_post_task_for_page(
-    wy_app* app, wy_app_page page, uint64_t delay_ns,
-    wy_app_task_fn callback, void* user, wy_app_task* out_task);
+WY_API wy_status WY_CALL wy_app_post_task_for_page(wy_app* app, wy_app_page page, uint64_t delay_ns,
+                                                   wy_app_task_fn callback, void* user,
+                                                   wy_app_task* out_task);
 
 /* Runtime window registry. These calls are owner-thread confined. The runtime
  * records application-native window association but never creates or destroys
  * a wy_window; the existing GUI window API remains authoritative. */
-WY_API wy_status WY_CALL wy_app_window_register(
-    wy_app* app, const wy_app_window_desc* desc, wy_app_window* out_window);
+WY_API wy_status WY_CALL wy_app_window_register(wy_app* app, const wy_app_window_desc* desc,
+                                                wy_app_window* out_window);
 /* Disposes the window's pages, cancels its queued window-owned tasks, destroys
  * window-scoped AppStore slices owned by it, removes its message/request
  * subscriptions and cancels requests it owns. The associated native window is
  * not destroyed. Returns WY_ERR_BUSY while registered child windows exist, a
  * window-owned task is running, or a store transaction/notification is active.
  * Returns WY_ERR_DENIED when the active page guard rejects the close. */
-WY_API wy_status WY_CALL wy_app_window_unregister(wy_app* app,
-                                                  wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_get_info(
-    wy_app* app, wy_app_window window, wy_app_window_info* out);
+WY_API wy_status WY_CALL wy_app_window_unregister(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_get_info(wy_app* app, wy_app_window window,
+                                                wy_app_window_info* out);
 WY_API wy_status WY_CALL wy_app_window_count(wy_app* app, uint32_t* out_count);
-WY_API wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index,
-                                          wy_app_window* out_window);
+WY_API wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index, wy_app_window* out_window);
 /* Attaches or detaches the application-owned framework window. Changing the
  * association while the window has pages returns WY_ERR_BUSY. */
-WY_API wy_status WY_CALL wy_app_window_set_native(wy_app* app,
-                                                  wy_app_window window,
+WY_API wy_status WY_CALL wy_app_window_set_native(wy_app* app, wy_app_window window,
                                                   wy_window* native_window);
 /* Reparents and optionally changes the modal flag. Cycle and parent existence
  * are validated. Pass parent 0 with modal 0 to make the window top-level. */
-WY_API wy_status WY_CALL wy_app_window_set_parent(wy_app* app,
-                                                  wy_app_window window,
-                                                  wy_app_window parent,
-                                                  uint32_t modal);
+WY_API wy_status WY_CALL wy_app_window_set_parent(wy_app* app, wy_app_window window,
+                                                  wy_app_window parent, uint32_t modal);
 /* Runtime focus/close requests. With an associated native window the request is
  * forwarded to wy_window_focus/wy_window_request_close; without one the
  * runtime updates its own lifecycle metadata and returns WY_OK. */
-WY_API wy_status WY_CALL wy_app_window_request_focus(wy_app* app,
-                                                     wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_request_close(wy_app* app,
-                                                     wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_cancel_close(wy_app* app,
-                                                    wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_request_focus(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_request_close(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_cancel_close(wy_app* app, wy_app_window window);
 /* Re-applies the runtime parent/modal metadata to an associated native window
  * through the documented application-owned forwarding boundary
  * (wy_window_set_parent / wy_window_set_modal). The runtime never creates,
@@ -800,8 +769,7 @@ WY_API wy_status WY_CALL wy_app_window_cancel_close(wy_app* app,
  * missing native parent or native association as WY_ERR_INVALID_STATE.
  * Repeating a call for the already-applied runtime metadata is an idempotent
  * no-op. */
-WY_API wy_status WY_CALL wy_app_window_sync_native(wy_app* app,
-                                                   wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_sync_native(wy_app* app, wy_app_window window);
 
 /* Typed in-process message bus. Message IDs are application-stable nonzero
  * values. Payloads are copied into an ordered queue and delivered only by
@@ -817,82 +785,70 @@ WY_API wy_status WY_CALL wy_app_window_sync_native(wy_app* app,
  * live at delivery time, and with WY_ERR_CANCELED when the target window
  * closes first. Closing the requester window or destroying the app cancels
  * pending requests without a reply callback. */
-WY_API wy_status WY_CALL wy_app_message_send(
-    wy_app* app, wy_app_window sender, wy_app_window target,
-    wy_app_message message, const wy_value* payload);
-WY_API wy_status WY_CALL wy_app_message_broadcast(
-    wy_app* app, wy_app_window sender, wy_app_message message,
-    const wy_value* payload);
-WY_API wy_status WY_CALL wy_app_message_subscribe(
-    wy_app* app, const wy_app_message_subscription_desc* desc,
-    wy_app_message_subscription* out_subscription);
-WY_API wy_status WY_CALL wy_app_message_unsubscribe(
-    wy_app* app, wy_app_message_subscription subscription);
+WY_API wy_status WY_CALL wy_app_message_send(wy_app* app, wy_app_window sender,
+                                             wy_app_window target, wy_app_message message,
+                                             const wy_value* payload);
+WY_API wy_status WY_CALL wy_app_message_broadcast(wy_app* app, wy_app_window sender,
+                                                  wy_app_message message, const wy_value* payload);
+WY_API wy_status WY_CALL wy_app_message_subscribe(wy_app* app,
+                                                  const wy_app_message_subscription_desc* desc,
+                                                  wy_app_message_subscription* out_subscription);
+WY_API wy_status WY_CALL wy_app_message_unsubscribe(wy_app* app,
+                                                    wy_app_message_subscription subscription);
 /* Processes at most max_messages queued messages; 0 processes none. Requests
  * and replies occupy queue slots too; out_delivered counts every processed
  * record. */
-WY_API wy_status WY_CALL wy_app_pump_messages(wy_app* app,
-                                              uint32_t max_messages,
+WY_API wy_status WY_CALL wy_app_pump_messages(wy_app* app, uint32_t max_messages,
                                               uint32_t* out_delivered);
 
-WY_API wy_status WY_CALL wy_app_message_request(
-    wy_app* app, const wy_app_message_request_desc* desc,
-    wy_app_request* out_request);
+WY_API wy_status WY_CALL wy_app_message_request(wy_app* app,
+                                                const wy_app_message_request_desc* desc,
+                                                wy_app_request* out_request);
 /* Sends exactly one reply for a pending request. Duplicate replies return
  * WY_ERR_INVALID_STATE; an unknown/canceled request returns
  * WY_ERR_INVALID_HANDLE. */
-WY_API wy_status WY_CALL wy_app_message_reply(wy_app* app,
-                                              wy_app_request request,
-                                              wy_status status,
+WY_API wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request, wy_status status,
                                               const wy_value* payload);
 /* Cancels a pending request without a reply callback. Repeated cancellation
  * while pending returns WY_ERR_INVALID_HANDLE (the request is already gone); a
  * request with a queued reply returns WY_ERR_INVALID_STATE. */
-WY_API wy_status WY_CALL wy_app_message_cancel_request(wy_app* app,
-                                                       wy_app_request request);
-WY_API wy_status WY_CALL wy_app_message_subscribe_requests(
-    wy_app* app, const wy_app_message_request_subscription_desc* desc,
-    wy_app_message_subscription* out_subscription);
+WY_API wy_status WY_CALL wy_app_message_cancel_request(wy_app* app, wy_app_request request);
+WY_API wy_status WY_CALL
+wy_app_message_subscribe_requests(wy_app* app, const wy_app_message_request_subscription_desc* desc,
+                                  wy_app_message_subscription* out_subscription);
 
-WY_API wy_status WY_CALL wy_store_slice_create(wy_store* store,
-                                               const wy_store_slice_desc* desc,
+WY_API wy_status WY_CALL wy_store_slice_create(wy_store* store, const wy_store_slice_desc* desc,
                                                wy_store_slice* out_slice);
 WY_API wy_status WY_CALL wy_store_slice_destroy(wy_store* store, wy_store_slice slice);
 WY_API wy_status WY_CALL wy_store_set(wy_store* store, wy_store_slice slice, uint64_t key,
                                       const wy_value* value);
-WY_API wy_status WY_CALL wy_store_remove(wy_store* store, wy_store_slice slice,
-                                         uint64_t key);
+WY_API wy_status WY_CALL wy_store_remove(wy_store* store, wy_store_slice slice, uint64_t key);
 WY_API wy_status WY_CALL wy_store_get(wy_store* store, wy_store_slice slice, uint64_t key,
                                       wy_value* out);
-WY_API wy_status WY_CALL wy_store_contains(wy_store* store, wy_store_slice slice,
-                                           uint64_t key, uint8_t* out_contains);
+WY_API wy_status WY_CALL wy_store_contains(wy_store* store, wy_store_slice slice, uint64_t key,
+                                           uint8_t* out_contains);
 WY_API wy_status WY_CALL wy_store_transaction_begin(wy_store* store,
                                                     wy_store_transaction* out_transaction);
 WY_API wy_status WY_CALL wy_store_transaction_commit(wy_store* store,
                                                      wy_store_transaction transaction);
 WY_API wy_status WY_CALL wy_store_transaction_rollback(wy_store* store,
                                                        wy_store_transaction transaction);
-WY_API wy_status WY_CALL wy_store_subscribe(wy_store* store, wy_store_slice slice,
-                                            uint64_t key, wy_store_change_fn callback,
-                                            void* user,
+WY_API wy_status WY_CALL wy_store_subscribe(wy_store* store, wy_store_slice slice, uint64_t key,
+                                            wy_store_change_fn callback, void* user,
                                             wy_store_subscription* out_subscription);
-WY_API wy_status WY_CALL wy_store_unsubscribe(wy_store* store,
-                                              wy_store_subscription subscription);
+WY_API wy_status WY_CALL wy_store_unsubscribe(wy_store* store, wy_store_subscription subscription);
 
-WY_API wy_status WY_CALL wy_selector_create(wy_store* store,
-                                            const wy_selector_desc* desc,
+WY_API wy_status WY_CALL wy_selector_create(wy_store* store, const wy_selector_desc* desc,
                                             wy_selector* out_selector);
 WY_API wy_status WY_CALL wy_selector_destroy(wy_store* store, wy_selector selector);
-WY_API wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector,
-                                         wy_value* out);
+WY_API wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector, wy_value* out);
 WY_API wy_status WY_CALL wy_selector_subscribe(wy_store* store, wy_selector selector,
                                                wy_selector_change_fn callback, void* user,
                                                wy_selector_subscription* out_subscription);
 WY_API wy_status WY_CALL wy_selector_unsubscribe(wy_store* store,
                                                  wy_selector_subscription subscription);
 
-WY_API wy_status WY_CALL wy_store_bind(wy_store* store,
-                                       const wy_store_binding_desc* desc,
+WY_API wy_status WY_CALL wy_store_bind(wy_store* store, const wy_store_binding_desc* desc,
                                        wy_binding* out_binding);
 WY_API wy_status WY_CALL wy_store_unbind(wy_store* store, wy_binding binding);
 
@@ -900,60 +856,61 @@ WY_API wy_status WY_CALL wy_store_unbind(wy_store* store, wy_binding binding);
  * while instances exist. Instances own their builder root, slots, local state,
  * effects and keyed child instances. Component instance create/build and all
  * mutation APIs are owner-thread confined. */
-WY_API wy_status WY_CALL wy_app_component_def_register(
-    wy_app* app, const wy_app_component_def_desc* desc,
-    wy_app_component_def* out_definition);
-WY_API wy_status WY_CALL wy_app_component_def_unregister(
-    wy_app* app, wy_app_component_def definition);
-WY_API wy_status WY_CALL wy_app_component_create(
-    wy_app* app, const wy_app_component_instance_desc* desc,
-    wy_app_component_instance* out_instance);
-WY_API wy_status WY_CALL wy_app_component_destroy(
-    wy_app* app, wy_app_component_instance instance);
-WY_API wy_status WY_CALL wy_app_component_set_props(
-    wy_app* app, wy_app_component_instance instance,
-    const wy_app_value* props, uint32_t prop_count);
-WY_API wy_status WY_CALL wy_app_component_get_prop(
-    wy_app* app, wy_app_component_instance instance, uint64_t key,
-    wy_value* out);
-WY_API wy_status WY_CALL wy_app_component_get_props(
-    wy_app* app, wy_app_component_instance instance, wy_app_value* out,
-    uint32_t capacity, uint32_t* out_count);
-WY_API wy_status WY_CALL wy_app_component_set_key(
-    wy_app* app, wy_app_component_instance instance, uint64_t key);
-WY_API wy_status WY_CALL wy_app_component_find(
-    wy_app* app, wy_app_component_instance parent, uint64_t key,
-    wy_app_component_instance* out_instance);
-WY_API wy_status WY_CALL wy_app_component_get_state(
-    wy_app* app, wy_app_component_instance instance, uint64_t key,
-    wy_value* out);
-WY_API wy_status WY_CALL wy_app_component_set_state(
-    wy_app* app, wy_app_component_instance instance, uint64_t key,
-    const wy_value* value);
-WY_API wy_status WY_CALL wy_app_component_request_rebuild(
-    wy_app* app, wy_app_component_instance instance);
-WY_API wy_status WY_CALL wy_app_component_get_root(
-    wy_app* app, wy_app_component_instance instance, wy_component* out_root);
-WY_API wy_status WY_CALL wy_app_component_slot_attach(
-    wy_app* app, wy_app_component_instance instance, uint64_t slot_key,
-    wy_component native_component);
-WY_API wy_status WY_CALL wy_app_component_slot_get(
-    wy_app* app, wy_app_component_instance instance, uint64_t slot_key,
-    wy_component* out_native_component);
-WY_API wy_status WY_CALL wy_app_component_slot_detach(
-    wy_app* app, wy_app_component_instance instance, uint64_t slot_key);
-WY_API wy_status WY_CALL wy_app_component_effect_add(
-    wy_app* app, wy_app_component_instance instance,
-    const wy_app_effect_desc* desc, wy_app_effect* out_effect);
-WY_API wy_status WY_CALL wy_app_component_effect_remove(
-    wy_app* app, wy_app_component_instance instance, wy_app_effect effect);
-WY_API wy_status WY_CALL wy_app_component_run_effects(
-    wy_app* app, wy_app_component_instance instance, uint32_t* out_ran);
-WY_API wy_status WY_CALL wy_app_component_set_error_handler(
-    wy_app* app, wy_app_component_instance instance,
-    wy_app_component_error_fn callback, void* user);
-WY_API wy_status WY_CALL wy_app_component_get_error(
-    wy_app* app, wy_app_component_instance instance, wy_error* out);
+WY_API wy_status WY_CALL wy_app_component_def_register(wy_app* app,
+                                                       const wy_app_component_def_desc* desc,
+                                                       wy_app_component_def* out_definition);
+WY_API wy_status WY_CALL wy_app_component_def_unregister(wy_app* app,
+                                                         wy_app_component_def definition);
+WY_API wy_status WY_CALL wy_app_component_create(wy_app* app,
+                                                 const wy_app_component_instance_desc* desc,
+                                                 wy_app_component_instance* out_instance);
+WY_API wy_status WY_CALL wy_app_component_destroy(wy_app* app, wy_app_component_instance instance);
+WY_API wy_status WY_CALL wy_app_component_set_props(wy_app* app, wy_app_component_instance instance,
+                                                    const wy_app_value* props, uint32_t prop_count);
+WY_API wy_status WY_CALL wy_app_component_get_prop(wy_app* app, wy_app_component_instance instance,
+                                                   uint64_t key, wy_value* out);
+WY_API wy_status WY_CALL wy_app_component_get_props(wy_app* app, wy_app_component_instance instance,
+                                                    wy_app_value* out, uint32_t capacity,
+                                                    uint32_t* out_count);
+WY_API wy_status WY_CALL wy_app_component_set_key(wy_app* app, wy_app_component_instance instance,
+                                                  uint64_t key);
+WY_API wy_status WY_CALL wy_app_component_find(wy_app* app, wy_app_component_instance parent,
+                                               uint64_t key,
+                                               wy_app_component_instance* out_instance);
+WY_API wy_status WY_CALL wy_app_component_get_state(wy_app* app, wy_app_component_instance instance,
+                                                    uint64_t key, wy_value* out);
+WY_API wy_status WY_CALL wy_app_component_set_state(wy_app* app, wy_app_component_instance instance,
+                                                    uint64_t key, const wy_value* value);
+WY_API wy_status WY_CALL wy_app_component_request_rebuild(wy_app* app,
+                                                          wy_app_component_instance instance);
+WY_API wy_status WY_CALL wy_app_component_get_root(wy_app* app, wy_app_component_instance instance,
+                                                   wy_component* out_root);
+WY_API wy_status WY_CALL wy_app_component_slot_attach(wy_app* app,
+                                                      wy_app_component_instance instance,
+                                                      uint64_t slot_key,
+                                                      wy_component native_component);
+WY_API wy_status WY_CALL wy_app_component_slot_get(wy_app* app, wy_app_component_instance instance,
+                                                   uint64_t slot_key,
+                                                   wy_component* out_native_component);
+WY_API wy_status WY_CALL wy_app_component_slot_detach(wy_app* app,
+                                                      wy_app_component_instance instance,
+                                                      uint64_t slot_key);
+WY_API wy_status WY_CALL wy_app_component_effect_add(wy_app* app,
+                                                     wy_app_component_instance instance,
+                                                     const wy_app_effect_desc* desc,
+                                                     wy_app_effect* out_effect);
+WY_API wy_status WY_CALL wy_app_component_effect_remove(wy_app* app,
+                                                        wy_app_component_instance instance,
+                                                        wy_app_effect effect);
+WY_API wy_status WY_CALL wy_app_component_run_effects(wy_app* app,
+                                                      wy_app_component_instance instance,
+                                                      uint32_t* out_ran);
+WY_API wy_status WY_CALL wy_app_component_set_error_handler(wy_app* app,
+                                                            wy_app_component_instance instance,
+                                                            wy_app_component_error_fn callback,
+                                                            void* user);
+WY_API wy_status WY_CALL wy_app_component_get_error(wy_app* app, wy_app_component_instance instance,
+                                                    wy_error* out);
 
 /* Component error boundary. A build failure in the instance or its subtree is
  * caught by the nearest configured ancestor boundary, which renders its
@@ -961,14 +918,13 @@ WY_API wy_status WY_CALL wy_app_component_get_error(
  * Retry re-attempts the original build explicitly; a failing fallback is never
  * retried recursively, nested retries are rejected with WY_ERR_REENTRANT, and
  * max_retries caps attempts when nonzero. */
-WY_API wy_status WY_CALL wy_app_component_set_error_boundary(
-    wy_app* app, wy_app_component_instance instance,
-    const wy_app_component_error_boundary_desc* desc);
-WY_API wy_status WY_CALL wy_app_component_retry(
-    wy_app* app, wy_app_component_instance instance);
-WY_API wy_status WY_CALL wy_app_component_get_boundary_info(
-    wy_app* app, wy_app_component_instance instance,
-    wy_app_boundary_info* out);
+WY_API wy_status WY_CALL
+wy_app_component_set_error_boundary(wy_app* app, wy_app_component_instance instance,
+                                    const wy_app_component_error_boundary_desc* desc);
+WY_API wy_status WY_CALL wy_app_component_retry(wy_app* app, wy_app_component_instance instance);
+WY_API wy_status WY_CALL wy_app_component_get_boundary_info(wy_app* app,
+                                                            wy_app_component_instance instance,
+                                                            wy_app_boundary_info* out);
 
 /* Component context is explicit ancestor-scoped dependency injection. A
  * definition may declare required context keys before any instance exists; the
@@ -981,15 +937,16 @@ WY_API wy_status WY_CALL wy_app_component_get_boundary_info(
  * whose definition update policy is WY_APP_COMPONENT_UPDATE_REBUILD; other
  * consumers read the new value on their next manual rebuild. There is no
  * ambient/global context. */
-WY_API wy_status WY_CALL wy_app_component_def_require_context(
-    wy_app* app, wy_app_component_def definition,
-    const wy_store_field_desc* context, uint32_t context_count);
-WY_API wy_status WY_CALL wy_app_component_set_context(
-    wy_app* app, wy_app_component_instance instance, uint64_t key,
-    const wy_value* value);
-WY_API wy_status WY_CALL wy_app_component_get_context(
-    wy_app* app, wy_app_component_instance instance, uint64_t key,
-    wy_value* out);
+WY_API wy_status WY_CALL wy_app_component_def_require_context(wy_app* app,
+                                                              wy_app_component_def definition,
+                                                              const wy_store_field_desc* context,
+                                                              uint32_t context_count);
+WY_API wy_status WY_CALL wy_app_component_set_context(wy_app* app,
+                                                      wy_app_component_instance instance,
+                                                      uint64_t key, const wy_value* value);
+WY_API wy_status WY_CALL wy_app_component_get_context(wy_app* app,
+                                                      wy_app_component_instance instance,
+                                                      uint64_t key, wy_value* out);
 
 /* Reconciles the parent's keyed child collection in one deterministic call.
  * Retained keys keep their instance ID, local state and effects; new keys
@@ -999,66 +956,61 @@ WY_API wy_status WY_CALL wy_app_component_get_context(
  * A build failure destroys only the newly created children and leaves removals
  * pending. Context requirements are validated like wy_app_component_create. */
 WY_API wy_status WY_CALL wy_app_component_reconcile_children(
-    wy_app* app, wy_app_component_instance parent,
-    const wy_app_component_child_desc* children, uint32_t child_count);
+    wy_app* app, wy_app_component_instance parent, const wy_app_component_child_desc* children,
+    uint32_t child_count);
 
-WY_API wy_status WY_CALL wy_app_route_register(
-    wy_app* app, const wy_app_route_desc* desc, wy_app_route* out_route);
-WY_API wy_status WY_CALL wy_app_route_unregister(wy_app* app,
-                                                 wy_app_route route);
-WY_API wy_status WY_CALL wy_app_router_navigate(
-    wy_app* app, wy_app_route route, const wy_app_value* params,
-    uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_router_navigate_path(
-    wy_app* app, wy_str path, const wy_app_value* params,
-    uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_router_replace(
-    wy_app* app, wy_app_route route, const wy_app_value* params,
-    uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_router_push_modal(
-    wy_app* app, wy_app_route route, const wy_app_value* params,
-    uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_route_register(wy_app* app, const wy_app_route_desc* desc,
+                                               wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_route_unregister(wy_app* app, wy_app_route route);
+WY_API wy_status WY_CALL wy_app_router_navigate(wy_app* app, wy_app_route route,
+                                                const wy_app_value* params, uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_router_navigate_path(wy_app* app, wy_str path,
+                                                     const wy_app_value* params,
+                                                     uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_router_replace(wy_app* app, wy_app_route route,
+                                               const wy_app_value* params, uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_router_push_modal(wy_app* app, wy_app_route route,
+                                                  const wy_app_value* params, uint32_t param_count);
 WY_API wy_status WY_CALL wy_app_router_pop_modal(wy_app* app);
 WY_API wy_status WY_CALL wy_app_router_back(wy_app* app);
 WY_API wy_status WY_CALL wy_app_router_forward(wy_app* app);
-WY_API wy_status WY_CALL wy_app_router_current(
-    wy_app* app, wy_app_page* out_page, wy_app_route* out_route);
-WY_API wy_status WY_CALL wy_app_router_stack_size(wy_app* app,
-                                                  uint32_t* out_size);
-WY_API wy_status WY_CALL wy_app_router_stack_at(
-    wy_app* app, uint32_t index, wy_app_page* out_page, wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_router_current(wy_app* app, wy_app_page* out_page,
+                                               wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_router_stack_size(wy_app* app, uint32_t* out_size);
+WY_API wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index, wy_app_page* out_page,
+                                                wy_app_route* out_route);
 
 /* Per-window navigation variants. A `window` argument of 0 addresses the
  * legacy app-level stack used by the calls above, so existing behavior remains
  * backward compatible. A nonzero target must be a registered runtime window.
  * Each target has an independent history and modal stack; guards, lifecycle
  * callbacks and page disposal keep their existing semantics. */
-WY_API wy_status WY_CALL wy_app_window_router_navigate(
-    wy_app* app, wy_app_window window, wy_app_route route,
-    const wy_app_value* params, uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_window_router_navigate_path(
-    wy_app* app, wy_app_window window, wy_str path,
-    const wy_app_value* params, uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_window_router_replace(
-    wy_app* app, wy_app_window window, wy_app_route route,
-    const wy_app_value* params, uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_window_router_push_modal(
-    wy_app* app, wy_app_window window, wy_app_route route,
-    const wy_app_value* params, uint32_t param_count);
-WY_API wy_status WY_CALL wy_app_window_router_pop_modal(
-    wy_app* app, wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_router_back(
-    wy_app* app, wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_router_forward(
-    wy_app* app, wy_app_window window);
-WY_API wy_status WY_CALL wy_app_window_router_current(
-    wy_app* app, wy_app_window window, wy_app_page* out_page,
-    wy_app_route* out_route);
-WY_API wy_status WY_CALL wy_app_window_router_stack_size(
-    wy_app* app, wy_app_window window, uint32_t* out_size);
-WY_API wy_status WY_CALL wy_app_window_router_stack_at(
-    wy_app* app, wy_app_window window, uint32_t index,
-    wy_app_page* out_page, wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_window_router_navigate(wy_app* app, wy_app_window window,
+                                                       wy_app_route route,
+                                                       const wy_app_value* params,
+                                                       uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_window_router_navigate_path(wy_app* app, wy_app_window window,
+                                                            wy_str path, const wy_app_value* params,
+                                                            uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_window_router_replace(wy_app* app, wy_app_window window,
+                                                      wy_app_route route,
+                                                      const wy_app_value* params,
+                                                      uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_window_router_push_modal(wy_app* app, wy_app_window window,
+                                                         wy_app_route route,
+                                                         const wy_app_value* params,
+                                                         uint32_t param_count);
+WY_API wy_status WY_CALL wy_app_window_router_pop_modal(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_router_back(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_router_forward(wy_app* app, wy_app_window window);
+WY_API wy_status WY_CALL wy_app_window_router_current(wy_app* app, wy_app_window window,
+                                                      wy_app_page* out_page,
+                                                      wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_window_router_stack_size(wy_app* app, wy_app_window window,
+                                                         uint32_t* out_size);
+WY_API wy_status WY_CALL wy_app_window_router_stack_at(wy_app* app, wy_app_window window,
+                                                       uint32_t index, wy_app_page* out_page,
+                                                       wy_app_route* out_route);
 
 /* Replaces an app-level (window 0) or window navigation stack from explicit
  * entries. All entries are validated before the current stack is touched: the
@@ -1071,47 +1023,44 @@ WY_API wy_status WY_CALL wy_app_window_router_stack_at(
  * cache pages reuse the root after their first activation; NONE pages rebuild
  * on every activation. A build failure clears the restored stack instead of
  * leaving a partially applied history. */
-WY_API wy_status WY_CALL wy_app_router_restore(
-    wy_app* app, const wy_app_route_entry* entries, uint32_t count,
-    uint32_t active_index);
-WY_API wy_status WY_CALL wy_app_window_router_restore(
-    wy_app* app, wy_app_window window, const wy_app_route_entry* entries,
-    uint32_t count, uint32_t active_index);
+WY_API wy_status WY_CALL wy_app_router_restore(wy_app* app, const wy_app_route_entry* entries,
+                                               uint32_t count, uint32_t active_index);
+WY_API wy_status WY_CALL wy_app_window_router_restore(wy_app* app, wy_app_window window,
+                                                      const wy_app_route_entry* entries,
+                                                      uint32_t count, uint32_t active_index);
 
-WY_API wy_status WY_CALL wy_app_page_get_root(
-    wy_app* app, wy_app_page page, wy_component* out_root);
-WY_API wy_status WY_CALL wy_app_page_get_route(
-    wy_app* app, wy_app_page page, wy_app_route* out_route);
-WY_API wy_status WY_CALL wy_app_page_get_param(
-    wy_app* app, wy_app_page page, uint64_t key, wy_value* out);
-WY_API wy_status WY_CALL wy_app_page_get_window(
-    wy_app* app, wy_app_page page, wy_app_window* out_window);
+WY_API wy_status WY_CALL wy_app_page_get_root(wy_app* app, wy_app_page page,
+                                              wy_component* out_root);
+WY_API wy_status WY_CALL wy_app_page_get_route(wy_app* app, wy_app_page page,
+                                               wy_app_route* out_route);
+WY_API wy_status WY_CALL wy_app_page_get_param(wy_app* app, wy_app_page page, uint64_t key,
+                                               wy_value* out);
+WY_API wy_status WY_CALL wy_app_page_get_window(wy_app* app, wy_app_page page,
+                                                wy_app_window* out_window);
 
 /* Page loader registration/control. Registration is immutable while a live
  * page references the route. Each activation starts a fresh attempt; leave,
  * replace, disposal, window close and app destroy cancel the active load. The
  * completion call is the deterministic owner-thread completion hook; stale or
  * canceled load handles return WY_ERR_INVALID_HANDLE and change nothing. */
-WY_API wy_status WY_CALL wy_app_route_set_loader(
-    wy_app* app, wy_app_route route, const wy_app_page_loader_desc* desc);
-WY_API wy_status WY_CALL wy_app_page_load_complete(
-    wy_app* app, wy_app_page_load load, wy_status status,
-    const wy_value* value);
-WY_API wy_status WY_CALL wy_app_page_load_retry(
-    wy_app* app, wy_app_page page, wy_app_page_load* out_load);
-WY_API wy_status WY_CALL wy_app_page_get_load_state(
-    wy_app* app, wy_app_page page, wy_app_page_load_info* out);
+WY_API wy_status WY_CALL wy_app_route_set_loader(wy_app* app, wy_app_route route,
+                                                 const wy_app_page_loader_desc* desc);
+WY_API wy_status WY_CALL wy_app_page_load_complete(wy_app* app, wy_app_page_load load,
+                                                   wy_status status, const wy_value* value);
+WY_API wy_status WY_CALL wy_app_page_load_retry(wy_app* app, wy_app_page page,
+                                                wy_app_page_load* out_load);
+WY_API wy_status WY_CALL wy_app_page_get_load_state(wy_app* app, wy_app_page page,
+                                                    wy_app_page_load_info* out);
 
 /* Page error boundary. A route build failure renders the configured fallback
  * tree and keeps the page routable; wy_app_page_retry attempts the original
  * route build again. Fallback is never retried recursively and retry calls are
  * capped by max_retries when nonzero. */
 WY_API wy_status WY_CALL wy_app_route_set_error_boundary(
-    wy_app* app, wy_app_route route,
-    const wy_app_page_error_boundary_desc* desc);
+    wy_app* app, wy_app_route route, const wy_app_page_error_boundary_desc* desc);
 WY_API wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page);
-WY_API wy_status WY_CALL wy_app_page_get_boundary_info(
-    wy_app* app, wy_app_page page, wy_app_boundary_info* out);
+WY_API wy_status WY_CALL wy_app_page_get_boundary_info(wy_app* app, wy_app_page page,
+                                                       wy_app_boundary_info* out);
 
 /* Page focus and scroll-position capture/restore. Capture reads the live page
  * subtree (focused component, scrollable List/ScrollArea offsets and max
@@ -1119,15 +1068,12 @@ WY_API wy_status WY_CALL wy_app_page_get_boundary_info(
  * values are synthesized. Leave captures automatically and activation restores
  * for active, retained and cached/rebuildable pages. The explicit calls expose
  * the same operation to the application. */
-WY_API wy_status WY_CALL wy_app_page_capture_view_state(
-    wy_app* app, wy_app_page page);
-WY_API wy_status WY_CALL wy_app_page_restore_view_state(
-    wy_app* app, wy_app_page page);
-WY_API wy_status WY_CALL wy_app_page_get_view_state(
-    wy_app* app, wy_app_page page, wy_app_page_view_state* out);
-WY_API wy_status WY_CALL wy_app_page_get_scroll_state(
-    wy_app* app, wy_app_page page, uint32_t index,
-    wy_app_page_scroll_state* out);
+WY_API wy_status WY_CALL wy_app_page_capture_view_state(wy_app* app, wy_app_page page);
+WY_API wy_status WY_CALL wy_app_page_restore_view_state(wy_app* app, wy_app_page page);
+WY_API wy_status WY_CALL wy_app_page_get_view_state(wy_app* app, wy_app_page page,
+                                                    wy_app_page_view_state* out);
+WY_API wy_status WY_CALL wy_app_page_get_scroll_state(wy_app* app, wy_app_page page, uint32_t index,
+                                                      wy_app_page_scroll_state* out);
 
 #ifdef __cplusplus
 } /* extern "C" */

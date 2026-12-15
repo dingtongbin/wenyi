@@ -268,12 +268,10 @@ inline wy_status WY_CALL PageFallbackThunk(void* user, const wy_app_page_context
     return WY_ERR_INVALID_STATE;
   }
   try {
-    const std::string_view text =
-        message.data == nullptr || message.len == 0
-            ? std::string_view()
-            : std::string_view(message.data, message.len);
-    Result<wy_component> built =
-        desc->fallback(MakePageContext(context), Status(status), text);
+    const std::string_view text = message.data == nullptr || message.len == 0
+                                      ? std::string_view()
+                                      : std::string_view(message.data, message.len);
+    Result<wy_component> built = desc->fallback(MakePageContext(context), Status(status), text);
     if (!built.ok()) {
       return built.status().code();
     }
@@ -298,8 +296,7 @@ class Page {
   Result<RouteId> route() const;
   Result<Value> param(uint64_t key) const;
   Result<AppWindowId> window() const;
-  Result<void> load_complete(PageLoadId load, Status status,
-                             const Value* value = nullptr);
+  Result<void> load_complete(PageLoadId load, Status status, const Value* value = nullptr);
   Result<PageLoadId> load_retry();
   Result<PageLoadInfo> load_state() const;
   Result<void> retry();
@@ -366,8 +363,7 @@ class Router {
  private:
   friend class App;
   friend class WindowRouter;
-  Router(wy_app* app, detail::CallbackArena arena)
-      : app_(app), arena_(std::move(arena)) {}
+  Router(wy_app* app, detail::CallbackArena arena) : app_(app), arena_(std::move(arena)) {}
 
   wy_app* app_ = nullptr;
   detail::CallbackArena arena_;
@@ -407,9 +403,7 @@ class WindowRouter {
 
 inline Router App::router() const { return Router(app_, arena_); }
 
-inline WindowRouter AppWindow::router() const {
-  return WindowRouter(app_, arena_, id_);
-}
+inline WindowRouter AppWindow::router() const { return WindowRouter(app_, arena_, id_); }
 
 inline Result<void> Route::unregister() {
   if (app_ == nullptr || id_ == 0) {
@@ -523,8 +517,8 @@ inline Result<void> Router::navigate(RouteId route, const std::vector<AppValue>&
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
-  const wy_status status = wy_app_router_navigate(
-      app_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
+  const wy_status status = wy_app_router_navigate(app_, route, raw.empty() ? nullptr : raw.data(),
+                                                  static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_router_navigate");
   }
@@ -538,8 +532,7 @@ inline Result<void> Router::navigate_path(std::string_view path,
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
   const wy_status status = wy_app_router_navigate_path(
-      app_, borrowed(path), raw.empty() ? nullptr : raw.data(),
-      static_cast<uint32_t>(raw.size()));
+      app_, borrowed(path), raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_router_navigate_path");
   }
@@ -551,8 +544,8 @@ inline Result<void> Router::replace(RouteId route, const std::vector<AppValue>& 
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
-  const wy_status status = wy_app_router_replace(
-      app_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
+  const wy_status status = wy_app_router_replace(app_, route, raw.empty() ? nullptr : raw.data(),
+                                                 static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_router_replace");
   }
@@ -564,8 +557,8 @@ inline Result<void> Router::push_modal(RouteId route, const std::vector<AppValue
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
-  const wy_status status = wy_app_router_push_modal(
-      app_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
+  const wy_status status = wy_app_router_push_modal(app_, route, raw.empty() ? nullptr : raw.data(),
+                                                    static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_router_push_modal");
   }
@@ -643,8 +636,7 @@ inline Result<Page> Router::stack_at(uint32_t index) const {
   return Result<Page>(Page(app_, page));
 }
 
-inline Result<void> Router::restore(const std::vector<RouteEntry>& entries,
-                                    uint32_t active_index) {
+inline Result<void> Router::restore(const std::vector<RouteEntry>& entries, uint32_t active_index) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -657,13 +649,11 @@ inline Result<void> Router::restore(const std::vector<RouteEntry>& entries,
     raw[index] = wy_app_route_entry{};
     raw[index].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
     raw[index].route = entries[index].route;
-    raw[index].params =
-        params_storage[index].empty() ? nullptr : params_storage[index].data();
+    raw[index].params = params_storage[index].empty() ? nullptr : params_storage[index].data();
     raw[index].param_count = static_cast<uint32_t>(params_storage[index].size());
   }
-  const wy_status status = wy_app_router_restore(
-      app_, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()),
-      active_index);
+  const wy_status status = wy_app_router_restore(app_, raw.empty() ? nullptr : raw.data(),
+                                                 static_cast<uint32_t>(raw.size()), active_index);
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_router_restore");
   }
@@ -678,15 +668,13 @@ inline Result<void> WindowRouter::unregister_route(RouteId route) {
   return Router(app_, arena_).unregister_route(route);
 }
 
-inline Result<void> WindowRouter::navigate(RouteId route,
-                                           const std::vector<AppValue>& params) {
+inline Result<void> WindowRouter::navigate(RouteId route, const std::vector<AppValue>& params) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
   const wy_status status = wy_app_window_router_navigate(
-      app_, window_, route, raw.empty() ? nullptr : raw.data(),
-      static_cast<uint32_t>(raw.size()));
+      app_, window_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_router_navigate");
   }
@@ -699,39 +687,35 @@ inline Result<void> WindowRouter::navigate_path(std::string_view path,
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
-  const wy_status status = wy_app_window_router_navigate_path(
-      app_, window_, borrowed(path), raw.empty() ? nullptr : raw.data(),
-      static_cast<uint32_t>(raw.size()));
+  const wy_status status = wy_app_window_router_navigate_path(app_, window_, borrowed(path),
+                                                              raw.empty() ? nullptr : raw.data(),
+                                                              static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_router_navigate_path");
   }
   return success();
 }
 
-inline Result<void> WindowRouter::replace(RouteId route,
-                                          const std::vector<AppValue>& params) {
+inline Result<void> WindowRouter::replace(RouteId route, const std::vector<AppValue>& params) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
   const wy_status status = wy_app_window_router_replace(
-      app_, window_, route, raw.empty() ? nullptr : raw.data(),
-      static_cast<uint32_t>(raw.size()));
+      app_, window_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_router_replace");
   }
   return success();
 }
 
-inline Result<void> WindowRouter::push_modal(RouteId route,
-                                             const std::vector<AppValue>& params) {
+inline Result<void> WindowRouter::push_modal(RouteId route, const std::vector<AppValue>& params) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeRouteValues(params);
   const wy_status status = wy_app_window_router_push_modal(
-      app_, window_, route, raw.empty() ? nullptr : raw.data(),
-      static_cast<uint32_t>(raw.size()));
+      app_, window_, route, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_router_push_modal");
   }
@@ -823,13 +807,12 @@ inline Result<void> WindowRouter::restore(const std::vector<RouteEntry>& entries
     raw[index] = wy_app_route_entry{};
     raw[index].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
     raw[index].route = entries[index].route;
-    raw[index].params =
-        params_storage[index].empty() ? nullptr : params_storage[index].data();
+    raw[index].params = params_storage[index].empty() ? nullptr : params_storage[index].data();
     raw[index].param_count = static_cast<uint32_t>(params_storage[index].size());
   }
-  const wy_status status = wy_app_window_router_restore(
-      app_, window_, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()),
-      active_index);
+  const wy_status status =
+      wy_app_window_router_restore(app_, window_, raw.empty() ? nullptr : raw.data(),
+                                   static_cast<uint32_t>(raw.size()), active_index);
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_router_restore");
   }
@@ -884,14 +867,12 @@ inline Result<AppWindowId> Page::window() const {
   return Result<AppWindowId>(window);
 }
 
-inline Result<void> Page::load_complete(PageLoadId load, Status status,
-                                        const Value* value) {
+inline Result<void> Page::load_complete(PageLoadId load, Status status, const Value* value) {
   if (app_ == nullptr || id_ == 0) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
-  const wy_status result =
-      wy_app_page_load_complete(app_, load, status.code(),
-                                value == nullptr ? nullptr : &value->raw());
+  const wy_status result = wy_app_page_load_complete(app_, load, status.code(),
+                                                     value == nullptr ? nullptr : &value->raw());
   if (result != WY_OK) {
     return detail::FailVoid(app_, result, "wy_app_page_load_complete");
   }

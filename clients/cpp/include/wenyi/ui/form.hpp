@@ -368,9 +368,9 @@ class Range : public Element {
     value_text_ = std::make_unique<Text>(*this, "", TextRole::kCaption);
     value_text_->color(detail::kTextMuted);
     refresh_value_text();
-    client::Result<client::Subscription> changes = component().subscribe(
-        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_VALUE), WY_EVENT_VALUE_CHANGED,
-        [this](const client::ComponentEvent&) { refresh_value_text(); });
+    client::Result<client::Subscription> changes =
+        component().subscribe(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_VALUE), WY_EVENT_VALUE_CHANGED,
+                              [this](const client::ComponentEvent&) { refresh_value_text(); });
     if (changes.ok()) {
       subscriptions_.push_back(std::move(changes).value());
     }

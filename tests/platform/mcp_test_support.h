@@ -68,12 +68,10 @@ inline std::string LowerAscii(std::string text) {
 }
 
 inline bool ContainsNoCase(std::string_view text, std::string_view needle) {
-  return LowerAscii(std::string(text)).find(LowerAscii(std::string(needle))) !=
-         std::string::npos;
+  return LowerAscii(std::string(text)).find(LowerAscii(std::string(needle))) != std::string::npos;
 }
 
-inline bool ContainsTokenNoCase(std::string_view text,
-                                std::string_view token) {
+inline bool ContainsTokenNoCase(std::string_view text, std::string_view token) {
   const std::string haystack = LowerAscii(std::string(text));
   const std::string needle = LowerAscii(std::string(token));
   if (needle.empty()) {
@@ -82,11 +80,10 @@ inline bool ContainsTokenNoCase(std::string_view text,
   size_t position = 0;
   while ((position = haystack.find(needle, position)) != std::string::npos) {
     const auto is_word = [](char character) {
-      return (character >= 'a' && character <= 'z') ||
-             (character >= '0' && character <= '9') || character == '_';
+      return (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') ||
+             character == '_';
     };
-    const bool left_ok =
-        position == 0 || !is_word(haystack[position - 1]);
+    const bool left_ok = position == 0 || !is_word(haystack[position - 1]);
     const size_t end = position + needle.size();
     const bool right_ok = end >= haystack.size() || !is_word(haystack[end]);
     if (left_ok && right_ok) {
@@ -97,8 +94,7 @@ inline bool ContainsTokenNoCase(std::string_view text,
   return false;
 }
 
-inline bool ParseDoc(const std::string& text, JsonValue* out,
-                     std::string* error = nullptr) {
+inline bool ParseDoc(const std::string& text, JsonValue* out, std::string* error = nullptr) {
   std::string local_error;
   if (!ParseJson(text, out, &local_error)) {
     if (error != nullptr) {
@@ -117,9 +113,7 @@ inline JsonValue JsonOrNull(std::string_view text) {
   return value;
 }
 
-inline std::string JsonCompact(const JsonValue& value) {
-  return SerializeJson(value);
-}
+inline std::string JsonCompact(const JsonValue& value) { return SerializeJson(value); }
 
 inline bool JsonEqual(const JsonValue& first, const JsonValue& second) {
   return SerializeJson(first) == SerializeJson(second);
@@ -130,19 +124,16 @@ inline bool ReadFileString(const fs::path& path, std::string* out) {
   if (!file.good()) {
     return false;
   }
-  *out = std::string((std::istreambuf_iterator<char>(file)),
-                     std::istreambuf_iterator<char>());
+  *out = std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   return true;
 }
 
-inline bool WriteFileString(const fs::path& path, std::string_view text,
-                            bool truncate = true) {
+inline bool WriteFileString(const fs::path& path, std::string_view text, bool truncate = true) {
   std::error_code error;
   if (!path.parent_path().empty()) {
     fs::create_directories(path.parent_path(), error);
   }
-  std::ofstream file(path, std::ios::binary |
-                               (truncate ? std::ios::trunc : std::ios::app));
+  std::ofstream file(path, std::ios::binary | (truncate ? std::ios::trunc : std::ios::app));
   if (!file.good()) {
     return false;
   }
@@ -155,8 +146,8 @@ inline std::vector<std::string> SplitLines(const std::string& text) {
   size_t begin = 0;
   while (begin < text.size()) {
     const size_t end = text.find('\n', begin);
-    std::string line = text.substr(
-        begin, end == std::string::npos ? std::string::npos : end - begin);
+    std::string line =
+        text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
     }
@@ -187,8 +178,7 @@ inline std::vector<JsonValue> ReadJsonlFile(const fs::path& path) {
 }
 
 inline std::string QuoteArg(const std::string& argument) {
-  if (!argument.empty() &&
-      argument.find_first_of(" \t\n\v\"") == std::string::npos) {
+  if (!argument.empty() && argument.find_first_of(" \t\n\v\"") == std::string::npos) {
     return argument;
   }
   std::string quoted = "\"";
@@ -231,8 +221,7 @@ class ChildProcess {
   ChildProcess(const ChildProcess&) = delete;
   ChildProcess& operator=(const ChildProcess&) = delete;
 
-  bool Start(const std::string& executable,
-             const std::vector<std::string>& arguments,
+  bool Start(const std::string& executable, const std::vector<std::string>& arguments,
              std::string* error = nullptr) {
     Cleanup();
     SECURITY_ATTRIBUTES attributes = {};
@@ -267,9 +256,8 @@ class ChildProcess {
     startup.hStdOutput = output_write;
     startup.hStdError = error_write;
     PROCESS_INFORMATION process = {};
-    const BOOL created = CreateProcessA(
-        nullptr, mutable_command.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+    const BOOL created = CreateProcessA(nullptr, mutable_command.data(), nullptr, nullptr, TRUE,
+                                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
     CloseHandle(input_read);
     CloseHandle(output_write);
     CloseHandle(error_write);
@@ -297,11 +285,8 @@ class ChildProcess {
     size_t offset = 0;
     while (offset < bytes.size()) {
       DWORD written = 0;
-      const DWORD chunk = static_cast<DWORD>(
-          std::min<size_t>(bytes.size() - offset, 1024 * 1024));
-      if (!WriteFile(in_write_, bytes.data() + offset, chunk, &written,
-                     nullptr) ||
-          written == 0) {
+      const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - offset, 1024 * 1024));
+      if (!WriteFile(in_write_, bytes.data() + offset, chunk, &written, nullptr) || written == 0) {
         return false;
       }
       offset += written;
@@ -325,8 +310,7 @@ class ChildProcess {
 
   bool IsRunning() const { return ProcessStillActive(process_); }
 
-  bool ReadLine(std::string* line, uint32_t timeout_ms,
-                const std::function<void()>& tick = {},
+  bool ReadLine(std::string* line, uint32_t timeout_ms, const std::function<void()>& tick = {},
                 bool* timed_out = nullptr) {
     if (timed_out != nullptr) {
       *timed_out = false;
@@ -372,8 +356,7 @@ class ChildProcess {
     }
   }
 
-  bool ReadAllUntilExit(uint32_t timeout_ms,
-                        const std::function<void()>& tick, int* exit_code,
+  bool ReadAllUntilExit(uint32_t timeout_ms, const std::function<void()>& tick, int* exit_code,
                         std::string* out, std::string* err) {
     const uint64_t deadline = GetTickCount64() + timeout_ms;
     for (;;) {
@@ -382,12 +365,10 @@ class ChildProcess {
         tick();
       }
       DWORD code = 0;
-      if (process_ != nullptr && GetExitCodeProcess(process_, &code) &&
-          code != STILL_ACTIVE) {
+      if (process_ != nullptr && GetExitCodeProcess(process_, &code) && code != STILL_ACTIVE) {
         for (int index = 0; index < 32; ++index) {
           PumpAvailable();
-          if ((out_closed_ || out_read_ == nullptr) &&
-              (err_closed_ || err_read_ == nullptr)) {
+          if ((out_closed_ || out_read_ == nullptr) && (err_closed_ || err_read_ == nullptr)) {
             break;
           }
           Sleep(1);
@@ -410,8 +391,7 @@ class ChildProcess {
     }
   }
 
-  bool WaitExit(uint32_t timeout_ms, int* exit_code,
-                const std::function<void()>& tick = {}) {
+  bool WaitExit(uint32_t timeout_ms, int* exit_code, const std::function<void()>& tick = {}) {
     const uint64_t deadline = GetTickCount64() + timeout_ms;
     for (;;) {
       PumpAvailable();
@@ -419,12 +399,10 @@ class ChildProcess {
         tick();
       }
       DWORD code = 0;
-      if (process_ != nullptr && GetExitCodeProcess(process_, &code) &&
-          code != STILL_ACTIVE) {
+      if (process_ != nullptr && GetExitCodeProcess(process_, &code) && code != STILL_ACTIVE) {
         for (int index = 0; index < 32; ++index) {
           PumpAvailable();
-          if ((out_closed_ || out_read_ == nullptr) &&
-              (err_closed_ || err_read_ == nullptr)) {
+          if ((out_closed_ || out_read_ == nullptr) && (err_closed_ || err_read_ == nullptr)) {
             break;
           }
           Sleep(1);
@@ -495,8 +473,7 @@ class ChildProcess {
         wanted = static_cast<DWORD>(sizeof(buffer));
       }
       DWORD received = 0;
-      if (!ReadFile(handle, buffer, wanted, &received, nullptr) ||
-          received == 0) {
+      if (!ReadFile(handle, buffer, wanted, &received, nullptr) || received == 0) {
         *closed = true;
         return;
       }
@@ -572,8 +549,7 @@ struct RunResult {
 };
 
 inline RunResult RunProcess(const std::string& executable,
-                            const std::vector<std::string>& arguments,
-                            std::string_view input = {},
+                            const std::vector<std::string>& arguments, std::string_view input = {},
                             uint32_t timeout_ms = 15000) {
   RunResult result;
   ChildProcess process;
@@ -589,8 +565,7 @@ inline RunResult RunProcess(const std::string& executable,
     return result;
   }
   process.CloseStdin();
-  if (!process.ReadAllUntilExit(timeout_ms, {}, &result.exit_code,
-                                &result.out, &result.err)) {
+  if (!process.ReadAllUntilExit(timeout_ms, {}, &result.exit_code, &result.out, &result.err)) {
     process.Terminate();
     result.err += "\nprocess timed out";
     return result;
@@ -603,26 +578,22 @@ class McpClient {
  public:
   int next_id = 1;
 
-  bool Start(const std::vector<std::string>& arguments,
-             std::string* error = nullptr) {
+  bool Start(const std::vector<std::string>& arguments, std::string* error = nullptr) {
     return process_.Start(WY_MCP_CLI_PATH, arguments, error);
   }
 
   bool WriteLine(std::string_view line) { return process_.WriteLine(line); }
 
   bool SendNotification(const std::string& method, const JsonValue& params) {
-    JsonValue notification = JsonValue::Object(
-        {{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
+    JsonValue notification =
+        JsonValue::Object({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
     return process_.WriteLine(SerializeJson(notification));
   }
 
-  bool SendRequestWithId(int id, const std::string& method,
-                         const JsonValue& params, JsonValue* response,
-                         uint32_t timeout_ms = 10000,
-                         const std::function<void()>& tick = {},
-                         bool* timed_out = nullptr) {
-    JsonValue request = JsonValue::Object(
-        {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}});
+  bool SendRequestWithId(int id, const std::string& method, const JsonValue& params,
+                         JsonValue* response, uint32_t timeout_ms = 10000,
+                         const std::function<void()>& tick = {}, bool* timed_out = nullptr) {
+    JsonValue request = JsonValue::Object({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}});
     if (!params.IsNull()) {
       request.Set("params", params);
     }
@@ -639,18 +610,15 @@ class McpClient {
     return true;
   }
 
-  bool SendRequest(const std::string& method, const JsonValue& params,
-                   JsonValue* response, uint32_t timeout_ms = 10000,
-                   const std::function<void()>& tick = {},
+  bool SendRequest(const std::string& method, const JsonValue& params, JsonValue* response,
+                   uint32_t timeout_ms = 10000, const std::function<void()>& tick = {},
                    bool* timed_out = nullptr) {
     const int id = next_id++;
-    return SendRequestWithId(id, method, params, response, timeout_ms, tick,
-                             timed_out);
+    return SendRequestWithId(id, method, params, response, timeout_ms, tick, timed_out);
   }
 
   bool ReadResponse(JsonValue* response, uint32_t timeout_ms = 10000,
-                    const std::function<void()>& tick = {},
-                    bool* timed_out = nullptr) {
+                    const std::function<void()>& tick = {}, bool* timed_out = nullptr) {
     std::string line;
     if (!process_.ReadLine(&line, timeout_ms, tick, timed_out)) {
       return false;
@@ -658,14 +626,12 @@ class McpClient {
     return ParseDoc(line, response);
   }
 
-  bool Initialize(const std::function<void()>& tick = {},
-                  JsonValue* result_out = nullptr,
+  bool Initialize(const std::function<void()>& tick = {}, JsonValue* result_out = nullptr,
                   const std::string& protocol_version = "2025-11-25") {
     JsonValue params = JsonValue::Object(
         {{"protocolVersion", protocol_version},
          {"capabilities", JsonValue::Object({})},
-         {"clientInfo",
-          JsonValue::Object({{"name", "wenyi-mcp-test"}, {"version", "1.0"}})}});
+         {"clientInfo", JsonValue::Object({{"name", "wenyi-mcp-test"}, {"version", "1.0"}})}});
     JsonValue response;
     if (!SendRequest("initialize", params, &response, 10000, tick)) {
       return false;
@@ -674,8 +640,7 @@ class McpClient {
     if (result == nullptr || !result->IsObject()) {
       return false;
     }
-    if (!SendNotification("notifications/initialized",
-                          JsonValue::Object({}))) {
+    if (!SendNotification("notifications/initialized", JsonValue::Object({}))) {
       return false;
     }
     if (result_out != nullptr) {
@@ -684,14 +649,11 @@ class McpClient {
     return true;
   }
 
-  bool CallTool(const std::string& name, const JsonValue& arguments,
-                JsonValue* response, uint32_t timeout_ms = 10000,
-                const std::function<void()>& tick = {},
+  bool CallTool(const std::string& name, const JsonValue& arguments, JsonValue* response,
+                uint32_t timeout_ms = 10000, const std::function<void()>& tick = {},
                 bool* timed_out = nullptr) {
-    JsonValue params = JsonValue::Object(
-        {{"name", name}, {"arguments", arguments}});
-    return SendRequest("tools/call", params, response, timeout_ms, tick,
-                       timed_out);
+    JsonValue params = JsonValue::Object({{"name", name}, {"arguments", arguments}});
+    return SendRequest("tools/call", params, response, timeout_ms, tick, timed_out);
   }
 
   bool CloseClean(int* exit_code = nullptr, uint32_t timeout_ms = 8000,
@@ -709,8 +671,7 @@ class McpClient {
   ChildProcess process_;
 };
 
-inline bool DecodeToolCall(const JsonValue& response, JsonValue* structured,
-                           bool* is_error) {
+inline bool DecodeToolCall(const JsonValue& response, JsonValue* structured, bool* is_error) {
   if (!response.IsObject() || response.Find("error") != nullptr) {
     return false;
   }
@@ -727,8 +688,8 @@ inline bool DecodeToolCall(const JsonValue& response, JsonValue* structured,
     return false;
   }
   const JsonValue* content = result->Find("content");
-  if (content == nullptr || !content->IsArray() ||
-      content->array.size() != 1 || !content->array[0].IsObject()) {
+  if (content == nullptr || !content->IsArray() || content->array.size() != 1 ||
+      !content->array[0].IsObject()) {
     return false;
   }
   std::string type;
@@ -781,8 +742,7 @@ inline std::string RpcErrorDataCode(const JsonValue& response) {
   return code;
 }
 
-inline bool ToolEnvelope(const JsonValue& response, JsonValue* structured,
-                         bool* is_error) {
+inline bool ToolEnvelope(const JsonValue& response, JsonValue* structured, bool* is_error) {
   return DecodeToolCall(response, structured, is_error);
 }
 
@@ -809,8 +769,7 @@ inline bool ToolDenied(const JsonValue& response, const std::string& code) {
   return GetString(*error, "code", &actual) && actual == code;
 }
 
-inline JsonValue ToolArguments(
-    std::initializer_list<std::pair<std::string, JsonValue>> members) {
+inline JsonValue ToolArguments(std::initializer_list<std::pair<std::string, JsonValue>> members) {
   return JsonValue::Object(members);
 }
 
@@ -821,8 +780,7 @@ class TempDir {
     ++counter;
     std::error_code error;
     root_ = fs::temp_directory_path(error) /
-            (prefix + "-" + std::to_string(GetCurrentProcessId()) + "-" +
-             std::to_string(counter));
+            (prefix + "-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(counter));
     fs::remove_all(root_, error);
     fs::create_directories(root_, error);
   }
@@ -853,8 +811,7 @@ inline void WriteTinyBmp(const fs::path& path) {
   bmp[54] = 0x10;
   bmp[55] = 0x20;
   bmp[56] = 0x30;
-  WriteFileString(path, std::string_view(reinterpret_cast<const char*>(bmp),
-                                         sizeof(bmp)));
+  WriteFileString(path, std::string_view(reinterpret_cast<const char*>(bmp), sizeof(bmp)));
 }
 
 inline bool FileStartsWith(const fs::path& path, std::string_view prefix) {
@@ -862,8 +819,7 @@ inline bool FileStartsWith(const fs::path& path, std::string_view prefix) {
   if (!ReadFileString(path, &content)) {
     return false;
   }
-  return content.size() >= prefix.size() &&
-         content.compare(0, prefix.size(), prefix) == 0;
+  return content.size() >= prefix.size() && content.compare(0, prefix.size(), prefix) == 0;
 }
 
 inline std::string Utf8ToLowerPath(const fs::path& path) {

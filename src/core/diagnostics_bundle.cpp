@@ -27,8 +27,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
 #include <dbghelp.h>
+#include <windows.h>
 #endif
 
 #include "app/app_runtime_internal.h"
@@ -75,12 +75,11 @@ std::string SanitizePathText(std::string_view text) {
   std::string out(text);
 #if defined(_WIN32)
   const char* variables[] = {"USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA"};
-  const char* replacements[] = {"%USERPROFILE%", "%TEMP%", "%TEMP%", "%APPDATA%",
-                                "%LOCALAPPDATA%"};
+  const char* replacements[] = {"%USERPROFILE%", "%TEMP%", "%TEMP%", "%APPDATA%", "%LOCALAPPDATA%"};
   for (size_t index = 0; index < sizeof(variables) / sizeof(variables[0]); ++index) {
     char value[2048] = {};
-    const DWORD length = GetEnvironmentVariableA(variables[index], value,
-                                                 static_cast<DWORD>(sizeof(value)));
+    const DWORD length =
+        GetEnvironmentVariableA(variables[index], value, static_cast<DWORD>(sizeof(value)));
     if (length == 0 || static_cast<size_t>(length) >= sizeof(value)) {
       continue;
     }
@@ -127,9 +126,8 @@ std::string WindowsVersion() {
       OSVERSIONINFOW info = {};
       info.dwOSVersionInfoSize = sizeof(info);
       if (get_version(&info) == 0) {
-        return std::to_string(info.dwMajorVersion) + "." +
-               std::to_string(info.dwMinorVersion) + "." +
-               std::to_string(info.dwBuildNumber);
+        return std::to_string(info.dwMajorVersion) + "." + std::to_string(info.dwMinorVersion) +
+               "." + std::to_string(info.dwBuildNumber);
       }
     }
   }
@@ -295,23 +293,22 @@ std::string RuntimeSnapshotText(wy_app* app, uint32_t category, bool strict) {
 }
 
 const char* CoreName(uint32_t category) {
-  static const char* kNames[] = {
-      "scene", "style", "layout", "display", "focus", "hover",
-      "scroll", "hit_test", "input", "a11y", "window", "dpi",
-      "present", "performance", "memory", "threads", "errors", "automation"};
+  static const char* kNames[] = {"scene",   "style",  "layout",    "display",     "focus",
+                                 "hover",   "scroll", "hit_test",  "input",       "a11y",
+                                 "window",  "dpi",    "present",   "performance", "memory",
+                                 "threads", "errors", "automation"};
   return category < sizeof(kNames) / sizeof(kNames[0]) ? kNames[category] : "unknown";
 }
 
 const char* RuntimeName(uint32_t category) {
-  static const char* kNames[] = {"stores",      "selectors", "bindings", "components", "pages",
-                                 "router",      "windows",   "messages", "tasks"};
+  static const char* kNames[] = {"stores", "selectors", "bindings", "components", "pages",
+                                 "router", "windows",   "messages", "tasks"};
   return category < sizeof(kNames) / sizeof(kNames[0]) ? kNames[category] : "unknown";
 }
 
 std::string HexOffset(uint64_t offset) {
   char buffer[32] = {};
-  std::snprintf(buffer, sizeof(buffer), "0x%llx",
-                static_cast<unsigned long long>(offset));
+  std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(offset));
   return std::string(buffer);
 }
 
@@ -348,8 +345,8 @@ SymbolizerState& SymbolizerLocked() {
         LoadProcedure(state.module, "SymSetOptions", &state.sym_set_options) &&
         LoadProcedure(state.module, "SymFromAddr", &state.sym_from_addr) &&
         LoadProcedure(state.module, "SymGetLineFromAddr64", &state.sym_get_line)) {
-      state.sym_set_options(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS |
-                            SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS);
+      state.sym_set_options(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES |
+                            SYMOPT_FAIL_CRITICAL_ERRORS);
       state.initialized = state.sym_initialize(GetCurrentProcess(), nullptr, TRUE) != 0;
     }
   }
@@ -366,10 +363,9 @@ ModuleAddress ResolveModuleAddress(uint64_t address) {
   ModuleAddress result;
   HMODULE module = nullptr;
   char module_path[MAX_PATH] = {};
-  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCSTR>(static_cast<uintptr_t>(address)),
-                         &module) == 0 ||
+  if (GetModuleHandleExA(
+          GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+          reinterpret_cast<LPCSTR>(static_cast<uintptr_t>(address)), &module) == 0 ||
       module == nullptr || GetModuleFileNameA(module, module_path, MAX_PATH) == 0) {
     return result;
   }
@@ -409,8 +405,8 @@ std::string SymSymbolizeFrame(uint64_t address, bool* function_found, bool* line
   IMAGEHLP_LINE64 line = {};
   line.SizeOfStruct = sizeof(line);
   DWORD line_displacement = 0;
-  if (state.sym_get_line(GetCurrentProcess(), static_cast<DWORD64>(address),
-                         &line_displacement, &line) != 0 &&
+  if (state.sym_get_line(GetCurrentProcess(), static_cast<DWORD64>(address), &line_displacement,
+                         &line) != 0 &&
       line.FileName != nullptr) {
     *line_found = true;
     *source_file = Basename(line.FileName);
@@ -442,8 +438,8 @@ std::string StackJsonInternal(uint32_t max_frames) {
   out.Key("kind");
   out.String("native-stack");
 #if defined(_WIN32)
-  const uint32_t limit = std::clamp<uint32_t>(max_frames == 0 ? 32u : max_frames, 1u,
-                                              kMaxStackFrames);
+  const uint32_t limit =
+      std::clamp<uint32_t>(max_frames == 0 ? 32u : max_frames, 1u, kMaxStackFrames);
   std::vector<void*> frames(limit);
   const USHORT count = CaptureStackBackTrace(1, limit, frames.data(), nullptr);
   out.Key("available");
@@ -464,8 +460,7 @@ std::string StackJsonInternal(uint32_t max_frames) {
   std::vector<FrameInfo> infos;
   infos.reserve(count);
   for (USHORT index = 0; index < count; ++index) {
-    const uint64_t address =
-        static_cast<uint64_t>(reinterpret_cast<uintptr_t>(frames[index]));
+    const uint64_t address = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(frames[index]));
     const ModuleAddress resolved = ResolveModuleAddress(address);
     if (!resolved.valid) {
       continue;
@@ -479,8 +474,7 @@ std::string StackJsonInternal(uint32_t max_frames) {
     bool line_found = false;
     uint32_t line_number = 0;
     const std::string reason = SymSymbolizeFrame(address, &function_found, &line_found,
-                                                &info.function, &info.source_file,
-                                                &line_number);
+                                                 &info.function, &info.source_file, &line_number);
     info.symbolized = function_found || line_found;
     info.line_found = line_found;
     info.line = line_number;
@@ -591,8 +585,7 @@ std::string EnvironmentJsonInternal() {
   out.Key("runtime");
   out.String(AbiString(WY_VERSION_MAJOR, WY_VERSION_MINOR, WY_VERSION_PATCH));
   out.Key("diagnostics");
-  out.String(AbiString(WY_VERSION_MAJOR, WY_VERSION_MINOR,
-                       WY_VERSION_PATCH));
+  out.String(AbiString(WY_VERSION_MAJOR, WY_VERSION_MINOR, WY_VERSION_PATCH));
   out.EndObject();
   out.Key("snapshot_schema");
   out.UInt(WY_DIAGNOSTICS_SCHEMA_VERSION);
@@ -641,9 +634,8 @@ std::string CrashAddressJson(uint64_t address) {
   return out.Take();
 }
 
-std::string BuildCrashDocument(int32_t exception_code, uint64_t address,
-                               uint32_t thread_id, uint32_t max_frames,
-                               const MinidumpResult& minidump) {
+std::string BuildCrashDocument(int32_t exception_code, uint64_t address, uint32_t thread_id,
+                               uint32_t max_frames, const MinidumpResult& minidump) {
   JsonWriter out;
   out.BeginObject();
   out.Key("schema");
@@ -831,8 +823,8 @@ std::wstring Utf8ToWide(std::string_view text) {
     return {};
   }
   std::wstring result(static_cast<size_t>(size), L'\0');
-  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                      static_cast<int>(text.size()), result.data(), size);
+  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
+                      result.data(), size);
   return result;
 }
 
@@ -857,11 +849,10 @@ bool WriteCrashFile(const std::string& directory, std::string_view document) {
   size_t offset = 0;
   bool ok = true;
   while (offset < document.size()) {
-    const DWORD chunk = static_cast<DWORD>(
-        std::min<size_t>(document.size() - offset, 1024u * 1024u));
+    const DWORD chunk =
+        static_cast<DWORD>(std::min<size_t>(document.size() - offset, 1024u * 1024u));
     DWORD written = 0;
-    if (!WriteFile(file, document.data() + offset, chunk, &written, nullptr) ||
-        written == 0) {
+    if (!WriteFile(file, document.data() + offset, chunk, &written, nullptr) || written == 0) {
       ok = false;
       break;
     }
@@ -872,10 +863,8 @@ bool WriteCrashFile(const std::string& directory, std::string_view document) {
   return ok;
 }
 
-MinidumpResult WriteCrashMinidump(const std::string& directory,
-                                   EXCEPTION_POINTERS* pointers,
-                                   bool enabled,
-                                   decltype(&MiniDumpWriteDump) write_fn) {
+MinidumpResult WriteCrashMinidump(const std::string& directory, EXCEPTION_POINTERS* pointers,
+                                  bool enabled, decltype(&MiniDumpWriteDump) write_fn) {
   MinidumpResult result;
   result.requested = enabled;
   if (!enabled) {
@@ -905,8 +894,7 @@ MinidumpResult WriteCrashMinidump(const std::string& directory,
   exception_info.ThreadId = GetCurrentThreadId();
   exception_info.ExceptionPointers = pointers;
   exception_info.ClientPointers = FALSE;
-  const PMINIDUMP_EXCEPTION_INFORMATION exception =
-      pointers == nullptr ? nullptr : &exception_info;
+  const PMINIDUMP_EXCEPTION_INFORMATION exception = pointers == nullptr ? nullptr : &exception_info;
   const BOOL ok = write_fn(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal,
                            exception, nullptr, nullptr);
   FlushFileBuffers(file);
@@ -952,8 +940,7 @@ LONG WINAPI CrashHandlerFilter(EXCEPTION_POINTERS* pointers) {
   try {
     const MinidumpResult minidump =
         WriteCrashMinidump(directory, pointers, minidump_enabled, minidump_write);
-    std::string document =
-        BuildCrashDocument(code, address, GetCurrentThreadId(), 32, minidump);
+    std::string document = BuildCrashDocument(code, address, GetCurrentThreadId(), 32, minidump);
     (void)WriteCrashFile(directory, document);
   } catch (...) {
     const char* minimal =
@@ -1099,27 +1086,21 @@ wy_status wy_diagnostics_stack_json(uint32_t max_frames, wy_buffer** out) {
   return wenyi::MakeDiagnosticBuffer(wenyi::StackJsonInternal(max_frames), out);
 }
 
-wy_status wy_diagnostics_crash_context_json(const wy_diag_crash_info* info,
-                                            wy_buffer** out) {
+wy_status wy_diagnostics_crash_context_json(const wy_diag_crash_info* info, wy_buffer** out) {
   if (out != nullptr) {
     *out = nullptr;
   }
-  if (out == nullptr || info == nullptr ||
-      info->struct_size < WY_DIAG_CRASH_INFO_MIN_SIZE || info->flags != 0 ||
-      info->reserved != 0) {
+  if (out == nullptr || info == nullptr || info->struct_size < WY_DIAG_CRASH_INFO_MIN_SIZE ||
+      info->flags != 0 || info->reserved != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const uint32_t frames =
-      info->max_frames == 0 ? 32u : std::min<uint32_t>(info->max_frames, 128u);
+  const uint32_t frames = info->max_frames == 0 ? 32u : std::min<uint32_t>(info->max_frames, 128u);
   wenyi::MinidumpResult minidump;
   return wenyi::MakeDiagnosticBuffer(
-      wenyi::BuildCrashDocument(info->code, info->address, info->thread_id, frames,
-                                minidump),
-      out);
+      wenyi::BuildCrashDocument(info->code, info->address, info->thread_id, frames, minidump), out);
 }
 
-wy_status wy_diagnostics_install_crash_handler(const char* directory,
-                                               uint32_t flags) {
+wy_status wy_diagnostics_install_crash_handler(const char* directory, uint32_t flags) {
   if (directory == nullptr || directory[0] == '\0' || flags != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -1136,8 +1117,7 @@ wy_status wy_diagnostics_install_crash_handler(const char* directory,
     return WY_ERR_IO;
   }
   const char* minidump_env = std::getenv(wenyi::kMinidumpOptInEnv);
-  const bool minidump_requested = minidump_env != nullptr &&
-                                  std::strcmp(minidump_env, "1") == 0;
+  const bool minidump_requested = minidump_env != nullptr && std::strcmp(minidump_env, "1") == 0;
   wenyi::CrashHandlerState& state = wenyi::CrashState();
   std::lock_guard<std::mutex> lock(state.mutex);
   if (minidump_requested) {
@@ -1160,8 +1140,7 @@ wy_status wy_diagnostics_install_crash_handler(const char* directory,
   state.directory = path_text;
   state.minidump_enabled = minidump_requested;
   if (!state.installed) {
-    state.previous_filter =
-        SetUnhandledExceptionFilter(wenyi::CrashHandlerFilter);
+    state.previous_filter = SetUnhandledExceptionFilter(wenyi::CrashHandlerFilter);
     state.installed = true;
   }
   return WY_OK;
@@ -1211,8 +1190,7 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
   }
   if (ctx == nullptr || out == nullptr || directory == nullptr || directory[0] == '\0' ||
       flags != (flags & (WY_DIAG_BUNDLE_INCLUDE_STORE_VALUES | WY_DIAG_BUNDLE_NO_CAPTURE |
-                         WY_DIAG_BUNDLE_INCLUDE_INPUT_TEXT |
-                         WY_DIAG_BUNDLE_INCLUDE_RECORDING |
+                         WY_DIAG_BUNDLE_INCLUDE_INPUT_TEXT | WY_DIAG_BUNDLE_INCLUDE_RECORDING |
                          WY_DIAG_BUNDLE_STRICT_REDACTION))) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -1272,8 +1250,7 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
   if (app != nullptr) {
     for (uint32_t category = WY_DIAG_RUNTIME_STORES; category <= WY_DIAG_RUNTIME_TASKS;
          ++category) {
-      std::string document =
-          wenyi::RuntimeSnapshotText(app, category, strict_redaction);
+      std::string document = wenyi::RuntimeSnapshotText(app, category, strict_redaction);
       if (document.empty()) {
         continue;
       }
@@ -1290,7 +1267,8 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
   std::string commands;
   if (control != nullptr) {
     for (const std::string& command : control->command_log) {
-      commands += include_input_text ? command : wenyi::RedactCommandLine(command, strict_redaction);
+      commands +=
+          include_input_text ? command : wenyi::RedactCommandLine(command, strict_redaction);
       commands.push_back('\n');
     }
   }
@@ -1344,9 +1322,8 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
               crash_json.IsObject()) {
             const wenyi::JsonValue* schema = crash_json.Find("schema");
             const wenyi::JsonValue* kind = crash_json.Find("kind");
-            if (schema != nullptr && schema->IsString() &&
-                schema->string == "wenyi.crash" && kind != nullptr &&
-                kind->IsString() && kind->string == "crash") {
+            if (schema != nullptr && schema->IsString() && schema->string == "wenyi.crash" &&
+                kind != nullptr && kind->IsString() && kind->string == "crash") {
               add_artifact(wenyi::kCrashArtifactName, std::move(crash_text));
               crash_artifact_included = true;
             }
@@ -1410,8 +1387,7 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
   manifest.Key("available");
   manifest.Bool(true);
   manifest.Key("diagnostics_abi");
-  manifest.String(wenyi::AbiString(WY_VERSION_MAJOR, WY_VERSION_MINOR,
-                                   WY_VERSION_PATCH));
+  manifest.String(wenyi::AbiString(WY_VERSION_MAJOR, WY_VERSION_MINOR, WY_VERSION_PATCH));
   manifest.Key("snapshot_schema");
   manifest.UInt(WY_DIAGNOSTICS_SCHEMA_VERSION);
   manifest.Key("debug_protocol");
@@ -1425,13 +1401,11 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
   manifest.Key("secure_text");
   manifest.String("[redacted]");
   manifest.Key("store_values");
-  manifest.String(include_store_values
-                      ? "included-by-explicit-flag"
-                      : (strict_redaction ? "redacted-strict" : "redacted"));
+  manifest.String(include_store_values ? "included-by-explicit-flag"
+                                       : (strict_redaction ? "redacted-strict" : "redacted"));
   manifest.Key("input_text");
-  manifest.String(include_input_text
-                      ? "included-by-explicit-flag"
-                      : (strict_redaction ? "redacted-strict" : "redacted"));
+  manifest.String(include_input_text ? "included-by-explicit-flag"
+                                     : (strict_redaction ? "redacted-strict" : "redacted"));
   manifest.Key("annotated_secrets");
   manifest.String("redacted");
   manifest.Key("paths");

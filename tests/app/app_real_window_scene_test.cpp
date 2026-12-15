@@ -48,8 +48,7 @@ wy_status WY_CALL BuildScenePage(void* user, const wy_app_page_context* context,
   style.background = kPageFill;
   desc.style = &style;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -58,8 +57,7 @@ wy_status WY_CALL BuildScenePage(void* user, const wy_app_page_context* context,
   return WY_OK;
 }
 
-wy_status WY_CALL PageLifecycleNoop(void* user,
-                                    const wy_app_page_context* context) {
+wy_status WY_CALL PageLifecycleNoop(void* user, const wy_app_page_context* context) {
   (void)user;
   (void)context;
   return WY_OK;
@@ -71,9 +69,8 @@ struct ComponentSceneProbe {
   int builds = 0;
 };
 
-wy_status WY_CALL BuildWindowComponent(
-    void* user, const wy_app_component_build_context* context,
-    wy_component* out_root) {
+wy_status WY_CALL BuildWindowComponent(void* user, const wy_app_component_build_context* context,
+                                       wy_component* out_root) {
   ComponentSceneProbe* probe = static_cast<ComponentSceneProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr ||
       context->scene_context == nullptr) {
@@ -85,8 +82,7 @@ wy_status WY_CALL BuildWindowComponent(
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -95,15 +91,12 @@ wy_status WY_CALL BuildWindowComponent(
   return WY_OK;
 }
 
-bool PixelIs(const uint8_t* pixels, uint32_t stride, int x, int y,
-             wy_color color) {
+bool PixelIs(const uint8_t* pixels, uint32_t stride, int x, int y, wy_color color) {
   if (pixels == nullptr) {
     return false;
   }
-  const uint8_t* pixel =
-      pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
-  return pixel[0] == color.r && pixel[1] == color.g && pixel[2] == color.b &&
-         pixel[3] == color.a;
+  const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+  return pixel[0] == color.r && pixel[1] == color.g && pixel[2] == color.b && pixel[3] == color.a;
 }
 
 }  // namespace
@@ -134,8 +127,7 @@ int main() {
   window_desc.height = 240;
   window_desc.hidden = 1;
   wy_window* first_native = nullptr;
-  if (wy_window_create(ctx, &window_desc, &first_native) != WY_OK ||
-      first_native == nullptr) {
+  if (wy_window_create(ctx, &window_desc, &first_native) != WY_OK || first_native == nullptr) {
     std::printf("real window scene skipped: framework window unavailable\n");
     wy_context_destroy(ctx);
     return 77;
@@ -144,8 +136,7 @@ int main() {
   window_desc.width = 320;
   window_desc.height = 200;
   wy_window* native = nullptr;
-  if (wy_window_create(ctx, &window_desc, &native) != WY_OK ||
-      native == nullptr) {
+  if (wy_window_create(ctx, &window_desc, &native) != WY_OK || native == nullptr) {
     std::printf("real window scene skipped: secondary window unavailable\n");
     wy_window_destroy(first_native);
     wy_context_destroy(ctx);
@@ -155,8 +146,7 @@ int main() {
   window_desc.width = 300;
   window_desc.height = 180;
   wy_window* child_native = nullptr;
-  if (wy_window_create(ctx, &window_desc, &child_native) != WY_OK ||
-      child_native == nullptr) {
+  if (wy_window_create(ctx, &window_desc, &child_native) != WY_OK || child_native == nullptr) {
     std::printf("real window scene skipped: child window unavailable\n");
     wy_window_destroy(native);
     wy_window_destroy(first_native);
@@ -193,13 +183,11 @@ int main() {
   runtime_desc.native_window = native;
   runtime_desc.name = wy_str{12, WY_STR_STATIC, "native-scene"};
   wy_app_window runtime_window = 0;
-  WY_TEST_CHECK_EQ(wy_app_window_register(app, &runtime_desc, &runtime_window),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &runtime_desc, &runtime_window), WY_OK);
   WY_TEST_CHECK_EQ(runtime_window, 4000);
   wy_app_window_info window_info = {};
   window_info.struct_size = WY_APP_WINDOW_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_window, &window_info),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_window, &window_info), WY_OK);
   WY_TEST_CHECK_EQ(window_info.native_attached, 1);
 
   PageProbe probe;
@@ -218,9 +206,7 @@ int main() {
   route_desc.ops = &ops;
   wy_app_route route = 0;
   WY_TEST_CHECK_EQ(wy_app_route_register(app, &route_desc, &route), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, runtime_window, route,
-                                                 nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, runtime_window, route, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(probe.builds, 1);
   WY_TEST_CHECK_EQ(probe.window, runtime_window);
   WY_TEST_CHECK_EQ(probe.scene, scene);
@@ -247,9 +233,7 @@ int main() {
 
   wy_app_page page = 0;
   wy_app_route current_route = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_window_router_current(app, runtime_window, &page, &current_route),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, runtime_window, &page, &current_route), WY_OK);
   WY_TEST_CHECK_EQ(current_route, route);
   wy_app_window page_window = 0;
   WY_TEST_CHECK_EQ(wy_app_page_get_window(app, page, &page_window), WY_OK);
@@ -269,16 +253,13 @@ int main() {
   component_def_desc.user = &component_probe;
   component_def_desc.update_policy = WY_APP_COMPONENT_UPDATE_MANUAL;
   wy_app_component_def component_def = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_def_register(app, &component_def_desc, &component_def),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &component_def_desc, &component_def), WY_OK);
   wy_app_component_instance_desc component_desc = {};
   component_desc.struct_size = WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE;
   component_desc.definition = component_def;
   component_desc.owner = runtime_window;
   wy_app_component_instance window_component = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_create(app, &component_desc, &window_component), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_create(app, &component_desc, &window_component), WY_OK);
   WY_TEST_CHECK_EQ(component_probe.scene, scene);
   WY_TEST_CHECK(component_probe.root != 0);
   WY_TEST_CHECK_EQ(wy_component_is_valid(scene, component_probe.root), 1);
@@ -288,12 +269,9 @@ int main() {
   child_component_desc.parent = window_component_root;
   child_component_desc.key = 11;
   wy_app_component_instance child_component = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_create(app, &child_component_desc, &child_component),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_create(app, &child_component_desc, &child_component), WY_OK);
   WY_TEST_CHECK_EQ(component_probe.scene, scene);
-  WY_TEST_CHECK(component_probe.root != 0 &&
-                component_probe.root != window_component_root);
+  WY_TEST_CHECK(component_probe.root != 0 && component_probe.root != window_component_root);
   WY_TEST_CHECK_EQ(wy_component_is_valid(scene, component_probe.root), 1);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, window_component), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_is_valid(scene, window_component_root), 0);
@@ -306,8 +284,7 @@ int main() {
   parent_runtime_desc.native_window = first_native;
   parent_runtime_desc.name = wy_str{13, WY_STR_STATIC, "native-parent"};
   wy_app_window runtime_parent = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_window_register(app, &parent_runtime_desc, &runtime_parent), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &parent_runtime_desc, &runtime_parent), WY_OK);
   wy_app_window_desc child_runtime_desc = {};
   child_runtime_desc.struct_size = WY_APP_WINDOW_DESC_MIN_SIZE;
   child_runtime_desc.id = 4301;
@@ -316,12 +293,10 @@ int main() {
   child_runtime_desc.native_window = child_native;
   child_runtime_desc.name = wy_str{12, WY_STR_STATIC, "native-child"};
   wy_app_window runtime_child = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_window_register(app, &child_runtime_desc, &runtime_child), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &child_runtime_desc, &runtime_child), WY_OK);
   wy_app_window_info forward_info = {};
   forward_info.struct_size = WY_APP_WINDOW_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info), WY_OK);
   WY_TEST_CHECK_EQ(forward_info.parent, runtime_parent);
   WY_TEST_CHECK_EQ(forward_info.modal, 1u);
   WY_TEST_CHECK_EQ(forward_info.native_attached, 1u);
@@ -330,22 +305,18 @@ int main() {
   const uint64_t parent_forwards_before = forward_info.native_parent_forwards;
   const uint64_t modal_forwards_before = forward_info.native_modal_forwards;
   WY_TEST_CHECK_EQ(wy_app_window_sync_native(app, runtime_child), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info), WY_OK);
   WY_TEST_CHECK_EQ(forward_info.native_parent_forwards, parent_forwards_before);
   WY_TEST_CHECK_EQ(forward_info.native_modal_forwards, modal_forwards_before);
   // Metadata remains authoritative when an adapter cannot apply a later native
   // reparent/clear operation; logical state still updates without error.
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, runtime_child, 0, 0), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info), WY_OK);
   WY_TEST_CHECK_EQ(forward_info.parent, 0u);
   WY_TEST_CHECK_EQ(forward_info.modal, 0u);
   WY_TEST_CHECK(forward_info.native_parent_forwards >= parent_forwards_before);
-  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, runtime_child, runtime_parent, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, runtime_child, runtime_parent, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_get_info(app, runtime_child, &forward_info), WY_OK);
   WY_TEST_CHECK_EQ(forward_info.parent, runtime_parent);
   WY_TEST_CHECK_EQ(forward_info.modal, 1u);
   WY_TEST_CHECK(forward_info.native_parent_forwards >= parent_forwards_before);
@@ -357,18 +328,15 @@ int main() {
   logical_desc.id = 4302;
   logical_desc.name = wy_str{15, WY_STR_STATIC, "logical-window"};
   wy_app_window logical_window = 0;
-  WY_TEST_CHECK_EQ(wy_app_window_register(app, &logical_desc, &logical_window),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &logical_desc, &logical_window), WY_OK);
   // A runtime window without an associated native window has no native target.
-  WY_TEST_CHECK_EQ(wy_app_window_sync_native(app, logical_window),
-                   WY_ERR_INVALID_STATE);
+  WY_TEST_CHECK_EQ(wy_app_window_sync_native(app, logical_window), WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, logical_window), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, runtime_parent), WY_OK);
 
   // The association is fixed while pages exist; detaching requires unregister
   // or a page-free window.
-  WY_TEST_CHECK_EQ(wy_app_window_set_native(app, runtime_window, nullptr),
-                   WY_ERR_BUSY);
+  WY_TEST_CHECK_EQ(wy_app_window_set_native(app, runtime_window, nullptr), WY_ERR_BUSY);
 
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, runtime_window), WY_OK);
   // The runtime does not own or destroy the application native window.

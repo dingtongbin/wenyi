@@ -45,15 +45,15 @@ wy_app* MakeApp(wy_context* ctx) {
 
 wy_value MakeI64(int64_t value) { return wy_value_i64(value); }
 
-wy_app_window_desc MakeWindowDesc(uint64_t id, wy_app_window parent,
-                                  uint32_t modal, const char* name) {
+wy_app_window_desc MakeWindowDesc(uint64_t id, wy_app_window parent, uint32_t modal,
+                                  const char* name) {
   wy_app_window_desc desc = {};
   desc.struct_size = WY_APP_WINDOW_DESC_MIN_SIZE;
   desc.id = id;
   desc.parent = parent;
   desc.modal = modal;
-  desc.name = wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)),
-                     WY_STR_STATIC, name};
+  desc.name =
+      wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)), WY_STR_STATIC, name};
   return desc;
 }
 
@@ -109,8 +109,7 @@ struct BuildProbe {
   wy_component last_root = 0;
 };
 
-wy_status WY_CALL BuildProbeButton(void* user,
-                                   const wy_app_component_build_context* context,
+wy_status WY_CALL BuildProbeButton(void* user, const wy_app_component_build_context* context,
                                    wy_component* out_root) {
   BuildProbe* probe = static_cast<BuildProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr) {
@@ -122,8 +121,8 @@ wy_status WY_CALL BuildProbeButton(void* user,
   }
   if (probe->context_key != 0) {
     wy_value value = wy_value_zero();
-    if (wy_app_component_get_context(context->app, context->instance,
-                                     probe->context_key, &value) == WY_OK) {
+    if (wy_app_component_get_context(context->app, context->instance, probe->context_key, &value) ==
+        WY_OK) {
       probe->has_context = true;
       if (value.kind == WY_VALUE_I64) {
         probe->context_i64 = value.i64;
@@ -142,8 +141,7 @@ wy_status WY_CALL BuildProbeButton(void* user,
   style.height.value = 24.0f;
   desc.style = &style;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(wy_app_context(context->app), &desc, &root);
+  const wy_status status = wy_component_create(wy_app_context(context->app), &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -152,17 +150,15 @@ wy_status WY_CALL BuildProbeButton(void* user,
   return WY_OK;
 }
 
-wy_app_component_def RegisterDef(wy_app* app, uint64_t id, const char* name,
-                                 BuildProbe* probe, uint32_t update_policy,
-                                 const wy_store_field_desc* props,
-                                 uint32_t prop_count,
-                                 const wy_store_field_desc* state,
+wy_app_component_def RegisterDef(wy_app* app, uint64_t id, const char* name, BuildProbe* probe,
+                                 uint32_t update_policy, const wy_store_field_desc* props,
+                                 uint32_t prop_count, const wy_store_field_desc* state,
                                  uint32_t state_count) {
   wy_app_component_def_desc desc = {};
   desc.struct_size = WY_APP_COMPONENT_DEF_DESC_MIN_SIZE;
   desc.id = id;
-  desc.name = wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)),
-                     WY_STR_STATIC, name};
+  desc.name =
+      wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)), WY_STR_STATIC, name};
   desc.props = props;
   desc.prop_count = prop_count;
   desc.state = state;
@@ -175,12 +171,9 @@ wy_app_component_def RegisterDef(wy_app* app, uint64_t id, const char* name,
   return definition;
 }
 
-wy_app_component_instance CreateInstance(wy_app* app,
-                                         wy_app_component_def definition,
-                                         wy_app_component_instance parent,
-                                         uint64_t key,
-                                         const wy_app_value* props,
-                                         uint32_t prop_count,
+wy_app_component_instance CreateInstance(wy_app* app, wy_app_component_def definition,
+                                         wy_app_component_instance parent, uint64_t key,
+                                         const wy_app_value* props, uint32_t prop_count,
                                          wy_status expected = WY_OK) {
   wy_app_component_instance_desc desc = {};
   desc.struct_size = WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE;
@@ -200,8 +193,8 @@ wy_store_field_desc MakeField(uint64_t key, uint32_t kind, const char* name) {
   field.struct_size = WY_STORE_FIELD_DESC_MIN_SIZE;
   field.key = key;
   field.value_kind = kind;
-  field.name = wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)),
-                      WY_STR_STATIC, name};
+  field.name =
+      wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)), WY_STR_STATIC, name};
   return field;
 }
 
@@ -231,85 +224,68 @@ void TestComponentContext() {
   grandchild_probe.context_key = 500;
 
   const wy_app_component_def provider_def =
-      RegisterDef(app, 900, "context.provider", &provider_probe,
-                  WY_APP_COMPONENT_UPDATE_MANUAL, nullptr, 0, nullptr, 0);
+      RegisterDef(app, 900, "context.provider", &provider_probe, WY_APP_COMPONENT_UPDATE_MANUAL,
+                  nullptr, 0, nullptr, 0);
   const wy_app_component_def consumer_def =
-      RegisterDef(app, 901, "context.consumer", &consumer_probe,
-                  WY_APP_COMPONENT_UPDATE_REBUILD, nullptr, 0, nullptr, 0);
+      RegisterDef(app, 901, "context.consumer", &consumer_probe, WY_APP_COMPONENT_UPDATE_REBUILD,
+                  nullptr, 0, nullptr, 0);
   const wy_app_component_def manual_def =
-      RegisterDef(app, 902, "context.manual", &manual_probe,
-                  WY_APP_COMPONENT_UPDATE_MANUAL, nullptr, 0, nullptr, 0);
+      RegisterDef(app, 902, "context.manual", &manual_probe, WY_APP_COMPONENT_UPDATE_MANUAL,
+                  nullptr, 0, nullptr, 0);
   const wy_app_component_def grandchild_def =
       RegisterDef(app, 903, "context.grandchild", &grandchild_probe,
                   WY_APP_COMPONENT_UPDATE_REBUILD, nullptr, 0, nullptr, 0);
   const wy_app_component_def missing_def =
-      RegisterDef(app, 904, "context.missing", &consumer_probe,
-                  WY_APP_COMPONENT_UPDATE_MANUAL, nullptr, 0, nullptr, 0);
+      RegisterDef(app, 904, "context.missing", &consumer_probe, WY_APP_COMPONENT_UPDATE_MANUAL,
+                  nullptr, 0, nullptr, 0);
 
   wy_store_field_desc required = MakeField(500, WY_VALUE_I64, "context.value");
-  wy_store_field_desc missing_required =
-      MakeField(501, WY_VALUE_I64, "context.missing");
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, consumer_def, &required, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, manual_def, &required, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, grandchild_def, &required, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, missing_def, &missing_required, 1),
+  wy_store_field_desc missing_required = MakeField(501, WY_VALUE_I64, "context.missing");
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, consumer_def, &required, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, manual_def, &required, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, grandchild_def, &required, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, missing_def, &missing_required, 1),
                    WY_OK);
 
-  wy_app_component_instance provider =
-      CreateInstance(app, provider_def, 0, 0, nullptr, 0);
+  wy_app_component_instance provider = CreateInstance(app, provider_def, 0, 0, nullptr, 0);
   WY_TEST_CHECK(provider != 0);
   WY_TEST_CHECK_EQ(provider_probe.builds, 1);
 
   // Required context is explicit: a missing ancestor value is a create error.
   const wy_app_component_instance missing_instance =
-      CreateInstance(app, consumer_def, provider, 1, nullptr, 0,
-                     WY_ERR_NOT_FOUND);
+      CreateInstance(app, consumer_def, provider, 1, nullptr, 0, WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(missing_instance, 0);
 
   const wy_value seven = MakeI64(7);
-  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &seven),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &seven), WY_OK);
 
-  wy_app_component_instance consumer =
-      CreateInstance(app, consumer_def, provider, 1, nullptr, 0);
+  wy_app_component_instance consumer = CreateInstance(app, consumer_def, provider, 1, nullptr, 0);
   WY_TEST_CHECK(consumer != 0);
   WY_TEST_CHECK_EQ(consumer_probe.builds, 1);
   WY_TEST_CHECK(consumer_probe.has_context);
   WY_TEST_CHECK_EQ(consumer_probe.context_i64, 7);
-  wy_app_component_instance manual =
-      CreateInstance(app, manual_def, provider, 2, nullptr, 0);
+  wy_app_component_instance manual = CreateInstance(app, manual_def, provider, 2, nullptr, 0);
   WY_TEST_CHECK(manual != 0);
   WY_TEST_CHECK_EQ(manual_probe.context_i64, 7);
 
   {
     wy_value value = wy_value_zero();
-    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, consumer, 500, &value),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, consumer, 500, &value), WY_OK);
     WY_TEST_CHECK_EQ(value.kind, WY_VALUE_I64);
     WY_TEST_CHECK_EQ(value.i64, 7);
     wy_value missing_value = wy_value_zero();
-    WY_TEST_CHECK_EQ(
-        wy_app_component_get_context(app, consumer, 501, &missing_value),
-        WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, consumer, 501, &missing_value),
+                     WY_ERR_NOT_FOUND);
   }
 
   // Context declarations are immutable while instances exist.
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, consumer_def, nullptr, 0),
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, consumer_def, nullptr, 0),
                    WY_ERR_BUSY);
 
   const wy_value eight = MakeI64(8);
   const int consumer_builds = consumer_probe.builds;
   const int manual_builds = manual_probe.builds;
-  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &eight),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &eight), WY_OK);
   // Only the REBUILD consumer is rebuilt. The manual consumer reads the new
   // value without a structural rebuild.
   WY_TEST_CHECK_EQ(consumer_probe.builds, consumer_builds + 1);
@@ -321,36 +297,30 @@ void TestComponentContext() {
 
   // A closer provider shadows the outer one. Outer changes do not rebuild a
   // consumer whose effective value still comes from the closer provider.
-  wy_app_component_instance grandchild =
-      CreateInstance(app, grandchild_def, manual, 3, nullptr, 0);
+  wy_app_component_instance grandchild = CreateInstance(app, grandchild_def, manual, 3, nullptr, 0);
   WY_TEST_CHECK(grandchild != 0);
   WY_TEST_CHECK_EQ(grandchild_probe.context_i64, 8);
   const wy_value nine = MakeI64(9);
   const int grandchild_builds = grandchild_probe.builds;
-  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, manual, 500, &nine),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, manual, 500, &nine), WY_OK);
   WY_TEST_CHECK_EQ(grandchild_probe.builds, grandchild_builds + 1);
   WY_TEST_CHECK_EQ(grandchild_probe.context_i64, 9);
   const wy_value ten = MakeI64(10);
-  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &ten),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, provider, 500, &ten), WY_OK);
   WY_TEST_CHECK_EQ(grandchild_probe.builds, grandchild_builds + 1);
   {
     wy_value value = wy_value_zero();
-    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, grandchild, 500, &value),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, grandchild, 500, &value), WY_OK);
     WY_TEST_CHECK_EQ(value.i64, 9);
   }
 
   // A provider type change is rejected when a live consumer declares the old
   // type; the previous value remains visible.
   const wy_value text = wy_value_str("not an i64", 10);
-  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, manual, 500, &text),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_app_component_set_context(app, manual, 500, &text), WY_ERR_INVALID_ARGUMENT);
   {
     wy_value value = wy_value_zero();
-    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, grandchild, 500, &value),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_component_get_context(app, grandchild, 500, &value), WY_OK);
     WY_TEST_CHECK_EQ(value.i64, 9);
   }
 
@@ -360,9 +330,7 @@ void TestComponentContext() {
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, grandchild), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, manual), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, consumer), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(
-                       app, consumer_def, nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_require_context(app, consumer_def, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, provider), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, missing_def), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, grandchild_def), WY_OK);
@@ -378,8 +346,8 @@ struct CleanupLog {
   int cleanups = 0;
 };
 
-wy_status WY_CALL OnCleanup(void* user, wy_app_component_instance instance,
-                            uint32_t phase, wy_app_effect effect) {
+wy_status WY_CALL OnCleanup(void* user, wy_app_component_instance instance, uint32_t phase,
+                            wy_app_effect effect) {
   (void)instance;
   (void)effect;
   if (phase == WY_APP_EFFECT_CLEANUP && user != nullptr) {
@@ -409,27 +377,22 @@ void TestKeyedChildren() {
   failing_probe.app = app;
   failing_probe.build_status = WY_ERR_INVALID_STATE;
 
-  const wy_store_field_desc child_state =
-      MakeField(10, WY_VALUE_I64, "local");
-  wy_store_field_desc child_prop =
-      MakeField(30, WY_VALUE_I64, "immutable");
+  const wy_store_field_desc child_state = MakeField(10, WY_VALUE_I64, "local");
+  wy_store_field_desc child_prop = MakeField(30, WY_VALUE_I64, "immutable");
   child_prop.flags = WY_STORE_FIELD_READ_ONLY;
-  const wy_store_field_desc parent_prop =
-      MakeField(20, WY_VALUE_I64, "version");
+  const wy_store_field_desc parent_prop = MakeField(20, WY_VALUE_I64, "version");
   const wy_app_component_def parent_def =
-      RegisterDef(app, 1000, "keyed.parent", &parent_probe,
-                  WY_APP_COMPONENT_UPDATE_REBUILD, &parent_prop, 1, nullptr, 0);
+      RegisterDef(app, 1000, "keyed.parent", &parent_probe, WY_APP_COMPONENT_UPDATE_REBUILD,
+                  &parent_prop, 1, nullptr, 0);
   const wy_app_component_def child_def =
-      RegisterDef(app, 1001, "keyed.child", &child_probe,
-                  WY_APP_COMPONENT_UPDATE_BIND_ONLY, &child_prop, 1,
-                  &child_state, 1);
+      RegisterDef(app, 1001, "keyed.child", &child_probe, WY_APP_COMPONENT_UPDATE_BIND_ONLY,
+                  &child_prop, 1, &child_state, 1);
   const wy_app_component_def failing_def =
-      RegisterDef(app, 1002, "keyed.failing", &failing_probe,
-                  WY_APP_COMPONENT_UPDATE_MANUAL, nullptr, 0, nullptr, 0);
+      RegisterDef(app, 1002, "keyed.failing", &failing_probe, WY_APP_COMPONENT_UPDATE_MANUAL,
+                  nullptr, 0, nullptr, 0);
 
   const wy_app_value parent_props[1] = {{20, MakeI64(1)}};
-  wy_app_component_instance parent =
-      CreateInstance(app, parent_def, 0, 0, parent_props, 1);
+  wy_app_component_instance parent = CreateInstance(app, parent_def, 0, 0, parent_props, 1);
   WY_TEST_CHECK(parent != 0);
 
   const wy_app_value child_one_props[1] = {{30, MakeI64(1)}};
@@ -445,8 +408,7 @@ void TestKeyedChildren() {
   desired[1].key = 2;
   desired[1].props = child_two_props;
   desired[1].prop_count = 1;
-  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, desired, 2),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, desired, 2), WY_OK);
   wy_app_component_instance first = 0;
   wy_app_component_instance second = 0;
   WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 1, &first), WY_OK);
@@ -455,14 +417,11 @@ void TestKeyedChildren() {
   WY_TEST_CHECK_EQ(child_probe.builds, 2);
 
   const wy_value forty_two = MakeI64(42);
-  WY_TEST_CHECK_EQ(wy_app_component_set_state(app, second, 10, &forty_two),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_state(app, second, 10, &forty_two), WY_OK);
   wy_component first_root_before = 0;
   wy_component second_root_before = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, first, &first_root_before),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, second, &second_root_before),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, first, &first_root_before), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, second, &second_root_before), WY_OK);
   const int parent_builds = parent_probe.builds;
   const int child_builds = child_probe.builds;
 
@@ -484,10 +443,8 @@ void TestKeyedChildren() {
   }
   wy_component first_root_after = 0;
   wy_component second_root_after = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, first, &first_root_after),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, second, &second_root_after),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, first, &first_root_after), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, second, &second_root_after), WY_OK);
   WY_TEST_CHECK(first_root_after != 0 && second_root_after != 0);
   WY_TEST_CHECK(first_root_after != first_root_before);
   WY_TEST_CHECK(second_root_after != second_root_before);
@@ -496,11 +453,9 @@ void TestKeyedChildren() {
 
   // A rebuild policy props update uses the same identity-preserving path.
   const wy_app_value parent_props2[1] = {{20, MakeI64(2)}};
-  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, parent, parent_props2, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_props(app, parent, parent_props2, 1), WY_OK);
   wy_app_component_instance second_props_after = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_props_after),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_props_after), WY_OK);
   WY_TEST_CHECK_EQ(second_props_after, second);
   {
     wy_value state = wy_value_zero();
@@ -514,8 +469,7 @@ void TestKeyedChildren() {
   effect_desc.callback = OnCleanup;
   effect_desc.user = &cleanup;
   wy_app_effect effect = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_effect_add(app, first, &effect_desc, &effect),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_effect_add(app, first, &effect_desc, &effect), WY_OK);
 
   // Reconcile retains key 2 (same instance and state), removes key 1, and adds
   // key 3 in request order.
@@ -530,15 +484,12 @@ void TestKeyedChildren() {
   next[1].key = 2;
   next[1].props = child_two_props;
   next[1].prop_count = 1;
-  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, next, 2),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, next, 2), WY_OK);
   WY_TEST_CHECK_EQ(cleanup.cleanups, 1);
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 1, &first_after),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 1, &first_after), WY_ERR_NOT_FOUND);
   wy_app_component_instance second_reconciled = 0;
   wy_app_component_instance third = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 3, &third), WY_OK);
   WY_TEST_CHECK_EQ(second_reconciled, second);
   WY_TEST_CHECK(third != 0 && third != second);
@@ -566,9 +517,8 @@ void TestKeyedChildren() {
   read_only_change[0].key = 2;
   read_only_change[0].props = changed_prop;
   read_only_change[0].prop_count = 1;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_reconcile_children(app, parent, read_only_change, 1),
-      WY_ERR_READ_ONLY);
+  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, read_only_change, 1),
+                   WY_ERR_READ_ONLY);
   WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 3, &third), WY_OK);
   // A retained key cannot switch definition.
   wy_app_component_child_desc switched[1] = {};
@@ -577,8 +527,7 @@ void TestKeyedChildren() {
   switched[0].key = 2;
   WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, switched, 1),
                    WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled), WY_OK);
   WY_TEST_CHECK_EQ(second_reconciled, second);
 
   // A build failure for a new key rolls back only the additions and leaves the
@@ -594,16 +543,12 @@ void TestKeyedChildren() {
                    WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 3, &third), WY_OK);
   wy_app_component_instance missing = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 9, &missing),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 9, &missing), WY_ERR_NOT_FOUND);
 
   // Empty reconcile removes every keyed child.
-  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, nullptr, 0),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled),
-                   WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 3, &third),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_component_reconcile_children(app, parent, nullptr, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 2, &second_reconciled), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_component_find(app, parent, 3, &third), WY_ERR_NOT_FOUND);
 
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, parent), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_def_unregister(app, failing_def), WY_OK);
@@ -641,8 +586,7 @@ wy_status WY_CALL ProbePageBuild(void* user, const wy_app_page_context* context,
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -666,14 +610,12 @@ wy_status WY_CALL ProbePageLeave(void* user, const wy_app_page_context* context)
   return WY_OK;
 }
 
-wy_status WY_CALL ProbePageCanLeave(void* user,
-                                    const wy_app_page_context* context) {
+wy_status WY_CALL ProbePageCanLeave(void* user, const wy_app_page_context* context) {
   (void)context;
   return user == nullptr ? WY_OK : static_cast<PageProbe*>(user)->can_leave;
 }
 
-wy_status WY_CALL ProbePageDispose(void* user,
-                                   const wy_app_page_context* context) {
+wy_status WY_CALL ProbePageDispose(void* user, const wy_app_page_context* context) {
   (void)context;
   if (user != nullptr) {
     ++static_cast<PageProbe*>(user)->disposes;
@@ -692,18 +634,16 @@ void FillPageOps(wy_app_page_ops* ops, PageProbe* probe) {
   ops->user = probe;
 }
 
-wy_app_route RegisterRoute(wy_app* app, uint64_t id, const char* path,
-                           const char* name, wy_app_page_ops* ops,
-                           uint32_t cache_policy, uint32_t presentation,
-                           const wy_store_field_desc* params,
-                           uint32_t param_count) {
+wy_app_route RegisterRoute(wy_app* app, uint64_t id, const char* path, const char* name,
+                           wy_app_page_ops* ops, uint32_t cache_policy, uint32_t presentation,
+                           const wy_store_field_desc* params, uint32_t param_count) {
   wy_app_route_desc desc = {};
   desc.struct_size = WY_APP_ROUTE_DESC_MIN_SIZE;
   desc.id = id;
-  desc.path = wy_str{static_cast<uint32_t>(std::char_traits<char>::length(path)),
-                     WY_STR_STATIC, path};
-  desc.name = wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)),
-                     WY_STR_STATIC, name};
+  desc.path =
+      wy_str{static_cast<uint32_t>(std::char_traits<char>::length(path)), WY_STR_STATIC, path};
+  desc.name =
+      wy_str{static_cast<uint32_t>(std::char_traits<char>::length(name)), WY_STR_STATIC, name};
   desc.ops = ops;
   desc.cache_policy = cache_policy;
   desc.presentation = presentation;
@@ -753,52 +693,44 @@ void TestPageCacheDeepLinkAndRestore() {
   wy_store_field_desc required_user_id = MakeField(1, WY_VALUE_I64, "id");
   required_user_id.flags = WY_STORE_FIELD_REQUIRED;
   const wy_app_route plain_route =
-      RegisterRoute(app, 2000, "/plain", "plain", &plain_ops,
-                    WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_PAGE, nullptr, 0);
+      RegisterRoute(app, 2000, "/plain", "plain", &plain_ops, WY_APP_PAGE_CACHE_NONE,
+                    WY_APP_ROUTE_PAGE, nullptr, 0);
   const wy_app_route retain_route =
-      RegisterRoute(app, 2001, "/retain", "retain", &retain_ops,
-                    WY_APP_PAGE_CACHE_RETAIN, WY_APP_ROUTE_PAGE, nullptr, 0);
+      RegisterRoute(app, 2001, "/retain", "retain", &retain_ops, WY_APP_PAGE_CACHE_RETAIN,
+                    WY_APP_ROUTE_PAGE, nullptr, 0);
   const wy_app_route users_route =
-      RegisterRoute(app, 2002, "/users/:id", "users", &users_ops,
-                    WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_PAGE,
-                    &required_user_id, 1);
+      RegisterRoute(app, 2002, "/users/:id", "users", &users_ops, WY_APP_PAGE_CACHE_NONE,
+                    WY_APP_ROUTE_PAGE, &required_user_id, 1);
   // Registered after the pattern: exact match still wins.
-  const wy_app_route me_route =
-      RegisterRoute(app, 2003, "/users/me", "me", &me_ops,
-                    WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_PAGE, nullptr, 0);
+  const wy_app_route me_route = RegisterRoute(
+      app, 2003, "/users/me", "me", &me_ops, WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_PAGE, nullptr, 0);
   const wy_app_route modal_route =
-      RegisterRoute(app, 2004, "/modal", "modal", &modal_ops,
-                    WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_MODAL, nullptr, 0);
+      RegisterRoute(app, 2004, "/modal", "modal", &modal_ops, WY_APP_PAGE_CACHE_NONE,
+                    WY_APP_ROUTE_MODAL, nullptr, 0);
 
   wy_app_page page = 0;
   wy_app_route route = 0;
   WY_TEST_CHECK_EQ(
-      wy_app_router_navigate_path(app, wy_str{9, WY_STR_STATIC, "/users/42"},
-                                  nullptr, 0),
-      WY_OK);
+      wy_app_router_navigate_path(app, wy_str{9, WY_STR_STATIC, "/users/42"}, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, users_route);
   WY_TEST_CHECK_EQ(ReadPageParam(app, page, 1), 42);
 
-  const wy_status me_status = wy_app_router_navigate_path(
-      app, wy_str{9, WY_STR_STATIC, "/users/me"}, nullptr, 0);
+  const wy_status me_status =
+      wy_app_router_navigate_path(app, wy_str{9, WY_STR_STATIC, "/users/me"}, nullptr, 0);
   WY_TEST_CHECK_EQ(me_status, WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, me_route);
 
   WY_TEST_CHECK_EQ(
-      wy_app_router_navigate_path(app,
-                                  wy_str{12, WY_STR_STATIC, "/users/bad-id"},
-                                  nullptr, 0),
+      wy_app_router_navigate_path(app, wy_str{12, WY_STR_STATIC, "/users/bad-id"}, nullptr, 0),
       WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(
-      wy_app_router_navigate_path(app, wy_str{8, WY_STR_STATIC, "/unknown"},
-                                  nullptr, 0),
+      wy_app_router_navigate_path(app, wy_str{8, WY_STR_STATIC, "/unknown"}, nullptr, 0),
       WY_ERR_NOT_FOUND);
 
   const wy_app_value explicit_id = {1, MakeI64(9)};
-  WY_TEST_CHECK_EQ(wy_app_router_navigate(app, users_route, &explicit_id, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_router_navigate(app, users_route, &explicit_id, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(ReadPageParam(app, page, 1), 9);
 
@@ -818,8 +750,7 @@ void TestPageCacheDeepLinkAndRestore() {
   WY_TEST_CHECK_EQ(retain.builds, 1);
   {
     wy_value visible = wy_value_zero();
-    WY_TEST_CHECK_EQ(
-        wy_component_get(ctx, retained_root, WY_PROP_VISIBLE, &visible), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, retained_root, WY_PROP_VISIBLE, &visible), WY_OK);
     WY_TEST_CHECK_EQ(visible.kind, WY_VALUE_BOOL);
     WY_TEST_CHECK_EQ(visible.i64, 0);
   }
@@ -831,8 +762,7 @@ void TestPageCacheDeepLinkAndRestore() {
 
   // Explicit restoration validates every entry before touching the current
   // stack. Insert a modal page to prove the whole history is replaced.
-  WY_TEST_CHECK_EQ(wy_app_router_push_modal(app, modal_route, nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_router_push_modal(app, modal_route, nullptr, 0), WY_OK);
   uint32_t stack = 0;
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
   const uint32_t stack_before_restore = stack;
@@ -840,24 +770,21 @@ void TestPageCacheDeepLinkAndRestore() {
   wy_app_route_entry invalid[1] = {};
   invalid[0].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
   invalid[0].route = 999999;
-  WY_TEST_CHECK_EQ(wy_app_router_restore(app, invalid, 1, 0),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_router_restore(app, invalid, 1, 0), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, stack_before_restore);
 
   wy_app_route_entry out_of_range[1] = {};
   out_of_range[0].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
   out_of_range[0].route = retain_route;
-  WY_TEST_CHECK_EQ(wy_app_router_restore(app, out_of_range, 1, 1),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_app_router_restore(app, out_of_range, 1, 1), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, stack_before_restore);
 
   wy_app_route_entry missing_param[1] = {};
   missing_param[0].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
   missing_param[0].route = users_route;
-  WY_TEST_CHECK_EQ(wy_app_router_restore(app, missing_param, 1, 0),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_app_router_restore(app, missing_param, 1, 0), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, stack_before_restore);
 
@@ -886,13 +813,11 @@ void TestPageCacheDeepLinkAndRestore() {
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, retain_route);
   wy_app_page restored_inactive = 0;
-  WY_TEST_CHECK_EQ(wy_app_router_stack_at(app, 1, &restored_inactive, &route),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_router_stack_at(app, 1, &restored_inactive, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, users_route);
   WY_TEST_CHECK_EQ(ReadPageParam(app, restored_inactive, 1), 5);
   wy_component inactive_root = 0;
-  WY_TEST_CHECK_EQ(wy_app_page_get_root(app, restored_inactive, &inactive_root),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_page_get_root(app, restored_inactive, &inactive_root), WY_OK);
   WY_TEST_CHECK_EQ(inactive_root, static_cast<wy_component>(0));
   WY_TEST_CHECK_EQ(users.builds, users_builds);
 
@@ -912,9 +837,7 @@ void TestPageCacheDeepLinkAndRestore() {
   wy_app_window_desc window_desc = MakeWindowDesc(2100, 0, 0, "restore-window");
   wy_app_window window = 0;
   WY_TEST_CHECK_EQ(wy_app_window_register(app, &window_desc, &window), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, window, retain_route,
-                                                 nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, window, retain_route, nullptr, 0), WY_OK);
   wy_app_route_entry window_entries[2] = {};
   window_entries[0].struct_size = WY_APP_ROUTE_ENTRY_MIN_SIZE;
   window_entries[0].route = plain_route;
@@ -922,20 +845,17 @@ void TestPageCacheDeepLinkAndRestore() {
   window_entries[1].route = users_route;
   window_entries[1].params = &restored_id;
   window_entries[1].param_count = 1;
-  WY_TEST_CHECK_EQ(
-      wy_app_window_router_restore(app, window, window_entries, 2, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_restore(app, window, window_entries, 2, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_router_stack_size(app, window, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, 2);
-  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, window, &page, &route),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, window, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, plain_route);
   wy_app_window page_window = 0;
   WY_TEST_CHECK_EQ(wy_app_page_get_window(app, page, &page_window), WY_OK);
   WY_TEST_CHECK_EQ(page_window, window);
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, 0);
-  WY_TEST_CHECK_EQ(wy_app_window_router_restore(app, window, nullptr, 0, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_restore(app, window, nullptr, 0, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_router_stack_size(app, window, &stack), WY_OK);
   WY_TEST_CHECK_EQ(stack, 0);
 
@@ -968,9 +888,8 @@ struct NormalMessageLog {
   int calls = 0;
 };
 
-void WY_CALL OnNormalMessage(void* user, wy_app_window sender,
-                             wy_app_window target, wy_app_message message,
-                             const wy_value* payload) {
+void WY_CALL OnNormalMessage(void* user, wy_app_window sender, wy_app_window target,
+                             wy_app_message message, const wy_value* payload) {
   (void)sender;
   (void)target;
   (void)message;
@@ -992,8 +911,7 @@ wy_status ReplyPayloadValue(const wy_value* payload, int64_t* out) {
 }
 
 void WY_CALL OnRequest(void* user, wy_app_window sender, wy_app_window target,
-                       wy_app_message message, wy_app_request request,
-                       const wy_value* payload) {
+                       wy_app_message message, wy_app_request request, const wy_value* payload) {
   (void)sender;
   (void)target;
   (void)message;
@@ -1015,13 +933,11 @@ void WY_CALL OnRequest(void* user, wy_app_window sender, wy_app_window target,
     log->nested_status = wy_app_pump_messages(log->app, 1, &delivered);
   }
   if (log->reply_immediately) {
-    WY_TEST_CHECK_EQ(wy_app_message_reply(log->app, request, WY_OK, payload),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_message_reply(log->app, request, WY_OK, payload), WY_OK);
   }
 }
 
-void OnReply(void* user, wy_app_request request, wy_status status,
-             const wy_value* payload) {
+void OnReply(void* user, wy_app_request request, wy_status status, const wy_value* payload) {
   ReplyLog* log = static_cast<ReplyLog*>(user);
   if (log == nullptr) {
     return;
@@ -1039,8 +955,8 @@ void OnReply(void* user, wy_app_request request, wy_status status,
   }
 }
 
-wy_app_message_subscription SubscribeRequests(
-    wy_app* app, wy_app_window window, wy_app_message message, RequestLog* log) {
+wy_app_message_subscription SubscribeRequests(wy_app* app, wy_app_window window,
+                                              wy_app_message message, RequestLog* log) {
   wy_app_message_request_subscription_desc desc = {};
   desc.struct_size = WY_APP_MESSAGE_REQUEST_SUBSCRIPTION_DESC_MIN_SIZE;
   desc.window = window;
@@ -1048,17 +964,14 @@ wy_app_message_subscription SubscribeRequests(
   desc.callback = OnRequest;
   desc.user = log;
   wy_app_message_subscription subscription = 0;
-  WY_TEST_CHECK_EQ(wy_app_message_subscribe_requests(app, &desc, &subscription),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_subscribe_requests(app, &desc, &subscription), WY_OK);
   WY_TEST_CHECK(subscription != 0);
   return subscription;
 }
 
-wy_app_request MakeRequest(wy_app* app, wy_app_window sender,
-                                   wy_app_window target,
-                                   wy_app_message message, int64_t value,
-                                   wy_app_message_reply_fn reply,
-                                   void* user) {
+wy_app_request MakeRequest(wy_app* app, wy_app_window sender, wy_app_window target,
+                           wy_app_message message, int64_t value, wy_app_message_reply_fn reply,
+                           void* user) {
   const wy_value payload = MakeI64(value);
   wy_app_message_request_desc desc = {};
   desc.struct_size = WY_APP_MESSAGE_REQUEST_DESC_MIN_SIZE;
@@ -1104,8 +1017,7 @@ void TestMessageRequests() {
   handler.app = app;
   ReplyLog replies;
   replies.app = app;
-  const wy_app_message_subscription subscription =
-      SubscribeRequests(app, second, 800, &handler);
+  const wy_app_message_subscription subscription = SubscribeRequests(app, second, 800, &handler);
   WY_TEST_CHECK(subscription != 0);
 
   // Normal subscriptions never observe requests.
@@ -1117,8 +1029,7 @@ void TestMessageRequests() {
   normal_desc.callback = OnNormalMessage;
   normal_desc.user = &normal_log;
   wy_app_message_subscription normal_subscription = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_message_subscribe(app, &normal_desc, &normal_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_subscribe(app, &normal_desc, &normal_subscription), WY_OK);
   uint32_t delivered = 0;
   WY_TEST_CHECK_EQ(wy_app_message_send(app, first, second, 801, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 1, &delivered), WY_OK);
@@ -1127,8 +1038,7 @@ void TestMessageRequests() {
   WY_TEST_CHECK_EQ(normal_log.calls, 1);
 
   handler.reply_immediately = true;
-  const wy_app_request one =
-      MakeRequest(app, first, second, 800, 11, OnReply, &replies);
+  const wy_app_request one = MakeRequest(app, first, second, 800, 11, OnReply, &replies);
   WY_TEST_CHECK_EQ(ReadPendingRequests(app), 1u);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 1, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(delivered, 1);
@@ -1145,17 +1055,14 @@ void TestMessageRequests() {
   WY_TEST_CHECK_EQ(replies.requests.back(), one);
   WY_TEST_CHECK_EQ(replies.statuses.back(), WY_OK);
   WY_TEST_CHECK_EQ(replies.payloads.back(), 11);
-  WY_TEST_CHECK_EQ(wy_app_message_reply(app, one, WY_OK, nullptr),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_message_reply(app, one, WY_OK, nullptr), WY_ERR_INVALID_HANDLE);
 
   // Asynchronous replies use correlation IDs and preserve reply order.
   handler.reply_immediately = false;
   ReplyLog async_replies;
   async_replies.app = app;
-  const wy_app_request two =
-      MakeRequest(app, first, second, 800, 20, OnReply, &async_replies);
-  const wy_app_request three =
-      MakeRequest(app, first, second, 800, 30, OnReply, &async_replies);
+  const wy_app_request two = MakeRequest(app, first, second, 800, 20, OnReply, &async_replies);
+  const wy_app_request three = MakeRequest(app, first, second, 800, 30, OnReply, &async_replies);
   WY_TEST_CHECK(two != three);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 2, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(delivered, 2);
@@ -1165,8 +1072,7 @@ void TestMessageRequests() {
   const wy_value twenty_one = MakeI64(21);
   const wy_value thirty_one = MakeI64(31);
   WY_TEST_CHECK_EQ(wy_app_message_reply(app, three, WY_OK, &thirty_one), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_message_reply(app, three, WY_OK, &thirty_one),
-                   WY_ERR_INVALID_STATE);
+  WY_TEST_CHECK_EQ(wy_app_message_reply(app, three, WY_OK, &thirty_one), WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(wy_app_message_reply(app, two, WY_OK, &twenty_one), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 2, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(delivered, 2);
@@ -1194,8 +1100,7 @@ void TestMessageRequests() {
   const wy_app_request canceled =
       MakeRequest(app, first, second, 800, 40, OnReply, &canceled_replies);
   WY_TEST_CHECK_EQ(wy_app_message_cancel_request(app, canceled), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_message_cancel_request(app, canceled),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_message_cancel_request(app, canceled), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 2, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(canceled_replies.calls, 0);
   WY_TEST_CHECK_EQ(handler.calls, 3);
@@ -1227,9 +1132,8 @@ void TestMessageRequests() {
   unregistered_sender.reply = OnReply;
   unregistered_sender.user = &requester_closed;
   wy_app_request invalid_request = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_message_request(app, &unregistered_sender, &invalid_request),
-      WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_message_request(app, &unregistered_sender, &invalid_request),
+                   WY_ERR_INVALID_HANDLE);
   const wy_app_request requester_request2 =
       MakeRequest(app, first, first, 810, 61, OnReply, &requester_closed);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 1, &delivered), WY_OK);
@@ -1314,8 +1218,7 @@ void WY_CALL UnregisterWindowTask(void* user) {
   }
 }
 
-wy_store_slice MakeWindowSlice(wy_store* store, uint64_t id,
-                               wy_app_window owner, uint64_t key) {
+wy_store_slice MakeWindowSlice(wy_store* store, uint64_t id, wy_app_window owner, uint64_t key) {
   wy_store_field_desc field = MakeField(key, WY_VALUE_I64, "value");
   wy_store_slice_desc desc = {};
   desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
@@ -1385,11 +1288,9 @@ void TestWindowOwnedTeardown() {
   bad_slice.fields = &field;
   bad_slice.field_count = 1;
   wy_store_slice rejected = 0;
-  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected), WY_ERR_INVALID_HANDLE);
   bad_slice.owner = 999999;
-  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected), WY_ERR_INVALID_HANDLE);
 
   const wy_store_slice first_slice = MakeWindowSlice(store, 3001, first, 1);
   const wy_store_slice second_slice = MakeWindowSlice(store, 3002, second, 1);
@@ -1402,8 +1303,7 @@ void TestWindowOwnedTeardown() {
   app_slice_desc.fields = &field;
   app_slice_desc.field_count = 1;
   wy_store_slice app_slice = 0;
-  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &app_slice_desc, &app_slice),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &app_slice_desc, &app_slice), WY_OK);
   const wy_value first_value = MakeI64(10);
   const wy_value second_value = MakeI64(20);
   const wy_value app_value = MakeI64(30);
@@ -1449,16 +1349,11 @@ void TestWindowOwnedTeardown() {
   wy_app_task first_handle = 0;
   wy_app_task second_handle = 0;
   wy_app_task app_handle = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_post_task_for_window(app, first, CountTask, &first_task,
-                                  &first_handle),
-      WY_OK);
-  WY_TEST_CHECK_EQ(
-      wy_app_post_task_for_window(app, second, CountTask, &second_task,
-                                  &second_handle),
-      WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &first_task, &app_handle),
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_window(app, first, CountTask, &first_task, &first_handle),
                    WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_for_window(app, second, CountTask, &second_task, &second_handle), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &first_task, &app_handle), WY_OK);
   uint32_t ran = 0;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 3);
@@ -1476,17 +1371,14 @@ void TestWindowOwnedTeardown() {
   PageProbe page_probe;
   wy_app_page_ops ops = {};
   FillPageOps(&ops, &page_probe);
-  const wy_app_route route = RegisterRoute(
-      app, 2400, "/owned", "owned", &ops, WY_APP_PAGE_CACHE_NONE,
-      WY_APP_ROUTE_PAGE, nullptr, 0);
-  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, first, route, nullptr, 0),
-                   WY_OK);
+  const wy_app_route route = RegisterRoute(app, 2400, "/owned", "owned", &ops,
+                                           WY_APP_PAGE_CACHE_NONE, WY_APP_ROUTE_PAGE, nullptr, 0);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, first, route, nullptr, 0), WY_OK);
   page_probe.can_leave = WY_ERR_DENIED;
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, first), WY_ERR_DENIED);
   {
     wy_value probe_value = wy_value_zero();
-    const wy_status probe_status =
-        wy_store_get(store, first_slice, 1, &probe_value);
+    const wy_status probe_status = wy_store_get(store, first_slice, 1, &probe_value);
     WY_TEST_CHECK_EQ(probe_status, WY_OK);
   }
   page_probe.can_leave = WY_OK;
@@ -1496,8 +1388,7 @@ void TestWindowOwnedTeardown() {
   self_task.window = second;
   wy_app_task self_handle = 0;
   WY_TEST_CHECK_EQ(
-      wy_app_post_task_for_window(app, second, UnregisterWindowTask, &self_task,
-                                  &self_handle),
+      wy_app_post_task_for_window(app, second, UnregisterWindowTask, &self_task, &self_handle),
       WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 1, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 1);
@@ -1506,10 +1397,8 @@ void TestWindowOwnedTeardown() {
 
   // Post a queued window task and prove unregister cancels it.
   wy_app_task canceled = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_post_task_for_window(app, first, CountTask, &first_task,
-                                  &canceled),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_window(app, first, CountTask, &first_task, &canceled),
+                   WY_OK);
 
   // Unregistering `first` disposes its page, cancels its queued task, and
   // destroys its window-scoped slice (in that order).
@@ -1519,24 +1408,19 @@ void TestWindowOwnedTeardown() {
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, canceled), WY_ERR_INVALID_HANDLE);
   {
     wy_value after_value = wy_value_zero();
-    const wy_status after_status =
-        wy_store_get(store, first_slice, 1, &after_value);
+    const wy_status after_status = wy_store_get(store, first_slice, 1, &after_value);
     WY_TEST_CHECK_EQ(after_status, WY_ERR_INVALID_HANDLE);
   }
   value = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_selector_get(store, selector, &value),
-                   WY_ERR_INVALID_HANDLE);
-  WY_TEST_CHECK_EQ(wy_store_slice_destroy(store, first_slice),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_selector_get(store, selector, &value), WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_slice_destroy(store, first_slice), WY_ERR_INVALID_HANDLE);
   wy_app_task late = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_post_task_for_window(app, first, CountTask, &first_task, &late),
-      WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_window(app, first, CountTask, &first_task, &late),
+                   WY_ERR_INVALID_HANDLE);
   TaskProbe app_after;
   app_after.app = app;
   wy_app_task app_after_handle = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &app_after, &app_after_handle),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &app_after, &app_after_handle), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 1, &ran), WY_OK);
   WY_TEST_CHECK_EQ(app_after.ran, 1);
 
@@ -1549,8 +1433,7 @@ void TestWindowOwnedTeardown() {
   WY_TEST_CHECK_EQ(app_surviving.i64, 30);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, second), WY_OK);
   wy_value gone_value = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_store_get(store, second_slice, 1, &gone_value),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_get(store, second_slice, 1, &gone_value), WY_ERR_INVALID_HANDLE);
   app_surviving = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_store_get(store, app_slice, 1, &app_surviving), WY_OK);
   WY_TEST_CHECK_EQ(app_surviving.i64, 30);
@@ -1565,8 +1448,7 @@ void TestWindowOwnedTeardown() {
   wy_status worker_status = WY_OK;
   std::thread poster([&]() {
     wy_app_task handle = 0;
-    worker_status = wy_app_post_task_for_window(app, third, CountTask,
-                                                &thread_task, &handle);
+    worker_status = wy_app_post_task_for_window(app, third, CountTask, &thread_task, &handle);
   });
   poster.join();
   WY_TEST_CHECK_EQ(worker_status, WY_OK);

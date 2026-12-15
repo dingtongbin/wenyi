@@ -41,7 +41,6 @@ struct StrokeGeometry {
 
 // Builds the exact stroke area from a flattened polyline. Caps are applied only
 // at open contour endpoints; joins honor round/bevel/miter and miter_limit.
-StrokeGeometry BuildStrokeGeometry(const PaintPath& path,
-                                   const std::vector<Segment>& flatten);
+StrokeGeometry BuildStrokeGeometry(const PaintPath& path, const std::vector<Segment>& flatten);
 
 }  // namespace wenyi

@@ -123,7 +123,8 @@ int main() {
   if (reported_high_contrast) {
     const COLORREF background = GetSysColor(COLOR_WINDOW);
     if ((theme.flags & WY_SYSTEM_THEME_SYSTEM_COLORS) == 0 ||
-        theme.background.r != GetRValue(background) || theme.background.g != GetGValue(background) ||
+        theme.background.r != GetRValue(background) ||
+        theme.background.g != GetGValue(background) ||
         theme.background.b != GetBValue(background)) {
       std::printf("windows theme/font gate failed: high-contrast system colors not forwarded\n");
       wy_window_destroy(window);

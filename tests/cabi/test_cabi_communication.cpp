@@ -132,14 +132,11 @@ void TestPropertyContact() {
                    WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, button, 0xF000, 1), WY_ERR_NOT_FOUND);
   wy_value wrong = wy_value_str("not-bool", 8);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_ENABLED, &wrong),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_ENABLED, &wrong), WY_ERR_INVALID_ARGUMENT);
   wy_value layout = wy_value_rect(wy_rect{0, 0, 10, 10});
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_LAYOUT_RECT, &layout),
-                   WY_ERR_READ_ONLY);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_LAYOUT_RECT, &layout), WY_ERR_READ_ONLY);
   wy_value style_value = wy_value_none();
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_STYLE, &style_value),
-                   WY_ERR_READ_ONLY);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_STYLE, &style_value), WY_ERR_READ_ONLY);
 
   /* Strings are copied, validated and borrowed on output. */
   char mutable_text[8] = "copied!";
@@ -176,8 +173,7 @@ void TestPropertyContact() {
   WY_TEST_CHECK_EQ(style_out.background.g, 2);
   WY_TEST_CHECK_EQ(wy_component_clear_state_style(ctx, button, WY_STYLE_STATE_HOVER),
                    WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &style),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &style), WY_OK);
   wy_style state_out = {};
   state_out.struct_size = sizeof(state_out);
   WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &state_out),
@@ -185,10 +181,8 @@ void TestPropertyContact() {
   WY_TEST_CHECK_EQ(wy_component_clear_state_style(ctx, button, WY_STYLE_STATE_HOVER), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &state_out),
                    WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &style),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, nullptr),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &style), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &state_out),
                    WY_ERR_NOT_FOUND);
   wy_text_style text_style = {};
@@ -342,9 +336,9 @@ int32_t WY_CALL RecordEvent(void* user, const wy_component_event* event) {
     log->unsubscribe_handle = 0;
   }
   if (log->create_subscription_out != nullptr) {
-    log->subscribe_status = wy_component_subscribe(
-        log->ctx, log->subscribe_target, WY_EVENT_CLASS_ALL, WY_EVENT_ACTIVATED, RecordEvent,
-        log, log->create_subscription_out);
+    log->subscribe_status =
+        wy_component_subscribe(log->ctx, log->subscribe_target, WY_EVENT_CLASS_ALL,
+                               WY_EVENT_ACTIVATED, RecordEvent, log, log->create_subscription_out);
     log->create_subscription_out = nullptr;
   }
   if (log->request_reentrant_pump && log->nested_app != nullptr) {
@@ -394,24 +388,23 @@ void TestSubscriptionsAndReentrancy() {
   EventLog second_log;
   wy_subscription first = 0;
   wy_subscription second = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordEvent, &first_log, &first),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordEvent, &second_log, &second),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordEvent, &first_log, &first),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordEvent, &second_log, &second),
+      WY_OK);
   WY_TEST_CHECK(first != 0 && second != 0 && first != second);
   wy_subscription invalid_sub = 999;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button, 0, 0, RecordEvent, &first_log,
-                                          &invalid_sub),
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button, 0, 0, RecordEvent, &first_log, &invalid_sub),
                    WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(invalid_sub, 0u);
   invalid_sub = 999;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button, WY_EVENT_CLASS_ALL, 0, nullptr,
-                                          &first_log, &invalid_sub),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_ALL, 0, nullptr, &first_log, &invalid_sub),
+      WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(invalid_sub, 0u);
   wy_subscription wrong_class_sub = 0;
   WY_TEST_CHECK_EQ(
@@ -444,16 +437,15 @@ void TestSubscriptionsAndReentrancy() {
   TaggedLog stopper{&stop_log, 10};
   wy_subscription stop_sub = 0;
   wy_subscription skipped_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordTagged, &stopper, &stop_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordTagged, &stopper, &stop_sub),
+      WY_OK);
   TaggedLog skipped{&skipped_log, 11};
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordTagged, &skipped,
-                                          &skipped_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordTagged, &skipped, &skipped_sub),
+      WY_OK);
   stopper.return_decision = WY_EVENT_STOP;
   WY_TEST_CHECK_EQ(wy_component_invoke_activate(ctx, button), WY_OK);
   WY_TEST_CHECK_EQ(stop_log.records.size(), static_cast<size_t>(1));
@@ -465,10 +457,10 @@ void TestSubscriptionsAndReentrancy() {
   EventLog self_log;
   self_log.ctx = ctx;
   wy_subscription self_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordEvent, &self_log, &self_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordEvent, &self_log, &self_sub),
+      WY_OK);
   self_log.unsubscribe_handle = self_sub;
   WY_TEST_CHECK_EQ(wy_component_invoke_activate(ctx, button), WY_OK);
   WY_TEST_CHECK_EQ(self_log.unsubscribe_status, WY_OK);
@@ -482,11 +474,10 @@ void TestSubscriptionsAndReentrancy() {
   wy_subscription added_handle = 0;
   added_log.create_subscription_out = &added_handle;
   wy_subscription adder_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordEvent, &added_log,
-                                          &adder_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordEvent, &added_log, &adder_sub),
+      WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke_activate(ctx, button), WY_OK);
   WY_TEST_CHECK_EQ(added_log.subscribe_status, WY_OK);
   WY_TEST_CHECK(added_handle != 0);
@@ -501,11 +492,10 @@ void TestSubscriptionsAndReentrancy() {
   destroy_log.ctx = ctx;
   destroy_log.destroy_target = button;
   wy_subscription destroy_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordEvent, &destroy_log,
-                                          &destroy_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, RecordEvent, &destroy_log, &destroy_sub),
+      WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke_activate(ctx, button), WY_OK);
   WY_TEST_CHECK_EQ(destroy_log.destroy_status, WY_ERR_REENTRANT);
   WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, button), 1);
@@ -536,8 +526,7 @@ void TestInvokeAndQuery() {
   wy_component range = CreateType(ctx, WY_TYPE_RANGE, root);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_SCROLL_TO, nullptr, 0, nullptr),
                    WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, 0xF000, nullptr, 0, nullptr),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, 0xF000, nullptr, 0, nullptr), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_SET_VALUE, nullptr, 0, nullptr),
                    WY_ERR_INVALID_ARGUMENT);
   wy_value arg = wy_value_f64(0.5);
@@ -568,78 +557,76 @@ void TestInvokeAndQuery() {
     wy_component_info info = {};
   } capture;
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_INFO, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        auto* out = static_cast<QueryCapture*>(user);
-                                        ++out->calls;
-                                        out->query_id = item->query_id;
-                                        out->data_size = item->data_size;
-                                        if (item->data != nullptr &&
-                                            item->data_size >= sizeof(wy_component_info)) {
-                                          out->info = *static_cast<const wy_component_info*>(
-                                              item->data);
-                                        }
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &capture),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, button, WY_QUERY_INFO, nullptr, 0,
+          [](void* user, const wy_query_item* item) -> wy_status {
+            auto* out = static_cast<QueryCapture*>(user);
+            ++out->calls;
+            out->query_id = item->query_id;
+            out->data_size = item->data_size;
+            if (item->data != nullptr && item->data_size >= sizeof(wy_component_info)) {
+              out->info = *static_cast<const wy_component_info*>(item->data);
+            }
+            return WY_QUERY_STOP;
+          },
+          &capture),
+      WY_OK);
   WY_TEST_CHECK_EQ(capture.calls, 1);
   WY_TEST_CHECK_EQ(capture.query_id, static_cast<uint32_t>(WY_QUERY_INFO));
   WY_TEST_CHECK_EQ(capture.info.type_id, static_cast<uint32_t>(WY_TYPE_BUTTON));
   WY_TEST_CHECK_EQ(capture.info.parent, root);
   WY_TEST_CHECK(capture.info.stable_id != 0);
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_LAYOUT, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        *static_cast<wy_rect*>(user) = item->value.rect;
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &capture.rect),
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, button, WY_QUERY_LAYOUT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_rect*>(user) = item->value.rect;
+                         return WY_QUERY_STOP;
+                       },
+                       &capture.rect),
                    WY_OK);
   WY_TEST_CHECK_EQ(capture.rect.w >= 0.0f, true);
   wy_a11y_info a11y_capture = {};
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_A11Y, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        auto* out = static_cast<wy_a11y_info*>(user);
-                                        if (item->data != nullptr &&
-                                            item->data_size >= sizeof(wy_a11y_info)) {
-                                          *out = *static_cast<const wy_a11y_info*>(item->data);
-                                        }
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &a11y_capture),
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, button, WY_QUERY_A11Y, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* out = static_cast<wy_a11y_info*>(user);
+                         if (item->data != nullptr && item->data_size >= sizeof(wy_a11y_info)) {
+                           *out = *static_cast<const wy_a11y_info*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &a11y_capture),
                    WY_OK);
   WY_TEST_CHECK_EQ(a11y_capture.role, WY_A11Y_ROLE_BUTTON);
   uint32_t child_calls = 0;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_CHILDREN, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        ++*static_cast<uint32_t*>(user);
-                                        WY_TEST_CHECK_EQ(item->query_id,
-                                                         static_cast<uint32_t>(WY_QUERY_CHILDREN));
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &child_calls),
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, button, WY_QUERY_CHILDREN, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         ++*static_cast<uint32_t*>(user);
+                         WY_TEST_CHECK_EQ(item->query_id, static_cast<uint32_t>(WY_QUERY_CHILDREN));
+                         return WY_QUERY_STOP;
+                       },
+                       &child_calls),
                    WY_OK);
   WY_TEST_CHECK_EQ(child_calls, 1u); /* WY_QUERY_STOP honored on multi-item children */
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_LAYOUT, nullptr, 0,
-                                      [](void*, const wy_query_item*) -> wy_status {
-                                        return WY_ERR_QUERY;
-                                      },
-                                      nullptr),
-                   WY_ERR_QUERY);
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, 0xF000, nullptr, 0,
-                                      [](void*, const wy_query_item*) -> wy_status {
-                                        return WY_QUERY_STOP;
-                                      },
-                                      nullptr),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, button, WY_QUERY_LAYOUT, nullptr, 0,
+          [](void*, const wy_query_item*) -> wy_status { return WY_ERR_QUERY; }, nullptr),
+      WY_ERR_QUERY);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, button, 0xF000, nullptr, 0,
+          [](void*, const wy_query_item*) -> wy_status { return WY_QUERY_STOP; }, nullptr),
+      WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_LAYOUT, nullptr, 0, nullptr, nullptr),
                    WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, 0, WY_QUERY_LAYOUT, nullptr, 0,
-                                      [](void*, const wy_query_item*) -> wy_status {
-                                        return WY_QUERY_STOP;
-                                      },
-                                      nullptr),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, 0, WY_QUERY_LAYOUT, nullptr, 0,
+          [](void*, const wy_query_item*) -> wy_status { return WY_QUERY_STOP; }, nullptr),
+      WY_ERR_INVALID_HANDLE);
   wy_context_destroy(ctx);
 }
 
@@ -780,8 +767,8 @@ void TestRawInputPhasesAndState() {
                    WY_OK);
   OrderLog hover_log;
   wy_subscription hover_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, button, WY_EVENT_HOVER_CHANGED,
-                                                RecordSemantic, &hover_log, &hover_sub),
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, button, WY_EVENT_HOVER_CHANGED, RecordSemantic,
+                                                &hover_log, &hover_sub),
                    WY_OK);
   OrderLog pressed_log;
   wy_subscription pressed_sub = 0;
@@ -822,8 +809,7 @@ void TestRawInputPhasesAndState() {
     WY_TEST_CHECK(std::fabs(down_entries[index].x - bx) < 3.0f);
     WY_TEST_CHECK(std::fabs(down_entries[index].y - by) < 3.0f);
     WY_TEST_CHECK_EQ(down_entries[index].button, 1);
-    WY_TEST_CHECK_EQ(down_entries[index].pointer_type,
-                     static_cast<int32_t>(WY_POINTER_TYPE_MOUSE));
+    WY_TEST_CHECK_EQ(down_entries[index].pointer_type, static_cast<int32_t>(WY_POINTER_TYPE_MOUSE));
     WY_TEST_CHECK_EQ(down_entries[index].payload_kind, static_cast<int32_t>(WY_VALUE_RECT));
   }
   WY_TEST_CHECK_EQ(ReadValue(ctx, button, WY_PROP_PRESSED).u64, 1u);
@@ -853,8 +839,7 @@ void TestRawInputPhasesAndState() {
   WY_TEST_CHECK(saw_pointer_up_bubble);
 
   /* Hover leave clears state and emits the semantic hover event. */
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0), WY_OK);
   WY_TEST_CHECK_EQ(ReadValue(ctx, button, WY_PROP_HOVERED).u64, 0u);
   WY_TEST_CHECK_EQ(hover_log.entries.back().payload_u64, 0u);
 
@@ -873,21 +858,17 @@ void TestRawInputPhasesAndState() {
   WY_TEST_CHECK_EQ(ReadValue(ctx, button, WY_PROP_FOCUSED).u64, 1u);
   OrderLog key_log;
   wy_subscription key_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, button, RecordOrderDirect, &key_log, &key_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, button, RecordOrderDirect, &key_log, &key_sub), WY_OK);
   OrderLog key_semantic_log;
   wy_subscription key_semantic_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, button,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
-                                          WY_EVENT_ACTIVATED, RecordSemantic, &key_semantic_log,
-                                          &key_semantic_sub),
+  WY_TEST_CHECK_EQ(wy_component_subscribe(
+                       ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                       WY_EVENT_ACTIVATED, RecordSemantic, &key_semantic_log, &key_semantic_sub),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
   WY_TEST_CHECK_EQ(key_log.entries.size(), static_cast<size_t>(1));
-  WY_TEST_CHECK_EQ(key_log.entries[0].event_id,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_KEY_DOWN));
-  WY_TEST_CHECK_EQ(key_log.entries[0].event_class,
-                   static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_KEY));
+  WY_TEST_CHECK_EQ(key_log.entries[0].event_id, static_cast<uint32_t>(WY_COMPONENT_EVENT_KEY_DOWN));
+  WY_TEST_CHECK_EQ(key_log.entries[0].event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_KEY));
   WY_TEST_CHECK_EQ(key_log.entries[0].phase, 1u);
   WY_TEST_CHECK_EQ(key_log.entries[0].key, static_cast<int32_t>(WY_KEY_ENTER));
   WY_TEST_CHECK((key_log.entries[0].flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0);
@@ -912,8 +893,8 @@ void TestRawInputPhasesAndState() {
   WY_TEST_CHECK_EQ(wy_component_on_wheel(ctx, root, RecordOrder, &wheel_root, &wheel_sub), WY_OK);
   OrderLog scroll_semantic;
   wy_subscription scroll_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, scroll_area, WY_EVENT_SCROLLED,
-                                                RecordSemantic, &scroll_semantic, &scroll_sub),
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, scroll_area, WY_EVENT_SCROLLED, RecordSemantic,
+                                                &scroll_semantic, &scroll_sub),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, 10.0f, 20.0f, 0.0f, 30.0f, 0), WY_OK);
   WY_TEST_CHECK(!wheel_log.entries.empty());
@@ -931,9 +912,9 @@ void TestRawInputPhasesAndState() {
   /* Scrollbar drag updates dragging/value and clears on pointer up. */
   OrderLog scrollbar_log;
   wy_subscription scrollbar_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_pointer(ctx, scrollbar, RecordSemantic, &scrollbar_log,
-                                           &scrollbar_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_on_pointer(ctx, scrollbar, RecordSemantic, &scrollbar_log, &scrollbar_sub),
+      WY_OK);
   const wy_rect scrollbar_rect = wy_node_get_layout(ctx, scrollbar);
   const float sx = scrollbar_rect.x + scrollbar_rect.w * 0.5f;
   const float sy = scrollbar_rect.y + scrollbar_rect.h * 0.3f;
@@ -960,8 +941,7 @@ void TestRawInputPhasesAndState() {
                    WY_OK);
   OrderLog ime_log;
   wy_subscription ime_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_ime(ctx, input, RecordOrderDirect, &ime_log, &ime_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_ime(ctx, input, RecordOrderDirect, &ime_log, &ime_sub), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "hi", 2), WY_OK);
   WY_TEST_CHECK(text_log.entries.size() >= static_cast<size_t>(2));
   bool saw_raw_text = false;
@@ -973,8 +953,7 @@ void TestRawInputPhasesAndState() {
     if ((entry.flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0) {
       saw_raw_text = true;
       WY_TEST_CHECK(entry.text == "hi");
-      WY_TEST_CHECK_EQ(entry.event_class,
-                       static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
+      WY_TEST_CHECK_EQ(entry.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
     } else {
       saw_semantic_text = true;
       WY_TEST_CHECK(entry.text == "hi");
@@ -990,8 +969,7 @@ void TestRawInputPhasesAndState() {
   WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
   WY_TEST_CHECK(!text_log.entries.empty());
   const auto& editing = text_log.entries.back();
-  WY_TEST_CHECK_EQ(editing.event_id,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_EDITING));
+  WY_TEST_CHECK_EQ(editing.event_id, static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_EDITING));
   WY_TEST_CHECK((editing.flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0);
   WY_TEST_CHECK(editing.text == "ni");
   WY_TEST_CHECK_EQ(editing.selection_start, 2);
@@ -1001,8 +979,7 @@ void TestRawInputPhasesAndState() {
                        ctx, input, WY_QUERY_COMPOSITION, nullptr, 0,
                        [](void* user, const wy_query_item* item) -> wy_status {
                          auto* out = static_cast<std::string*>(user);
-                         if (item->value.kind == WY_VALUE_STR &&
-                             item->value.str.data != nullptr) {
+                         if (item->value.kind == WY_VALUE_STR && item->value.str.data != nullptr) {
                            out->assign(item->value.str.data, item->value.str.len);
                          }
                          return WY_QUERY_STOP;
@@ -1045,8 +1022,7 @@ void TestRawInputPhasesAndState() {
   /* Drag/drop raw record through the file-drop injection route. */
   OrderLog drag_log;
   wy_subscription drag_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_drag(ctx, root, RecordOrderDirect, &drag_log, &drag_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_drag(ctx, root, RecordOrderDirect, &drag_log, &drag_sub), WY_OK);
   const char* paths[] = {"C:/tmp/drop.txt"};
   WY_TEST_CHECK_EQ(wy_context_inject_file_drop(ctx, paths, 1, nullptr, 0, 300.0f, 230.0f), WY_OK);
   bool saw_drop = false;
@@ -1054,8 +1030,7 @@ void TestRawInputPhasesAndState() {
     if (entry.event_id == WY_COMPONENT_EVENT_FILE_DROP) {
       saw_drop = true;
       WY_TEST_CHECK((entry.flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0);
-      WY_TEST_CHECK_EQ(entry.event_class,
-                       static_cast<uint32_t>(WY_EVENT_CLASS_DRAG_DROP));
+      WY_TEST_CHECK_EQ(entry.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_DRAG_DROP));
       WY_TEST_CHECK_EQ(entry.strings.size(), static_cast<size_t>(1));
       WY_TEST_CHECK(entry.strings[0] == "C:/tmp/drop.txt");
     }
@@ -1130,9 +1105,7 @@ void WY_CALL OnAppTask(void* user) {
   capture->on_owner_thread = wy_context_is_owner_thread(capture->ctx) != 0;
 }
 
-uint64_t WY_CALL FixedClock(void* user) {
-  return *static_cast<uint64_t*>(user);
-}
+uint64_t WY_CALL FixedClock(void* user) { return *static_cast<uint64_t*>(user); }
 
 struct StoreCapture {
   int calls = 0;
@@ -1236,8 +1209,8 @@ void TestAppContextPostWakeSubscriptions() {
   std::atomic<int> worker_post_status{0};
   std::thread poster([&]() {
     wy_app_task posted = 0;
-    worker_post_status.store(static_cast<int>(wy_app_post_task(app, OnAppTask, &task_capture,
-                                                               &posted)));
+    worker_post_status.store(
+        static_cast<int>(wy_app_post_task(app, OnAppTask, &task_capture, &posted)));
   });
   poster.join();
   WY_TEST_CHECK_EQ(worker_post_status.load(), static_cast<int>(WY_OK));
@@ -1256,8 +1229,7 @@ void TestAppContextPostWakeSubscriptions() {
   uint64_t clock = 1000;
   WY_TEST_CHECK_EQ(wy_app_set_clock(app, FixedClock, &clock), WY_OK);
   wy_app_task delayed = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, OnAppTask, &task_capture, &delayed),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, OnAppTask, &task_capture, &delayed), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 0u);
   clock = 1100;
@@ -1304,8 +1276,7 @@ void TestAppContextPostWakeSubscriptions() {
   const wy_component root = wy_context_root(ctx);
   OrderLog root_log;
   wy_subscription root_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, root, RecordOrderDirect, &root_log, &root_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, root, RecordOrderDirect, &root_log, &root_sub), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, root, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
   WY_TEST_CHECK(!root_log.entries.empty());
@@ -1330,6 +1301,7 @@ int main() {
     std::fprintf(stderr, "cabi communication failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi communication ok: property/event/action/query, phases, app post/wake/subscriptions\n");
+  std::printf(
+      "cabi communication ok: property/event/action/query, phases, app post/wake/subscriptions\n");
   return 0;
 }

@@ -242,8 +242,8 @@ wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y) {
   float local_x = x;
   float local_y = y;
   const float* t = node->style.transform;
-  const bool identity = t[0] == 1.0f && t[1] == 0.0f && t[2] == 0.0f &&
-                        t[3] == 1.0f && t[4] == 0.0f && t[5] == 0.0f;
+  const bool identity =
+      t[0] == 1.0f && t[1] == 0.0f && t[2] == 0.0f && t[3] == 1.0f && t[4] == 0.0f && t[5] == 0.0f;
   if (!identity) {
     const float cx = node->layout.x + node->layout.w * 0.5f;
     const float cy = node->layout.y + node->layout.h * 0.5f;
@@ -263,8 +263,7 @@ wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y) {
     }
   }
   if (local_x >= node->layout.x && local_y >= node->layout.y &&
-      local_x < node->layout.x + node->layout.w &&
-      local_y < node->layout.y + node->layout.h) {
+      local_x < node->layout.x + node->layout.w && local_y < node->layout.y + node->layout.h) {
     return id;
   }
   return 0;

@@ -255,9 +255,8 @@ void SetError(wy_context* ctx, wy_status status, std::string_view message) noexc
   }
 }
 
-void SetStructuredError(wy_context* ctx, wy_status status, std::string_view message,
-                        int32_t domain, int32_t code, int32_t severity,
-                        std::string_view operation) noexcept {
+void SetStructuredError(wy_context* ctx, wy_status status, std::string_view message, int32_t domain,
+                        int32_t code, int32_t severity, std::string_view operation) noexcept {
   if (ctx == nullptr) {
     return;
   }

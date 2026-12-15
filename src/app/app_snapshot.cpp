@@ -208,8 +208,7 @@ bool SelectorIsSensitive(const Runtime& runtime, const Selector& selector) {
     return true;
   }
   for (const app::Dependency& dependency : selector.dependencies) {
-    if (runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, dependency.slice,
-                            dependency.key)) {
+    if (runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, dependency.slice, dependency.key)) {
       return true;
     }
   }
@@ -222,11 +221,9 @@ bool BindingIsSensitive(const Runtime& runtime, const Binding& binding) {
   }
   if (binding.source == WY_BINDING_SOURCE_SELECTOR) {
     const auto selector = runtime.selectors.find(binding.selector);
-    return selector != runtime.selectors.end() &&
-           SelectorIsSensitive(runtime, selector->second);
+    return selector != runtime.selectors.end() && SelectorIsSensitive(runtime, selector->second);
   }
-  return runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, binding.slice,
-                             binding.key);
+  return runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, binding.slice, binding.key);
 }
 
 void AppendRedactedValue(JsonWriter& out, const wy_value& value, bool strict,
@@ -244,8 +241,7 @@ void AppendRedactedValue(JsonWriter& out, const wy_value& value, bool strict,
   }
 }
 
-void BeginRuntimeDocument(JsonWriter& out, const Runtime& runtime, uint32_t category,
-                          bool strict) {
+void BeginRuntimeDocument(JsonWriter& out, const Runtime& runtime, uint32_t category, bool strict) {
   out.BeginObject();
   out.Key("schema");
   out.String("wenyi.runtime.snapshot");
@@ -324,8 +320,7 @@ void AppendValues(JsonWriter& out, const Runtime& runtime, bool strict,
       out.String(field == nullptr ? "" : field->name);
     }
     out.Key("value");
-    const bool secret =
-        all_sensitive || runtime.IsSensitive(sensitivity_target, id, key);
+    const bool secret = all_sensitive || runtime.IsSensitive(sensitivity_target, id, key);
     AppendRedactedValue(out, found->second.value, strict, secret);
     out.EndObject();
   }
@@ -398,8 +393,8 @@ std::string SnapshotStores(const Runtime& runtime, bool strict) {
     const app::Schema slice_schema{slice.fields};
     AppendSchema(out, slice_schema);
     out.Key("values");
-    AppendValues(out, runtime, strict, slice.values, &slice_schema,
-                 WY_DIAG_SENSITIVE_STORE_FIELD, slice.id);
+    AppendValues(out, runtime, strict, slice.values, &slice_schema, WY_DIAG_SENSITIVE_STORE_FIELD,
+                 slice.id);
     out.EndObject();
   }
   if (slice_ids.size() > kSnapshotItemLimit) {
@@ -633,8 +628,7 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
     out.Key("scene_context");
     out.String(instance.scene_context == nullptr
                    ? "none"
-                   : (instance.scene_context == runtime.context ? "app"
-                                                               : "window-or-explicit"));
+                   : (instance.scene_context == runtime.context ? "app" : "window-or-explicit"));
     out.Key("boundary");
     out.BeginObject();
     out.Key("configured");
@@ -656,18 +650,15 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
     out.EndObject();
     out.Key("props");
     AppendValues(out, runtime, strict, instance.props,
-                 definition == runtime.component_defs.end() ? nullptr
-                                                             : &definition->second.props,
+                 definition == runtime.component_defs.end() ? nullptr : &definition->second.props,
                  WY_DIAG_SENSITIVE_COMPONENT_PROP, instance.id);
     out.Key("state");
     AppendValues(out, runtime, strict, instance.state,
-                 definition == runtime.component_defs.end() ? nullptr
-                                                             : &definition->second.state,
+                 definition == runtime.component_defs.end() ? nullptr : &definition->second.state,
                  WY_DIAG_SENSITIVE_COMPONENT_STATE, instance.id);
     out.Key("context");
     AppendValues(out, runtime, strict, instance.context,
-                 definition == runtime.component_defs.end() ? nullptr
-                                                             : &definition->second.context,
+                 definition == runtime.component_defs.end() ? nullptr : &definition->second.context,
                  WY_DIAG_SENSITIVE_COMPONENT_CONTEXT, instance.id);
     out.Key("slots");
     out.BeginArray();
@@ -835,8 +826,7 @@ std::string SnapshotPages(Runtime& runtime, bool strict) {
     out.Key("boundary");
     out.BeginObject();
     out.Key("configured");
-    out.Bool(route != runtime.routes.end() &&
-             route->second.error_boundary.fallback != nullptr);
+    out.Bool(route != runtime.routes.end() && route->second.error_boundary.fallback != nullptr);
     out.Key("fallback_active");
     out.Bool(page.boundary.fallback_active);
     out.Key("retry_count");
@@ -877,8 +867,7 @@ std::string SnapshotPages(Runtime& runtime, bool strict) {
     out.EndObject();
     std::vector<uint64_t> owned_slices;
     for (const auto& entry : runtime.slices) {
-      if (entry.second.scope == WY_STORE_SCOPE_PAGE &&
-          entry.second.owner == page.id) {
+      if (entry.second.scope == WY_STORE_SCOPE_PAGE && entry.second.owner == page.id) {
         owned_slices.push_back(entry.first);
       }
     }
@@ -937,8 +926,7 @@ void AppendNavigationStack(JsonWriter& out, const Runtime& runtime, bool strict,
       out.String(route == runtime.routes.end() ? "page"
                                                : PresentationName(route->second.presentation));
       out.Key("params");
-      AppendValues(out, runtime, strict, page->second.params, nullptr, 0,
-                   page->second.id, strict);
+      AppendValues(out, runtime, strict, page->second.params, nullptr, 0, page->second.id, strict);
     }
     out.EndObject();
   }
@@ -1468,21 +1456,17 @@ bool LayoutSettled(const Runtime& runtime) {
 
 bool PaintSettled(const Runtime& runtime) {
   const wy_context* ctx = runtime.context;
-  return ctx == nullptr ||
-         (ctx->frame != nullptr && !ctx->dirty && !ctx->frame_requested);
+  return ctx == nullptr || (ctx->frame != nullptr && !ctx->dirty && !ctx->frame_requested);
 }
 
 bool TransactionSettled(const Runtime& runtime) {
   return !runtime.in_transaction && !runtime.notifying;
 }
 
-bool RouteSettled(const Runtime& runtime) {
-  return !runtime.navigating;
-}
+bool RouteSettled(const Runtime& runtime) { return !runtime.navigating; }
 
 bool MessagesSettled(const Runtime& runtime) {
-  return runtime.message_queue.empty() && !runtime.pumping_messages &&
-         !runtime.dispatching_message;
+  return runtime.message_queue.empty() && !runtime.pumping_messages && !runtime.dispatching_message;
 }
 
 bool TasksSettled(Runtime& runtime) {
@@ -1571,8 +1555,7 @@ bool NodePropertySecretBound(const wy_context* ctx, wy_node node) {
 
 extern "C" {
 
-wy_status wy_app_snapshot_json_ex(wy_app* app, uint32_t category, uint32_t flags,
-                                  wy_buffer** out) {
+wy_status wy_app_snapshot_json_ex(wy_app* app, uint32_t category, uint32_t flags, wy_buffer** out) {
   if (out != nullptr) {
     *out = nullptr;
   }
@@ -1585,8 +1568,7 @@ wy_status wy_app_snapshot_json_ex(wy_app* app, uint32_t category, uint32_t flags
   if (app->runtime.owner != std::this_thread::get_id()) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (category > WY_DIAG_RUNTIME_TASKS ||
-      (flags & ~WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0) {
+  if (category > WY_DIAG_RUNTIME_TASKS || (flags & ~WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   bool strict = (flags & WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0 ||
@@ -1635,23 +1617,20 @@ wy_status wy_diagnostics_get_redaction_mode(wy_context* ctx, uint32_t* out_mode)
   return WY_OK;
 }
 
-wy_status wy_diagnostics_set_value_sensitivity(wy_app* app, uint32_t target,
-                                               uint64_t id, uint64_t key,
-                                               uint32_t secret) {
+wy_status wy_diagnostics_set_value_sensitivity(wy_app* app, uint32_t target, uint64_t id,
+                                               uint64_t key, uint32_t secret) {
   if (!wenyi::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   if (app->runtime.owner != std::this_thread::get_id()) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (secret > 1 ||
-      target > WY_DIAG_SENSITIVE_COMPONENT_CONTEXT) {
+  if (secret > 1 || target > WY_DIAG_SENSITIVE_COMPONENT_CONTEXT) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const bool keyed = target == WY_DIAG_SENSITIVE_STORE_FIELD ||
-                     target == WY_DIAG_SENSITIVE_COMPONENT_PROP ||
-                     target == WY_DIAG_SENSITIVE_COMPONENT_STATE ||
-                     target == WY_DIAG_SENSITIVE_COMPONENT_CONTEXT;
+  const bool keyed =
+      target == WY_DIAG_SENSITIVE_STORE_FIELD || target == WY_DIAG_SENSITIVE_COMPONENT_PROP ||
+      target == WY_DIAG_SENSITIVE_COMPONENT_STATE || target == WY_DIAG_SENSITIVE_COMPONENT_CONTEXT;
   if (id == 0 || (keyed && key == 0)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -1680,8 +1659,7 @@ wy_status wy_diagnostics_set_value_sensitivity(wy_app* app, uint32_t target,
     case WY_DIAG_SENSITIVE_COMPONENT_PROP:
     case WY_DIAG_SENSITIVE_COMPONENT_STATE:
     case WY_DIAG_SENSITIVE_COMPONENT_CONTEXT:
-      if (app->runtime.component_instances.find(id) ==
-          app->runtime.component_instances.end()) {
+      if (app->runtime.component_instances.find(id) == app->runtime.component_instances.end()) {
         return WY_ERR_NOT_FOUND;
       }
       break;
@@ -1690,8 +1668,8 @@ wy_status wy_diagnostics_set_value_sensitivity(wy_app* app, uint32_t target,
   }
   auto& tags = app->runtime.sensitivity_tags;
   const uint64_t effective_key = keyed ? key : 0;
-  const auto existing = std::find_if(
-      tags.begin(), tags.end(), [&](const wenyi::app::SensitivityTag& tag) {
+  const auto existing =
+      std::find_if(tags.begin(), tags.end(), [&](const wenyi::app::SensitivityTag& tag) {
         return tag.target == target && tag.id == id && tag.key == effective_key;
       });
   if (secret == 0) {
@@ -1735,8 +1713,7 @@ wy_status wy_app_wait_for(wy_app* app, uint32_t condition, wy_diag_wait_predicat
       app->runtime.pumping_tasks || app->runtime.navigating) {
     return WY_ERR_REENTRANT;
   }
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
   uint64_t iterations = 0;
   for (;;) {
     if (wenyi::ConditionSettled(app->runtime, condition, predicate, user)) {

@@ -262,8 +262,7 @@ bool TypeHasAction(const wy_context* ctx, wy_node node, uint32_t action) {
   for (uint32_t index = 0; index < count; ++index) {
     wy_metadata meta = {};
     meta.struct_size = sizeof(meta);
-    if (wy_registry_at(WY_REGISTRY_ACTION, type_id, index, &meta) == WY_OK &&
-        meta.id == action) {
+    if (wy_registry_at(WY_REGISTRY_ACTION, type_id, index, &meta) == WY_OK && meta.id == action) {
       return true;
     }
   }
@@ -383,11 +382,16 @@ void AppendStyle(JsonWriter& out, const wy_style& style) {
     const char* name;
     const wy_length* value;
   } lengths[] = {
-      {"width", &style.width},         {"height", &style.height},
-      {"left", &style.left},           {"top", &style.top},
-      {"right", &style.right},         {"bottom", &style.bottom},
-      {"min_width", &style.min_width}, {"min_height", &style.min_height},
-      {"max_width", &style.max_width}, {"max_height", &style.max_height},
+      {"width", &style.width},
+      {"height", &style.height},
+      {"left", &style.left},
+      {"top", &style.top},
+      {"right", &style.right},
+      {"bottom", &style.bottom},
+      {"min_width", &style.min_width},
+      {"min_height", &style.min_height},
+      {"max_width", &style.max_width},
+      {"max_height", &style.max_height},
       {"flex_basis", &style.flex_basis},
   };
   for (const auto& entry : lengths) {
@@ -533,7 +537,8 @@ void AppendPathVerbs(JsonWriter& out, const std::vector<PathVerb>& verbs) {
   out.EndArray();
 }
 
-const char* SnapshotPaintKindName(PaintCommandKind kind) {  switch (kind) {
+const char* SnapshotPaintKindName(PaintCommandKind kind) {
+  switch (kind) {
     case PaintCommandKind::kRect:
       return "rect";
     case PaintCommandKind::kView3D:
@@ -639,8 +644,8 @@ void AppendContextHeader(JsonWriter& out, const wy_context* ctx) {
   out.EndObject();
 }
 
-void BeginCoreDocument(JsonWriter& out, const wy_context* ctx, uint32_t category,
-                       bool available, const char* reason) {
+void BeginCoreDocument(JsonWriter& out, const wy_context* ctx, uint32_t category, bool available,
+                       const char* reason) {
   out.BeginObject();
   out.Key("schema");
   out.String("wenyi.core.snapshot");
@@ -928,8 +933,7 @@ bool SecretBoundText(const wy_context* ctx, std::string_view text) {
   return matched;
 }
 
-void AppendDisplayCommand(JsonWriter& out, const wy_context* ctx,
-                          const PaintCommand& command) {
+void AppendDisplayCommand(JsonWriter& out, const wy_context* ctx, const PaintCommand& command) {
   out.BeginObject();
   out.Key("kind");
   out.String(SnapshotPaintKindName(command.kind));
@@ -2185,8 +2189,7 @@ std::string DiagnosticsInfoJson() {
   out.Key("schema_version");
   out.UInt(kSnapshotSchemaVersion);
   out.Key("diagnostics_abi");
-  out.String(std::to_string(WY_VERSION_MAJOR) + "." +
-             std::to_string(WY_VERSION_MINOR) + "." +
+  out.String(std::to_string(WY_VERSION_MAJOR) + "." + std::to_string(WY_VERSION_MINOR) + "." +
              std::to_string(WY_VERSION_PATCH));
   out.Key("environment");
   out.Literal(wenyi::DiagnosticsEnvironmentJson());
@@ -2239,7 +2242,8 @@ std::string DiagnosticsInfoJson() {
   out.Key("strict_mode");
   out.String("all-runtime-value-payloads-and-core-text-redacted; identities-preserved");
   out.Key("store_values");
-  out.String("annotated-secret-redacted; unannotated-application-authored; bundles-redacted-by-default");
+  out.String(
+      "annotated-secret-redacted; unannotated-application-authored; bundles-redacted-by-default");
   out.Key("command_input_text");
   out.String("bundles-redacted-by-default; strict-bundles-force-redacted");
   out.Key("paths");
@@ -2349,8 +2353,7 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
   if (out != nullptr) {
     *out = nullptr;
   }
-  if (ctx == nullptr || out == nullptr ||
-      (flags & ~WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0) {
+  if (ctx == nullptr || out == nullptr || (flags & ~WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if (wy_context_is_owner_thread(ctx) == 0) {
@@ -2435,13 +2438,11 @@ wy_status wy_context_hit_test_json(wy_context* ctx, float x, float y, wy_buffer*
   if (wy_context_is_owner_thread(ctx) == 0) {
     return WY_ERR_WRONG_THREAD;
   }
-  wenyi::CoreRedactionScope redaction_scope(
-      ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT);
+  wenyi::CoreRedactionScope redaction_scope(ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT);
   return wenyi::MakeDiagnosticBuffer(wenyi::SnapshotHitTest(ctx, x, y), out);
 }
 
-wy_status wy_context_automation_query_json(wy_context* ctx,
-                                           const wy_automation_query_desc* query,
+wy_status wy_context_automation_query_json(wy_context* ctx, const wy_automation_query_desc* query,
                                            wy_buffer** out) {
   if (out != nullptr) {
     *out = nullptr;
@@ -2452,20 +2453,19 @@ wy_status wy_context_automation_query_json(wy_context* ctx,
   if (wy_context_is_owner_thread(ctx) == 0) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (query != nullptr &&
-      (query->struct_size < WY_AUTOMATION_QUERY_DESC_MIN_SIZE || query->flags != 0 ||
-       query->reserved != 0)) {
+  if (query != nullptr && (query->struct_size < WY_AUTOMATION_QUERY_DESC_MIN_SIZE ||
+                           query->flags != 0 || query->reserved != 0)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const std::string_view automation_id =
-      query == nullptr || query->automation_id == nullptr ? std::string_view()
-                                                          : std::string_view(query->automation_id);
-  const std::string_view role =
-      query == nullptr || query->role == nullptr ? std::string_view()
-                                                 : std::string_view(query->role);
-  const std::string_view name =
-      query == nullptr || query->name == nullptr ? std::string_view()
-                                                 : std::string_view(query->name);
+  const std::string_view automation_id = query == nullptr || query->automation_id == nullptr
+                                             ? std::string_view()
+                                             : std::string_view(query->automation_id);
+  const std::string_view role = query == nullptr || query->role == nullptr
+                                    ? std::string_view()
+                                    : std::string_view(query->role);
+  const std::string_view name = query == nullptr || query->name == nullptr
+                                    ? std::string_view()
+                                    : std::string_view(query->name);
   const size_t limit = query == nullptr || query->limit == 0
                            ? wenyi::kSnapshotItemLimit
                            : std::min<size_t>(query->limit, wenyi::kSnapshotItemLimit);
@@ -2575,8 +2575,8 @@ wy_status wy_context_automation_invoke_json(wy_context* ctx, const char* automat
   const wenyi::AutomationIdTable ids(ctx);
   const wy_node node_id = ids.NodeFor(automation_id);
   const wenyi::Node* node = wenyi::FindNode(ctx, node_id);
-  const bool is_component = node != nullptr && node->extras != nullptr &&
-                            node->extras->component != nullptr;
+  const bool is_component =
+      node != nullptr && node->extras != nullptr && node->extras->component != nullptr;
   uint32_t effective_action = action;
   if (is_component) {
     // Open/close are semantic automation operations. The component contract
@@ -2585,8 +2585,7 @@ wy_status wy_context_automation_invoke_json(wy_context* ctx, const char* automat
     if (action == WY_ACTION_OPEN && !wenyi::TypeHasAction(ctx, node_id, WY_ACTION_OPEN) &&
         wenyi::TypeHasAction(ctx, node_id, WY_ACTION_SHOW)) {
       effective_action = WY_ACTION_SHOW;
-    } else if (action == WY_ACTION_CLOSE &&
-               !wenyi::TypeHasAction(ctx, node_id, WY_ACTION_CLOSE)) {
+    } else if (action == WY_ACTION_CLOSE && !wenyi::TypeHasAction(ctx, node_id, WY_ACTION_CLOSE)) {
       if (wenyi::TypeHasAction(ctx, node_id, WY_ACTION_HIDE)) {
         effective_action = WY_ACTION_HIDE;
       } else if (wenyi::TypeHasAction(ctx, node_id, WY_ACTION_DISMISS)) {
@@ -2667,8 +2666,7 @@ wy_status wy_context_wait_for(wy_context* ctx, uint32_t condition, uint32_t time
   if (condition > WY_DIAG_WAIT_PAINT && condition != WY_DIAG_WAIT_SETTLED) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const auto deadline = std::chrono::steady_clock::now() +
-                        std::chrono::milliseconds(timeout_ms);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
   for (;;) {
     const bool layout = ctx->layout_valid && !ctx->dirty;
     const bool paint = ctx->frame != nullptr && !ctx->dirty && !ctx->frame_requested;

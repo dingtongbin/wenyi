@@ -34,9 +34,7 @@ struct OwnedValue {
   OwnedValue(const OwnedValue&) = delete;
   OwnedValue& operator=(const OwnedValue&) = delete;
 
-  OwnedValue(OwnedValue&& other) noexcept : value(other.value) {
-    other.value = wy_value_zero();
-  }
+  OwnedValue(OwnedValue&& other) noexcept : value(other.value) { other.value = wy_value_zero(); }
 
   OwnedValue& operator=(OwnedValue&& other) noexcept {
     if (this != &other) {
@@ -106,16 +104,14 @@ struct ChangeKey {
   uint64_t slice = 0;
   uint64_t key = 0;
 
-  bool operator==(const ChangeKey& other) const {
-    return slice == other.slice && key == other.key;
-  }
+  bool operator==(const ChangeKey& other) const { return slice == other.slice && key == other.key; }
 };
 
 struct ChangeKeyHash {
   size_t operator()(const ChangeKey& key) const noexcept {
-    const uint64_t mixed = key.slice * UINT64_C(0x9E3779B97F4A7C15) ^
-                           (key.key + UINT64_C(0x9E3779B97F4A7C15) +
-                            (key.slice << 6) + (key.slice >> 2));
+    const uint64_t mixed =
+        key.slice * UINT64_C(0x9E3779B97F4A7C15) ^
+        (key.key + UINT64_C(0x9E3779B97F4A7C15) + (key.slice << 6) + (key.slice >> 2));
     return static_cast<size_t>(mixed);
   }
 };
@@ -325,11 +321,7 @@ struct Window {
   bool native_modal_applied_valid = false;
 };
 
-enum class MessageRecordKind : uint32_t {
-  kMessage = 0,
-  kRequest = 1,
-  kReply = 2
-};
+enum class MessageRecordKind : uint32_t { kMessage = 0, kRequest = 1, kReply = 2 };
 
 struct MessageSubscription {
   uint64_t id = 0;
@@ -460,12 +452,7 @@ struct MessageHistoryRecord {
   uint64_t clock_ns = 0;
 };
 
-enum class TaskHistoryEvent : uint32_t {
-  kPosted = 0,
-  kStarted = 1,
-  kCompleted = 2,
-  kCanceled = 3
-};
+enum class TaskHistoryEvent : uint32_t { kPosted = 0, kStarted = 1, kCompleted = 2, kCanceled = 3 };
 
 struct TaskHistoryRecord {
   uint64_t sequence = 0;

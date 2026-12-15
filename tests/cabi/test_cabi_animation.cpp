@@ -144,8 +144,7 @@ void TestCreateAndValidation() {
 
   wy_animation_desc bad = desc;
   bad.struct_size = WY_ANIMATION_DESC_MIN_SIZE - 1;
-  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &bad, &animation),
-                   WY_ERR_ABI_STRUCT_TOO_SMALL);
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &bad, &animation), WY_ERR_ABI_STRUCT_TOO_SMALL);
   bad = desc;
   bad.reserved0 = 1;
   WY_TEST_CHECK_EQ(wy_animation_create(ctx, &bad, &animation), WY_ERR_INVALID_ARGUMENT);
@@ -265,9 +264,9 @@ void TestPlayPauseStopSeekAndEvents() {
   CompletionCapture capture;
   capture.ctx = ctx;
   wy_subscription subscription = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_animation_completed(ctx, text, CaptureCompletion, &capture,
-                                                       &subscription),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_on_animation_completed(ctx, text, CaptureCompletion, &capture, &subscription),
+      WY_OK);
 
   wy_animation_key keys[2] = {MakeF64Key(WY_PROP_OPACITY, 0.0, 1.0),
                               MakeF64Key(WY_PROP_OPACITY, 1.0, 0.25)};
@@ -311,8 +310,7 @@ void TestPlayPauseStopSeekAndEvents() {
   WY_TEST_CHECK_EQ(info.iteration, 0u);
   WY_TEST_CHECK(std::fabs(ReadF64(ctx, text, WY_PROP_OPACITY) - 0.25) < 1e-9);
   WY_TEST_CHECK_EQ(capture.total, 1);
-  WY_TEST_CHECK_EQ(capture.event_id,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_ANIMATION_COMPLETED));
+  WY_TEST_CHECK_EQ(capture.event_id, static_cast<uint32_t>(WY_COMPONENT_EVENT_ANIMATION_COMPLETED));
   WY_TEST_CHECK_EQ(capture.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
   WY_TEST_CHECK_EQ(capture.phase, 1u);
   WY_TEST_CHECK_EQ(capture.flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT, 0u);
@@ -485,9 +483,8 @@ void TestInterpolationKindsAndEasing() {
   WY_TEST_CHECK(std::fabs(ReadF64(ctx, text, WY_PROP_OPACITY) - 0.75) < 1e-6);
   WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
 
-  wy_animation_key ease_in_out[2] = {
-      MakeF64Key(WY_PROP_OPACITY, 0.0, 0.0),
-      MakeF64Key(WY_PROP_OPACITY, 1.0, 1.0, WY_EASING_EASE_IN_OUT)};
+  wy_animation_key ease_in_out[2] = {MakeF64Key(WY_PROP_OPACITY, 0.0, 0.0),
+                                     MakeF64Key(WY_PROP_OPACITY, 1.0, 1.0, WY_EASING_EASE_IN_OUT)};
   desc = MakeDesc(text, ease_in_out, 2, 100);
   desc.fill_mode = WY_ANIMATION_FILL_FORWARDS;
   WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
@@ -527,9 +524,9 @@ void TestReducedMotionAndInvalidation() {
   capture.ctx = ctx;
   capture.target = text;
   wy_subscription subscription = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_animation_completed(ctx, text, CaptureCompletion, &capture,
-                                                       &subscription),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_on_animation_completed(ctx, text, CaptureCompletion, &capture, &subscription),
+      WY_OK);
 
   wy_animation_key keys[2] = {MakeF64Key(WY_PROP_OPACITY, 0.0, 1.0),
                               MakeF64Key(WY_PROP_OPACITY, 1.0, 0.2, WY_EASING_STEP)};

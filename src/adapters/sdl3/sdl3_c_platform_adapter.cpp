@@ -449,8 +449,8 @@ int Sdl3CClipboardWriteText(void* handle, const char* utf8, uint32_t len) {
   if (state == nullptr || (utf8 == nullptr && len != 0)) {
     return 0;
   }
-  return state->adapter->clipboard_write_text(
-             std::string_view(utf8 != nullptr ? utf8 : "", len)) == WY_OK
+  return state->adapter->clipboard_write_text(std::string_view(utf8 != nullptr ? utf8 : "", len)) ==
+                 WY_OK
              ? 1
              : 0;
 }
@@ -468,8 +468,8 @@ uint64_t Sdl3CFileDialog(void* handle, wy_platform_window* window,
   if (desc->filters != nullptr) {
     native.filters.resize(desc->filter_count);
     for (uint32_t index = 0; index < desc->filter_count; ++index) {
-      native.filters[index].name = desc->filters[index].name != nullptr ? desc->filters[index].name
-                                                                        : "";
+      native.filters[index].name =
+          desc->filters[index].name != nullptr ? desc->filters[index].name : "";
       native.filters[index].pattern =
           desc->filters[index].pattern != nullptr ? desc->filters[index].pattern : "";
     }
@@ -580,19 +580,18 @@ const wy_platform_adapter& BuiltinSdl3CPlatformAdapter() {
     value.struct_size = sizeof(value);
     value.abi_version = WY_VERSION_PACKED;
     value.id = "sdl3-c";
-    value.capabilities = WY_PLATFORM_CAPABILITY_WINDOW | WY_PLATFORM_CAPABILITY_WINDOW_ENUMERATION |
-                         WY_PLATFORM_CAPABILITY_SURFACE | WY_PLATFORM_CAPABILITY_DISPLAY |
-                         WY_PLATFORM_CAPABILITY_IME | WY_PLATFORM_CAPABILITY_EVENTS |
-                         WY_PLATFORM_CAPABILITY_SOFTWARE_PRESENT | WY_PLATFORM_CAPABILITY_CURSOR |
-                         WY_PLATFORM_CAPABILITY_POINTER_CAPTURE | WY_PLATFORM_CAPABILITY_TOUCH |
-                         WY_PLATFORM_CAPABILITY_STYLUS | WY_PLATFORM_CAPABILITY_GESTURES |
-                         WY_PLATFORM_CAPABILITY_PRESSURE | WY_PLATFORM_CAPABILITY_MULTI_POINTER |
-                         WY_PLATFORM_CAPABILITY_CLIPBOARD | WY_PLATFORM_CAPABILITY_DRAG_DROP |
-                         WY_PLATFORM_CAPABILITY_FILE_DIALOG |
-                         WY_PLATFORM_CAPABILITY_MESSAGE_DIALOG |
-                         WY_PLATFORM_CAPABILITY_SYSTEM_THEME |
-                         WY_PLATFORM_CAPABILITY_FONT_DISCOVERY |
-                         WY_PLATFORM_CAPABILITY_PRESENT_MODE;
+    value.capabilities =
+        WY_PLATFORM_CAPABILITY_WINDOW | WY_PLATFORM_CAPABILITY_WINDOW_ENUMERATION |
+        WY_PLATFORM_CAPABILITY_SURFACE | WY_PLATFORM_CAPABILITY_DISPLAY |
+        WY_PLATFORM_CAPABILITY_IME | WY_PLATFORM_CAPABILITY_EVENTS |
+        WY_PLATFORM_CAPABILITY_SOFTWARE_PRESENT | WY_PLATFORM_CAPABILITY_CURSOR |
+        WY_PLATFORM_CAPABILITY_POINTER_CAPTURE | WY_PLATFORM_CAPABILITY_TOUCH |
+        WY_PLATFORM_CAPABILITY_STYLUS | WY_PLATFORM_CAPABILITY_GESTURES |
+        WY_PLATFORM_CAPABILITY_PRESSURE | WY_PLATFORM_CAPABILITY_MULTI_POINTER |
+        WY_PLATFORM_CAPABILITY_CLIPBOARD | WY_PLATFORM_CAPABILITY_DRAG_DROP |
+        WY_PLATFORM_CAPABILITY_FILE_DIALOG | WY_PLATFORM_CAPABILITY_MESSAGE_DIALOG |
+        WY_PLATFORM_CAPABILITY_SYSTEM_THEME | WY_PLATFORM_CAPABILITY_FONT_DISCOVERY |
+        WY_PLATFORM_CAPABILITY_PRESENT_MODE;
 #if defined(_WIN32)
     // The SDL3 Windows backend reports window and pointer coordinates in
     // physical pixels; the core pre-scales high-DPI window sizes.

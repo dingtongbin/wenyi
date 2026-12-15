@@ -273,9 +273,7 @@ void PruneDebugSessions(DebugControl* control) {
   const auto now = std::chrono::steady_clock::now();
   control->sessions.erase(
       std::remove_if(control->sessions.begin(), control->sessions.end(),
-                     [now](const DebugSessionLease& session) {
-                       return now >= session.expires;
-                     }),
+                     [now](const DebugSessionLease& session) { return now >= session.expires; }),
       control->sessions.end());
   if (control->human_takeover && now >= control->takeover_expires) {
     control->human_takeover = false;
@@ -304,15 +302,14 @@ bool IsControlCommandName(std::string_view name) {
   return name == "debug.pause" || name == "debug.resume" || name == "debug.step" ||
          name == "debug.breakpoint.add" || name == "debug.breakpoint.remove" ||
          name == "debug.breakpoint.clear" || name == "debug.watch.add" ||
-         name == "debug.watch.remove" || name == "debug.watch.clear" ||
-         name == "debug.restore" || name == "automation.invoke" || name == "wait" ||
-         name == "replay.run" || name == "replay.record.start" ||
-         name == "replay.record.stop" || name == "capture" || name == "bundle.write" ||
-         name == "redaction.mode";
+         name == "debug.watch.remove" || name == "debug.watch.clear" || name == "debug.restore" ||
+         name == "automation.invoke" || name == "wait" || name == "replay.run" ||
+         name == "replay.record.start" || name == "replay.record.stop" || name == "capture" ||
+         name == "bundle.write" || name == "redaction.mode";
 }
 
-bool CheckSessionAccess(DebugControl* control, const JsonValue& request,
-                        std::string_view name, std::string* error) {
+bool CheckSessionAccess(DebugControl* control, const JsonValue& request, std::string_view name,
+                        std::string* error) {
   if (control == nullptr) {
     return true;
   }
@@ -681,8 +678,7 @@ bool CompareCondition(const DebugCondition& condition, const ConditionValue& val
     return false;
   }
   const DebugConditionOp op = static_cast<DebugConditionOp>(condition.op);
-  const DebugConditionValueKind kind =
-      static_cast<DebugConditionValueKind>(condition.value_kind);
+  const DebugConditionValueKind kind = static_cast<DebugConditionValueKind>(condition.value_kind);
   if (op == DebugConditionOp::kTruthy) {
     if (value.kind == ConditionValue::Kind::kBoolean) {
       return value.boolean;
@@ -1128,8 +1124,7 @@ void DebugAfterMessage(wy_app* app, uint64_t message, uint64_t target, uint64_t 
   AppendBoundaryRecord(ctx, "message", message, target, sender);
   SampleWatches(ctx);
   for (DebugBreakpoint& breakpoint : control->breakpoints) {
-    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kMessage) ||
-        !breakpoint.enabled) {
+    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kMessage) || !breakpoint.enabled) {
       continue;
     }
     if (breakpoint.target != 0 && breakpoint.target != message && breakpoint.target != request &&
@@ -1157,8 +1152,7 @@ void DebugAfterTask(wy_app* app, uint64_t task, uint64_t owner) {
   AppendBoundaryRecord(ctx, "task", task, owner, 0);
   SampleWatches(ctx);
   for (DebugBreakpoint& breakpoint : control->breakpoints) {
-    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kTask) ||
-        !breakpoint.enabled) {
+    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kTask) || !breakpoint.enabled) {
       continue;
     }
     if (breakpoint.target != 0 && breakpoint.target != task && breakpoint.target != owner) {
@@ -1184,8 +1178,7 @@ void DebugAfterState(wy_app* app, uint64_t slice, uint64_t key) {
   AppendTrace(ctx, 3, slice, key, 0);
   SampleWatches(ctx);
   for (DebugBreakpoint& breakpoint : control->breakpoints) {
-    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kState) ||
-        !breakpoint.enabled) {
+    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kState) || !breakpoint.enabled) {
       continue;
     }
     if (breakpoint.target != 0 && breakpoint.target != slice) {
@@ -1245,8 +1238,7 @@ void DebugAfterPage(wy_app* app, uint64_t page, uint64_t route, uint64_t window,
   (void)window;
   SampleWatches(ctx);
   for (DebugBreakpoint& breakpoint : control->breakpoints) {
-    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kPage) ||
-        !breakpoint.enabled) {
+    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kPage) || !breakpoint.enabled) {
       continue;
     }
     if (breakpoint.target != 0 && breakpoint.target != page && breakpoint.target != route) {
@@ -1272,8 +1264,7 @@ void DebugAfterWindow(wy_app* app, uint64_t window, uint32_t action) {
   AppendTrace(ctx, 5, window, action, 0);
   SampleWatches(ctx);
   for (DebugBreakpoint& breakpoint : control->breakpoints) {
-    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kWindow) ||
-        !breakpoint.enabled) {
+    if (breakpoint.domain != static_cast<uint32_t>(DebugDomain::kWindow) || !breakpoint.enabled) {
       continue;
     }
     if (breakpoint.target != 0 && breakpoint.target != window) {
@@ -1482,8 +1473,7 @@ bool ConditionValueSecret(wy_context* ctx, wy_app* app, const DebugCondition& co
     return false;
   }
   if (condition.source == static_cast<uint32_t>(DebugConditionSource::kState)) {
-    return app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, condition.id,
-                                    condition.key);
+    return app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, condition.id, condition.key);
   }
   if (condition.source == static_cast<uint32_t>(DebugConditionSource::kSelector)) {
     if (app->runtime.IsSensitive(WY_DIAG_SENSITIVE_SELECTOR, condition.id, 0)) {
@@ -1492,8 +1482,8 @@ bool ConditionValueSecret(wy_context* ctx, wy_app* app, const DebugCondition& co
     const auto selector = app->runtime.selectors.find(condition.id);
     if (selector != app->runtime.selectors.end()) {
       for (const app::Dependency& dependency : selector->second.dependencies) {
-        if (app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD,
-                                     dependency.slice, dependency.key)) {
+        if (app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, dependency.slice,
+                                     dependency.key)) {
           return true;
         }
       }
@@ -1512,8 +1502,8 @@ bool ConditionValueSecret(wy_context* ctx, wy_app* app, const DebugCondition& co
         derived.id = binding->second.selector;
         return ConditionValueSecret(ctx, app, derived);
       }
-      return app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD,
-                                      binding->second.slice, binding->second.key);
+      return app->runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, binding->second.slice,
+                                      binding->second.key);
     }
     return false;
   }
@@ -1521,8 +1511,7 @@ bool ConditionValueSecret(wy_context* ctx, wy_app* app, const DebugCondition& co
   return false;
 }
 
-void AppendWatchJson(JsonWriter& out, const DebugWatch& watch, wy_context* ctx,
-                     wy_app* app) {
+void AppendWatchJson(JsonWriter& out, const DebugWatch& watch, wy_context* ctx, wy_app* app) {
   out.BeginObject();
   out.Key("id");
   out.UInt(watch.id);
@@ -1538,8 +1527,7 @@ void AppendWatchJson(JsonWriter& out, const DebugWatch& watch, wy_context* ctx,
   out.UInt(watch.last_frame);
   out.Key("condition");
   AppendCondition(out, watch.condition);
-  const bool strict = ctx != nullptr &&
-                      ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT;
+  const bool strict = ctx != nullptr && ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT;
   const bool secret = ConditionValueSecret(ctx, app, watch.condition);
   out.Key("last_value");
   if (watch.last_valid) {
@@ -1671,8 +1659,7 @@ std::string DebugStateJson(wy_context* ctx) {
   out.Key("redaction");
   out.BeginObject();
   out.Key("mode");
-  out.String(ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT ? "strict"
-                                                                 : "default");
+  out.String(ctx->app.redaction_mode == WY_DIAG_REDACTION_STRICT ? "strict" : "default");
   out.Key("annotated_secrets");
   out.String("redacted");
   out.EndObject();
@@ -1683,10 +1670,10 @@ std::string DebugStateJson(wy_context* ctx) {
     out.Key("sequence");
     out.UInt(stop.sequence);
     out.Key("reason");
-    out.String(stop.reason == static_cast<uint32_t>(DebugStopReason::kBreakpoint)
-                   ? "breakpoint"
-                   : (stop.reason == static_cast<uint32_t>(DebugStopReason::kStep) ? "step"
-                                                                                  : "pause"));
+    out.String(
+        stop.reason == static_cast<uint32_t>(DebugStopReason::kBreakpoint)
+            ? "breakpoint"
+            : (stop.reason == static_cast<uint32_t>(DebugStopReason::kStep) ? "step" : "pause"));
     out.Key("domain");
     out.String(DomainName(stop.domain));
     out.Key("id");
@@ -1753,17 +1740,16 @@ std::string DebugStateJson(wy_context* ctx) {
   out.UInt(kDebugRecordLimitBytes);
   out.EndObject();
   out.Key("truncated");
-  out.Bool(control->command_log_truncated || control->stops_truncated ||
-           control->trace_truncated);
+  out.Bool(control->command_log_truncated || control->stops_truncated || control->trace_truncated);
   out.EndObject();
   return out.Take();
 }
 
 bool CoreCategoryId(std::string_view name, uint32_t* out) {
-  static const char* kNames[] = {
-      "scene", "style", "layout", "display", "focus", "hover",
-      "scroll", "hit_test", "input", "a11y", "window", "dpi",
-      "present", "performance", "memory", "threads", "errors", "automation"};
+  static const char* kNames[] = {"scene",   "style",  "layout",    "display",     "focus",
+                                 "hover",   "scroll", "hit_test",  "input",       "a11y",
+                                 "window",  "dpi",    "present",   "performance", "memory",
+                                 "threads", "errors", "automation"};
   for (uint32_t index = 0; index < sizeof(kNames) / sizeof(kNames[0]); ++index) {
     if (name == kNames[index]) {
       *out = index;
@@ -1774,8 +1760,8 @@ bool CoreCategoryId(std::string_view name, uint32_t* out) {
 }
 
 bool RuntimeCategoryId(std::string_view name, uint32_t* out) {
-  static const char* kNames[] = {"stores",      "selectors", "bindings", "components", "pages",
-                                 "router",      "windows",   "messages", "tasks"};
+  static const char* kNames[] = {"stores", "selectors", "bindings", "components", "pages",
+                                 "router", "windows",   "messages", "tasks"};
   for (uint32_t index = 0; index < sizeof(kNames) / sizeof(kNames[0]); ++index) {
     if (name == kNames[index]) {
       *out = index;
@@ -1929,8 +1915,8 @@ std::string TakeBuffer(wy_buffer* buffer) {
   return text;
 }
 
-bool AppendStoreValueJson(JsonWriter& out, const app::OwnedValue* stored,
-                          bool redact, const char* reason) {
+bool AppendStoreValueJson(JsonWriter& out, const app::OwnedValue* stored, bool redact,
+                          const char* reason) {
   if (stored == nullptr) {
     out.Null();
     return true;
@@ -1979,8 +1965,7 @@ bool SelectorDerivedSecret(const app::Runtime& runtime, const app::Selector& sel
     return true;
   }
   for (const app::Dependency& dependency : selector.dependencies) {
-    if (runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, dependency.slice,
-                            dependency.key)) {
+    if (runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, dependency.slice, dependency.key)) {
       return true;
     }
   }
@@ -1993,15 +1978,12 @@ bool BindingDerivedSecret(const app::Runtime& runtime, const app::Binding& bindi
   }
   if (binding.source == WY_BINDING_SOURCE_SELECTOR) {
     const auto selector = runtime.selectors.find(binding.selector);
-    return selector != runtime.selectors.end() &&
-           SelectorDerivedSecret(runtime, selector->second);
+    return selector != runtime.selectors.end() && SelectorDerivedSecret(runtime, selector->second);
   }
-  return runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, binding.slice,
-                             binding.key);
+  return runtime.IsSensitive(WY_DIAG_SENSITIVE_STORE_FIELD, binding.slice, binding.key);
 }
 
-void AppendExcludedCheckpointSection(JsonWriter& out, const char* section,
-                                     const char* reason) {
+void AppendExcludedCheckpointSection(JsonWriter& out, const char* section, const char* reason) {
   out.BeginObject();
   out.Key("section");
   out.String(section);
@@ -2050,8 +2032,7 @@ std::vector<CheckpointSceneRef> CheckpointScenes(wy_app* app) {
       continue;
     }
     wy_window* native = found->second.native;
-    if (native == nullptr || native->scene == nullptr ||
-        native->scene == app->runtime.context) {
+    if (native == nullptr || native->scene == nullptr || native->scene == app->runtime.context) {
       continue;
     }
     scenes.push_back(CheckpointSceneRef{true, window_id, native->scene});
@@ -2059,11 +2040,10 @@ std::vector<CheckpointSceneRef> CheckpointScenes(wy_app* app) {
   return scenes;
 }
 
-wy_context* CheckpointSceneContext(const std::vector<CheckpointSceneRef>& scenes,
-                                   bool window_scene, uint64_t window) {
+wy_context* CheckpointSceneContext(const std::vector<CheckpointSceneRef>& scenes, bool window_scene,
+                                   uint64_t window) {
   for (const CheckpointSceneRef& ref : scenes) {
-    if (ref.window_scene == window_scene && ref.window == window &&
-        ref.ctx != nullptr) {
+    if (ref.window_scene == window_scene && ref.window == window && ref.ctx != nullptr) {
       return ref.ctx;
     }
   }
@@ -2073,8 +2053,7 @@ wy_context* CheckpointSceneContext(const std::vector<CheckpointSceneRef>& scenes
 void CheckpointPageRoots(const app::Runtime& runtime, const wy_context* ctx,
                          std::unordered_set<wy_node>* roots) {
   for (const auto& entry : runtime.pages) {
-    if (entry.second.destroyed || entry.second.root == 0 ||
-        entry.second.scene_context != ctx) {
+    if (entry.second.destroyed || entry.second.root == 0 || entry.second.scene_context != ctx) {
       continue;
     }
     roots->insert(entry.second.root);
@@ -2125,11 +2104,16 @@ void AppendCheckpointStyle(JsonWriter& out, const wy_style& style) {
     const char* name;
     const wy_length* value;
   } lengths[] = {
-      {"width", &style.width},         {"height", &style.height},
-      {"left", &style.left},           {"top", &style.top},
-      {"right", &style.right},         {"bottom", &style.bottom},
-      {"min_width", &style.min_width}, {"min_height", &style.min_height},
-      {"max_width", &style.max_width}, {"max_height", &style.max_height},
+      {"width", &style.width},
+      {"height", &style.height},
+      {"left", &style.left},
+      {"top", &style.top},
+      {"right", &style.right},
+      {"bottom", &style.bottom},
+      {"min_width", &style.min_width},
+      {"min_height", &style.min_height},
+      {"max_width", &style.max_width},
+      {"max_height", &style.max_height},
       {"flex_basis", &style.flex_basis},
   };
   for (const auto& entry : lengths) {
@@ -2424,8 +2408,7 @@ bool ReadCheckpointDoubleArray(const JsonValue& object, const char* key, double*
   return true;
 }
 
-bool ReadCheckpointFloatArray(const JsonValue& object, const char* key, float* out,
-                              size_t count) {
+bool ReadCheckpointFloatArray(const JsonValue& object, const char* key, float* out, size_t count) {
   double values[8] = {};
   if (count > sizeof(values) / sizeof(values[0]) ||
       !ReadCheckpointDoubleArray(object, key, values, count)) {
@@ -2466,11 +2449,16 @@ bool ParseCheckpointStyle(const JsonValue& value, wy_style* out) {
     const char* name;
     wy_length* value;
   } lengths[] = {
-      {"width", &style.width},         {"height", &style.height},
-      {"left", &style.left},           {"top", &style.top},
-      {"right", &style.right},         {"bottom", &style.bottom},
-      {"min_width", &style.min_width}, {"min_height", &style.min_height},
-      {"max_width", &style.max_width}, {"max_height", &style.max_height},
+      {"width", &style.width},
+      {"height", &style.height},
+      {"left", &style.left},
+      {"top", &style.top},
+      {"right", &style.right},
+      {"bottom", &style.bottom},
+      {"min_width", &style.min_width},
+      {"min_height", &style.min_height},
+      {"max_width", &style.max_width},
+      {"max_height", &style.max_height},
       {"flex_basis", &style.flex_basis},
   };
   for (const auto& entry : lengths) {
@@ -2650,10 +2638,9 @@ std::string CheckpointJson(wy_app* app) {
     return out.Take();
   }
   app::Runtime& runtime = app->runtime;
-  const bool strict =
-      runtime.redaction_mode == WY_DIAG_REDACTION_STRICT ||
-      (runtime.context != nullptr &&
-       runtime.context->app.redaction_mode == WY_DIAG_REDACTION_STRICT);
+  const bool strict = runtime.redaction_mode == WY_DIAG_REDACTION_STRICT ||
+                      (runtime.context != nullptr &&
+                       runtime.context->app.redaction_mode == WY_DIAG_REDACTION_STRICT);
   out.Key("preconditions");
   out.BeginObject();
   out.Key("owner_thread");
@@ -2695,8 +2682,8 @@ std::string CheckpointJson(wy_app* app) {
     out.Key("version");
     out.UInt(slice.version);
     out.Key("values");
-    AppendCheckpointValues(out, runtime, strict, slice.values,
-                           WY_DIAG_SENSITIVE_STORE_FIELD, slice.id);
+    AppendCheckpointValues(out, runtime, strict, slice.values, WY_DIAG_SENSITIVE_STORE_FIELD,
+                           slice.id);
     out.EndObject();
   }
   out.EndArray();
@@ -2747,8 +2734,7 @@ std::string CheckpointJson(wy_app* app) {
     out.Key("value");
     if (selector.has_value) {
       if (secret || strict) {
-        diag::AppendRedactedValueJson(out, selector.value.value,
-                                      secret ? "secret" : "strict");
+        diag::AppendRedactedValueJson(out, selector.value.value, secret ? "secret" : "strict");
       } else {
         diag::AppendValueJson(out, selector.value.value);
       }
@@ -2798,8 +2784,7 @@ std::string CheckpointJson(wy_app* app) {
     out.Key("applied");
     if (binding.has_applied) {
       if (secret || strict) {
-        diag::AppendRedactedValueJson(out, binding.applied.value,
-                                      secret ? "secret" : "strict");
+        diag::AppendRedactedValueJson(out, binding.applied.value, secret ? "secret" : "strict");
       } else {
         diag::AppendValueJson(out, binding.applied.value);
       }
@@ -2838,11 +2823,11 @@ std::string CheckpointJson(wy_app* app) {
     out.Key("parent_instance");
     out.UInt(instance.parent_instance);
     out.Key("props");
-    AppendCheckpointValues(out, runtime, strict, instance.props,
-                           WY_DIAG_SENSITIVE_COMPONENT_PROP, instance.id);
+    AppendCheckpointValues(out, runtime, strict, instance.props, WY_DIAG_SENSITIVE_COMPONENT_PROP,
+                           instance.id);
     out.Key("state");
-    AppendCheckpointValues(out, runtime, strict, instance.state,
-                           WY_DIAG_SENSITIVE_COMPONENT_STATE, instance.id);
+    AppendCheckpointValues(out, runtime, strict, instance.state, WY_DIAG_SENSITIVE_COMPONENT_STATE,
+                           instance.id);
     out.Key("context");
     AppendCheckpointValues(out, runtime, strict, instance.context,
                            WY_DIAG_SENSITIVE_COMPONENT_CONTEXT, instance.id);
@@ -3270,9 +3255,8 @@ std::string CheckpointJson(wy_app* app) {
   AppendExcludedCheckpointSection(
       out, "component-state-style-tables-and-animations",
       "state-style-definitions-and-active-animation-handles-are-not-serialized");
-  AppendExcludedCheckpointSection(
-      out, "gpu-font-and-other-native-resources",
-      "native-gpu-os-and-font-resources-are-not-serializable");
+  AppendExcludedCheckpointSection(out, "gpu-font-and-other-native-resources",
+                                  "native-gpu-os-and-font-resources-are-not-serializable");
   AppendExcludedCheckpointSection(
       out, "derived-node-layout-rects",
       "computed-layout-is-recomputed-by-the-normal-layout-pass-after-style-viewport-restore");
@@ -3470,8 +3454,8 @@ bool RejectCheckpointValue(const JsonValue& value, wy_status* status) {
   }
   const JsonValue* kind = value.Find("kind");
   if (kind != nullptr && kind->IsString() &&
-      (kind->string == "handle" || kind->string == "pointer" ||
-       kind->string == "gpu_handle" || kind->string == "native_handle")) {
+      (kind->string == "handle" || kind->string == "pointer" || kind->string == "gpu_handle" ||
+       kind->string == "native_handle")) {
     *status = WY_ERR_UNSUPPORTED;
     return true;
   }
@@ -3570,9 +3554,8 @@ bool ParseCheckpointSceneNode(const JsonValue& entry, CheckpointSceneNodePlan* p
     double value_now = 0.0;
     if (!ReadInt(*a11y, "role", &role) || role < WY_A11Y_ROLE_NONE ||
         role > WY_A11Y_ROLE_PROGRESS || !ReadUInt(*a11y, "flags", &flags) ||
-        !ReadInt(*a11y, "input_scope", &input_scope) ||
-        input_scope < WY_INPUT_SCOPE_TEXT || input_scope > WY_INPUT_SCOPE_PIN ||
-        !ReadDouble(*a11y, "value_min", &value_min) ||
+        !ReadInt(*a11y, "input_scope", &input_scope) || input_scope < WY_INPUT_SCOPE_TEXT ||
+        input_scope > WY_INPUT_SCOPE_PIN || !ReadDouble(*a11y, "value_min", &value_min) ||
         !ReadDouble(*a11y, "value_max", &value_max) ||
         !ReadDouble(*a11y, "value_now", &value_now) || value_min > value_max) {
       *status = WY_ERR_INVALID_ARGUMENT;
@@ -3595,8 +3578,7 @@ bool ParseCheckpointSceneNode(const JsonValue& entry, CheckpointSceneNodePlan* p
   return true;
 }
 
-bool ParseCheckpointSceneSection(const JsonValue& section,
-                                 std::vector<CheckpointScenePlan>* out,
+bool ParseCheckpointSceneSection(const JsonValue& section, std::vector<CheckpointScenePlan>* out,
                                  wy_status* status) {
   if (!section.IsArray() || section.array.size() > diag::kSnapshotItemLimit) {
     *status = WY_ERR_INVALID_ARGUMENT;
@@ -3616,8 +3598,7 @@ bool ParseCheckpointSceneSection(const JsonValue& section,
       return false;
     }
     const JsonValue* nodes = scene_value.Find("nodes");
-    if (nodes == nullptr || !nodes->IsArray() ||
-        nodes->array.size() > diag::kSnapshotItemLimit) {
+    if (nodes == nullptr || !nodes->IsArray() || nodes->array.size() > diag::kSnapshotItemLimit) {
       *status = WY_ERR_INVALID_ARGUMENT;
       return false;
     }
@@ -3642,8 +3623,7 @@ bool ParseCheckpointSceneSection(const JsonValue& section,
   return true;
 }
 
-bool ParseCheckpointStyleSection(const JsonValue& section,
-                                 std::vector<CheckpointScenePlan>* scenes,
+bool ParseCheckpointStyleSection(const JsonValue& section, std::vector<CheckpointScenePlan>* scenes,
                                  wy_status* status) {
   if (!section.IsArray() || section.array.size() > diag::kSnapshotItemLimit) {
     *status = WY_ERR_INVALID_ARGUMENT;
@@ -3673,8 +3653,7 @@ bool ParseCheckpointStyleSection(const JsonValue& section,
       return false;
     }
     const JsonValue* nodes = scene_value.Find("nodes");
-    if (nodes == nullptr || !nodes->IsArray() ||
-        nodes->array.size() > diag::kSnapshotItemLimit) {
+    if (nodes == nullptr || !nodes->IsArray() || nodes->array.size() > diag::kSnapshotItemLimit) {
       *status = WY_ERR_INVALID_ARGUMENT;
       return false;
     }
@@ -3712,8 +3691,7 @@ bool ParseCheckpointStyleSection(const JsonValue& section,
   return true;
 }
 
-bool ParseCheckpointLayoutSection(const JsonValue& section,
-                                  std::vector<CheckpointLayoutPlan>* out,
+bool ParseCheckpointLayoutSection(const JsonValue& section, std::vector<CheckpointLayoutPlan>* out,
                                   wy_status* status) {
   if (!section.IsArray() || section.array.size() > diag::kSnapshotItemLimit) {
     *status = WY_ERR_INVALID_ARGUMENT;
@@ -3730,10 +3708,10 @@ bool ParseCheckpointLayoutSection(const JsonValue& section,
     int64_t height = 0;
     double page_zoom = 0.0;
     double pinch_zoom = 0.0;
-    if ((scene_kind != "app" && scene_kind != "window") ||
-        !ReadUInt(entry, "window", &window) || !ReadInt(entry, "logical_width", &width) ||
-        !ReadInt(entry, "logical_height", &height) || width <= 0 || height <= 0 ||
-        width > 8192 || height > 8192 || !ReadDouble(entry, "page_zoom", &page_zoom) ||
+    if ((scene_kind != "app" && scene_kind != "window") || !ReadUInt(entry, "window", &window) ||
+        !ReadInt(entry, "logical_width", &width) || !ReadInt(entry, "logical_height", &height) ||
+        width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
+        !ReadDouble(entry, "page_zoom", &page_zoom) ||
         !ReadDouble(entry, "pinch_zoom", &pinch_zoom) || page_zoom < 0.1 || page_zoom > 8.0 ||
         pinch_zoom < 0.1 || pinch_zoom > 8.0) {
       *status = WY_ERR_INVALID_ARGUMENT;
@@ -3796,8 +3774,7 @@ bool ParseCheckpointNavigationEntries(const JsonValue& entries, const app::Runti
         *status = WY_ERR_INVALID_ARGUMENT;
         return false;
       }
-      if (!route->second.params.fields.empty() &&
-          route->second.params.FindField(key) == nullptr) {
+      if (!route->second.params.fields.empty() && route->second.params.FindField(key) == nullptr) {
         *status = WY_ERR_INVALID_STATE;
         return false;
       }
@@ -3831,8 +3808,7 @@ bool ParseCheckpointNavigationEntries(const JsonValue& entries, const app::Runti
 }
 
 bool ParseCheckpointRouterSection(const JsonValue& section, const app::Runtime& runtime,
-                                  std::vector<CheckpointNavigationPlan>* out,
-                                  wy_status* status) {
+                                  std::vector<CheckpointNavigationPlan>* out, wy_status* status) {
   if (!section.IsObject()) {
     *status = WY_ERR_INVALID_ARGUMENT;
     return false;
@@ -3895,8 +3871,7 @@ bool ParseCheckpointRouterSection(const JsonValue& section, const app::Runtime& 
   return true;
 }
 
-bool ParseCheckpointWindowsSection(const JsonValue& section,
-                                   std::vector<CheckpointWindowPlan>* out,
+bool ParseCheckpointWindowsSection(const JsonValue& section, std::vector<CheckpointWindowPlan>* out,
                                    wy_status* status) {
   if (!section.IsArray() || section.array.size() > diag::kSnapshotItemLimit) {
     *status = WY_ERR_INVALID_ARGUMENT;
@@ -4055,9 +4030,8 @@ bool ParseCheckpointComponent2DSection(const JsonValue& section,
       *status = WY_ERR_INVALID_ARGUMENT;
       return false;
     }
-    if ((plan.has_offset && plan.offset < 0.0) ||
-        (plan.has_max_offset && plan.max_offset < 0.0) || (plan.has_step && plan.step < 0.0) ||
-        (plan.has_caret && plan.caret < 0) ||
+    if ((plan.has_offset && plan.offset < 0.0) || (plan.has_max_offset && plan.max_offset < 0.0) ||
+        (plan.has_step && plan.step < 0.0) || (plan.has_caret && plan.caret < 0) ||
         (plan.has_selection_start && plan.selection_start < 0) ||
         (plan.has_selection_end && plan.selection_end < 0) ||
         (plan.has_selected_index && plan.selected_index < -1)) {
@@ -4069,8 +4043,7 @@ bool ParseCheckpointComponent2DSection(const JsonValue& section,
   return true;
 }
 
-bool ParseCheckpointMessagesSection(const JsonValue& section,
-                                    const app::Runtime& runtime,
+bool ParseCheckpointMessagesSection(const JsonValue& section, const app::Runtime& runtime,
                                     CheckpointMessagesPlan* out, wy_status* status) {
   if (!section.IsObject()) {
     *status = WY_ERR_UNSUPPORTED;
@@ -4122,8 +4095,7 @@ bool ParseCheckpointMessagesSection(const JsonValue& section,
     uint64_t target = 0;
     uint64_t message = 0;
     if (!ReadUInt(entry, "sender", &sender) || !ReadUInt(entry, "target", &target) ||
-        !ReadUInt(entry, "message", &message) || message == 0 ||
-        message == WY_APP_MESSAGE_ANY) {
+        !ReadUInt(entry, "message", &message) || message == 0 || message == WY_APP_MESSAGE_ANY) {
       *status = WY_ERR_INVALID_ARGUMENT;
       return false;
     }
@@ -4196,9 +4168,8 @@ bool ParseCheckpointTasksSection(const JsonValue& section, wy_status* status) {
   return true;
 }
 
-bool ParseCheckpointOwnedValue(const JsonValue& value, const app::Schema* schema,
-                               uint64_t key, app::OwnedValue* out, bool* skip,
-                               wy_status* status) {
+bool ParseCheckpointOwnedValue(const JsonValue& value, const app::Schema* schema, uint64_t key,
+                               app::OwnedValue* out, bool* skip, wy_status* status) {
   *skip = false;
   wy_status reject = WY_OK;
   if (RejectCheckpointValue(value, &reject)) {
@@ -4216,13 +4187,20 @@ bool ParseCheckpointOwnedValue(const JsonValue& value, const app::Schema* schema
       if (kind != nullptr && kind->IsString()) {
         const std::string& text = kind->string;
         uint32_t parsed = WY_VALUE_UNKNOWN;
-        if (text == "str") parsed = WY_VALUE_STR;
-        else if (text == "i64") parsed = WY_VALUE_I64;
-        else if (text == "u64") parsed = WY_VALUE_U64;
-        else if (text == "f64") parsed = WY_VALUE_F64;
-        else if (text == "bool" || text == "boolean") parsed = WY_VALUE_BOOL;
-        else if (text == "index") parsed = WY_VALUE_INDEX;
-        else if (text == "duration_ms") parsed = WY_VALUE_DURATION_MS;
+        if (text == "str")
+          parsed = WY_VALUE_STR;
+        else if (text == "i64")
+          parsed = WY_VALUE_I64;
+        else if (text == "u64")
+          parsed = WY_VALUE_U64;
+        else if (text == "f64")
+          parsed = WY_VALUE_F64;
+        else if (text == "bool" || text == "boolean")
+          parsed = WY_VALUE_BOOL;
+        else if (text == "index")
+          parsed = WY_VALUE_INDEX;
+        else if (text == "duration_ms")
+          parsed = WY_VALUE_DURATION_MS;
         if (parsed != WY_VALUE_UNKNOWN && parsed != field->kind) {
           *status = WY_ERR_INVALID_ARGUMENT;
           return false;
@@ -4329,14 +4307,12 @@ bool NavigationMatchesPlan(const app::Runtime& runtime, const app::NavigationSta
       return false;
     }
     const CheckpointRouteEntryPlan& entry = plan.entries[index];
-    if (page->second.route != entry.route ||
-        page->second.params.size() != entry.params.size()) {
+    if (page->second.route != entry.route || page->second.params.size() != entry.params.size()) {
       return false;
     }
     for (const CheckpointRouteParamPlan& param : entry.params) {
       const auto found = page->second.params.find(param.key);
-      if (found == page->second.params.end() ||
-          !OwnedValuesEqual(found->second, param.value)) {
+      if (found == page->second.params.end() || !OwnedValuesEqual(found->second, param.value)) {
         return false;
       }
     }
@@ -4403,8 +4379,7 @@ wy_status ApplyNavigationPlan(wy_app* app, CheckpointNavigationPlan& plan,
   return WY_OK;
 }
 
-wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
-                                std::string* result) {
+wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint, std::string* result) {
   if (app == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -4413,8 +4388,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
   }
   const JsonValue* schema = checkpoint.Find("schema");
   const JsonValue* schema_version = checkpoint.Find("schema_version");
-  if (schema == nullptr || !schema->IsString() ||
-      schema->string != "wenyi.state.checkpoint") {
+  if (schema == nullptr || !schema->IsString() || schema->string != "wenyi.state.checkpoint") {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if (schema_version == nullptr || !schema_version->IsNumber() ||
@@ -4446,8 +4420,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
     }
   }
   for (const auto& entry : runtime.pages) {
-    if (!entry.second.destroyed &&
-        entry.second.load.state == WY_APP_PAGE_LOAD_LOADING &&
+    if (!entry.second.destroyed && entry.second.load.state == WY_APP_PAGE_LOAD_LOADING &&
         entry.second.load.current_load != 0) {
       return WY_ERR_BUSY;
     }
@@ -4457,24 +4430,22 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
   // state for scene/style/layout/router/windows/messages/tasks; the legacy
   // sections remain rejected for v1/v2.
   static const char* kLegacyForbiddenSections[] = {
-      "scene", "style", "layout", "router", "windows", "message_queue",
-      "task_queue", "messages", "tasks", "gpu", "native", "handles",
-      "selector_functions"};
+      "scene",    "style", "layout", "router", "windows", "message_queue",     "task_queue",
+      "messages", "tasks", "gpu",    "native", "handles", "selector_functions"};
   static const char* kV3ForbiddenSections[] = {
-      "gpu", "native", "handles", "selector_functions", "animations",
-      "input", "pointer", "hover", "ime", "native_windows", "font_handles",
-      "message_queue", "task_queue", "subscriptions", "requests"};
+      "gpu",        "native",         "handles",      "selector_functions",
+      "animations", "input",          "pointer",      "hover",
+      "ime",        "native_windows", "font_handles", "message_queue",
+      "task_queue", "subscriptions",  "requests"};
   for (const diag::JsonMember& member : checkpoint.object) {
-    const char* const* forbidden_list =
-        v3 ? kV3ForbiddenSections : kLegacyForbiddenSections;
+    const char* const* forbidden_list = v3 ? kV3ForbiddenSections : kLegacyForbiddenSections;
     const size_t forbidden_count =
         v3 ? sizeof(kV3ForbiddenSections) / sizeof(kV3ForbiddenSections[0])
            : sizeof(kLegacyForbiddenSections) / sizeof(kLegacyForbiddenSections[0]);
     for (size_t index = 0; index < forbidden_count; ++index) {
       if (member.key == forbidden_list[index]) {
         const JsonValue& value = member.value;
-        const bool empty = value.IsNull() ||
-                           (value.IsObject() && value.object.empty()) ||
+        const bool empty = value.IsNull() || (value.IsObject() && value.object.empty()) ||
                            (value.IsArray() && value.array.empty());
         if (!empty) {
           return WY_ERR_UNSUPPORTED;
@@ -4575,8 +4546,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
             uint64_t slice = 0;
             uint64_t key = 0;
             if (!item.IsObject() || !ReadUInt(item, "slice", &slice) ||
-                !ReadUInt(item, "key", &key) ||
-                slice != selector.dependencies[index].slice ||
+                !ReadUInt(item, "key", &key) || slice != selector.dependencies[index].slice ||
                 key != selector.dependencies[index].key) {
               return WY_ERR_INVALID_STATE;
             }
@@ -4594,8 +4564,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
           if (!JsonToWyValue(*value, &converted, &text_storage)) {
             return WY_ERR_INVALID_ARGUMENT;
           }
-          if (converted.kind == WY_VALUE_HANDLE ||
-              converted.kind == WY_VALUE_POINTER) {
+          if (converted.kind == WY_VALUE_HANDLE || converted.kind == WY_VALUE_POINTER) {
             return WY_ERR_UNSUPPORTED;
           }
           const wy_status set_status = plan.value.Set(converted);
@@ -4622,8 +4591,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         }
         app::ComponentInstance& instance = found->second;
         uint64_t definition = 0;
-        if (ReadUInt(entry, "definition", &definition) &&
-            definition != instance.definition) {
+        if (ReadUInt(entry, "definition", &definition) && definition != instance.definition) {
           return WY_ERR_INVALID_STATE;
         }
         if (ReadUInt(entry, "key", &definition) && definition != instance.key) {
@@ -4650,16 +4618,13 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
           return WY_ERR_INVALID_ARGUMENT;
         }
         if (!ParseCheckpointValues(props,
-                                   definition_ptr == nullptr ? nullptr
-                                                             : &definition_ptr->props,
+                                   definition_ptr == nullptr ? nullptr : &definition_ptr->props,
                                    &plan.props, &skipped, &status) ||
             !ParseCheckpointValues(state_values,
-                                   definition_ptr == nullptr ? nullptr
-                                                             : &definition_ptr->state,
+                                   definition_ptr == nullptr ? nullptr : &definition_ptr->state,
                                    &plan.state, &skipped, &status) ||
             !ParseCheckpointValues(context_values,
-                                   definition_ptr == nullptr ? nullptr
-                                                             : &definition_ptr->context,
+                                   definition_ptr == nullptr ? nullptr : &definition_ptr->context,
                                    &plan.context, &skipped, &status)) {
           return status == WY_OK ? WY_ERR_INVALID_ARGUMENT : status;
         }
@@ -4688,8 +4653,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         uint64_t id = 0;
         if (!ReadUInt(entry, "id", &id)) return WY_ERR_INVALID_ARGUMENT;
         const auto found = runtime.pages.find(id);
-        const bool page_live =
-            found != runtime.pages.end() && !found->second.destroyed;
+        const bool page_live = found != runtime.pages.end() && !found->second.destroyed;
         if (!page_live && !v3) {
           return WY_ERR_NOT_FOUND;
         }
@@ -4723,8 +4687,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
             scroll_entry.resolved = ReadBool(item, "resolved", false);
             if (!ReadDouble(item, "offset", &scroll_entry.offset) ||
                 !ReadDouble(item, "max_offset", &scroll_entry.max_offset) ||
-                !std::isfinite(scroll_entry.offset) ||
-                !std::isfinite(scroll_entry.max_offset)) {
+                !std::isfinite(scroll_entry.offset) || !std::isfinite(scroll_entry.max_offset)) {
               return WY_ERR_INVALID_ARGUMENT;
             }
             plan.view.scroll.push_back(std::move(scroll_entry));
@@ -4749,8 +4712,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         uint64_t number = 0;
         const std::string source = ReadStringOr(entry, "source", "");
         if (!source.empty() &&
-            source != (binding.source == WY_BINDING_SOURCE_SELECTOR ? "selector"
-                                                                    : "slice")) {
+            source != (binding.source == WY_BINDING_SOURCE_SELECTOR ? "selector" : "slice")) {
           return WY_ERR_INVALID_STATE;
         }
         if (ReadUInt(entry, "slice", &number) && number != binding.slice) {
@@ -4816,8 +4778,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
       }
       const JsonValue* router_section = checkpoint.Find("router");
       if (router_section != nullptr) {
-        if (!ParseCheckpointRouterSection(*router_section, runtime, &navigation_plan,
-                                          &status)) {
+        if (!ParseCheckpointRouterSection(*router_section, runtime, &navigation_plan, &status)) {
           return status;
         }
       }
@@ -4829,15 +4790,13 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
       }
       const JsonValue* components2d_section = checkpoint.Find("components_2d");
       if (components2d_section != nullptr) {
-        if (!ParseCheckpointComponent2DSection(*components2d_section, &component2d_plan,
-                                               &status)) {
+        if (!ParseCheckpointComponent2DSection(*components2d_section, &component2d_plan, &status)) {
           return status;
         }
       }
       const JsonValue* messages_section = checkpoint.Find("messages");
       if (messages_section != nullptr) {
-        if (!ParseCheckpointMessagesSection(*messages_section, runtime, &messages_plan,
-                                            &status)) {
+        if (!ParseCheckpointMessagesSection(*messages_section, runtime, &messages_plan, &status)) {
           return status;
         }
         has_messages_plan = messages_plan.present;
@@ -4881,7 +4840,8 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
           if (node_plan.parent != 0 && plan_ids.find(node_plan.parent) == plan_ids.end()) {
             return WY_ERR_UNSUPPORTED;
           }
-          if (node_plan.parent != node->parent || node_plan.kind != static_cast<int32_t>(node->kind)) {
+          if (node_plan.parent != node->parent ||
+              node_plan.kind != static_cast<int32_t>(node->kind)) {
             return WY_ERR_UNSUPPORTED;
           }
           std::vector<wy_node> live_children;
@@ -4946,14 +4906,13 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         const bool is_text_input =
             plan.type_id == WY_TYPE_INPUT || plan.type_id == WY_TYPE_TEXT_AREA;
         const bool is_action = plan.type_id == WY_TYPE_ICON_BUTTON ||
-                               plan.type_id == WY_TYPE_CHECKBOX ||
-                               plan.type_id == WY_TYPE_RADIO || plan.type_id == WY_TYPE_TOGGLE;
+                               plan.type_id == WY_TYPE_CHECKBOX || plan.type_id == WY_TYPE_RADIO ||
+                               plan.type_id == WY_TYPE_TOGGLE;
         if (plan.has_text && Component2DTextProperty(plan.type_id) == 0) {
           return WY_ERR_INVALID_ARGUMENT;
         }
-        if ((plan.has_placeholder || plan.has_secure || plan.has_read_only ||
-             plan.has_multiline || plan.has_caret ||
-             plan.has_selection_start || plan.has_selection_end) &&
+        if ((plan.has_placeholder || plan.has_secure || plan.has_read_only || plan.has_multiline ||
+             plan.has_caret || plan.has_selection_start || plan.has_selection_end) &&
             !is_text_input) {
           return WY_ERR_INVALID_ARGUMENT;
         }
@@ -4963,27 +4922,25 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         if (plan.has_checked && !is_action) {
           return WY_ERR_INVALID_ARGUMENT;
         }
-        if ((plan.has_min || plan.has_max || plan.has_step) &&
-            plan.type_id != WY_TYPE_RANGE) {
+        if ((plan.has_min || plan.has_max || plan.has_step) && plan.type_id != WY_TYPE_RANGE) {
           return WY_ERR_INVALID_ARGUMENT;
         }
-        if (plan.has_value && plan.type_id != WY_TYPE_RANGE &&
-            plan.type_id != WY_TYPE_SCROLLBAR) {
+        if (plan.has_value && plan.type_id != WY_TYPE_RANGE && plan.type_id != WY_TYPE_SCROLLBAR) {
           return WY_ERR_INVALID_ARGUMENT;
         }
         if (plan.has_progress && plan.type_id != WY_TYPE_PROGRESS_BAR &&
             plan.type_id != WY_TYPE_SPINNER) {
           return WY_ERR_INVALID_ARGUMENT;
         }
-        if ((plan.has_offset || plan.has_max_offset) &&
-            plan.type_id != WY_TYPE_SCROLL_AREA && plan.type_id != WY_TYPE_LIST) {
+        if ((plan.has_offset || plan.has_max_offset) && plan.type_id != WY_TYPE_SCROLL_AREA &&
+            plan.type_id != WY_TYPE_LIST) {
           return WY_ERR_INVALID_ARGUMENT;
         }
         if (plan.has_selected_index && plan.type_id != WY_TYPE_LIST) {
           return WY_ERR_INVALID_ARGUMENT;
         }
-        if (plan.has_open && plan.type_id != WY_TYPE_TOOLTIP &&
-            plan.type_id != WY_TYPE_MODAL && plan.type_id != WY_TYPE_NOTIFICATION) {
+        if (plan.has_open && plan.type_id != WY_TYPE_TOOLTIP && plan.type_id != WY_TYPE_MODAL &&
+            plan.type_id != WY_TYPE_NOTIFICATION) {
           return WY_ERR_INVALID_ARGUMENT;
         }
       }
@@ -5006,8 +4963,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         bool mapped = false;
         for (const CheckpointNavigationPlan& nav : navigation_plan) {
           for (const CheckpointRouteEntryPlan& entry : nav.entries) {
-            if (entry.old_page == plan.id &&
-                (!plan.has_route || plan.route == entry.route)) {
+            if (entry.old_page == plan.id && (!plan.has_route || plan.route == entry.route)) {
               mapped = true;
               break;
             }
@@ -5136,8 +5092,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
       }
     }
     if (value == nullptr) {
-      if ((binding.flags & WY_BINDING_RESET_ON_MISSING) != 0 &&
-          binding.has_applied) {
+      if ((binding.flags & WY_BINDING_RESET_ON_MISSING) != 0 && binding.has_applied) {
         const wy_status reset_status =
             wy_component_reset(binding.context, binding.component, binding.property);
         if (reset_status != WY_OK) {
@@ -5200,9 +5155,8 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
       }
       int32_t pixel_width = ctx->pixel_width > 0 ? ctx->pixel_width : plan.logical_width;
       int32_t pixel_height = ctx->pixel_height > 0 ? ctx->pixel_height : plan.logical_height;
-      wy_status layout_status = wy_context_resize(
-          ctx, plan.logical_width, plan.logical_height, pixel_width, pixel_height,
-          ctx->device_scale);
+      wy_status layout_status = wy_context_resize(ctx, plan.logical_width, plan.logical_height,
+                                                  pixel_width, pixel_height, ctx->device_scale);
       if (layout_status != WY_OK) {
         return layout_status;
       }
@@ -5226,16 +5180,15 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         if (live_node == nullptr) {
           return WY_ERR_NOT_FOUND;
         }
-        wy_status set_status = wy_node_set_visible(ctx, node_plan.id,
-                                                   node_plan.visible ? 1u : 0u);
+        wy_status set_status = wy_node_set_visible(ctx, node_plan.id, node_plan.visible ? 1u : 0u);
         if (set_status != WY_OK) return set_status;
         set_status = wy_node_set_enabled(ctx, node_plan.id, node_plan.enabled ? 1u : 0u);
         if (set_status != WY_OK) return set_status;
         set_status = wy_node_set_debug_name(ctx, node_plan.id, node_plan.debug_name.c_str());
         if (set_status != WY_OK) return set_status;
-        set_status = wy_node_set_lazy(ctx, node_plan.id,
-                                      static_cast<wy_lazy_policy>(node_plan.lazy_policy),
-                                      node_plan.lazy_margin);
+        set_status =
+            wy_node_set_lazy(ctx, node_plan.id, static_cast<wy_lazy_policy>(node_plan.lazy_policy),
+                             node_plan.lazy_margin);
         if (set_status != WY_OK) return set_status;
         set_status = wy_node_set_estimated_size(ctx, node_plan.id, node_plan.estimated_width,
                                                 node_plan.estimated_height);
@@ -5249,20 +5202,19 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
           info.value_max = node_plan.a11y_max;
           info.value_now = node_plan.a11y_now;
           info.input_scope = node_plan.a11y_scope;
-          const std::string current_name = node_plan.has_a11y_name ? node_plan.a11y_name
-                                                                   : live_node->a11y_name;
-          const std::string current_description =
-              node_plan.has_a11y_description ? node_plan.a11y_description
-                                             : live_node->a11y_description;
+          const std::string current_name =
+              node_plan.has_a11y_name ? node_plan.a11y_name : live_node->a11y_name;
+          const std::string current_description = node_plan.has_a11y_description
+                                                      ? node_plan.a11y_description
+                                                      : live_node->a11y_description;
           info.name = current_name.c_str();
           info.description = current_description.c_str();
           set_status = wy_node_set_a11y(ctx, node_plan.id, &info);
           if (set_status != WY_OK) return set_status;
         }
         if (node_plan.has_text && DataFor(ctx, node_plan.id) == nullptr) {
-          set_status =
-              wy_node_set_text(ctx, node_plan.id, node_plan.text.data(),
-                               static_cast<uint32_t>(node_plan.text.size()));
+          set_status = wy_node_set_text(ctx, node_plan.id, node_plan.text.data(),
+                                        static_cast<uint32_t>(node_plan.text.size()));
           if (set_status != WY_OK) return set_status;
         }
         if (node_plan.has_style) {
@@ -5317,8 +5269,7 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
         return applied;
       };
       auto apply_string = [&](uint32_t prop, const std::string& value) -> wy_status {
-        const wy_value converted =
-            wy_value_str(value.data(), static_cast<uint32_t>(value.size()));
+        const wy_value converted = wy_value_str(value.data(), static_cast<uint32_t>(value.size()));
         const wy_status applied = wy_component_set(owner_ctx, plan.id, prop, &converted);
         if (applied == WY_OK) ++component2d_fields_restored;
         return applied;
@@ -5434,10 +5385,9 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint,
     for (const CheckpointComponentPlan& plan : component_plan) {
       component_values += plan.props.size() + plan.state.size() + plan.context.size();
     }
-    const uint64_t restored = restored_store_values + selector_plan.size() +
-                              component_values + bindings_applied + page_plan.size() +
-                              (has_focus_plan ? 1u : 0u) + scene_nodes_restored +
-                              style_nodes_restored + layout_scenes_restored +
+    const uint64_t restored = restored_store_values + selector_plan.size() + component_values +
+                              bindings_applied + page_plan.size() + (has_focus_plan ? 1u : 0u) +
+                              scene_nodes_restored + style_nodes_restored + layout_scenes_restored +
                               router_stacks_restored + windows_restored +
                               component2d_fields_restored + messages_restored;
     JsonWriter out;
@@ -5654,10 +5604,14 @@ wy_status ReplayJsonlText(wy_context* ctx, std::string_view text, std::string* r
         input.text = text_value->string;
       }
       int64_t number = 0;
-      if (ReadInt(record, "selection_start", &number)) input.selection_start = static_cast<int32_t>(number);
-      if (ReadInt(record, "selection_end", &number)) input.selection_end = static_cast<int32_t>(number);
-      if (ReadInt(record, "composition_start", &number)) input.composition_start = static_cast<int32_t>(number);
-      if (ReadInt(record, "composition_end", &number)) input.composition_end = static_cast<int32_t>(number);
+      if (ReadInt(record, "selection_start", &number))
+        input.selection_start = static_cast<int32_t>(number);
+      if (ReadInt(record, "selection_end", &number))
+        input.selection_end = static_cast<int32_t>(number);
+      if (ReadInt(record, "composition_start", &number))
+        input.composition_start = static_cast<int32_t>(number);
+      if (ReadInt(record, "composition_end", &number))
+        input.composition_end = static_cast<int32_t>(number);
     } else if (type == WY_EVENT_TEXT_CANDIDATES) {
       input.kind = DebugInputKind::kTextCandidates;
       const JsonValue* candidates = record.Find("candidates");
@@ -5758,7 +5712,8 @@ void RecordCommand(wy_context* ctx, std::string_view command, bool internal) {
   if (control == nullptr || internal) {
     return;
   }
-  std::string normalized(command.substr(0, std::min<size_t>(command.size(), kDebugMaxCommandBytes)));
+  std::string normalized(
+      command.substr(0, std::min<size_t>(command.size(), kDebugMaxCommandBytes)));
   if (command.size() > kDebugMaxCommandBytes) {
     control->command_log_truncated = true;
   }
@@ -5844,18 +5799,52 @@ std::string HelpJson() {
   out.UInt(WY_DEBUG_PROTOCOL_VERSION);
   out.Key("commands");
   out.BeginArray();
-  static const char* kCommands[] = {
-      "info", "snapshot", "debug.state", "debug.pause", "debug.resume", "debug.step",
-      "debug.breakpoint.add", "debug.breakpoint.remove", "debug.breakpoint.clear",
-      "debug.breakpoint.list", "debug.watch.add", "debug.watch.remove", "debug.watch.clear",
-      "debug.watch.list", "debug.checkpoint", "debug.restore", "debug.trace",
-      "input.pointer", "input.key", "input.text", "input.text_editing",
-      "input.text_candidates", "input.file_drop", "input.wheel", "input.drag",
-      "automation.query", "automation.invoke", "wait", "replay.run", "replay.record.start",
-      "replay.record.stop", "replay.state", "capture", "diff", "image.diff", "bundle.write",
-      "stack", "error.context", "environment", "redaction.mode", "debug.session.acquire",
-      "debug.session.release", "debug.session.takeover", "debug.session.list", "help",
-      "quit"};
+  static const char* kCommands[] = {"info",
+                                    "snapshot",
+                                    "debug.state",
+                                    "debug.pause",
+                                    "debug.resume",
+                                    "debug.step",
+                                    "debug.breakpoint.add",
+                                    "debug.breakpoint.remove",
+                                    "debug.breakpoint.clear",
+                                    "debug.breakpoint.list",
+                                    "debug.watch.add",
+                                    "debug.watch.remove",
+                                    "debug.watch.clear",
+                                    "debug.watch.list",
+                                    "debug.checkpoint",
+                                    "debug.restore",
+                                    "debug.trace",
+                                    "input.pointer",
+                                    "input.key",
+                                    "input.text",
+                                    "input.text_editing",
+                                    "input.text_candidates",
+                                    "input.file_drop",
+                                    "input.wheel",
+                                    "input.drag",
+                                    "automation.query",
+                                    "automation.invoke",
+                                    "wait",
+                                    "replay.run",
+                                    "replay.record.start",
+                                    "replay.record.stop",
+                                    "replay.state",
+                                    "capture",
+                                    "diff",
+                                    "image.diff",
+                                    "bundle.write",
+                                    "stack",
+                                    "error.context",
+                                    "environment",
+                                    "redaction.mode",
+                                    "debug.session.acquire",
+                                    "debug.session.release",
+                                    "debug.session.takeover",
+                                    "debug.session.list",
+                                    "help",
+                                    "quit"};
   for (const char* command : kCommands) {
     out.String(command);
   }
@@ -5910,8 +5899,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
     return ErrorResponse(id, "", WY_ERR_INVALID_ARGUMENT, "command must be a JSON object");
   }
   const JsonValue* schema = request.Find("schema");
-  if (schema != nullptr &&
-      (!schema->IsString() || schema->string != WY_DEBUG_COMMAND_SCHEMA)) {
+  if (schema != nullptr && (!schema->IsString() || schema->string != WY_DEBUG_COMMAND_SCHEMA)) {
     return ErrorResponse(id, "", WY_ERR_INVALID_ARGUMENT, "unsupported command schema");
   }
   const JsonValue* version = request.Find("schema_version");
@@ -5979,9 +5967,8 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "category is required");
       }
       if (category_value->IsString()) {
-        const bool found = kind == "runtime"
-                               ? RuntimeCategoryId(category_value->string, &category)
-                               : CoreCategoryId(category_value->string, &category);
+        const bool found = kind == "runtime" ? RuntimeCategoryId(category_value->string, &category)
+                                             : CoreCategoryId(category_value->string, &category);
         if (!found) {
           return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "unknown category");
         }
@@ -6014,8 +6001,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       } else if (requested == "strict") {
         mode = WY_DIAG_REDACTION_STRICT;
       } else {
-        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT,
-                             "mode must be default or strict");
+        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "mode must be default or strict");
       }
       const wy_status status = wy_diagnostics_set_redaction_mode(ctx, mode);
       if (status != WY_OK) {
@@ -6077,25 +6063,21 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         }
         DebugSessionLease* exclusive = FindExclusiveSession(control);
         if (exclusive != nullptr && exclusive->id != session_id) {
-          return ErrorResponse(id, name, WY_ERR_BUSY,
-                               "session lease held by " + exclusive->id);
+          return ErrorResponse(id, name, WY_ERR_BUSY, "session lease held by " + exclusive->id);
         }
       }
-      const auto existing = std::find_if(
-          control->sessions.begin(), control->sessions.end(),
-          [&](const DebugSessionLease& session) { return session.id == session_id; });
-      if (existing == control->sessions.end() &&
-          control->sessions.size() >= kDebugMaxSessions) {
+      const auto existing =
+          std::find_if(control->sessions.begin(), control->sessions.end(),
+                       [&](const DebugSessionLease& session) { return session.id == session_id; });
+      if (existing == control->sessions.end() && control->sessions.size() >= kDebugMaxSessions) {
         return ErrorResponse(id, name, WY_ERR_LIMIT, "session lease limit reached");
       }
       DebugSessionLease lease;
       lease.id = session_id;
       lease.mode = mode;
       lease.lease_ms = static_cast<uint32_t>(lease_ms);
-      lease.expires = std::chrono::steady_clock::now() +
-                      std::chrono::milliseconds(lease_ms);
-      lease.takeover_holder =
-          control->human_takeover && control->takeover_holder == session_id;
+      lease.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(lease_ms);
+      lease.takeover_holder = control->human_takeover && control->takeover_holder == session_id;
       if (existing == control->sessions.end()) {
         control->sessions.push_back(lease);
       } else {
@@ -6136,12 +6118,11 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       wenyi::PruneDebugSessions(control);
       bool released = false;
       const size_t before = control->sessions.size();
-      control->sessions.erase(
-          std::remove_if(control->sessions.begin(), control->sessions.end(),
-                         [&](const DebugSessionLease& session) {
-                           return session.id == session_id;
-                         }),
-          control->sessions.end());
+      control->sessions.erase(std::remove_if(control->sessions.begin(), control->sessions.end(),
+                                             [&](const DebugSessionLease& session) {
+                                               return session.id == session_id;
+                                             }),
+                              control->sessions.end());
       released = control->sessions.size() != before;
       bool takeover_released = false;
       if (control->human_takeover && control->takeover_holder == session_id) {
@@ -6191,21 +6172,20 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
                              "human takeover already held by " + control->takeover_holder);
       }
       std::vector<std::string> revoked;
-      control->sessions.erase(
-          std::remove_if(control->sessions.begin(), control->sessions.end(),
-                         [&](const DebugSessionLease& session) {
-                           if (IsExclusiveSession(session)) {
-                             revoked.push_back(session.id);
-                             return true;
-                           }
-                           return false;
-                         }),
-          control->sessions.end());
+      control->sessions.erase(std::remove_if(control->sessions.begin(), control->sessions.end(),
+                                             [&](const DebugSessionLease& session) {
+                                               if (IsExclusiveSession(session)) {
+                                                 revoked.push_back(session.id);
+                                                 return true;
+                                               }
+                                               return false;
+                                             }),
+                              control->sessions.end());
       control->human_takeover = true;
       control->takeover_holder = session_id;
       control->takeover_lease_ms = static_cast<uint32_t>(lease_ms);
-      control->takeover_expires = std::chrono::steady_clock::now() +
-                                  std::chrono::milliseconds(lease_ms);
+      control->takeover_expires =
+          std::chrono::steady_clock::now() + std::chrono::milliseconds(lease_ms);
       const bool pause_requested = ReadBool(request, "pause", false);
       if (pause_requested && !control->paused) {
         DebugPause(ctx, DebugStopReason::kPause, DebugDomain::kComponent, 0, 0);
@@ -6308,8 +6288,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         }
         case WY_DEBUG_STEP_MESSAGE: {
           if (app == nullptr) {
-            return ErrorResponse(id, name, WY_ERR_UNSUPPORTED,
-                                 "message step requires an app");
+            return ErrorResponse(id, name, WY_ERR_UNSUPPORTED, "message step requires an app");
           }
           status = wy_app_pump_messages(app, 1, &count);
           stepped = count != 0;
@@ -6325,8 +6304,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         }
         case WY_DEBUG_STEP_TASK_COMPLETION: {
           if (app == nullptr) {
-            return ErrorResponse(id, name, WY_ERR_UNSUPPORTED,
-                                 "task step requires an app");
+            return ErrorResponse(id, name, WY_ERR_UNSUPPORTED, "task step requires an app");
           }
           for (uint32_t attempt = 0; attempt < 64; ++attempt) {
             bool pending = false;
@@ -6357,7 +6335,8 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       if (status != WY_OK) {
         return ErrorResponse(id, name, status, "step failed");
       }
-      return OkResponse(id, name, StepResult(stepped, step_kind, ctx->frame_index, count, secondary));
+      return OkResponse(id, name,
+                        StepResult(stepped, step_kind, ctx->frame_index, count, secondary));
     }
     if (name == "debug.breakpoint.add") {
       if (control == nullptr) {
@@ -6384,8 +6363,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         }
         domain = static_cast<DebugDomain>(static_cast<uint32_t>(domain_value->number));
       } else {
-        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT,
-                             "domain must be a name or integer");
+        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "domain must be a name or integer");
       }
       breakpoint.domain = static_cast<uint32_t>(domain);
       ReadUInt(request, "target", &breakpoint.target);
@@ -6418,13 +6396,11 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       uint64_t breakpoint_id = 0;
       if (!ReadUInt(request, "target", &breakpoint_id) &&
           !ReadUInt(request, "breakpoint", &breakpoint_id)) {
-        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT,
-                             "target breakpoint id is required");
+        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "target breakpoint id is required");
       }
-      const auto found = std::find_if(control->breakpoints.begin(), control->breakpoints.end(),
-                                      [breakpoint_id](const DebugBreakpoint& value) {
-                                        return value.id == breakpoint_id;
-                                      });
+      const auto found = std::find_if(
+          control->breakpoints.begin(), control->breakpoints.end(),
+          [breakpoint_id](const DebugBreakpoint& value) { return value.id == breakpoint_id; });
       if (found == control->breakpoints.end()) {
         return ErrorResponse(id, name, WY_ERR_NOT_FOUND, "breakpoint not found");
       }
@@ -6508,15 +6484,12 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         return ErrorResponse(id, name, WY_ERR_INVALID_STATE, "debug control unavailable");
       }
       uint64_t watch_id = 0;
-      if (!ReadUInt(request, "target", &watch_id) &&
-          !ReadUInt(request, "watch", &watch_id)) {
-        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT,
-                             "target watch id is required");
+      if (!ReadUInt(request, "target", &watch_id) && !ReadUInt(request, "watch", &watch_id)) {
+        return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "target watch id is required");
       }
-      const auto found = std::find_if(control->watches.begin(), control->watches.end(),
-                                      [watch_id](const DebugWatch& value) {
-                                        return value.id == watch_id;
-                                      });
+      const auto found =
+          std::find_if(control->watches.begin(), control->watches.end(),
+                       [watch_id](const DebugWatch& value) { return value.id == watch_id; });
       if (found == control->watches.end()) {
         return ErrorResponse(id, name, WY_ERR_NOT_FOUND, "watch not found");
       }
@@ -6594,7 +6567,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         const JsonValue* event = request.Find("event");
         if (event != nullptr && event->IsString()) {
           event_type = name == "input.drag" ? DragEventFromName(event->string)
-                                             : PointerEventFromName(event->string);
+                                            : PointerEventFromName(event->string);
         } else {
           int64_t type_value = -1;
           ReadInt(request, "type", &type_value);
@@ -6644,10 +6617,14 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         input.kind = DebugInputKind::kTextEditing;
         input.text = ReadStringOr(request, "text", "");
         int64_t number = 0;
-        if (ReadInt(request, "selection_start", &number)) input.selection_start = static_cast<int32_t>(number);
-        if (ReadInt(request, "selection_end", &number)) input.selection_end = static_cast<int32_t>(number);
-        if (ReadInt(request, "composition_start", &number)) input.composition_start = static_cast<int32_t>(number);
-        if (ReadInt(request, "composition_end", &number)) input.composition_end = static_cast<int32_t>(number);
+        if (ReadInt(request, "selection_start", &number))
+          input.selection_start = static_cast<int32_t>(number);
+        if (ReadInt(request, "selection_end", &number))
+          input.selection_end = static_cast<int32_t>(number);
+        if (ReadInt(request, "composition_start", &number))
+          input.composition_start = static_cast<int32_t>(number);
+        if (ReadInt(request, "composition_end", &number))
+          input.composition_end = static_cast<int32_t>(number);
       } else if (name == "input.text_candidates") {
         input.kind = DebugInputKind::kTextCandidates;
         const JsonValue* candidates = request.Find("candidates");
@@ -6820,8 +6797,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       } else {
         const std::string path = ReadStringOr(request, "path", "");
         if (path.empty()) {
-          return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT,
-                               "jsonl or path is required");
+          return ErrorResponse(id, name, WY_ERR_INVALID_ARGUMENT, "jsonl or path is required");
         }
         std::string file_error;
         if (!ReadFileText(path, &replay_text, &file_error)) {
@@ -6851,8 +6827,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
       control->record_buffer.clear();
       control->record_lines = 1;
       control->record_truncated = false;
-      control->record_buffer =
-          "{\"record\":\"meta\",\"schema_version\":1,\"debug_protocol\":1}\n";
+      control->record_buffer = "{\"record\":\"meta\",\"schema_version\":1,\"debug_protocol\":1}\n";
       return OkResponse(id, name, RecordingSummary(*control));
     }
     if (name == "replay.record.stop") {
@@ -6984,8 +6959,7 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
                              "redaction must be default or strict");
       }
       wy_buffer* buffer = nullptr;
-      const wy_status status =
-          wy_diagnostics_bundle_write(ctx, app, path.c_str(), flags, &buffer);
+      const wy_status status = wy_diagnostics_bundle_write(ctx, app, path.c_str(), flags, &buffer);
       if (status != WY_OK) {
         return ErrorResponse(id, name, status, "bundle write failed");
       }

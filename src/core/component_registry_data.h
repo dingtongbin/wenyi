@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "c4cc33e3a2c9283d301395099c7e4b2d7b9991f5ef63818e007c1f14ea04d361";
+inline constexpr char kSchemaSha256[] = "ad715c81fdc3b92b74082e1d3fae04702d770f3921c90fe56f060f2f02fe38f7";
 
 struct TypeDef {
   uint32_t id;

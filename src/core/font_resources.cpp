@@ -76,8 +76,8 @@ wy_font wy_font_load(wy_context* ctx, const void* data, uint64_t size) {
     return 0;
   }
   try {
-    auto font = wenyi::Font::FromMemory(data, static_cast<size_t>(size),
-                                        ctx->font_provider.fallback_paths);
+    auto font =
+        wenyi::Font::FromMemory(data, static_cast<size_t>(size), ctx->font_provider.fallback_paths);
     if (!font) {
       wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "font data is not a valid TTF/OTF face");
       return 0;

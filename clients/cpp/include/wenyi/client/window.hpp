@@ -83,8 +83,7 @@ class Window {
   Window(const Window&) = delete;
   Window& operator=(const Window&) = delete;
 
-  Window(Window&& other) noexcept
-      : native_(other.native_), context_(std::move(other.context_)) {
+  Window(Window&& other) noexcept : native_(other.native_), context_(std::move(other.context_)) {
     other.native_ = nullptr;
   }
 
@@ -190,9 +189,7 @@ class Window {
                : wy_window_commit(native_, WY_COMMIT_NONE);
   }
 
-  bool needs_frame() const {
-    return native_ != nullptr && wy_window_needs_frame(native_) != 0;
-  }
+  bool needs_frame() const { return native_ != nullptr && wy_window_needs_frame(native_) != 0; }
 
   void request_frame() {
     if (native_ != nullptr) {

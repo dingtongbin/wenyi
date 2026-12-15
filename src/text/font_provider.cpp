@@ -138,8 +138,7 @@ std::string FontProviderJson(const FontProvider& provider) {
   std::ostringstream out;
   out << "{\n";
   out << "  \"font_dir\":\"" << EscapeJson(provider.font_dir) << "\",\n";
-  out << "  \"font_dir_configured\":" << (provider.font_dir_configured ? "true" : "false")
-      << ",\n";
+  out << "  \"font_dir_configured\":" << (provider.font_dir_configured ? "true" : "false") << ",\n";
   out << "  \"font_dir_available\":" << (provider.font_dir_available ? "true" : "false") << ",\n";
   out << "  \"font_dir_error\":\"" << EscapeJson(provider.font_dir_error) << "\",\n";
   out << "  \"font_dir_paths\":";

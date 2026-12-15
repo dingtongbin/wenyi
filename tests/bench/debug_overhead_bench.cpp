@@ -36,8 +36,7 @@ std::atomic<uint64_t> g_allocations{0};
 using Clock = std::chrono::steady_clock;
 
 double NsPer(Clock::time_point begin, Clock::time_point end, uint64_t count) {
-  const double ns =
-      std::chrono::duration<double, std::nano>(end - begin).count();
+  const double ns = std::chrono::duration<double, std::nano>(end - begin).count();
   return count == 0 ? 0.0 : ns / static_cast<double>(count);
 }
 
@@ -74,9 +73,7 @@ wy_context* MakeContext() {
 void TriggerTracking(wy_context* ctx) {
   wy_buffer* buffer = nullptr;
   const char* command = "{\"command\":\"debug.state\"}";
-  wy_context_debug_command_json(ctx, command,
-                                static_cast<uint32_t>(std::strlen(command)),
-                                &buffer);
+  wy_context_debug_command_json(ctx, command, static_cast<uint32_t>(std::strlen(command)), &buffer);
   if (buffer != nullptr) {
     wy_buffer_release(buffer);
   }
@@ -127,8 +124,7 @@ Rig MakeRig() {
   slice_desc.name = Str("bench.counter");
   slice_desc.fields = fields;
   slice_desc.field_count = 1;
-  if (rig.store == nullptr ||
-      wy_store_slice_create(rig.store, &slice_desc, &rig.slice) != WY_OK) {
+  if (rig.store == nullptr || wy_store_slice_create(rig.store, &slice_desc, &rig.slice) != WY_OK) {
     return rig;
   }
   for (int index = 0; index < 100; ++index) {
@@ -150,9 +146,8 @@ void DestroyRig(Rig* rig) {
 
 void InjectPointerBatch(Rig& rig, uint64_t count) {
   for (uint64_t index = 0; index < count; ++index) {
-    wy_context_inject_pointer(
-        rig.ctx, WY_EVENT_POINTER_MOVE,
-        20.0f + static_cast<float>(index % 40), 20.0f, 0);
+    wy_context_inject_pointer(rig.ctx, WY_EVENT_POINTER_MOVE,
+                              20.0f + static_cast<float>(index % 40), 20.0f, 0);
   }
 }
 
@@ -164,8 +159,7 @@ void CommitBatch(Rig& rig, uint64_t count) {
 
 void StoreBatch(Rig& rig, uint64_t count) {
   for (uint64_t index = 0; index < count; ++index) {
-    const wy_value value =
-        wy_value_i64(static_cast<int64_t>(index % 100000));
+    const wy_value value = wy_value_i64(static_cast<int64_t>(index % 100000));
     wy_store_set(rig.store, rig.slice, 1, &value);
   }
 }
@@ -184,14 +178,11 @@ struct MetricResult {
 };
 
 template <typename Fn>
-MetricResult MeasurePaired(int samples, uint64_t ops_per_sample,
-                           int warmup_batches, Rig& disabled, Rig& active,
-                           Fn&& fn) {
+MetricResult MeasurePaired(int samples, uint64_t ops_per_sample, int warmup_batches, Rig& disabled,
+                           Rig& active, Fn&& fn) {
   for (int warmup = 0; warmup < warmup_batches; ++warmup) {
-    (void)TimeBatch([&](uint64_t count) { fn(disabled, count); },
-                    ops_per_sample);
-    (void)TimeBatch([&](uint64_t count) { fn(active, count); },
-                    ops_per_sample);
+    (void)TimeBatch([&](uint64_t count) { fn(disabled, count); }, ops_per_sample);
+    (void)TimeBatch([&](uint64_t count) { fn(active, count); }, ops_per_sample);
   }
   std::vector<double> disabled_samples;
   std::vector<double> active_samples;
@@ -202,15 +193,11 @@ MetricResult MeasurePaired(int samples, uint64_t ops_per_sample,
     double disabled_ns = 0.0;
     double active_ns = 0.0;
     if (disabled_first) {
-      disabled_ns = TimeBatch([&](uint64_t count) { fn(disabled, count); },
-                              ops_per_sample);
-      active_ns = TimeBatch([&](uint64_t count) { fn(active, count); },
-                            ops_per_sample);
+      disabled_ns = TimeBatch([&](uint64_t count) { fn(disabled, count); }, ops_per_sample);
+      active_ns = TimeBatch([&](uint64_t count) { fn(active, count); }, ops_per_sample);
     } else {
-      active_ns = TimeBatch([&](uint64_t count) { fn(active, count); },
-                            ops_per_sample);
-      disabled_ns = TimeBatch([&](uint64_t count) { fn(disabled, count); },
-                              ops_per_sample);
+      active_ns = TimeBatch([&](uint64_t count) { fn(active, count); }, ops_per_sample);
+      disabled_ns = TimeBatch([&](uint64_t count) { fn(disabled, count); }, ops_per_sample);
     }
     disabled_samples.push_back(disabled_ns);
     active_samples.push_back(active_ns);
@@ -243,27 +230,22 @@ EventResult MeasureRepresentative() {
     // rig. This isolates the debug overhead from scene/store construction.
     TriggerTracking(active.ctx);
     for (int index = 0; index < 100; ++index) {
-      wy_context_inject_pointer(
-          disabled.ctx, WY_EVENT_POINTER_MOVE,
-          10.0f + static_cast<float>(index % 20), 10.0f, 0);
-      wy_context_inject_pointer(
-          active.ctx, WY_EVENT_POINTER_MOVE,
-          10.0f + static_cast<float>(index % 20), 10.0f, 0);
+      wy_context_inject_pointer(disabled.ctx, WY_EVENT_POINTER_MOVE,
+                                10.0f + static_cast<float>(index % 20), 10.0f, 0);
+      wy_context_inject_pointer(active.ctx, WY_EVENT_POINTER_MOVE,
+                                10.0f + static_cast<float>(index % 20), 10.0f, 0);
     }
     // Prime commit state for both rigs before timing.
     for (int index = 0; index < 20; ++index) {
       CommitBatch(disabled, 1);
       CommitBatch(active, 1);
     }
-    result.pointer_event = MeasurePaired(
-        kSamples, kEventsPerSample, kWarmupBatches, disabled, active,
-        InjectPointerBatch);
-    result.commit = MeasurePaired(
-        kSamples, kCommitsPerSample, kWarmupBatches, disabled, active,
-        CommitBatch);
-    result.store_set = MeasurePaired(
-        kSamples, kStoresPerSample, kWarmupBatches, disabled, active,
-        StoreBatch);
+    result.pointer_event = MeasurePaired(kSamples, kEventsPerSample, kWarmupBatches, disabled,
+                                         active, InjectPointerBatch);
+    result.commit =
+        MeasurePaired(kSamples, kCommitsPerSample, kWarmupBatches, disabled, active, CommitBatch);
+    result.store_set =
+        MeasurePaired(kSamples, kStoresPerSample, kWarmupBatches, disabled, active, StoreBatch);
     result.ok = true;
   }
   DestroyRig(&disabled);
@@ -281,8 +263,7 @@ double MeasureDisabledHook(uint64_t iterations) {
     const auto begin = Clock::now();
     for (uint64_t index = 0; index < count; ++index) {
       sink ^= static_cast<uint32_t>(wenyi::DebugIsPaused(ctx));
-      sink ^= static_cast<uint32_t>(
-          wenyi::DebugStepAllowed(ctx, WY_DEBUG_STEP_FRAME));
+      sink ^= static_cast<uint32_t>(wenyi::DebugStepAllowed(ctx, WY_DEBUG_STEP_FRAME));
       wenyi::DebugAfterEvent(ctx, WY_EVENT_POINTER_MOVE, 0);
       wenyi::DebugAfterFrame(ctx, 0.016);
       wenyi::DebugAfterMessage(nullptr, index, 0, 0, 0);
@@ -338,9 +319,7 @@ void* operator new(std::size_t size) {
   throw std::bad_alloc();
 }
 
-void* operator new[](std::size_t size) {
-  return ::operator new(size);
-}
+void* operator new[](std::size_t size) { return ::operator new(size); }
 
 void operator delete(void* pointer) noexcept { std::free(pointer); }
 void operator delete[](void* pointer) noexcept { std::free(pointer); }
@@ -360,31 +339,29 @@ int main(int argc, char** argv) {
   const uint64_t hook_allocations = HookAllocations();
   const EventResult representative = MeasureRepresentative();
 
-  const double event_ratio =
-      representative.pointer_event.disabled_ns > 0.0
-          ? representative.pointer_event.disabled_ns /
-                std::max(representative.pointer_event.active_ns, 1e-9)
-          : 0.0;
+  const double event_ratio = representative.pointer_event.disabled_ns > 0.0
+                                 ? representative.pointer_event.disabled_ns /
+                                       std::max(representative.pointer_event.active_ns, 1e-9)
+                                 : 0.0;
   const double commit_ratio =
       representative.commit.disabled_ns > 0.0
-          ? representative.commit.disabled_ns /
-                std::max(representative.commit.active_ns, 1e-9)
+          ? representative.commit.disabled_ns / std::max(representative.commit.active_ns, 1e-9)
           : 0.0;
-  const double store_ratio =
-      representative.store_set.disabled_ns > 0.0
-          ? representative.store_set.disabled_ns /
-                std::max(representative.store_set.active_ns, 1e-9)
-          : 0.0;
+  const double store_ratio = representative.store_set.disabled_ns > 0.0
+                                 ? representative.store_set.disabled_ns /
+                                       std::max(representative.store_set.active_ns, 1e-9)
+                                 : 0.0;
 
   std::string document;
   document += "{\n";
   document += "  \"schema\":\"wenyi.bench.debug_overhead\",\n";
   document += "  \"schema_version\":1,\n";
   document += "  \"timer\":\"std::chrono::steady_clock\",\n";
-  document += "  \"thresholds\":{\"disabled_hook_ns_max\":50.0,"
-              "\"disabled_hook_allocations_max\":0,\n";
-  document += "                 \"disabled_vs_active_ratio_max\":" +
-              std::to_string(kRatioMax) + "},\n";
+  document +=
+      "  \"thresholds\":{\"disabled_hook_ns_max\":50.0,"
+      "\"disabled_hook_allocations_max\":0,\n";
+  document +=
+      "                 \"disabled_vs_active_ratio_max\":" + std::to_string(kRatioMax) + "},\n";
   document += "  \"disabled_hook\":{";
   document += "\"iterations\":" + std::to_string(kHookIterations) + ",";
   document += "\"samples\":5,";
@@ -392,38 +369,35 @@ int main(int argc, char** argv) {
   document += "\"ns_per_hook\":" + std::to_string(hook_ns) + ",";
   document += "\"allocations\":" + std::to_string(hook_allocations) + "},\n";
   document += "  \"representative\":{\n";
-  document += "    \"sampling\":{\"samples\":15,\"warmup_batches\":3,"
-              "\"order\":\"alternating-ab-ba\",\"aggregation\":\"median\",";
+  document +=
+      "    \"sampling\":{\"samples\":15,\"warmup_batches\":3,"
+      "\"order\":\"alternating-ab-ba\",\"aggregation\":\"median\",";
   document += "\"isolated_rigs\":true,\"pointer_event_ops_per_batch\":2000,";
-  document += "\"commit_ops_per_batch\":1000,"
-              "\"store_set_ops_per_batch\":5000},\n";
+  document +=
+      "\"commit_ops_per_batch\":1000,"
+      "\"store_set_ops_per_batch\":5000},\n";
   document += "    \"pointer_event\":{\"disabled_ns_per_op\":" +
               std::to_string(representative.pointer_event.disabled_ns) +
-              ",\"active_ns_per_op\":" +
-              std::to_string(representative.pointer_event.active_ns) +
-              ",\"disabled_over_active_ratio\":" + std::to_string(event_ratio) +
-              "},\n";
+              ",\"active_ns_per_op\":" + std::to_string(representative.pointer_event.active_ns) +
+              ",\"disabled_over_active_ratio\":" + std::to_string(event_ratio) + "},\n";
   document += "    \"commit\":{\"disabled_ns_per_op\":" +
               std::to_string(representative.commit.disabled_ns) +
-              ",\"active_ns_per_op\":" +
-              std::to_string(representative.commit.active_ns) +
-              ",\"disabled_over_active_ratio\":" + std::to_string(commit_ratio) +
-              "},\n";
+              ",\"active_ns_per_op\":" + std::to_string(representative.commit.active_ns) +
+              ",\"disabled_over_active_ratio\":" + std::to_string(commit_ratio) + "},\n";
   document += "    \"store_set\":{\"disabled_ns_per_op\":" +
               std::to_string(representative.store_set.disabled_ns) +
-              ",\"active_ns_per_op\":" +
-              std::to_string(representative.store_set.active_ns) +
-              ",\"disabled_over_active_ratio\":" + std::to_string(store_ratio) +
-              "}\n";
+              ",\"active_ns_per_op\":" + std::to_string(representative.store_set.active_ns) +
+              ",\"disabled_over_active_ratio\":" + std::to_string(store_ratio) + "}\n";
   document += "  },\n";
-  document += "  \"methodology\":\"disabled tracking is the default until the "
-              "first owner-thread debug command; hooks return before trace, "
-              "watch, breakpoint or allocation work; isolated identically "
-              "constructed rigs are warmed up and sampled in alternating "
-              "balanced order, reported as per-batch medians\",\n";
-  const bool pass = representative.ok && hook_ns <= 50.0 &&
-                    hook_allocations == 0 && event_ratio <= kRatioMax &&
-                    commit_ratio <= kRatioMax && store_ratio <= kRatioMax;
+  document +=
+      "  \"methodology\":\"disabled tracking is the default until the "
+      "first owner-thread debug command; hooks return before trace, "
+      "watch, breakpoint or allocation work; isolated identically "
+      "constructed rigs are warmed up and sampled in alternating "
+      "balanced order, reported as per-batch medians\",\n";
+  const bool pass = representative.ok && hook_ns <= 50.0 && hook_allocations == 0 &&
+                    event_ratio <= kRatioMax && commit_ratio <= kRatioMax &&
+                    store_ratio <= kRatioMax;
   document += "  \"pass\":";
   document += pass ? "true" : "false";
   document += "\n";

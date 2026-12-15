@@ -7,8 +7,8 @@
 #include "test_harness.h"
 
 #include <chrono>
-#include <cstring>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -99,8 +99,8 @@ bool SnapshotsEqual(const std::string& before, const std::string& after) {
   return Has(ReadBuffer(buffer), "\"equal\":true");
 }
 
-wy_component MakeComponent(wy_context* ctx, uint32_t type, const char* debug_name,
-                           const char* name, int32_t role) {
+wy_component MakeComponent(wy_context* ctx, uint32_t type, const char* debug_name, const char* name,
+                           int32_t role) {
   wy_component_desc desc = wy_component_desc_zero();
   desc.type_id = type;
   desc.parent = wy_context_root(ctx);
@@ -114,8 +114,8 @@ wy_component MakeComponent(wy_context* ctx, uint32_t type, const char* debug_nam
 
 std::string Command(wy_context* ctx, const std::string& json) {
   wy_buffer* buffer = nullptr;
-  const wy_status status = wy_context_debug_command_json(
-      ctx, json.data(), static_cast<uint32_t>(json.size()), &buffer);
+  const wy_status status =
+      wy_context_debug_command_json(ctx, json.data(), static_cast<uint32_t>(json.size()), &buffer);
   WY_TEST_CHECK_EQ(status, WY_OK);
   return ReadBuffer(buffer);
 }
@@ -196,8 +196,7 @@ void WY_CALL OnTask(void* user) {
   }
 }
 
-wy_status WY_CALL BuildPage(void* user, const wy_app_page_context* page,
-                            wy_component* out_root) {
+wy_status WY_CALL BuildPage(void* user, const wy_app_page_context* page, wy_component* out_root) {
   (void)user;
   if (page == nullptr || out_root == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -219,10 +218,10 @@ bool BuildRuntime(Runtime* runtime) {
   if (runtime->ctx == nullptr) {
     return false;
   }
-  runtime->text = MakeComponent(runtime->ctx, WY_TYPE_TEXT, "greeting.text", "Greeting",
-                                WY_A11Y_ROLE_LABEL);
-  runtime->button = MakeComponent(runtime->ctx, WY_TYPE_BUTTON, "action.save", "Save",
-                                  WY_A11Y_ROLE_BUTTON);
+  runtime->text =
+      MakeComponent(runtime->ctx, WY_TYPE_TEXT, "greeting.text", "Greeting", WY_A11Y_ROLE_LABEL);
+  runtime->button =
+      MakeComponent(runtime->ctx, WY_TYPE_BUTTON, "action.save", "Save", WY_A11Y_ROLE_BUTTON);
   runtime->password = MakeComponent(runtime->ctx, WY_TYPE_INPUT, "login.password", "Password",
                                     WY_A11Y_ROLE_TEXT_INPUT);
   if (runtime->text == 0 || runtime->button == 0 || runtime->password == 0) {
@@ -346,12 +345,13 @@ void TestIdentityAndProtocol() {
   const std::string state = Command(runtime.ctx, "{\"id\":2,\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(state, "\"schema\":\"wenyi.debug.state\""));
   WY_TEST_CHECK(Has(state, "\"paused\":false"));
-  const std::string scene =
-      Command(runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
+  const std::string scene = Command(
+      runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
   WY_TEST_CHECK(Has(scene, "\"schema\":\"wenyi.core.snapshot\""));
   WY_TEST_CHECK(Has(scene, "\"debug_name\":\"greeting.text\""));
   const std::string stores =
-      Command(runtime.ctx, "{\"id\":4,\"command\":\"snapshot\",\"kind\":\"runtime\",\"category\":\"stores\"}");
+      Command(runtime.ctx,
+              "{\"id\":4,\"command\":\"snapshot\",\"kind\":\"runtime\",\"category\":\"stores\"}");
   WY_TEST_CHECK(Has(stores, "\"schema\":\"wenyi.runtime.snapshot\""));
   WY_TEST_CHECK(Has(stores, "\"name\":\"app.counter\""));
   const std::string bad = Command(runtime.ctx, "{\"id\":5,\"command\":\"missing.command\"}");
@@ -362,10 +362,10 @@ void TestIdentityAndProtocol() {
   WY_TEST_CHECK(Has(malformed, "\"schema\":\"wenyi.debug.response\""));
   {
     wy_buffer* buffer = nullptr;
-    WY_TEST_CHECK_EQ(wy_app_debug_command_json(
-                         runtime.app, "{\"command\":\"snapshot\",\"kind\":\"runtime\","
-                                      "\"category\":\"stores\"}",
-                         0, &buffer),
+    WY_TEST_CHECK_EQ(wy_app_debug_command_json(runtime.app,
+                                               "{\"command\":\"snapshot\",\"kind\":\"runtime\","
+                                               "\"category\":\"stores\"}",
+                                               0, &buffer),
                      WY_OK);
     const std::string app_response = ReadBuffer(buffer);
     WY_TEST_CHECK(Has(app_response, "\"ok\":true"));
@@ -375,8 +375,8 @@ void TestIdentityAndProtocol() {
   wy_status wrong_thread = WY_OK;
   std::thread other([&]() {
     wy_buffer* buffer = nullptr;
-    wrong_thread = wy_context_debug_command_json(runtime.ctx, "{\"command\":\"debug.state\"}", 0,
-                                                 &buffer);
+    wrong_thread =
+        wy_context_debug_command_json(runtime.ctx, "{\"command\":\"debug.state\"}", 0, &buffer);
     if (buffer != nullptr) {
       wy_buffer_release(buffer);
     }
@@ -412,7 +412,8 @@ void TestPauseStepAndBreakpoints() {
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(runtime.ctx, WY_EVENT_POINTER_DOWN, 10, 10, 1), WY_OK);
   const std::string queued = Command(runtime.ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(queued, "\"pending_inputs\":1"));
-  const std::string event_step = Command(runtime.ctx, "{\"command\":\"debug.step\",\"kind\":\"event\"}");
+  const std::string event_step =
+      Command(runtime.ctx, "{\"command\":\"debug.step\",\"kind\":\"event\"}");
   WY_TEST_CHECK(Has(event_step, "\"stepped\":true"));
   const std::string events_after = [&]() {
     wy_buffer* buffer = nullptr;
@@ -428,10 +429,10 @@ void TestPauseStepAndBreakpoints() {
               std::to_string(runtime.button) + "}");
   const wy_rect layout = wy_node_get_layout(runtime.ctx, runtime.button);
   WY_TEST_CHECK(layout.w > 0.0f && layout.h > 0.0f);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(runtime.ctx, WY_EVENT_POINTER_DOWN,
-                                             layout.x + layout.w * 0.5f,
-                                             layout.y + layout.h * 0.5f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_context_inject_pointer(runtime.ctx, WY_EVENT_POINTER_DOWN, layout.x + layout.w * 0.5f,
+                                layout.y + layout.h * 0.5f, 1),
+      WY_OK);
   const std::string component_stop = Command(runtime.ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(component_stop, "\"paused\":true"));
   WY_TEST_CHECK(Has(component_stop, "\"domain\":\"component\""));
@@ -442,10 +443,9 @@ void TestPauseStepAndBreakpoints() {
   Command(runtime.ctx,
           "{\"command\":\"debug.breakpoint.add\",\"domain\":\"state\",\"target\":273,\"key\":1,"
           "\"condition\":{\"source\":\"state\",\"id\":273,\"key\":1,\"op\":\"eq\",\"value\":9}}");
-  const std::string watch =
-      Command(runtime.ctx,
-              "{\"command\":\"debug.watch.add\",\"label\":\"count\","
-              "\"condition\":{\"source\":\"state\",\"id\":273,\"key\":1}}");
+  const std::string watch = Command(runtime.ctx,
+                                    "{\"command\":\"debug.watch.add\",\"label\":\"count\","
+                                    "\"condition\":{\"source\":\"state\",\"id\":273,\"key\":1}}");
   WY_TEST_CHECK(Has(watch, "\"watch\""));
   const wy_value nine = wy_value_i64(9);
   WY_TEST_CHECK_EQ(wy_store_set(runtime.store, runtime.slice, 1, &nine), WY_OK);
@@ -474,9 +474,8 @@ void TestPauseStepAndBreakpoints() {
   // Task breakpoint.
   wy_app_task task = 0;
   WY_TEST_CHECK_EQ(wy_app_post_task(runtime.app, OnTask, &runtime, &task), WY_OK);
-  Command(runtime.ctx,
-          "{\"command\":\"debug.breakpoint.add\",\"domain\":\"task\",\"target\":" +
-              std::to_string(task) + "}");
+  Command(runtime.ctx, "{\"command\":\"debug.breakpoint.add\",\"domain\":\"task\",\"target\":" +
+                           std::to_string(task) + "}");
   uint32_t ran = 0;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(runtime.app, 4, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 1u);
@@ -512,16 +511,14 @@ void TestPauseStepAndBreakpoints() {
   Command(runtime.ctx, "{\"command\":\"debug.resume\"}");
 
   // Route/page and window boundaries use the same pause flag.
-  Command(runtime.ctx,
-          "{\"command\":\"debug.breakpoint.add\",\"domain\":\"route\",\"target\":0}");
+  Command(runtime.ctx, "{\"command\":\"debug.breakpoint.add\",\"domain\":\"route\",\"target\":0}");
   const wy_str route_path = MakeStr("/home/next");
   WY_TEST_CHECK_EQ(wy_app_router_navigate_path(runtime.app, route_path, nullptr, 0), WY_OK);
   const std::string route_stop = Command(runtime.ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(route_stop, "\"domain\":\"route\""));
   Command(runtime.ctx, "{\"command\":\"debug.resume\"}");
   Command(runtime.ctx, "{\"command\":\"debug.breakpoint.clear\"}");
-  Command(runtime.ctx,
-          "{\"command\":\"debug.breakpoint.add\",\"domain\":\"window\",\"target\":0}");
+  Command(runtime.ctx, "{\"command\":\"debug.breakpoint.add\",\"domain\":\"window\",\"target\":0}");
   WY_TEST_CHECK_EQ(wy_app_window_request_focus(runtime.app, runtime.window), WY_OK);
   const std::string window_stop = Command(runtime.ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(window_stop, "\"domain\":\"window\""));
@@ -580,10 +577,10 @@ void TestReplayDeterminism() {
   }
   for (Runtime* runtime : {&first, &second}) {
     wy_buffer* result = nullptr;
-    WY_TEST_CHECK_EQ(wy_context_replay_jsonl(runtime->ctx, script,
-                                             static_cast<uint32_t>(std::strlen(script)), 0,
-                                             &result),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_replay_jsonl(runtime->ctx, script, static_cast<uint32_t>(std::strlen(script)), 0,
+                                &result),
+        WY_OK);
     const std::string document = ReadBuffer(result);
     WY_TEST_CHECK(Has(document, "\"schema\":\"wenyi.replay.result\""));
     WY_TEST_CHECK(Has(document, "\"ok\":true"));
@@ -628,9 +625,8 @@ void TestRecordReplay() {
   const std::string recording_path = recording.generic_string();
   std::error_code remove_error;
   std::filesystem::remove(recording, remove_error);
-  const std::string start =
-      Command(runtime.ctx, "{\"command\":\"replay.record.start\",\"path\":\"" +
-                               recording_path + "\"}");
+  const std::string start = Command(
+      runtime.ctx, "{\"command\":\"replay.record.start\",\"path\":\"" + recording_path + "\"}");
   WY_TEST_CHECK(Has(start, "\"active\":true"));
   WY_TEST_CHECK_EQ(wy_context_frame(runtime.ctx, 0.016), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(runtime.ctx, WY_EVENT_POINTER_DOWN, 12, 12, 1), WY_OK);
@@ -645,8 +641,7 @@ void TestRecordReplay() {
   WY_TEST_CHECK_EQ(wy_app_post_task(runtime.app, OnTask, &runtime, &task), WY_OK);
   uint32_t ran = 0;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(runtime.app, 4, &ran), WY_OK);
-  const std::string stop =
-      Command(runtime.ctx, "{\"command\":\"replay.record.stop\"}");
+  const std::string stop = Command(runtime.ctx, "{\"command\":\"replay.record.stop\"}");
   WY_TEST_CHECK(Has(stop, "\"active\":false"));
   std::ifstream file(recording);
   const std::string recorded((std::istreambuf_iterator<char>(file)),
@@ -663,9 +658,8 @@ void TestRecordReplay() {
   WY_TEST_CHECK(BuildRuntime(&replayed));
   if (replayed.ctx != nullptr) {
     wy_buffer* result = nullptr;
-    WY_TEST_CHECK_EQ(wy_context_replay_jsonl(
-                         replayed.ctx, recorded.data(),
-                         static_cast<uint32_t>(recorded.size()), 0, &result),
+    WY_TEST_CHECK_EQ(wy_context_replay_jsonl(replayed.ctx, recorded.data(),
+                                             static_cast<uint32_t>(recorded.size()), 0, &result),
                      WY_OK);
     const std::string document = ReadBuffer(result);
     WY_TEST_CHECK(Has(document, "\"ok\":true"));
@@ -732,8 +726,8 @@ void TestDiffBundleStack() {
   Command(runtime.ctx,
           "{\"command\":\"capture\",\"path\":\"" + bundle_path + "/command-capture.bmp\"}");
   wy_buffer* bundle_buffer = nullptr;
-  WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(runtime.ctx, runtime.app, bundle_dir.string().c_str(),
-                                               0, &bundle_buffer),
+  WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(runtime.ctx, runtime.app,
+                                               bundle_dir.string().c_str(), 0, &bundle_buffer),
                    WY_OK);
   const std::string manifest = ReadBuffer(bundle_buffer);
   WY_TEST_CHECK(Has(manifest, "\"schema\":\"wenyi.bundle\""));
@@ -810,8 +804,7 @@ wy_status WY_CALL ComputeCheckpointCount(void* user, wy_value* out) {
   return WY_OK;
 }
 
-wy_status WY_CALL BuildStateOnlyComponent(void* user,
-                                          const wy_app_component_build_context* context,
+wy_status WY_CALL BuildStateOnlyComponent(void* user, const wy_app_component_build_context* context,
                                           wy_component* out_root) {
   (void)user;
   if (context == nullptr || out_root == nullptr) {
@@ -874,8 +867,7 @@ void TestExpandedCheckpointRestore() {
   def_desc.build = BuildStateOnlyComponent;
   def_desc.update_policy = WY_APP_COMPONENT_UPDATE_MANUAL;
   wy_app_component_def definition = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_def_register(runtime.app, &def_desc, &definition),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(runtime.app, &def_desc, &definition), WY_OK);
   const wy_value initial_prop = wy_value_i64(1);
   const wy_app_value initial_props[1] = {{10, initial_prop}};
   wy_app_component_instance_desc instance_desc = {};
@@ -885,11 +877,9 @@ void TestExpandedCheckpointRestore() {
   instance_desc.props = initial_props;
   instance_desc.prop_count = 1;
   wy_app_component_instance instance = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_create(runtime.app, &instance_desc, &instance),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_create(runtime.app, &instance_desc, &instance), WY_OK);
   const wy_value initial_state = wy_value_str("state-one", 9);
-  WY_TEST_CHECK_EQ(wy_app_component_set_state(runtime.app, instance, 20, &initial_state),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_state(runtime.app, instance, 20, &initial_state), WY_OK);
 
   WY_TEST_CHECK_EQ(wy_node_set_focus(runtime.ctx, runtime.button, 1), WY_OK);
   const std::string checkpoint_response =
@@ -909,16 +899,14 @@ void TestExpandedCheckpointRestore() {
   const wy_app_value changed_props[1] = {{10, changed_prop}};
   WY_TEST_CHECK_EQ(wy_store_set(runtime.store, runtime.slice, 1, &changed_count), WY_OK);
   WY_TEST_CHECK_EQ(wy_store_set(runtime.store, runtime.slice, 2, &changed_label), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_set_props(runtime.app, instance, changed_props, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_component_set_state(runtime.app, instance, 20, &changed_state),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_props(runtime.app, instance, changed_props, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_state(runtime.app, instance, 20, &changed_state), WY_OK);
   WY_TEST_CHECK_EQ(wy_node_set_focus(runtime.ctx, runtime.text, 1), WY_OK);
 
   // Negative validation cases reject before mutating any live state.
   auto restore_expect_failure = [&](const std::string& document, const char* status) {
-    const std::string response = Command(
-        runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + document + "}");
+    const std::string response =
+        Command(runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + document + "}");
     WY_TEST_CHECK(Has(response, "\"ok\":false"));
     WY_TEST_CHECK(Has(response, (std::string("\"status_name\":\"") + status + "\"").c_str()));
     wy_value unchanged = wy_value_zero();
@@ -966,8 +954,7 @@ void TestExpandedCheckpointRestore() {
     wy_store_transaction transaction = 0;
     WY_TEST_CHECK_EQ(wy_store_transaction_begin(runtime.store, &transaction), WY_OK);
     const std::string busy =
-        Command(runtime.ctx,
-                "{\"command\":\"debug.restore\",\"checkpoint\":" + checkpoint + "}");
+        Command(runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + checkpoint + "}");
     WY_TEST_CHECK(Has(busy, "\"ok\":false"));
     WY_TEST_CHECK(Has(busy, "\"status_name\":\"busy\""));
     WY_TEST_CHECK_EQ(wy_store_transaction_rollback(runtime.store, transaction), WY_OK);
@@ -988,23 +975,18 @@ void TestExpandedCheckpointRestore() {
   WY_TEST_CHECK_EQ(wy_store_get(runtime.store, runtime.slice, 2, &restored_label), WY_OK);
   WY_TEST_CHECK(restored_label.kind == WY_VALUE_STR);
   wy_value text_value = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, runtime.text, WY_PROP_TEXT, &text_value),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, runtime.text, WY_PROP_TEXT, &text_value), WY_OK);
   WY_TEST_CHECK(text_value.kind == WY_VALUE_STR);
   WY_TEST_CHECK(std::string(text_value.str.data, text_value.str.len) == "saved-label");
   wy_value restored_prop = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_app_component_get_prop(runtime.app, instance, 10, &restored_prop),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_prop(runtime.app, instance, 10, &restored_prop), WY_OK);
   WY_TEST_CHECK_EQ(restored_prop.i64, 1);
   wy_value restored_state = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_app_component_get_state(runtime.app, instance, 20, &restored_state),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_state(runtime.app, instance, 20, &restored_state), WY_OK);
   WY_TEST_CHECK(restored_state.kind == WY_VALUE_STR);
   WY_TEST_CHECK(std::string(restored_state.str.data, restored_state.str.len) == "state-one");
-  WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS),
-                    "\"cache_state\":\"clean\""));
-  WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS),
-                    "\"number\":15"));
+  WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS), "\"cache_state\":\"clean\""));
+  WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS), "\"number\":15"));
   selector_value = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_selector_get(runtime.store, selector, &selector_value), WY_OK);
   WY_TEST_CHECK_EQ(selector_value.i64, 15);
@@ -1015,17 +997,17 @@ void TestExpandedCheckpointRestore() {
 
 std::string CheckpointFingerprint(Runtime* runtime) {
   std::string text;
-  const uint32_t core_categories[] = {
-      WY_DIAG_CORE_SCENE, WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT, WY_DIAG_CORE_DISPLAY,
-      WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER, WY_DIAG_CORE_SCROLL, WY_DIAG_CORE_INPUT};
+  const uint32_t core_categories[] = {WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT,
+                                      WY_DIAG_CORE_DISPLAY, WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER,
+                                      WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT};
   for (uint32_t category : core_categories) {
     text += ContextJson(runtime->ctx, category);
     text += "\n";
   }
   const uint32_t runtime_categories[] = {
-      WY_DIAG_RUNTIME_STORES, WY_DIAG_RUNTIME_SELECTORS, WY_DIAG_RUNTIME_BINDINGS,
-      WY_DIAG_RUNTIME_COMPONENTS, WY_DIAG_RUNTIME_PAGES, WY_DIAG_RUNTIME_ROUTER,
-      WY_DIAG_RUNTIME_WINDOWS, WY_DIAG_RUNTIME_MESSAGES, WY_DIAG_RUNTIME_TASKS};
+      WY_DIAG_RUNTIME_STORES,     WY_DIAG_RUNTIME_SELECTORS, WY_DIAG_RUNTIME_BINDINGS,
+      WY_DIAG_RUNTIME_COMPONENTS, WY_DIAG_RUNTIME_PAGES,     WY_DIAG_RUNTIME_ROUTER,
+      WY_DIAG_RUNTIME_WINDOWS,    WY_DIAG_RUNTIME_MESSAGES,  WY_DIAG_RUNTIME_TASKS};
   for (uint32_t category : runtime_categories) {
     text += AppJson(runtime->app, category);
     text += "\n";
@@ -1065,22 +1047,20 @@ void TestExpandedTopologyCheckpointV3() {
   WY_TEST_CHECK_EQ(wy_component_set_str(runtime.ctx, runtime.button, WY_PROP_LABEL, "Save", 4),
                    WY_OK);
 
-  const wy_component checkbox = MakeComponent(runtime.ctx, WY_TYPE_CHECKBOX, "check.agree",
-                                               "Agree", WY_A11Y_ROLE_CHECKBOX);
-  const wy_component range = MakeComponent(runtime.ctx, WY_TYPE_RANGE, "range.level", "Level",
-                                           WY_A11Y_ROLE_SLIDER);
+  const wy_component checkbox =
+      MakeComponent(runtime.ctx, WY_TYPE_CHECKBOX, "check.agree", "Agree", WY_A11Y_ROLE_CHECKBOX);
+  const wy_component range =
+      MakeComponent(runtime.ctx, WY_TYPE_RANGE, "range.level", "Level", WY_A11Y_ROLE_SLIDER);
   const wy_component scroll = MakeComponent(runtime.ctx, WY_TYPE_SCROLL_AREA, "scroll.panel",
                                             "Panel", WY_A11Y_ROLE_GENERIC);
   WY_TEST_CHECK(checkbox != 0 && range != 0 && scroll != 0);
   const wy_value checked_true = wy_value_bool(1);
-  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, checkbox, WY_PROP_CHECKED, &checked_true),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, checkbox, WY_PROP_CHECKED, &checked_true), WY_OK);
   const wy_value range_value = wy_value_f64(0.5);
   WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, range, WY_PROP_VALUE, &range_value), WY_OK);
   const wy_value max_offset = wy_value_f64(120.0);
   const wy_value offset = wy_value_f64(30.0);
-  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, scroll, WY_PROP_MAX_OFFSET, &max_offset),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, scroll, WY_PROP_MAX_OFFSET, &max_offset), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, scroll, WY_PROP_OFFSET, &offset), WY_OK);
 
   wy_style raw_style = {};
@@ -1136,8 +1116,7 @@ void TestExpandedTopologyCheckpointV3() {
   WY_TEST_CHECK_EQ(wy_component_set_str(runtime.ctx, runtime.button, WY_PROP_LABEL, "Changed", 7),
                    WY_OK);
   const wy_value checked_false = wy_value_bool(0);
-  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, checkbox, WY_PROP_CHECKED, &checked_false),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, checkbox, WY_PROP_CHECKED, &checked_false), WY_OK);
   const wy_value changed_range = wy_value_f64(0.9);
   WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, range, WY_PROP_VALUE, &changed_range), WY_OK);
   const wy_value zero_offset = wy_value_f64(0.0);
@@ -1165,11 +1144,10 @@ void TestExpandedTopologyCheckpointV3() {
   const std::string baseline = CheckpointFingerprint(&runtime);
 
   auto expect_rejection = [&](const std::string& document, const char* status) {
-    const std::string response = Command(
-        runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + document + "}");
+    const std::string response =
+        Command(runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + document + "}");
     WY_TEST_CHECK(Has(response, "\"ok\":false"));
-    WY_TEST_CHECK(Has(response,
-                      (std::string("\"status_name\":\"") + status + "\"").c_str()));
+    WY_TEST_CHECK(Has(response, (std::string("\"status_name\":\"") + status + "\"").c_str()));
     WY_TEST_CHECK(CheckpointFingerprint(&runtime) == baseline);
   };
 
@@ -1193,33 +1171,28 @@ void TestExpandedTopologyCheckpointV3() {
           "\"text\":null,\"text_secure_omitted\":false,\"text_redacted\":true"),
       "secure");
   expect_rejection(
-      ReplaceFirstCheckpoint(
-          checkpoint, "\"kind\":\"message\",\"sender\":0",
-          "\"kind\":\"request\",\"callback_owned\":true,\"sender\":0"),
+      ReplaceFirstCheckpoint(checkpoint, "\"kind\":\"message\",\"sender\":0",
+                             "\"kind\":\"request\",\"callback_owned\":true,\"sender\":0"),
       "unsupported");
   expect_rejection(
-      ReplaceFirstCheckpoint(
-          checkpoint, "\"tasks\":{\"callback_owned\":true,\"queue\":[]",
-          "\"tasks\":{\"callback_owned\":true,\"queue\":[1]"),
+      ReplaceFirstCheckpoint(checkpoint, "\"tasks\":{\"callback_owned\":true,\"queue\":[]",
+                             "\"tasks\":{\"callback_owned\":true,\"queue\":[1]"),
       "unsupported");
   expect_rejection(
-      ReplaceFirstCheckpoint(checkpoint, "\"native_attached\":false",
-                             "\"native_attached\":true"),
+      ReplaceFirstCheckpoint(checkpoint, "\"native_attached\":false", "\"native_attached\":true"),
       "invalid_state");
-  expect_rejection(
-      ReplaceFirstCheckpoint(
-          checkpoint,
-          "\"display\":0,\"position\":0,\"box_sizing\":0,\"width\":[0,0]",
-          "\"display\":0,\"position\":0,\"box_sizing\":0,\"width\":[0,-1]"),
-      "invalid_argument");
+  expect_rejection(ReplaceFirstCheckpoint(
+                       checkpoint, "\"display\":0,\"position\":0,\"box_sizing\":0,\"width\":[0,0]",
+                       "\"display\":0,\"position\":0,\"box_sizing\":0,\"width\":[0,-1]"),
+                   "invalid_argument");
   {
     std::string tampered = checkpoint;
     tampered.insert(1, "\"input\":{\"pointer_x\":1},");
     expect_rejection(tampered, "unsupported");
   }
 
-  const std::string restore = Command(
-      runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + checkpoint + "}");
+  const std::string restore =
+      Command(runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + checkpoint + "}");
   WY_TEST_CHECK(Has(restore, "\"ok\":true"));
   WY_TEST_CHECK(Has(restore, "\"safe_subset\":\"runtime-state-v3\""));
   WY_TEST_CHECK(Has(restore, "\"scene_nodes\":"));
@@ -1241,11 +1214,10 @@ void TestExpandedTopologyCheckpointV3() {
   WY_TEST_CHECK(restored_checked.kind == WY_VALUE_BOOL && restored_checked.u64 != 0);
   wy_value restored_range = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, range, WY_PROP_VALUE, &restored_range), WY_OK);
-  WY_TEST_CHECK(restored_range.kind == WY_VALUE_F64 &&
-                restored_range.f64 > 0.49 && restored_range.f64 < 0.51);
+  WY_TEST_CHECK(restored_range.kind == WY_VALUE_F64 && restored_range.f64 > 0.49 &&
+                restored_range.f64 < 0.51);
   wy_value restored_offset = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, scroll, WY_PROP_OFFSET, &restored_offset),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, scroll, WY_PROP_OFFSET, &restored_offset), WY_OK);
   WY_TEST_CHECK(restored_offset.kind == WY_VALUE_F64 && restored_offset.f64 > 29.9 &&
                 restored_offset.f64 < 30.1);
   WY_TEST_CHECK_EQ(wy_node_is_visible(runtime.ctx, raw_box), 1);
@@ -1309,8 +1281,7 @@ void TestSymbolizationAndCrashContext() {
   info.struct_size = WY_DIAG_CRASH_INFO_MIN_SIZE;
   info.code = static_cast<int32_t>(0xC0000005u);
   info.thread_id = 1;
-  info.address = static_cast<uint64_t>(
-      reinterpret_cast<uintptr_t>(&g_crash_anchor));
+  info.address = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&g_crash_anchor));
   info.max_frames = 8;
   wy_buffer* crash_buffer = nullptr;
   WY_TEST_CHECK_EQ(wy_diagnostics_crash_context_json(&info, &crash_buffer), WY_OK);
@@ -1327,7 +1298,8 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK(Has(crash, "\"requested\":false"));
   WY_TEST_CHECK(Has(crash, "\"written\":false"));
   WY_TEST_CHECK(Has(crash, "\"bundled\":false"));
-  WY_TEST_CHECK(Has(stack, "\"symbol_policy\":\"local-pdb-and-export-symbols-only-no-symbol-server\""));
+  WY_TEST_CHECK(
+      Has(stack, "\"symbol_policy\":\"local-pdb-and-export-symbols-only-no-symbol-server\""));
   WY_TEST_CHECK(!Has(crash, "C:\\\\"));
   WY_TEST_CHECK(!Has(crash, "C:/"));
   WY_TEST_CHECK(crash.size() <= 256u * 1024u);
@@ -1345,8 +1317,7 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler("", 0), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 1),
                    WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0), WY_OK);
   {
     std::ofstream crash_file(crash_dir / "crash.json", std::ios::binary | std::ios::trunc);
     crash_file.write(crash.data(), static_cast<std::streamsize>(crash.size()));
@@ -1355,10 +1326,10 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK(BuildRuntime(&runtime));
   if (runtime.ctx != nullptr) {
     wy_buffer* buffer = nullptr;
-    WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(runtime.ctx, runtime.app,
-                                                 bundle_dir.string().c_str(),
-                                                 WY_DIAG_BUNDLE_NO_CAPTURE, &buffer),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_diagnostics_bundle_write(runtime.ctx, runtime.app, bundle_dir.string().c_str(),
+                                    WY_DIAG_BUNDLE_NO_CAPTURE, &buffer),
+        WY_OK);
     const std::string manifest = ReadBuffer(buffer);
     WY_TEST_CHECK(Has(manifest, "\"handler_installed\":true"));
     WY_TEST_CHECK(Has(manifest, "\"artifact_included\":true"));
@@ -1367,8 +1338,7 @@ void TestSymbolizationAndCrashContext() {
   }
   WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_OK);
   _putenv_s("WENYI_CRASH_MINIDUMP", "1");
-  WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0), WY_OK);
   _putenv_s("WENYI_CRASH_MINIDUMP", "");
   WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_OK);
   std::filesystem::remove_all(crash_dir, error);
@@ -1381,71 +1351,70 @@ void TestSessionLeaseAndTakeover() {
   if (runtime.ctx == nullptr) {
     return;
   }
-  const std::string acquire_agent = Command(
-      runtime.ctx,
-      "{\"command\":\"debug.session.acquire\",\"session_id\":\"agent-1\","
-      "\"mode\":\"control\",\"lease_ms\":60000}");
+  const std::string acquire_agent =
+      Command(runtime.ctx,
+              "{\"command\":\"debug.session.acquire\",\"session_id\":\"agent-1\","
+              "\"mode\":\"control\",\"lease_ms\":60000}");
   WY_TEST_CHECK(Has(acquire_agent, "\"ok\":true"));
   WY_TEST_CHECK(Has(acquire_agent, "\"exclusive\":true"));
-  const std::string observe = Command(
-      runtime.ctx,
-      "{\"command\":\"debug.session.acquire\",\"session_id\":\"observer\","
-      "\"mode\":\"observe\",\"lease_ms\":60000}");
+  const std::string observe =
+      Command(runtime.ctx,
+              "{\"command\":\"debug.session.acquire\",\"session_id\":\"observer\","
+              "\"mode\":\"observe\",\"lease_ms\":60000}");
   WY_TEST_CHECK(Has(observe, "\"ok\":true"));
-  const std::string conflict = Command(
-      runtime.ctx,
-      "{\"command\":\"debug.session.acquire\",\"session_id\":\"agent-2\","
-      "\"mode\":\"control\",\"lease_ms\":60000}");
+  const std::string conflict =
+      Command(runtime.ctx,
+              "{\"command\":\"debug.session.acquire\",\"session_id\":\"agent-2\","
+              "\"mode\":\"control\",\"lease_ms\":60000}");
   WY_TEST_CHECK(Has(conflict, "\"ok\":false"));
   WY_TEST_CHECK(Has(conflict, "\"status_name\":\"busy\""));
   WY_TEST_CHECK(Has(conflict, "session lease held by agent-1"));
   // Observe queries stay shared; control commands require the lease holder.
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}"),
-                    "\"ok\":true"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx, "{\"command\":\"debug.pause\"}"),
-                    "\"ok\":false"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.pause\",\"session_id\":\"agent-2\"}"),
-                    "\"ok\":false"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.pause\",\"session_id\":\"agent-1\"}"),
-                    "\"paused\":true"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.resume\",\"session_id\":\"agent-1\"}"),
-                    "\"paused\":false"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.session.release\",\"session_id\":\"observer\"}"),
-                    "\"released\":true"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.session.release\",\"session_id\":\"agent-1\"}"),
-                    "\"released\":true"));
+  WY_TEST_CHECK(Has(
+      Command(runtime.ctx, "{\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}"),
+      "\"ok\":true"));
+  WY_TEST_CHECK(Has(Command(runtime.ctx, "{\"command\":\"debug.pause\"}"), "\"ok\":false"));
+  WY_TEST_CHECK(
+      Has(Command(runtime.ctx, "{\"command\":\"debug.pause\",\"session_id\":\"agent-2\"}"),
+          "\"ok\":false"));
+  WY_TEST_CHECK(
+      Has(Command(runtime.ctx, "{\"command\":\"debug.pause\",\"session_id\":\"agent-1\"}"),
+          "\"paused\":true"));
+  WY_TEST_CHECK(
+      Has(Command(runtime.ctx, "{\"command\":\"debug.resume\",\"session_id\":\"agent-1\"}"),
+          "\"paused\":false"));
+  WY_TEST_CHECK(Has(
+      Command(runtime.ctx, "{\"command\":\"debug.session.release\",\"session_id\":\"observer\"}"),
+      "\"released\":true"));
+  WY_TEST_CHECK(Has(
+      Command(runtime.ctx, "{\"command\":\"debug.session.release\",\"session_id\":\"agent-1\"}"),
+      "\"released\":true"));
   WY_TEST_CHECK(Has(Command(runtime.ctx,
                             "{\"command\":\"debug.session.acquire\",\"session_id\":\"agent-2\","
                             "\"mode\":\"admin\",\"lease_ms\":60000}"),
                     "\"ok\":true"));
 
-  const std::string takeover = Command(
-      runtime.ctx,
-      "{\"command\":\"debug.session.takeover\",\"session_id\":\"human-1\","
-      "\"lease_ms\":60000,\"pause\":true}");
+  const std::string takeover =
+      Command(runtime.ctx,
+              "{\"command\":\"debug.session.takeover\",\"session_id\":\"human-1\","
+              "\"lease_ms\":60000,\"pause\":true}");
   WY_TEST_CHECK(Has(takeover, "\"ok\":true"));
   WY_TEST_CHECK(Has(takeover, "\"active\":true"));
   WY_TEST_CHECK(Has(takeover, "\"revoked_sessions\":[\"agent-2\"]"));
   WY_TEST_CHECK(Has(takeover, "\"paused\":true"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}"),
-                    "\"ok\":true"));
-  const std::string denied_ai = Command(
-      runtime.ctx, "{\"command\":\"debug.resume\",\"session_id\":\"agent-2\"}");
+  WY_TEST_CHECK(Has(
+      Command(runtime.ctx, "{\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}"),
+      "\"ok\":true"));
+  const std::string denied_ai =
+      Command(runtime.ctx, "{\"command\":\"debug.resume\",\"session_id\":\"agent-2\"}");
   WY_TEST_CHECK(Has(denied_ai, "\"ok\":false"));
   WY_TEST_CHECK(Has(denied_ai, "human takeover active"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.resume\",\"session_id\":\"human-1\"}"),
-                    "\"ok\":true"));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.session.release\",\"session_id\":\"human-1\"}"),
-                    "\"takeover_released\":true"));
+  WY_TEST_CHECK(
+      Has(Command(runtime.ctx, "{\"command\":\"debug.resume\",\"session_id\":\"human-1\"}"),
+          "\"ok\":true"));
+  WY_TEST_CHECK(Has(
+      Command(runtime.ctx, "{\"command\":\"debug.session.release\",\"session_id\":\"human-1\"}"),
+      "\"takeover_released\":true"));
   WY_TEST_CHECK(Has(Command(runtime.ctx,
                             "{\"command\":\"debug.session.takeover\",\"session_id\":\"human-2\","
                             "\"lease_ms\":20}"),
@@ -1455,13 +1424,12 @@ void TestSessionLeaseAndTakeover() {
                             "{\"command\":\"debug.session.acquire\",\"session_id\":\"next\","
                             "\"mode\":\"control\",\"lease_ms\":60000}"),
                     "\"ok\":true"));
-  const std::string listed =
-      Command(runtime.ctx, "{\"command\":\"debug.session.list\"}");
+  const std::string listed = Command(runtime.ctx, "{\"command\":\"debug.session.list\"}");
   WY_TEST_CHECK(Has(listed, "\"id\":\"next\""));
   WY_TEST_CHECK(!Has(listed, "\"id\":\"human-2\""));
-  WY_TEST_CHECK(Has(Command(runtime.ctx,
-                            "{\"command\":\"debug.session.release\",\"session_id\":\"next\"}"),
-                    "\"released\":true"));
+  WY_TEST_CHECK(
+      Has(Command(runtime.ctx, "{\"command\":\"debug.session.release\",\"session_id\":\"next\"}"),
+          "\"released\":true"));
   DestroyRuntime(&runtime);
 }
 
@@ -1475,15 +1443,13 @@ void TestDisabledTrackingAndHistory() {
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 10, 10, 1), WY_OK);
   // No debug command has run yet: instrumentation is inactive and the hot
   // paths did not allocate trace/counter state.
-  const std::string disabled_state =
-      Command(ctx, "{\"command\":\"debug.state\"}");
+  const std::string disabled_state = Command(ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(disabled_state, "\"tracking\":true"));
   WY_TEST_CHECK(Has(disabled_state, "\"frames\":0"));
   WY_TEST_CHECK(Has(disabled_state, "\"events\":0"));
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 10, 10, 1), WY_OK);
-  const std::string active_state =
-      Command(ctx, "{\"command\":\"debug.state\"}");
+  const std::string active_state = Command(ctx, "{\"command\":\"debug.state\"}");
   WY_TEST_CHECK(Has(active_state, "\"frames\":1"));
   WY_TEST_CHECK(!Has(active_state, "\"events\":0"));
   wy_context_destroy(ctx);
@@ -1495,8 +1461,7 @@ void TestDisabledTrackingAndHistory() {
   }
   const std::string messages = [&]() {
     wy_buffer* buffer = nullptr;
-    WY_TEST_CHECK_EQ(wy_app_snapshot_json(runtime.app, WY_DIAG_RUNTIME_MESSAGES, &buffer),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_snapshot_json(runtime.app, WY_DIAG_RUNTIME_MESSAGES, &buffer), WY_OK);
     return ReadBuffer(buffer);
   }();
   WY_TEST_CHECK(Has(messages,
@@ -1504,8 +1469,7 @@ void TestDisabledTrackingAndHistory() {
                     "\"schema_version\":1"));
   const std::string tasks = [&]() {
     wy_buffer* buffer = nullptr;
-    WY_TEST_CHECK_EQ(wy_app_snapshot_json(runtime.app, WY_DIAG_RUNTIME_TASKS, &buffer),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_app_snapshot_json(runtime.app, WY_DIAG_RUNTIME_TASKS, &buffer), WY_OK);
     return ReadBuffer(buffer);
   }();
   WY_TEST_CHECK(Has(tasks,

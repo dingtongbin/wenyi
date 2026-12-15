@@ -309,8 +309,7 @@ class Notification : public Element {
   }
 
   Notification& dismiss() {
-    ui().report(component().as_void(component().invoke(WY_ACTION_DISMISS)),
-                "notification.dismiss");
+    ui().report(component().as_void(component().invoke(WY_ACTION_DISMISS)), "notification.dismiss");
     return *this;
   }
 

@@ -99,8 +99,8 @@ void DiffValues(const JsonValue& before, const JsonValue& after, const std::stri
       }
       const size_t count = std::min(before.array.size(), after.array.size());
       for (size_t index = 0; index < count; ++index) {
-        DiffValues(before.array[index], after.array[index],
-                   path + "/" + std::to_string(index), ignores, changes, total);
+        DiffValues(before.array[index], after.array[index], path + "/" + std::to_string(index),
+                   ignores, changes, total);
       }
       return;
     }
@@ -134,13 +134,11 @@ void DiffValues(const JsonValue& before, const JsonValue& after, const std::stri
 }
 
 uint32_t ReadLe16(const std::vector<uint8_t>& data, size_t offset) {
-  return static_cast<uint32_t>(data[offset]) |
-         (static_cast<uint32_t>(data[offset + 1]) << 8u);
+  return static_cast<uint32_t>(data[offset]) | (static_cast<uint32_t>(data[offset + 1]) << 8u);
 }
 
 uint32_t ReadLe32(const std::vector<uint8_t>& data, size_t offset) {
-  return static_cast<uint32_t>(data[offset]) |
-         (static_cast<uint32_t>(data[offset + 1]) << 8u) |
+  return static_cast<uint32_t>(data[offset]) | (static_cast<uint32_t>(data[offset + 1]) << 8u) |
          (static_cast<uint32_t>(data[offset + 2]) << 16u) |
          (static_cast<uint32_t>(data[offset + 3]) << 24u);
 }
@@ -174,9 +172,8 @@ bool LoadBmp(const char* path, RawImage* out) {
   const uint32_t planes = ReadLe16(data, 26);
   const uint32_t bits = ReadLe16(data, 28);
   const uint32_t compression = ReadLe32(data, 30);
-  if (signed_width <= 0 || signed_height == 0 || signed_width > 16384 ||
-      signed_height < -16384 || signed_height > 16384 ||
-      planes != 1 || (bits != 24 && bits != 32) || compression != 0) {
+  if (signed_width <= 0 || signed_height == 0 || signed_width > 16384 || signed_height < -16384 ||
+      signed_height > 16384 || planes != 1 || (bits != 24 && bits != 32) || compression != 0) {
     return false;
   }
   const uint32_t width = static_cast<uint32_t>(signed_width);
@@ -210,9 +207,8 @@ bool LoadBmp(const char* path, RawImage* out) {
 }
 
 std::string ImageDiffDocument(const uint8_t* first, uint32_t first_width, uint32_t first_height,
-                              uint32_t first_stride, const uint8_t* second,
-                              uint32_t second_width, uint32_t second_height,
-                              uint32_t second_stride, uint32_t tolerance,
+                              uint32_t first_stride, const uint8_t* second, uint32_t second_width,
+                              uint32_t second_height, uint32_t second_stride, uint32_t tolerance,
                               const char* source) {
   const bool same_size = first_width == second_width && first_height == second_height;
   const bool valid = same_size && first != nullptr && second != nullptr && first_width > 0 &&
@@ -356,9 +352,8 @@ wy_status wy_diagnostics_diff_json(const wy_diff_desc* desc, wy_buffer** out) {
   if (desc->ignore_count > 64 || (desc->ignore_count != 0 && desc->ignore_paths == nullptr)) {
     return WY_ERR_LIMIT;
   }
-  const size_t before_size =
-      desc->before_size == 0 ? wenyi::BoundedCStringLength(desc->before_json)
-                             : static_cast<size_t>(desc->before_size);
+  const size_t before_size = desc->before_size == 0 ? wenyi::BoundedCStringLength(desc->before_json)
+                                                    : static_cast<size_t>(desc->before_size);
   const size_t after_size = desc->after_size == 0 ? wenyi::BoundedCStringLength(desc->after_json)
                                                   : static_cast<size_t>(desc->after_size);
   if (before_size > (16u << 20) || after_size > (16u << 20)) {
@@ -456,8 +451,8 @@ wy_status wy_diagnostics_bmp_diff_json(const char* before_path, const char* afte
   }
   return wenyi::MakeDiagnosticBuffer(
       wenyi::ImageDiffDocument(first.rgba.data(), first.width, first.height, first.width * 4u,
-                               second.rgba.data(), second.width, second.height,
-                               second.width * 4u, tolerance, "bmp"),
+                               second.rgba.data(), second.width, second.height, second.width * 4u,
+                               tolerance, "bmp"),
       out);
 }
 

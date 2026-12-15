@@ -106,8 +106,7 @@ void TestAbiIdentity() {
   request.abi_minor = WY_VERSION_MINOR;
   request.required_features.words[0] = UINT64_C(1) << WY_FEATURE_DIAGNOSTICS;
   WY_TEST_CHECK_EQ(wy_abi_check(&request, &report), WY_ERR_ABI_FEATURE_MISSING);
-  WY_TEST_CHECK((report.missing_features.words[0] &
-                 (UINT64_C(1) << WY_FEATURE_DIAGNOSTICS)) != 0);
+  WY_TEST_CHECK((report.missing_features.words[0] & (UINT64_C(1) << WY_FEATURE_DIAGNOSTICS)) != 0);
 
   wy_str name = {};
   WY_TEST_CHECK_EQ(wy_status_name(WY_ERR_WRONG_THREAD, &name), WY_OK);
@@ -147,12 +146,11 @@ void TestRegistry() {
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_STATE, 0, &count), WY_OK);
   WY_TEST_CHECK_EQ(count, 7u);
   meta.struct_size = WY_METADATA_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_FEATURE, 0, WY_FEATURE_COMPONENT_RUNTIME,
-                                   &meta), WY_OK);
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_FEATURE, 0, WY_FEATURE_COMPONENT_RUNTIME, &meta),
+                   WY_OK);
   WY_TEST_CHECK_EQ(meta.flags & WY_META_FLAG_RESERVED, 0u);
   meta.struct_size = WY_METADATA_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_FEATURE, 0, WY_FEATURE_DIAGNOSTICS, &meta),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_FEATURE, 0, WY_FEATURE_DIAGNOSTICS, &meta), WY_OK);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
 }
 
@@ -340,25 +338,25 @@ void TestSubscriptions() {
   button_events.ctx = ctx;
   button_events.target = button;
   wy_subscription button_subscription = 0;
-  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, CaptureEvent, &button_events,
-                                          &button_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_button_on_activated(ctx, button, CaptureEvent, &button_events, &button_subscription),
+      WY_OK);
   WY_TEST_CHECK(button_subscription != 0);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
                    WY_OK);
   WY_TEST_CHECK_EQ(button_events.count, 1);
   WY_TEST_CHECK_EQ(button_events.event_id, static_cast<uint32_t>(WY_EVENT_ACTIVATED));
-  WY_TEST_CHECK_EQ(button_events.event_class,
-                   static_cast<uint32_t>(WY_EVENT_CLASS_ACTIVATION));
+  WY_TEST_CHECK_EQ(button_events.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_ACTIVATION));
 
   EventCapture input_events;
   input_events.ctx = ctx;
   input_events.target = input;
   wy_subscription input_subscription = 0;
-  WY_TEST_CHECK_EQ(wy_input_on_text_input(ctx, input, CaptureEvent, &input_events,
-                                          &input_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_input_on_text_input(ctx, input, CaptureEvent, &input_events, &input_subscription), WY_OK);
   wy_value committed = wy_value_str("abc", 3);
-  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &committed, 1,
-                                       nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &committed, 1, nullptr),
+                   WY_OK);
   WY_TEST_CHECK_EQ(input_events.count, 1);
   WY_TEST_CHECK(input_events.text == "abc");
   WY_TEST_CHECK_EQ(input_events.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
@@ -366,8 +364,8 @@ void TestSubscriptions() {
   /* Unsubscribe inside the callback is allowed; no further delivery. */
   input_events.unsubscribe = input_subscription;
   input_events.unsubscribe_in_callback = true;
-  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &committed, 1,
-                                       nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_COMMIT_TEXT, &committed, 1, nullptr),
+                   WY_OK);
   WY_TEST_CHECK_EQ(input_events.count, 2);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, input_subscription), WY_ERR_NOT_FOUND);
 
@@ -377,8 +375,9 @@ void TestSubscriptions() {
   reentrant.target = button;
   reentrant.destroyed = button;
   wy_subscription reentrant_subscription = 0;
-  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, CaptureEvent, &reentrant,
-                                          &reentrant_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_button_on_activated(ctx, button, CaptureEvent, &reentrant, &reentrant_subscription),
+      WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
                    WY_OK);
   WY_TEST_CHECK_EQ(reentrant.destroy_status, WY_ERR_REENTRANT);
@@ -401,10 +400,11 @@ void TestSubscriptions() {
   legacy_events.ctx = ctx;
   legacy_events.target = legacy;
   wy_subscription legacy_subscription = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, legacy,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
-                                          WY_EVENT_VISIBILITY_CHANGED, CaptureEvent,
-                                          &legacy_events, &legacy_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, legacy, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                             WY_EVENT_VISIBILITY_CHANGED, CaptureEvent, &legacy_events,
+                             &legacy_subscription),
+      WY_OK);
   wy_node_destroy(ctx, legacy);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, legacy_subscription), WY_ERR_NOT_FOUND);
   wy_context_destroy(ctx);
@@ -461,34 +461,33 @@ void TestQueryAndStyleState() {
   wy_style hover = {};
   wy_style_init(&hover);
   hover.background = wy_color{40, 50, 60, 255};
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &hover),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &hover), WY_OK);
   wy_style read_hover = {};
   wy_style_init(&read_hover);
-  WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER,
-                                                &read_hover), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &read_hover),
+                   WY_OK);
   WY_TEST_CHECK_EQ(read_hover.background.r, 40);
 
   wy_style focus = {};
   wy_style_init(&focus);
   focus.background = wy_color{70, 80, 90, 255};
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_FOCUS, &focus),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_FOCUS, &focus), WY_OK);
   wy_value focused = wy_value_bool(1);
   WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_FOCUSED, &focused), WY_OK);
   wy_style computed = {};
   wy_style_init(&computed);
   int seen = 0;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        auto* out = static_cast<wy_style*>(user);
-                                        if (item->data != nullptr &&
-                                            item->data_size == sizeof(wy_style)) {
-                                          *out = *static_cast<const wy_style*>(item->data);
-                                        }
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &computed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, button, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         auto* out = static_cast<wy_style*>(user);
+                         if (item->data != nullptr && item->data_size == sizeof(wy_style)) {
+                           *out = *static_cast<const wy_style*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &computed),
+                   WY_OK);
   WY_TEST_CHECK_EQ(computed.background.r, 70);
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, &read_style), WY_ERR_NOT_FOUND);
@@ -500,29 +499,33 @@ void TestQueryAndStyleState() {
 
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
   wy_rect layout = {};
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, text, WY_QUERY_LAYOUT, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        *static_cast<wy_rect*>(user) = item->value.rect;
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &layout), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, text, WY_QUERY_LAYOUT, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_rect*>(user) = item->value.rect;
+                         return WY_QUERY_STOP;
+                       },
+                       &layout),
+                   WY_OK);
   WY_TEST_CHECK(layout.w > 0.0f);
 
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, button, WY_QUERY_CHILDREN, nullptr, 0,
-                                      FirstChildOnly, &seen), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(ctx, button, WY_QUERY_CHILDREN, nullptr, 0, FirstChildOnly, &seen), WY_OK);
   WY_TEST_CHECK_EQ(seen, 1);
   WY_TEST_CHECK_EQ(wy_component_query(ctx, text, 0x0201, nullptr, 0, FirstChildOnly, &seen),
                    WY_ERR_NOT_FOUND);
 
   wy_component_info info = {};
   info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_component_query(ctx, text, WY_QUERY_INFO, nullptr, 0,
-                                      [](void* user, const wy_query_item* item) -> wy_status {
-                                        *static_cast<wy_component_info*>(user) =
-                                            *static_cast<const wy_component_info*>(item->data);
-                                        return WY_QUERY_STOP;
-                                      },
-                                      &info), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, text, WY_QUERY_INFO, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         *static_cast<wy_component_info*>(user) =
+                             *static_cast<const wy_component_info*>(item->data);
+                         return WY_QUERY_STOP;
+                       },
+                       &info),
+                   WY_OK);
   WY_TEST_CHECK_EQ(info.type_id, WY_TYPE_TEXT);
   wy_context_destroy(ctx);
 }

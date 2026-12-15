@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-#include "render/software/software_internal.h"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -13,6 +12,7 @@
 #include <thread>
 #include <vector>
 #include "paint/tile_scheduler.h"
+#include "render/software/software_internal.h"
 #include "render/software/software_renderer.h"
 namespace wenyi::software {
 class Hasher {
@@ -30,6 +30,7 @@ class Hasher {
     Bytes(&value, sizeof(value));
   }
   uint64_t value() const { return value_; }
+
  private:
   uint64_t value_ = 0;
 };
@@ -57,10 +58,9 @@ bool ComputeCommandBounds(const PaintCommand& command, Bounds* bounds) {
           // A miter join can extend up to miter_limit * half from the
           // centerline. Expanding by the half width alone would leave stale
           // pixels outside exact command damage for sharp corners.
-          const float expand =
-              command.path.join == WY_JOIN_MITER
-                  ? half * std::max(1.0f, command.path.miter_limit)
-                  : half;
+          const float expand = command.path.join == WY_JOIN_MITER
+                                   ? half * std::max(1.0f, command.path.miter_limit)
+                                   : half;
           local.min_x -= expand;
           local.min_y -= expand;
           local.max_x += expand;
@@ -96,15 +96,13 @@ bool ComputeCommandBounds(const PaintCommand& command, Bounds* bounds) {
       const float size = command.text.style.size;
       const float line_height =
           command.text.style.line_height > 0.0f ? command.text.style.line_height : size * 1.2f;
-      const float estimated_width =
-          std::max(command.text.box_width,
-                   static_cast<float>(command.text.text.size()) * size * 1.1f);
+      const float estimated_width = std::max(
+          command.text.box_width, static_cast<float>(command.text.text.size()) * size * 1.1f);
       if (command.text.wrap_width > 0.0f && estimated_width > command.text.wrap_width) {
         // Automatic wrapping adds lines without a '\n'. The estimate is
         // deliberately conservative: an under-sized text bound would leave
         // stale glyph pixels outside command damage.
-        const float wrapped =
-            std::ceil(estimated_width / std::max(1.0f, command.text.wrap_width));
+        const float wrapped = std::ceil(estimated_width / std::max(1.0f, command.text.wrap_width));
         lines += static_cast<size_t>(std::max(0.0f, wrapped - 1.0f));
       }
       Bounds local{command.text.position.x, command.text.position.y - size * 1.5f,
@@ -126,7 +124,7 @@ bool ComputeCommandBounds(const PaintCommand& command, Bounds* bounds) {
 }
 
 std::vector<CommandInfo> BuildCommandInfos(const FrameSnapshot& frame,
-                                          const std::vector<CommandAnalysis>& analysis) {
+                                           const std::vector<CommandAnalysis>& analysis) {
   std::vector<CommandInfo> infos;
   infos.reserve(frame.commands.size());
   for (size_t index = 0; index < frame.commands.size(); ++index) {
@@ -464,8 +462,8 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   const size_t required_bytes = static_cast<size_t>(stride) * frame.height;
   const bool size_known = out->width != 0 && out->height != 0 && out->stride != 0;
   const bool dimensions_changed =
-      size_known && (out->width != frame.width || out->height != frame.height ||
-                     out->stride != stride);
+      size_known &&
+      (out->width != frame.width || out->height != frame.height || out->stride != stride);
   const bool buffer_missing = out->rgba.size() != required_bytes;
   out->width = frame.width;
   out->height = frame.height;
@@ -504,11 +502,11 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
     MergeAnalysisBounds(infos, &current);
     analysis_ready = true;
     cache = &ctx->tile_cache;
-    cache_was_configured =
-        cache->width == static_cast<int>(out->width) &&
-        cache->height == static_cast<int>(out->height) && cache->tile_size == kSoftwareTileSize &&
-        cache->margin == margin && cache->scale_epoch == frame.scale_epoch &&
-        cache->entries.size() == tiles.size();
+    cache_was_configured = cache->width == static_cast<int>(out->width) &&
+                           cache->height == static_cast<int>(out->height) &&
+                           cache->tile_size == kSoftwareTileSize && cache->margin == margin &&
+                           cache->scale_epoch == frame.scale_epoch &&
+                           cache->entries.size() == tiles.size();
     if (!cache_was_configured) {
       cache->width = static_cast<int>(out->width);
       cache->height = static_cast<int>(out->height);
@@ -521,14 +519,12 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   }
   const SoftwareFrameState& previous = ctx->software_frame;
   const bool previous_valid =
-      analysis_ready && persistent_target && previous.valid &&
-      previous.width == frame.width && previous.height == frame.height &&
-      previous.scale_epoch == frame.scale_epoch &&
+      analysis_ready && persistent_target && previous.valid && previous.width == frame.width &&
+      previous.height == frame.height && previous.scale_epoch == frame.scale_epoch &&
       previous.content_generation == ctx->content_generation &&
       previous.content_offset_x == frame.content_offset_x &&
       previous.content_offset_y == frame.content_offset_y &&
-      previous.debug_flags == ctx->debug_flags &&
-      previous.clear_color.r == frame.clear_color.r &&
+      previous.debug_flags == ctx->debug_flags && previous.clear_color.r == frame.clear_color.r &&
       previous.clear_color.g == frame.clear_color.g &&
       previous.clear_color.b == frame.clear_color.b &&
       previous.clear_color.a == frame.clear_color.a;
@@ -657,7 +653,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
           jobs.push_back(std::move(job));
         } else {
           Surface tile_surface{out->rgba.data() + static_cast<size_t>(tile.y) * out->stride +
-                                    static_cast<size_t>(tile.x) * 4,
+                                   static_cast<size_t>(tile.x) * 4,
                                tile.width, tile.height, static_cast<int>(out->stride)};
           Clear(tile_surface, FromWyColor(frame.clear_color));
         }

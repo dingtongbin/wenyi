@@ -752,35 +752,30 @@ void TestTypedComponentEvents() {
   wy_subscription root_pointer_sub = 0;
   wy_subscription button_key_sub = 0;
   wy_subscription button_event_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_pointer(ctx, button, CaptureRawEvent, &button_pointer,
-                                          &button_pointer_sub),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_on_pointer(ctx, root, CaptureRawEvent, &root_pointer,
-                                          &root_pointer_sub),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, button, CaptureRawEvent, &button_key,
-                                      &button_key_sub),
+  WY_TEST_CHECK_EQ(
+      wy_component_on_pointer(ctx, button, CaptureRawEvent, &button_pointer, &button_pointer_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_on_pointer(ctx, root, CaptureRawEvent, &root_pointer, &root_pointer_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_key(ctx, button, CaptureRawEvent, &button_key, &button_key_sub),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, button, WY_EVENT_ACTIVATED, CountEvent,
                                                 &button_events, &button_event_sub),
                    WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
 
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0), WY_OK);
   wy_value hovered = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_HOVERED, &hovered), WY_OK);
   WY_TEST_CHECK_EQ(hovered.u64, 1u);
   button_pointer = RawEventCapture{};
   root_pointer = RawEventCapture{};
 
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 60.0f, 30.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 60.0f, 30.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(button_pointer.pointer_down_count, 1);
   WY_TEST_CHECK_EQ(button_pointer.last_event,
                    static_cast<uint32_t>(WY_COMPONENT_EVENT_POINTER_DOWN));
-  WY_TEST_CHECK_EQ(button_pointer.last_class,
-                   static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_POINTER));
+  WY_TEST_CHECK_EQ(button_pointer.last_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_POINTER));
   WY_TEST_CHECK_EQ(button_pointer.last_phase, 1u);
   WY_TEST_CHECK_EQ(button_pointer.target, button);
   WY_TEST_CHECK_EQ(button_pointer.current_target, button);
@@ -801,8 +796,7 @@ void TestTypedComponentEvents() {
 
   button_key = RawEventCapture{};
   WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
-  WY_TEST_CHECK_EQ(button_key.last_event,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_KEY_DOWN));
+  WY_TEST_CHECK_EQ(button_key.last_event, static_cast<uint32_t>(WY_COMPONENT_EVENT_KEY_DOWN));
   WY_TEST_CHECK_EQ(button_key.last_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_KEY));
   WY_TEST_CHECK_EQ(button_key.key, static_cast<int32_t>(WY_KEY_ENTER));
   WY_TEST_CHECK_EQ(button_events.total, 2);
@@ -818,8 +812,7 @@ void TestTypedComponentEvents() {
   const wy_component second_button = CreateType(ctx, WY_TYPE_BUTTON, root, &second_style);
   WY_TEST_CHECK(second_button != 0);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 240.0f, 30.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 240.0f, 30.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 240.0f, 30.0f, 1), WY_OK);
   WY_TEST_CHECK(focus_events.total >= 1);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, focus_sub), WY_OK);
@@ -864,8 +857,7 @@ void TestTypedComponentEvents() {
                    WY_OK);
   const wy_rect before = wy_node_get_layout(ctx, content);
   WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, 50.0f, 120.0f, 0.0f, 30.0f, 0), WY_OK);
-  WY_TEST_CHECK_EQ(wheel_capture.last_event,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_WHEEL));
+  WY_TEST_CHECK_EQ(wheel_capture.last_event, static_cast<uint32_t>(WY_COMPONENT_EVENT_WHEEL));
   WY_TEST_CHECK(std::fabs(wheel_capture.dy - 30.0f) < 1e-3f);
   WY_TEST_CHECK(wheel_capture.target == scroll_area || wheel_capture.target == content);
   WY_TEST_CHECK_EQ(wheel_capture.current_target, root);
@@ -895,20 +887,17 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MIN, 0.0), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 126.0f, 150.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 126.0f, 150.0f, 1), WY_OK);
   wy_value dragging = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
   WY_TEST_CHECK_EQ(dragging.u64, 1u);
   wy_value scrollbar_at_down = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_at_down), WY_OK);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 126.0f, 200.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 126.0f, 200.0f, 1), WY_OK);
   wy_value scrollbar_value = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_value), WY_OK);
   WY_TEST_CHECK(scrollbar_value.f64 > scrollbar_at_down.f64);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 126.0f, 200.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 126.0f, 200.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
   WY_TEST_CHECK_EQ(dragging.u64, 0u);
 
@@ -927,8 +916,7 @@ void TestTypedComponentEvents() {
   const wy_component input = CreateType(ctx, WY_TYPE_INPUT, root, &input_style);
   WY_TEST_CHECK(input != 0);
   wy_subscription input_text_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, input, CaptureRawEvent, &input_text,
-                                       &input_text_sub),
+  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, input, CaptureRawEvent, &input_text, &input_text_sub),
                    WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
@@ -941,8 +929,7 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK(input_value.len == 3 && std::memcmp(input_value.data, "abc", 3) == 0);
 
   WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
-  WY_TEST_CHECK_EQ(input_text.last_event,
-                   static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_EDITING));
+  WY_TEST_CHECK_EQ(input_text.last_event, static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_EDITING));
   WY_TEST_CHECK_EQ(input_text.composition_start, 0);
   std::string composition;
   WY_TEST_CHECK_EQ(wy_component_query(
@@ -1027,8 +1014,7 @@ void TestTypedComponentEvents() {
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, slot_host, WY_PROP_EXPANDED, 1), WY_OK);
   WY_TEST_CHECK_EQ(expanded_events.total, 1);
-  WY_TEST_CHECK_EQ(expanded_events.last_event,
-                   static_cast<uint32_t>(WY_EVENT_EXPANDED_CHANGED));
+  WY_TEST_CHECK_EQ(expanded_events.last_event, static_cast<uint32_t>(WY_EVENT_EXPANDED_CHANGED));
   WY_TEST_CHECK_EQ(expanded_events.last_u64, 1u);
   wy_a11y_info slot_a11y = {};
   slot_a11y.struct_size = sizeof(slot_a11y);
@@ -1039,8 +1025,8 @@ void TestTypedComponentEvents() {
   /* 2D animation completion is a component event, also under reduced motion. */
   EventCounter animation_events;
   wy_subscription animation_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_animation_completed(ctx, button, CountEvent,
-                                                       &animation_events, &animation_sub),
+  WY_TEST_CHECK_EQ(wy_component_on_animation_completed(ctx, button, CountEvent, &animation_events,
+                                                       &animation_sub),
                    WY_OK);
   wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
   keys[0].prop = WY_PROP_OPACITY;
@@ -1078,10 +1064,8 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK_EQ(open.u64, 0u);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 300.0f, 220.0f, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 300.0f, 220.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 300.0f, 220.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 300.0f, 220.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_OPEN, &open), WY_OK);
   WY_TEST_CHECK_EQ(open.u64, 0u);
 
@@ -1093,13 +1077,11 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor_button), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_DELAY_MS, 5), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 240.0f, 30.0f, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 240.0f, 30.0f, 0), WY_OK);
   WY_TEST_CHECK(wy_context_frame(ctx, 0.02) == WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_OPEN, &open), WY_OK);
   WY_TEST_CHECK_EQ(open.u64, 1u);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0), WY_OK);
   WY_TEST_CHECK(wy_context_frame(ctx, 0.02) == WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_OPEN, &open), WY_OK);
   WY_TEST_CHECK_EQ(open.u64, 0u);

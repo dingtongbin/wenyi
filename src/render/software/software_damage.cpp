@@ -14,8 +14,7 @@ namespace {
 bool HasLayerOrView3D(const FrameSnapshot& frame) {
   for (const PaintCommand& command : frame.commands) {
     if (command.kind == PaintCommandKind::kPushLayer ||
-        command.kind == PaintCommandKind::kPopLayer ||
-        command.kind == PaintCommandKind::kView3D) {
+        command.kind == PaintCommandKind::kPopLayer || command.kind == PaintCommandKind::kView3D) {
       return true;
     }
   }

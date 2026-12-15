@@ -71,9 +71,7 @@ struct ComponentEvent {
   bool capture_phase() const { return phase == static_cast<uint32_t>(EventPhase::kCapture); }
   bool target_phase() const { return phase == static_cast<uint32_t>(EventPhase::kTarget); }
   bool bubble_phase() const { return phase == static_cast<uint32_t>(EventPhase::kBubble); }
-  bool raw_input() const {
-    return (flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0;
-  }
+  bool raw_input() const { return (flags & WY_COMPONENT_EVENT_FLAG_RAW_INPUT) != 0; }
   bool repeat_flag() const { return (flags & WY_COMPONENT_EVENT_FLAG_REPEAT) != 0; }
   bool secure() const { return (flags & WY_COMPONENT_EVENT_FLAG_SECURE) != 0; }
 };

@@ -190,8 +190,7 @@ int FakeQueryPresentMode(void* handle, wy_platform_window* window, int32_t prese
   if (window != WindowToken()) {
     return 0;
   }
-  return present_mode == WY_PRESENT_MODE_DEFAULT || present_mode == WY_PRESENT_MODE_VSYNC ? 1
-                                                                                         : 0;
+  return present_mode == WY_PRESENT_MODE_DEFAULT || present_mode == WY_PRESENT_MODE_VSYNC ? 1 : 0;
 }
 
 int FakeCreateSurface(void* handle, wy_platform_window* window, wy_native_surface* out) {

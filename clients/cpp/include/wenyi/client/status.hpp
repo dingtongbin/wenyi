@@ -28,12 +28,8 @@ class Status {
   constexpr wy_status code() const { return code_; }
   constexpr bool is(wy_status code) const { return code_ == code; }
 
-  friend constexpr bool operator==(Status left, Status right) {
-    return left.code_ == right.code_;
-  }
-  friend constexpr bool operator!=(Status left, Status right) {
-    return left.code_ != right.code_;
-  }
+  friend constexpr bool operator==(Status left, Status right) { return left.code_ == right.code_; }
+  friend constexpr bool operator!=(Status left, Status right) { return left.code_ != right.code_; }
 
  private:
   wy_status code_ = WY_OK;
@@ -92,9 +88,7 @@ class Result {
   const Error& error() const { return error_; }
   Error& error() { return error_; }
 
-  T value_or(T fallback) const& {
-    return value_.has_value() ? *value_ : std::move(fallback);
-  }
+  T value_or(T fallback) const& { return value_.has_value() ? *value_ : std::move(fallback); }
 
  private:
   Status status_;

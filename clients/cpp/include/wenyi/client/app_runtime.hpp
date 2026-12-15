@@ -182,8 +182,7 @@ class Value {
   static Value adopt(wy_value raw) {
     Value result;
     result.raw_ = raw;
-    result.owned_ = raw.kind == WY_VALUE_STR &&
-                    (raw.flags & WY_VALUE_FLAG_OWNED) != 0 &&
+    result.owned_ = raw.kind == WY_VALUE_STR && (raw.flags & WY_VALUE_FLAG_OWNED) != 0 &&
                     (raw.str.flags & WY_STR_OWNED) != 0;
     result.local_string_ = false;
     return result;
@@ -313,10 +312,9 @@ class Value {
     owned_ = false;
     local_string_ = false;
     if (other.raw_.kind == WY_VALUE_STR) {
-      const std::string_view text =
-          other.raw_.str.data == nullptr || other.raw_.str.len == 0
-              ? std::string_view()
-              : std::string_view(other.raw_.str.data, other.raw_.str.len);
+      const std::string_view text = other.raw_.str.data == nullptr || other.raw_.str.len == 0
+                                        ? std::string_view()
+                                        : std::string_view(other.raw_.str.data, other.raw_.str.len);
       storage_.assign(text.begin(), text.end());
       raw_ = other.raw_;
       raw_.flags &= ~(WY_VALUE_FLAG_OWNED | WY_VALUE_FLAG_BORROWED);
@@ -405,8 +403,7 @@ inline Result<void> FailVoid(wy_app* app, wy_status status, const char* operatio
   return Result<void>(Status(status), AppError(app, status, operation));
 }
 
-using CallbackArena =
-    std::shared_ptr<std::pair<std::mutex, std::vector<std::function<void()>>>>;
+using CallbackArena = std::shared_ptr<std::pair<std::mutex, std::vector<std::function<void()>>>>;
 
 inline CallbackArena MakeCallbackArena() {
   return std::make_shared<std::pair<std::mutex, std::vector<std::function<void()>>>>();
@@ -459,8 +456,7 @@ inline void WY_CALL StoreChangeThunk(void* user, wy_store_slice slice, uint64_t 
   }
 }
 
-inline void WY_CALL SelectorChangeThunk(void* user, wy_selector selector,
-                                        const wy_value* value) {
+inline void WY_CALL SelectorChangeThunk(void* user, wy_selector selector, const wy_value* value) {
   (void)selector;
   auto* callback = static_cast<SelectorChangeHolder*>(user);
   if (callback == nullptr || !*callback || value == nullptr) {
@@ -651,8 +647,8 @@ class StoreSubscription {
  private:
   friend class Store;
   StoreSubscription(wy_app* app, wy_store* store, StoreSubscriptionId id,
-                    std::shared_ptr<bool> alive, void* user,
-                    std::function<void()> cleanup, detail::CallbackArena arena)
+                    std::shared_ptr<bool> alive, void* user, std::function<void()> cleanup,
+                    detail::CallbackArena arena)
       : app_(app),
         store_(store),
         id_(id),
@@ -718,8 +714,8 @@ class SelectorSubscription {
   friend class Store;
   friend class Selector;
   SelectorSubscription(wy_app* app, wy_store* store, SelectorSubscriptionId id,
-                       std::shared_ptr<bool> alive, void* user,
-                       std::function<void()> cleanup, detail::CallbackArena arena)
+                       std::shared_ptr<bool> alive, void* user, std::function<void()> cleanup,
+                       detail::CallbackArena arena)
       : app_(app),
         store_(store),
         id_(id),
@@ -743,8 +739,7 @@ class Binding {
   Binding(const Binding&) = delete;
   Binding& operator=(const Binding&) = delete;
 
-  Binding(Binding&& other) noexcept
-      : app_(other.app_), store_(other.store_), id_(other.id_) {
+  Binding(Binding&& other) noexcept : app_(other.app_), store_(other.store_), id_(other.id_) {
     other.app_ = nullptr;
     other.store_ = nullptr;
     other.id_ = 0;
@@ -772,8 +767,7 @@ class Binding {
 
  private:
   friend class Store;
-  Binding(wy_app* app, wy_store* store, BindingId id)
-      : app_(app), store_(store), id_(id) {}
+  Binding(wy_app* app, wy_store* store, BindingId id) : app_(app), store_(store), id_(id) {}
 
   wy_app* app_ = nullptr;
   wy_store* store_ = nullptr;
@@ -787,10 +781,7 @@ class Selector {
   Selector& operator=(const Selector&) = delete;
 
   Selector(Selector&& other) noexcept
-      : app_(other.app_),
-        store_(other.store_),
-        arena_(std::move(other.arena_)),
-        id_(other.id_) {
+      : app_(other.app_), store_(other.store_), arena_(std::move(other.arena_)), id_(other.id_) {
     other.app_ = nullptr;
     other.store_ = nullptr;
     other.id_ = 0;
@@ -930,8 +921,7 @@ class Store {
 
   Result<Transaction> begin_transaction() {
     if (store_ == nullptr) {
-      return detail::Fail<Transaction>(app_, WY_ERR_INVALID_HANDLE,
-                                       "wy_store_transaction_begin");
+      return detail::Fail<Transaction>(app_, WY_ERR_INVALID_HANDLE, "wy_store_transaction_begin");
     }
     wy_store_transaction transaction = 0;
     const wy_status status = wy_store_transaction_begin(store_, &transaction);
@@ -1002,32 +992,29 @@ class Store {
   Result<StoreSubscription> subscribe(StoreSlice slice, uint64_t key,
                                       StoreChangeCallback callback) {
     if (store_ == nullptr) {
-      return detail::Fail<StoreSubscription>(app_, WY_ERR_INVALID_HANDLE,
-                                             "wy_store_subscribe");
+      return detail::Fail<StoreSubscription>(app_, WY_ERR_INVALID_HANDLE, "wy_store_subscribe");
     }
     if (!callback) {
-      return detail::Fail<StoreSubscription>(app_, WY_ERR_INVALID_ARGUMENT,
-                                             "wy_store_subscribe");
+      return detail::Fail<StoreSubscription>(app_, WY_ERR_INVALID_ARGUMENT, "wy_store_subscribe");
     }
     auto alive = std::make_shared<bool>(true);
     auto* holder = new detail::StoreChangeHolder(
-        [alive, callback = std::move(callback)](
-            uint64_t changed_key, const Value* old_value, const Value* new_value) mutable {
+        [alive, callback = std::move(callback)](uint64_t changed_key, const Value* old_value,
+                                                const Value* new_value) mutable {
           if (alive && *alive && callback) {
             callback(changed_key, old_value, new_value);
           }
         });
     wy_store_subscription subscription = 0;
-    const wy_status status = wy_store_subscribe(store_, slice, key,
-                                                &detail::StoreChangeThunk, holder,
-                                                &subscription);
+    const wy_status status =
+        wy_store_subscribe(store_, slice, key, &detail::StoreChangeThunk, holder, &subscription);
     if (status != WY_OK) {
       delete holder;
       return detail::Fail<StoreSubscription>(app_, status, "wy_store_subscribe");
     }
     return Result<StoreSubscription>(StoreSubscription(
-        app_, store_, subscription, std::move(alive), holder,
-        [holder]() { delete holder; }, arena_));
+        app_, store_, subscription, std::move(alive), holder, [holder]() { delete holder; },
+        arena_));
   }
 
   Result<SelectorSubscription> subscribe_selector(SelectorId selector,
@@ -1048,28 +1035,24 @@ class Store {
           }
         });
     wy_selector_subscription subscription = 0;
-    const wy_status status =
-        wy_selector_subscribe(store_, selector, &detail::SelectorChangeThunk, holder,
-                              &subscription);
+    const wy_status status = wy_selector_subscribe(store_, selector, &detail::SelectorChangeThunk,
+                                                   holder, &subscription);
     if (status != WY_OK) {
       delete holder;
       return detail::Fail<SelectorSubscription>(app_, status, "wy_selector_subscribe");
     }
     return Result<SelectorSubscription>(SelectorSubscription(
-        app_, store_, subscription, std::move(alive), holder,
-        [holder]() { delete holder; }, arena_));
+        app_, store_, subscription, std::move(alive), holder, [holder]() { delete holder; },
+        arena_));
   }
 
   Result<Binding> bind_slice(StoreSlice slice, uint64_t key, Context& context,
-                             const Component& component, uint32_t property,
-                             uint32_t flags = 0) {
-    return bind_slice(slice, key, context.native_handle(), component.handle(), property,
-                      flags);
+                             const Component& component, uint32_t property, uint32_t flags = 0) {
+    return bind_slice(slice, key, context.native_handle(), component.handle(), property, flags);
   }
 
   Result<Binding> bind_slice(StoreSlice slice, uint64_t key, wy_context* context,
-                             wy_component component, uint32_t property,
-                             uint32_t flags = 0) {
+                             wy_component component, uint32_t property, uint32_t flags = 0) {
     if (store_ == nullptr) {
       return detail::Fail<Binding>(app_, WY_ERR_INVALID_HANDLE, "wy_store_bind");
     }
@@ -1090,16 +1073,13 @@ class Store {
     return Result<Binding>(Binding(app_, store_, binding));
   }
 
-  Result<Binding> bind_selector(SelectorId selector, Context& context,
-                                const Component& component, uint32_t property,
-                                uint32_t flags = 0) {
-    return bind_selector(selector, context.native_handle(), component.handle(), property,
-                         flags);
+  Result<Binding> bind_selector(SelectorId selector, Context& context, const Component& component,
+                                uint32_t property, uint32_t flags = 0) {
+    return bind_selector(selector, context.native_handle(), component.handle(), property, flags);
   }
 
-  Result<Binding> bind_selector(SelectorId selector, wy_context* context,
-                                wy_component component, uint32_t property,
-                                uint32_t flags = 0) {
+  Result<Binding> bind_selector(SelectorId selector, wy_context* context, wy_component component,
+                                uint32_t property, uint32_t flags = 0) {
     if (store_ == nullptr) {
       return detail::Fail<Binding>(app_, WY_ERR_INVALID_HANDLE, "wy_store_bind");
     }
@@ -1179,9 +1159,7 @@ class App {
   bool valid() const { return app_ != nullptr; }
   explicit operator bool() const { return valid(); }
   wy_app* native_handle() const { return app_; }
-  wy_context* context_handle() const {
-    return app_ == nullptr ? nullptr : wy_app_context(app_);
-  }
+  wy_context* context_handle() const { return app_ == nullptr ? nullptr : wy_app_context(app_); }
 
   Result<AppInfo> info() const;
   Error error() const;
@@ -1345,8 +1323,7 @@ inline Result<Value> Selector::get() const {
 
 inline Result<SelectorSubscription> Selector::subscribe(SelectorChangeCallback callback) {
   if (store_ == nullptr) {
-    return detail::Fail<SelectorSubscription>(app_, WY_ERR_INVALID_HANDLE,
-                                              "wy_selector_subscribe");
+    return detail::Fail<SelectorSubscription>(app_, WY_ERR_INVALID_HANDLE, "wy_selector_subscribe");
   }
   if (!callback) {
     return detail::Fail<SelectorSubscription>(app_, WY_ERR_INVALID_ARGUMENT,
@@ -1361,15 +1338,13 @@ inline Result<SelectorSubscription> Selector::subscribe(SelectorChangeCallback c
       });
   wy_selector_subscription subscription = 0;
   const wy_status status =
-      wy_selector_subscribe(store_, id_, &detail::SelectorChangeThunk, holder,
-                            &subscription);
+      wy_selector_subscribe(store_, id_, &detail::SelectorChangeThunk, holder, &subscription);
   if (status != WY_OK) {
     delete holder;
     return detail::Fail<SelectorSubscription>(app_, status, "wy_selector_subscribe");
   }
   return Result<SelectorSubscription>(SelectorSubscription(
-      app_, store_, subscription, std::move(alive), holder,
-      [holder]() { delete holder; }, arena_));
+      app_, store_, subscription, std::move(alive), holder, [holder]() { delete holder; }, arena_));
 }
 
 inline Result<void> Selector::destroy() {

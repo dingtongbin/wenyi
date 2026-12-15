@@ -988,9 +988,8 @@ class ApiBrowser {
     };
     auto* label = Keep<ui::Text>(*row, supported_text(), ui::TextRole::kBody);
     auto* probe = Keep<ui::Button>(*row, "Check runtime feature");
-    probe->on_activate([label, supported_text](const client::ComponentEvent&) {
-      label->text(supported_text());
-    });
+    probe->on_activate(
+        [label, supported_text](const client::ComponentEvent&) { label->text(supported_text()); });
   }
 
   void BuildDiagnosticsSchemaVersionDemo(ui::Element& area) {
@@ -1000,9 +999,8 @@ class ApiBrowser {
     };
     auto* label = Keep<ui::Text>(*row, schema_text(), ui::TextRole::kBody);
     auto* probe = Keep<ui::Button>(*row, "Read diagnostics schema");
-    probe->on_activate([label, schema_text](const client::ComponentEvent&) {
-      label->text(schema_text());
-    });
+    probe->on_activate(
+        [label, schema_text](const client::ComponentEvent&) { label->text(schema_text()); });
   }
 
   ui::Element* root_ = nullptr;

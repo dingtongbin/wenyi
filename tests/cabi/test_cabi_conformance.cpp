@@ -96,8 +96,7 @@ double GetF64(wy_context* ctx, wy_component component, uint32_t prop) {
 
 int64_t GetI64(wy_context* ctx, wy_component component, uint32_t prop) {
   const wy_value value = Get(ctx, component, prop);
-  WY_TEST_CHECK(value.kind == WY_VALUE_I64 ||
-                value.kind == static_cast<uint32_t>(WY_VALUE_U64));
+  WY_TEST_CHECK(value.kind == WY_VALUE_I64 || value.kind == static_cast<uint32_t>(WY_VALUE_U64));
   return value.kind == WY_VALUE_I64 ? value.i64 : static_cast<int64_t>(value.u64);
 }
 
@@ -224,10 +223,9 @@ int64_t QueryI64(wy_context* ctx, wy_component component, uint32_t query,
   WY_TEST_CHECK_EQ(wy_component_query(
                        ctx, component, query, args, argc,
                        [](void* user, const wy_query_item* item) -> wy_status {
-                         *static_cast<int64_t*>(user) =
-                             item->value.kind == WY_VALUE_U64
-                                 ? static_cast<int64_t>(item->value.u64)
-                                 : item->value.i64;
+                         *static_cast<int64_t*>(user) = item->value.kind == WY_VALUE_U64
+                                                            ? static_cast<int64_t>(item->value.u64)
+                                                            : item->value.i64;
                          return WY_QUERY_STOP;
                        },
                        &value),
@@ -242,8 +240,8 @@ std::string QueryString(wy_context* ctx, wy_component component, uint32_t query,
                        ctx, component, query, args, argc,
                        [](void* user, const wy_query_item* item) -> wy_status {
                          auto* out = static_cast<std::string*>(user);
-                         const wy_str& str = item->value.kind == WY_VALUE_STR ? item->value.str
-                                                                               : item->text;
+                         const wy_str& str =
+                             item->value.kind == WY_VALUE_STR ? item->value.str : item->text;
                          if (str.data != nullptr && str.len != 0) {
                            out->assign(str.data, str.len);
                          }
@@ -274,36 +272,36 @@ wy_visible_range QueryRange(wy_context* ctx, wy_component component, uint32_t qu
 wy_scroll_metrics QueryScroll(wy_context* ctx, wy_component component) {
   wy_scroll_metrics metrics = {};
   metrics.struct_size = WY_SCROLL_METRICS_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_component_query(
-                       ctx, component, WY_QUERY_SCROLL_METRICS, nullptr, 0,
-                       [](void* user, const wy_query_item* item) -> wy_status {
-                         if (item->data != nullptr &&
-                             item->data_size >= sizeof(wy_scroll_metrics)) {
-                           *static_cast<wy_scroll_metrics*>(user) =
-                               *static_cast<const wy_scroll_metrics*>(item->data);
-                         }
-                         return WY_QUERY_STOP;
-                       },
-                       &metrics),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, component, WY_QUERY_SCROLL_METRICS, nullptr, 0,
+          [](void* user, const wy_query_item* item) -> wy_status {
+            if (item->data != nullptr && item->data_size >= sizeof(wy_scroll_metrics)) {
+              *static_cast<wy_scroll_metrics*>(user) =
+                  *static_cast<const wy_scroll_metrics*>(item->data);
+            }
+            return WY_QUERY_STOP;
+          },
+          &metrics),
+      WY_OK);
   return metrics;
 }
 
 wy_text_input_state QueryTextState(wy_context* ctx, wy_component component) {
   wy_text_input_state state = {};
   state.struct_size = WY_TEXT_INPUT_STATE_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_component_query(
-                       ctx, component, WY_QUERY_TEXT_INPUT_STATE, nullptr, 0,
-                       [](void* user, const wy_query_item* item) -> wy_status {
-                         if (item->data != nullptr &&
-                             item->data_size >= sizeof(wy_text_input_state)) {
-                           *static_cast<wy_text_input_state*>(user) =
-                               *static_cast<const wy_text_input_state*>(item->data);
-                         }
-                         return WY_QUERY_STOP;
-                       },
-                       &state),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_query(
+          ctx, component, WY_QUERY_TEXT_INPUT_STATE, nullptr, 0,
+          [](void* user, const wy_query_item* item) -> wy_status {
+            if (item->data != nullptr && item->data_size >= sizeof(wy_text_input_state)) {
+              *static_cast<wy_text_input_state*>(user) =
+                  *static_cast<const wy_text_input_state*>(item->data);
+            }
+            return WY_QUERY_STOP;
+          },
+          &state),
+      WY_OK);
   return state;
 }
 
@@ -423,8 +421,7 @@ void TestCard01() {
     WY_TEST_CHECK_EQ(click_events.i64, static_cast<int64_t>(WY_ACTIVATION_A11Y));
   });
   wy_subscription child_sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, child_a, OnEvent, &click_events, &child_sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, child_a, OnEvent, &click_events, &child_sub), WY_OK);
   Interaction(card, "lifecycle expiry", "destroy subtree/subscription invalidation", [&]() {
     WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child_a), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, child_sub), WY_ERR_NOT_FOUND);
@@ -481,9 +478,8 @@ void TestCard02() {
     wy_insets padding = {4.0f, 6.0f, 8.0f, 10.0f};
     WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, row, WY_PROP_PADDING, padding), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, row, WY_PROP_ALIGN_ITEMS, WY_ALIGN_CENTER), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, row, WY_PROP_JUSTIFY_CONTENT,
-                                          WY_JUSTIFY_SPACE_BETWEEN),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_i64(ctx, row, WY_PROP_JUSTIFY_CONTENT, WY_JUSTIFY_SPACE_BETWEEN), WY_OK);
     WY_TEST_CHECK(std::fabs(GetF64(ctx, row, WY_PROP_GAP) - 12.0) < 1e-9);
     Commit(ctx);
     const wy_rect layout = QueryRect(ctx, row, WY_QUERY_LAYOUT);
@@ -537,13 +533,10 @@ void TestCard03() {
   });
   Interaction(card, "layout", "gap/padding/align/justify/layout", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, column, WY_PROP_GAP, 6.0), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, column, WY_PROP_PADDING,
-                                             wy_insets{2, 2, 2, 2}),
+    WY_TEST_CHECK_EQ(wy_component_set_insets(ctx, column, WY_PROP_PADDING, wy_insets{2, 2, 2, 2}),
                      WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_ALIGN_ITEMS, WY_ALIGN_START),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_JUSTIFY_CONTENT,
-                                          WY_JUSTIFY_START),
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_ALIGN_ITEMS, WY_ALIGN_START), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, column, WY_PROP_JUSTIFY_CONTENT, WY_JUSTIFY_START),
                      WY_OK);
     Commit(ctx);
     const wy_rect rect = QueryRect(ctx, column, WY_QUERY_LAYOUT);
@@ -570,12 +563,11 @@ void TestCard03() {
                      WY_OK);
     wy_style state_out = {};
     state_out.struct_size = sizeof(state_out);
-    WY_TEST_CHECK_EQ(
-        wy_component_get_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state_out), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state_out),
+                     WY_OK);
     WY_TEST_CHECK_EQ(state_out.background.g, 34);
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, column, WY_PROP_FOCUSABLE, 1), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, column, WY_ACTION_FOCUS, nullptr, 0, nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, column, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
     const int64_t state_bits = QueryI64(ctx, column, WY_QUERY_STATE);
     WY_TEST_CHECK((state_bits & WY_COMPONENT_STATE_FOCUSED) != 0);
     wy_style computed = {};
@@ -632,14 +624,14 @@ void TestCard04() {
   Interaction(card, "tab cycle", "focusables + focus first/next/last/prev", [&]() {
     wy_value first_handle = wy_value_handle(first);
     wy_value second_handle = wy_value_handle(second);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1,
-                                         nullptr),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &second_handle,
-                                         1, nullptr),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_ADD_FOCUSABLE, &second_handle, 1, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
                      WY_OK);
@@ -656,19 +648,17 @@ void TestCard04() {
   });
   Interaction(card, "dynamic focus", "remove/clear focusable", [&]() {
     wy_value first_handle = wy_value_handle(first);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_REMOVE_FOCUSABLE, &first_handle,
-                                         1, nullptr),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_REMOVE_FOCUSABLE, &first_handle, 1, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
                      WY_OK);
@@ -677,15 +667,15 @@ void TestCard04() {
   Interaction(card, "escape restore", "activate/deactivate scope/return focus", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, container, WY_PROP_RETURN_FOCUS, outside), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, outside, WY_PROP_FOCUSABLE, 1), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0,
-                                         nullptr),
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr),
                      WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK((QueryI64(ctx, container, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) != 0);
     WY_TEST_CHECK_EQ(GetBool(ctx, container, WY_PROP_FOCUS_TRAP), 1u);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, container, WY_ACTION_DEACTIVATE_SCOPE, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, container, WY_ACTION_DEACTIVATE_SCOPE, nullptr, 0, nullptr),
+        WY_OK);
     WY_TEST_CHECK((QueryI64(ctx, container, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) == 0);
     WY_TEST_CHECK_EQ(GetBool(ctx, container, WY_PROP_FOCUS_TRAP), 0u);
     WY_TEST_CHECK_EQ(GetBool(ctx, outside, WY_PROP_FOCUSED), 1u);
@@ -720,8 +710,7 @@ void TestCard05() {
     WY_TEST_CHECK_EQ(GetBool(ctx, divider, WY_PROP_VERTICAL), 1u);
   });
   Interaction(card, "color setter", "WY_PROP_COLOR", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, divider, WY_PROP_COLOR,
-                                            wy_color{12, 34, 56, 255}),
+    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, divider, WY_PROP_COLOR, wy_color{12, 34, 56, 255}),
                      WY_OK);
     const wy_value color = Get(ctx, divider, WY_PROP_COLOR);
     WY_TEST_CHECK_EQ(color.color.r, 12);
@@ -871,14 +860,13 @@ void TestCard09() {
   const int card = 9;
   wy_context* ctx = MakeContext();
   const wy_component root = wy_context_root(ctx);
-  const wy_component progress = Create(ctx, WY_TYPE_PROGRESS_BAR, root,
-                                       StylePtr(0, 0, 120, 12));
+  const wy_component progress = Create(ctx, WY_TYPE_PROGRESS_BAR, root, StylePtr(0, 0, 120, 12));
   const wy_component range = Create(ctx, WY_TYPE_RANGE, root, StylePtr(0, 30, 120, 20));
   Counter events;
   wy_subscription sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, progress, WY_EVENT_VALUE_CHANGED, OnEvent,
-                                                &events, &sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, progress, WY_EVENT_VALUE_CHANGED, OnEvent, &events, &sub),
+      WY_OK);
   Interaction(card, "value setter", "WY_PROP_VALUE/PROGRESS + event", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_VALUE, 0.25), WY_OK);
     WY_TEST_CHECK(std::fabs(GetF64(ctx, progress, WY_PROP_VALUE) - 0.25) < 1e-6);
@@ -933,9 +921,9 @@ void TestCard10() {
   const wy_component spinner = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
   Counter events;
   wy_subscription sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, spinner, WY_EVENT_VALUE_CHANGED, OnEvent,
-                                                &events, &sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, spinner, WY_EVENT_VALUE_CHANGED, OnEvent, &events, &sub),
+      WY_OK);
   Interaction(card, "progress setter", "WY_PROP_PROGRESS", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, spinner, WY_PROP_PROGRESS, 0.25), WY_OK);
     WY_TEST_CHECK(std::fabs(GetF64(ctx, spinner, WY_PROP_PROGRESS) - 0.25) < 1e-6);
@@ -969,8 +957,7 @@ void TestCard10() {
     const wy_component first = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
     const wy_component second = Create(ctx, WY_TYPE_SPINNER, root, StylePtr(0, 0, 40, 40));
     wy_value delta = wy_value_f64(200.0);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_ADVANCE, &delta, 1, nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_ADVANCE, &delta, 1, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_ADVANCE, &delta, 1, nullptr),
                      WY_OK);
     const double progress = GetF64(ctx, first, WY_PROP_PROGRESS);
@@ -1089,15 +1076,16 @@ void TestCard12() {
     WY_TEST_CHECK_EQ(wy_component_get_info(ctx, list, &info), WY_OK);
     WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_LIST));
   });
-  Interaction(card, "virtualization", "provider/item_count/visible_range/materialized_count", [&]() {
-    const int64_t count = QueryI64(ctx, list, WY_QUERY_ITEM_COUNT);
-    WY_TEST_CHECK_EQ(count, 100);
-    const wy_visible_range range = QueryRange(ctx, list, WY_QUERY_VISIBLE_RANGE);
-    WY_TEST_CHECK(range.first == 0);
-    WY_TEST_CHECK(range.count > 0 && range.count <= 20);
-    const int64_t materialized = GetI64(ctx, list, WY_PROP_MATERIALIZED_COUNT);
-    WY_TEST_CHECK(materialized > 0 && materialized <= 20);
-  });
+  Interaction(card, "virtualization", "provider/item_count/visible_range/materialized_count",
+              [&]() {
+                const int64_t count = QueryI64(ctx, list, WY_QUERY_ITEM_COUNT);
+                WY_TEST_CHECK_EQ(count, 100);
+                const wy_visible_range range = QueryRange(ctx, list, WY_QUERY_VISIBLE_RANGE);
+                WY_TEST_CHECK(range.first == 0);
+                WY_TEST_CHECK(range.count > 0 && range.count <= 20);
+                const int64_t materialized = GetI64(ctx, list, WY_PROP_MATERIALIZED_COUNT);
+                WY_TEST_CHECK(materialized > 0 && materialized <= 20);
+              });
   Interaction(card, "row click", "pointer activation/select index", [&]() {
     events = Counter{};
     const wy_rect rect = wy_node_get_layout(ctx, list);
@@ -1117,8 +1105,8 @@ void TestCard12() {
   Interaction(card, "wheel", "inject wheel -> scroll offset", [&]() {
     events = Counter{};
     const wy_rect rect = wy_node_get_layout(ctx, list);
-    WY_TEST_CHECK_EQ(
-        wy_context_inject_wheel(ctx, rect.x + 10.0f, rect.y + 10.0f, 0.0f, 30.0f, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, rect.x + 10.0f, rect.y + 10.0f, 0.0f, 30.0f, 0),
+                     WY_OK);
     WY_TEST_CHECK(GetF64(ctx, list, WY_PROP_OFFSET) > 0.0);
     WY_TEST_CHECK(events.scrolled);
   });
@@ -1210,9 +1198,9 @@ void TestCard13() {
                                                   &hover, &hover_sub),
                      WY_OK);
     const wy_rect rect = wy_node_get_layout(ctx, button);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 20.0f,
-                                               rect.y + 15.0f, 0),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 20.0f, rect.y + 15.0f, 0),
+        WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, button, WY_PROP_HOVERED), 1u);
     WY_TEST_CHECK(hover.total > 0);
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
@@ -1286,9 +1274,9 @@ void TestCard14() {
   });
   Interaction(card, "hover", "hovered property", [&]() {
     const wy_rect rect = wy_node_get_layout(ctx, icon);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 5.0f,
-                                               rect.y + 5.0f, 0),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 5.0f, rect.y + 5.0f, 0),
+        WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, icon, WY_PROP_HOVERED), 1u);
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
                      WY_OK);
@@ -1381,8 +1369,7 @@ void TestCard16() {
     wy_value group = wy_value_i64(5);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_SELECT, &group, 1, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 1u);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_SELECT, &group, 1, nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_SELECT, &group, 1, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_CHECKED), 1u);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_CHECKED), 0u);
   });
@@ -1444,7 +1431,8 @@ void TestCard17() {
     WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 1u);
   });
   Interaction(card, "flip", "WY_ACTION_TOGGLE", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_TOGGLE, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_TOGGLE, nullptr, 0, nullptr),
+                     WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, toggle, WY_PROP_CHECKED), 0u);
   });
   Interaction(card, "programmatic set", "WY_PROP_CHECKED", [&]() {
@@ -1481,12 +1469,12 @@ void TestCard18() {
   Commit(ctx);
   Interaction(card, "pointer drag", "pointer drag updates value", [&]() {
     const wy_rect rect = wy_node_get_layout(ctx, range);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
-                                               rect.x + rect.w * 0.75f, rect.y + 10.0f, 1),
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, rect.x + rect.w * 0.75f,
+                                               rect.y + 10.0f, 1),
                      WY_OK);
     WY_TEST_CHECK(std::fabs(GetF64(ctx, range, WY_PROP_VALUE) - 8.0) < 1e-6);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
-                                               rect.x + rect.w * 0.75f, rect.y + 10.0f, 1),
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, rect.x + rect.w * 0.75f,
+                                               rect.y + 10.0f, 1),
                      WY_OK);
   });
   Interaction(card, "arrows", "keyboard LEFT/RIGHT increment/decrement", [&]() {
@@ -1559,8 +1547,8 @@ void TestCard19() {
   });
   Interaction(card, "selection", "SET_SELECTION action/query", [&]() {
     wy_value args[2] = {wy_value_i64(1), wy_value_i64(4)};
-    WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, input, WY_ACTION_SET_SELECTION, args, 2, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_SELECTION, args, 2, nullptr),
+                     WY_OK);
     const wy_text_input_state state = QueryTextState(ctx, input);
     WY_TEST_CHECK_EQ(state.selection_start, 1);
     WY_TEST_CHECK_EQ(state.selection_end, 4);
@@ -1639,20 +1627,21 @@ void TestCard19() {
     WY_TEST_CHECK(values[1] == "b");
     WY_TEST_CHECK_EQ(GetI64(ctx, input, WY_PROP_CANDIDATE_COUNT), 2);
   });
-  Interaction(card, "horizontal scroll", "long text/caret reveal keeps caret inside viewport", [&]() {
-    std::string long_text(40, 'W');
-    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, long_text.data(),
-                                          static_cast<uint32_t>(long_text.size())),
-                     WY_OK);
-    wy_value caret = wy_value_i64(static_cast<int64_t>(long_text.size()));
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_CARET, &caret, 1, nullptr),
-                     WY_OK);
-    Commit(ctx);
-    const wy_rect input_rect = wy_node_get_layout(ctx, input);
-    const wy_rect caret_rect = QueryRect(ctx, input, WY_QUERY_CARET_RECT);
-    WY_TEST_CHECK(caret_rect.x >= input_rect.x - 2.0f);
-    WY_TEST_CHECK(caret_rect.x <= input_rect.x + input_rect.w + 2.0f);
-  });
+  Interaction(
+      card, "horizontal scroll", "long text/caret reveal keeps caret inside viewport", [&]() {
+        std::string long_text(40, 'W');
+        WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, long_text.data(),
+                                              static_cast<uint32_t>(long_text.size())),
+                         WY_OK);
+        wy_value caret = wy_value_i64(static_cast<int64_t>(long_text.size()));
+        WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_CARET, &caret, 1, nullptr),
+                         WY_OK);
+        Commit(ctx);
+        const wy_rect input_rect = wy_node_get_layout(ctx, input);
+        const wy_rect caret_rect = QueryRect(ctx, input, WY_QUERY_CARET_RECT);
+        WY_TEST_CHECK(caret_rect.x >= input_rect.x - 2.0f);
+        WY_TEST_CHECK(caret_rect.x <= input_rect.x + input_rect.w + 2.0f);
+      });
   Interaction(card, "a11y", "text input role/a11y metadata", [&]() {
     wy_a11y_info a11y = {};
     a11y.struct_size = sizeof(a11y);
@@ -1780,9 +1769,9 @@ void TestCard20() {
                      WY_OK);
     const float before = wy_node_get_layout(ctx, text_child).y;
     const wy_rect area_rect = wy_node_get_layout(ctx, area);
-    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, area_rect.x + 5.0f, area_rect.y + 5.0f, 0.0f,
-                                             30.0f, 0),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_wheel(ctx, area_rect.x + 5.0f, area_rect.y + 5.0f, 0.0f, 30.0f, 0),
+        WY_OK);
     Commit(ctx);
     WY_TEST_CHECK(wy_node_get_layout(ctx, text_child).y < before);
   });
@@ -1838,12 +1827,11 @@ void TestCard21() {
   Interaction(card, "tab cycle", "focusables/focus next/prev", [&]() {
     wy_value first_handle = wy_value_handle(first);
     wy_value second_handle = wy_value_handle(second);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1,
-                                         nullptr),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &second_handle, 1,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &first_handle, 1, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, modal, WY_ACTION_ADD_FOCUSABLE, &second_handle, 1, nullptr),
+        WY_OK);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_FOCUS_FIRST, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
@@ -1864,7 +1852,8 @@ void TestCard21() {
   });
   Interaction(card, "confirm", "CONFIRM action/event", [&]() {
     events = Counter{};
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_CONFIRM, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_CONFIRM, nullptr, 0, nullptr),
+                     WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_LAST_ACCEPTED), 1u);
     WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_OPEN), 0u);
     WY_TEST_CHECK(events.event_id == static_cast<uint32_t>(WY_EVENT_CLOSED) ||
@@ -1940,8 +1929,8 @@ void TestCard22() {
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
                      WY_OK);
     events = Counter{};
-    WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, notification, WY_ACTION_DISMISS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_DISMISS, nullptr, 0, nullptr),
+                     WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, notification, WY_PROP_OPEN), 0u);
     WY_TEST_CHECK(events.total >= 1);
     WY_TEST_CHECK(events.event_id == static_cast<uint32_t>(WY_EVENT_DISMISSED) ||
@@ -2005,9 +1994,8 @@ void TestCard23() {
   Commit(ctx);
   Counter events;
   wy_subscription sub = 0;
-  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, area, WY_EVENT_SCROLLED, OnEvent, &events,
-                                                &sub),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, area, WY_EVENT_SCROLLED, OnEvent, &events, &sub), WY_OK);
   Interaction(card, "metrics", "scroll_metrics/content_extent", [&]() {
     const wy_scroll_metrics metrics = QueryScroll(ctx, area);
     WY_TEST_CHECK(metrics.content_extent >= 190.0);
@@ -2034,15 +2022,13 @@ void TestCard23() {
     const float x = rect.x + 20.0f;
     const float y = rect.y + 20.0f;
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, y, 1), WY_OK);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y - 20.0f, 1),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y - 20.0f, 1), WY_OK);
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, y - 20.0f, 1), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 20.0), WY_OK);
     WY_TEST_CHECK(std::fabs(GetF64(ctx, area, WY_PROP_OFFSET) - 20.0) < 1e-6);
   });
   Interaction(card, "thumb drag", "scrollbar thumb drag", [&]() {
-    const wy_component scrollbar = Create(ctx, WY_TYPE_SCROLLBAR, root,
-                                          StylePtr(120, 0, 16, 80));
+    const wy_component scrollbar = Create(ctx, WY_TYPE_SCROLLBAR, root, StylePtr(120, 0, 16, 80));
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scrollbar, WY_PROP_VERTICAL, 1), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
     Commit(ctx);
@@ -2053,12 +2039,10 @@ void TestCard23() {
     WY_TEST_CHECK_EQ(GetBool(ctx, scrollbar, WY_PROP_DRAGGING), 1u);
     const double at_down = GetF64(ctx, scrollbar, WY_PROP_VALUE);
     WY_TEST_CHECK_EQ(
-        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, rect.y + rect.h * 0.8f, 1),
-        WY_OK);
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, rect.y + rect.h * 0.8f, 1), WY_OK);
     WY_TEST_CHECK(GetF64(ctx, scrollbar, WY_PROP_VALUE) > at_down);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, rect.y + rect.h * 0.8f,
-                                               1),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, rect.y + rect.h * 0.8f, 1), WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, scrollbar, WY_PROP_DRAGGING), 0u);
   });
   Interaction(card, "offset sync", "SCROLL_TO applies content transform", [&]() {
@@ -2136,12 +2120,10 @@ void TestCard24() {
     const wy_rect rect = wy_node_get_layout(ctx, bar);
     const float x = rect.x + rect.w * 0.5f;
     WY_TEST_CHECK_EQ(
-        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, rect.y + rect.h * 0.9f, 1),
-        WY_OK);
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, rect.y + rect.h * 0.9f, 1), WY_OK);
     WY_TEST_CHECK(GetF64(ctx, bar, WY_PROP_VALUE) > 20.0);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x,
-                                               rect.y + rect.h * 0.9f, 1),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, rect.y + rect.h * 0.9f, 1), WY_OK);
   });
   Interaction(card, "keys", "focused arrow keys adjust value", [&]() {
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bar, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
@@ -2165,9 +2147,9 @@ void TestCard24() {
   });
   Interaction(card, "hover", "hovered property", [&]() {
     const wy_rect rect = wy_node_get_layout(ctx, bar);
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 4.0f,
-                                               rect.y + 10.0f, 0),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 4.0f, rect.y + 10.0f, 0),
+        WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_HOVERED), 1u);
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
                      WY_OK);
@@ -2230,8 +2212,7 @@ void TestCard25() {
     wy_style state = {};
     wy_style_init(&state);
     state.background = wy_color{30, 60, 90, 255};
-    for (uint32_t state_id = WY_STYLE_STATE_NORMAL; state_id <= WY_STYLE_STATE_ERROR;
-         ++state_id) {
+    for (uint32_t state_id = WY_STYLE_STATE_NORMAL; state_id <= WY_STYLE_STATE_ERROR; ++state_id) {
       WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, state_id, &state), WY_OK);
     }
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_FOCUSABLE, 1), WY_OK);
@@ -2288,8 +2269,8 @@ void TestCard25() {
     wy_info info = {};
     info.struct_size = sizeof(info);
     WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
-    WY_TEST_CHECK((info.system_theme.flags &
-                   static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST)) != 0);
+    WY_TEST_CHECK(
+        (info.system_theme.flags & static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST)) != 0);
     ctx->system_theme.flags &= ~static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST);
   });
   Interaction(card, "status text", "Text status string route", [&]() {
@@ -2364,8 +2345,7 @@ void TestCard25() {
     WY_TEST_CHECK_EQ(wy_component_set_str(ctx, button, WY_PROP_LABEL, "Temp", 4), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_reset(ctx, button, 0), WY_OK);
     WY_TEST_CHECK_EQ(GetString(ctx, button, WY_PROP_LABEL), "");
-    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, nullptr),
-                     WY_ERR_ABI_STRUCT_TOO_SMALL);
+    WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, nullptr), WY_ERR_ABI_STRUCT_TOO_SMALL);
   });
   wy_context_destroy(ctx);
 }
@@ -2386,8 +2366,7 @@ void TestCard26() {
   });
   Interaction(card, "activation", "ACTIVATE_SCOPE/trap/active", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scope, WY_PROP_FOCUS_TRAP, 1), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, scope, nullptr),
-                     WY_ERR_ABI_STRUCT_TOO_SMALL);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, scope, nullptr), WY_ERR_ABI_STRUCT_TOO_SMALL);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, scope, WY_PROP_ACTIVE), 1u);
@@ -2419,7 +2398,8 @@ void TestCard26() {
   Interaction(card, "escape restore", "return_focus + deactivate scope", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, outside, WY_PROP_FOCUSABLE, 1), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, scope, WY_PROP_RETURN_FOCUS, outside), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, outside, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_ACTIVATE_SCOPE, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK_EQ(
@@ -2451,24 +2431,23 @@ void TestCard26() {
                      WY_ERR_INVALID_HANDLE);
   });
   Interaction(card, "focus request clamp", "focus navigation with empty/single list", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0, nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_FOCUSABLES, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, scope, WY_PROP_FOCUSABLE_COUNT), 2);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scope, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, first, WY_PROP_FOCUSED), 1u);
     const wy_component empty = Create(ctx, WY_TYPE_FOCUS_SCOPE, root, StylePtr(0, 0, 100, 40));
     WY_TEST_CHECK_EQ(GetI64(ctx, empty, WY_PROP_FOCUSABLE_COUNT), 0);
-    WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
     const wy_component only = Create(ctx, WY_TYPE_BUTTON, empty, StylePtr(4, 4, 80, 24));
     wy_value only_handle = wy_value_handle(only);
     WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, empty, WY_ACTION_ADD_FOCUSABLE, &only_handle, 1, nullptr),
-        WY_OK);
+        wy_component_invoke(ctx, empty, WY_ACTION_ADD_FOCUSABLE, &only_handle, 1, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, empty, WY_PROP_FOCUSABLE_COUNT), 1);
-    WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, empty, WY_ACTION_FOCUS_NEXT, nullptr, 0, nullptr),
+                     WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, only, WY_PROP_FOCUSED), 1u);
   });
   Interaction(card, "a11y", "focus scope group role/a11y metadata", [&]() {
@@ -2509,8 +2488,8 @@ void TestCard27() {
     WY_TEST_CHECK_EQ(root_key_capture.type, static_cast<int32_t>(WY_EVENT_KEY_DOWN));
   });
   Interaction(card, "a11y input hook", "wy_node_on_event a11y action hook", [&]() {
-    WY_TEST_CHECK_EQ(wy_node_on_event(ctx, button, WY_EVENT_MASK(WY_EVENT_A11Y_ACTION),
-                                      OnNodeEvent, &button_a11y_capture),
+    WY_TEST_CHECK_EQ(wy_node_on_event(ctx, button, WY_EVENT_MASK(WY_EVENT_A11Y_ACTION), OnNodeEvent,
+                                      &button_a11y_capture),
                      WY_OK);
     WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
     WY_TEST_CHECK_EQ(button_a11y_capture.total, 1);
@@ -2521,8 +2500,7 @@ void TestCard27() {
     WY_TEST_CHECK_EQ(wy_context_set_ime_area(ctx, wy_rect{10, 60, 140, 30}, 20.0f), WY_OK);
     const wy_text_input_state state = QueryTextState(ctx, input);
     WY_TEST_CHECK_EQ(state.secure, 0u);
-    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_INPUT_SCOPE,
-                                          WY_INPUT_SCOPE_TEXT),
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_INPUT_SCOPE, WY_INPUT_SCOPE_TEXT),
                      WY_OK);
   });
   Interaction(card, "global a11y matrix", "a11y roles across component families", [&]() {
@@ -2574,12 +2552,13 @@ void TestCard27() {
                      WY_OK);
     WY_TEST_CHECK_EQ(parent, nested);
     uint32_t child_count = 0;
-    WY_TEST_CHECK_EQ(wy_component_query(ctx, nested, WY_QUERY_CHILDREN, nullptr, 0,
-                                        [](void* user, const wy_query_item* item) -> wy_status {
-                                          *static_cast<uint32_t*>(user) = item->count;
-                                          return WY_QUERY_STOP;
-                                        },
-                                        &child_count),
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, nested, WY_QUERY_CHILDREN, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<uint32_t*>(user) = item->count;
+                           return WY_QUERY_STOP;
+                         },
+                         &child_count),
                      WY_OK);
     WY_TEST_CHECK_EQ(child_count, 1u);
   });
@@ -2672,8 +2651,8 @@ int main(int argc, char** argv) {
   TestCard26();
   TestCard27();
 
-  const int expected[27] = {9, 5, 5, 6, 5, 4, 5, 5, 6, 6, 8, 10, 8,
-                            9, 8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8, 14};
+  const int expected[27] = {9, 5, 5, 6, 5,  4,  5, 5,  6, 6,  8,  10, 8, 9,
+                            8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8,  14};
   std::vector<int> counts(27, 0);
   for (const MatrixEntry& entry : g_matrix) {
     if (entry.card >= 1 && entry.card <= 27) {
@@ -2697,9 +2676,8 @@ int main(int argc, char** argv) {
         std::fprintf(trace,
                      "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
                      "\"name\":\"%s\",\"route\":\"%s\"}\n",
-                     index + 1, entry.card,
-                     static_cast<size_t>(index + 1 - (total - 220)), entry.name.c_str(),
-                     entry.route.c_str());
+                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 220)),
+                     entry.name.c_str(), entry.route.c_str());
       }
       std::fclose(trace);
     }

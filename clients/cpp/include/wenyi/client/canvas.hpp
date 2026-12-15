@@ -32,8 +32,7 @@ class Canvas {
   Canvas(const Canvas&) = delete;
   Canvas& operator=(const Canvas&) = delete;
 
-  Canvas(Canvas&& other) noexcept
-      : context_(other.context_), canvas_(other.canvas_) {
+  Canvas(Canvas&& other) noexcept : context_(other.context_), canvas_(other.canvas_) {
     other.context_ = nullptr;
     other.canvas_ = nullptr;
   }
@@ -106,8 +105,7 @@ class Canvas {
     wy_canvas_stroke(canvas_, stroke);
     return *this;
   }
-  Canvas& draw_text(const char* utf8, uint32_t len, wy_point position,
-                    const wy_text_style* style) {
+  Canvas& draw_text(const char* utf8, uint32_t len, wy_point position, const wy_text_style* style) {
     wy_canvas_draw_text(canvas_, utf8, len, position, style);
     return *this;
   }

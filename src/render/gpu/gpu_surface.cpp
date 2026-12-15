@@ -482,8 +482,8 @@ bool CaptureScaledPresentSources(std::vector<uint8_t>* tiles, std::vector<uint8_
   };
   if (!ComposeScaledTiles(state, command, tile_target, destination_width, destination_height,
                           source_width, source_height, nullptr) ||
-      !ComposeScaledFullFrame(state, command, frame_target, destination_width,
-                              destination_height, source_width, source_height)) {
+      !ComposeScaledFullFrame(state, command, frame_target, destination_width, destination_height,
+                              source_width, source_height)) {
     cancel();
     return false;
   }
@@ -707,8 +707,8 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
     // The tile cache is unavailable (first frame with a fully overlarge frame,
     // capacity skip or no tile pipeline). The scaled full-frame shader keeps
     // linear filtering and the same source mapping without seams.
-    return gpu::ComposeScaledFullFrame(state, command, swapchain, swapchain_width,
-                                       swapchain_height, source_width, source_height);
+    return gpu::ComposeScaledFullFrame(state, command, swapchain, swapchain_width, swapchain_height,
+                                       source_width, source_height);
   }
   if (state.output_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
     return false;

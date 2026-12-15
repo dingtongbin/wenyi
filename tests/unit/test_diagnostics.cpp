@@ -10,8 +10,8 @@
 #include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
 
-#include <cstring>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -185,11 +185,11 @@ void TestCoreSnapshotsAndNonMutation() {
   WY_TEST_CHECK(Has(early_display, "\"available\":false"));
   WY_TEST_CHECK(Has(early_display, "\"unavailable_reason\":\"no-committed-frame\""));
 
-  const wy_component panel = MakeComponent(ctx, WY_TYPE_CONTAINER, "main.panel", "Main panel",
-                                           WY_A11Y_ROLE_GENERIC);
+  const wy_component panel =
+      MakeComponent(ctx, WY_TYPE_CONTAINER, "main.panel", "Main panel", WY_A11Y_ROLE_GENERIC);
   WY_TEST_CHECK(panel != 0);
-  const wy_component button = MakeComponent(ctx, WY_TYPE_BUTTON, "main.save", "Save",
-                                            WY_A11Y_ROLE_BUTTON);
+  const wy_component button =
+      MakeComponent(ctx, WY_TYPE_BUTTON, "main.save", "Save", WY_A11Y_ROLE_BUTTON);
   WY_TEST_CHECK(button != 0);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
 
@@ -201,12 +201,11 @@ void TestCoreSnapshotsAndNonMutation() {
   WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats_before), WY_OK);
 
   const uint32_t categories[] = {
-      WY_DIAG_CORE_SCENE,       WY_DIAG_CORE_STYLE,     WY_DIAG_CORE_LAYOUT,
-      WY_DIAG_CORE_DISPLAY,     WY_DIAG_CORE_FOCUS,     WY_DIAG_CORE_HOVER,
-      WY_DIAG_CORE_SCROLL,      WY_DIAG_CORE_INPUT,     WY_DIAG_CORE_A11Y,
-      WY_DIAG_CORE_WINDOW,      WY_DIAG_CORE_DPI,       WY_DIAG_CORE_PRESENT,
-      WY_DIAG_CORE_PERFORMANCE, WY_DIAG_CORE_MEMORY,    WY_DIAG_CORE_THREADS,
-      WY_DIAG_CORE_ERRORS,      WY_DIAG_CORE_AUTOMATION,
+      WY_DIAG_CORE_SCENE,       WY_DIAG_CORE_STYLE,  WY_DIAG_CORE_LAYOUT,  WY_DIAG_CORE_DISPLAY,
+      WY_DIAG_CORE_FOCUS,       WY_DIAG_CORE_HOVER,  WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT,
+      WY_DIAG_CORE_A11Y,        WY_DIAG_CORE_WINDOW, WY_DIAG_CORE_DPI,     WY_DIAG_CORE_PRESENT,
+      WY_DIAG_CORE_PERFORMANCE, WY_DIAG_CORE_MEMORY, WY_DIAG_CORE_THREADS, WY_DIAG_CORE_ERRORS,
+      WY_DIAG_CORE_AUTOMATION,
   };
   for (uint32_t category : categories) {
     const std::string json = ContextJson(ctx, category);
@@ -346,9 +345,9 @@ void TestRedactionAndAutomation() {
   WY_TEST_CHECK(Has(by_name, "\"id\":3,\"name\":\"activate\""));
 
   wy_buffer* result = nullptr;
-  WY_TEST_CHECK_EQ(wy_context_automation_invoke_json(ctx, "login.submit", WY_ACTION_ACTIVATE,
-                                                     nullptr, &result),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_context_automation_invoke_json(ctx, "login.submit", WY_ACTION_ACTIVATE, nullptr, &result),
+      WY_OK);
   WY_TEST_CHECK(result != nullptr);
   const std::string invoke = ReadBuffer(result);
   WY_TEST_CHECK(Has(invoke, "\"schema\":\"wenyi.automation.result\""));
@@ -367,9 +366,9 @@ void TestRedactionAndAutomation() {
   WY_TEST_CHECK_EQ(GetText(ctx, greeting), "updated");
 
   result = nullptr;
-  WY_TEST_CHECK_EQ(wy_context_automation_invoke_json(ctx, "login.submit", WY_ACTION_FOCUS, nullptr,
-                                                     &result),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_context_automation_invoke_json(ctx, "login.submit", WY_ACTION_FOCUS, nullptr, &result),
+      WY_OK);
   WY_TEST_CHECK(result != nullptr);
   ReadBuffer(result);
   wy_value focused_value = wy_value_zero();
@@ -399,9 +398,9 @@ void TestRedactionAndAutomation() {
   WY_TEST_CHECK(checked_value.kind == WY_VALUE_BOOL && checked_value.u64 != 0);
 
   result = nullptr;
-  WY_TEST_CHECK_EQ(wy_context_automation_invoke_json(ctx, "missing", WY_ACTION_ACTIVATE, nullptr,
-                                                     &result),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(
+      wy_context_automation_invoke_json(ctx, "missing", WY_ACTION_ACTIVATE, nullptr, &result),
+      WY_ERR_NOT_FOUND);
   WY_TEST_CHECK(result != nullptr);
   ReadBuffer(result);
 
@@ -609,8 +608,7 @@ void TestRuntimeSnapshotsAndWaits() {
   const wy_str app_path = MakeStr("/home/settings");
   const wy_str window_path = MakeStr("/home/window");
   WY_TEST_CHECK_EQ(wy_app_router_navigate_path(app, app_path, nullptr, 0), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_router_navigate_path(app, window, window_path, nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate_path(app, window, window_path, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_wait_for(app, WY_DIAG_WAIT_ROUTE, nullptr, nullptr, 100), WY_OK);
 
   // Message bus: queued message, pending request, explicit cancellation, then a
@@ -660,9 +658,8 @@ void TestRuntimeSnapshotsAndWaits() {
   TaskLog predicate_log;
   wy_app_task predicate_task = 0;
   WY_TEST_CHECK_EQ(wy_app_post_task(app, OnTask, &predicate_log, &predicate_task), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_wait_for(app, WY_DIAG_WAIT_PREDICATE, DonePredicate, &predicate_log,
-                                   1000),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_wait_for(app, WY_DIAG_WAIT_PREDICATE, DonePredicate, &predicate_log, 1000), WY_OK);
   WY_TEST_CHECK(predicate_log.done);
   TaskLog never_done;
   WY_TEST_CHECK_EQ(wy_app_wait_for(app, WY_DIAG_WAIT_PREDICATE, DonePredicate, &never_done, 1),
@@ -691,13 +688,13 @@ void TestRuntimeSnapshotsAndWaits() {
 
   // All runtime categories are structured, bounded and deterministic.
   const uint32_t categories[] = {
-      WY_DIAG_RUNTIME_STORES,  WY_DIAG_RUNTIME_SELECTORS, WY_DIAG_RUNTIME_BINDINGS,
-      WY_DIAG_RUNTIME_COMPONENTS, WY_DIAG_RUNTIME_PAGES,  WY_DIAG_RUNTIME_ROUTER,
-      WY_DIAG_RUNTIME_WINDOWS, WY_DIAG_RUNTIME_MESSAGES,  WY_DIAG_RUNTIME_TASKS,
+      WY_DIAG_RUNTIME_STORES,     WY_DIAG_RUNTIME_SELECTORS, WY_DIAG_RUNTIME_BINDINGS,
+      WY_DIAG_RUNTIME_COMPONENTS, WY_DIAG_RUNTIME_PAGES,     WY_DIAG_RUNTIME_ROUTER,
+      WY_DIAG_RUNTIME_WINDOWS,    WY_DIAG_RUNTIME_MESSAGES,  WY_DIAG_RUNTIME_TASKS,
   };
   std::string documents[sizeof(categories) / sizeof(categories[0])];
-  const char* document_names[] = {"stores",     "selectors", "bindings", "components", "pages",
-                                  "router",     "windows",   "messages", "tasks"};
+  const char* document_names[] = {"stores", "selectors", "bindings", "components", "pages",
+                                  "router", "windows",   "messages", "tasks"};
   for (size_t index = 0; index < sizeof(categories) / sizeof(categories[0]); ++index) {
     documents[index] = AppJson(app, categories[index]);
     MaybeDump((std::string("runtime_") + document_names[index]).c_str(), documents[index]);
@@ -724,7 +721,9 @@ void TestRuntimeSnapshotsAndWaits() {
   WY_TEST_CHECK(Has(documents[6], "\"app_store\":true"));
   WY_TEST_CHECK(Has(documents[7], "\"delivered\":1"));
   WY_TEST_CHECK(Has(documents[7], "\"canceled\":1"));
-  WY_TEST_CHECK(Has(documents[7], "\"history_meta\":{\"schema\":\"wenyi.runtime.message_history\",\"schema_version\":1"));
+  WY_TEST_CHECK(
+      Has(documents[7],
+          "\"history_meta\":{\"schema\":\"wenyi.runtime.message_history\",\"schema_version\":1"));
   WY_TEST_CHECK(Has(documents[7], "\"schema\":\"wenyi.runtime.message_history\""));
   WY_TEST_CHECK(Has(documents[7], "\"event\":\"delivered\""));
   WY_TEST_CHECK(Has(documents[7], "\"event\":\"canceled\""));
@@ -733,7 +732,9 @@ void TestRuntimeSnapshotsAndWaits() {
   WY_TEST_CHECK(Has(documents[7], "\"ordering\":\"ascending-sequence\""));
   WY_TEST_CHECK(Has(documents[8], "\"posted\":2"));
   WY_TEST_CHECK(Has(documents[8], "\"completed\":2"));
-  WY_TEST_CHECK(Has(documents[8], "\"history_meta\":{\"schema\":\"wenyi.runtime.task_history\",\"schema_version\":1"));
+  WY_TEST_CHECK(
+      Has(documents[8],
+          "\"history_meta\":{\"schema\":\"wenyi.runtime.task_history\",\"schema_version\":1"));
   WY_TEST_CHECK(Has(documents[8], "\"schema\":\"wenyi.runtime.task_history\""));
   WY_TEST_CHECK(Has(documents[8], "\"event\":\"started\""));
   WY_TEST_CHECK(Has(documents[8], "\"event\":\"completed\""));
@@ -799,9 +800,9 @@ wy_status WY_CALL ComputeSecretDerived(void* user, wy_value* out) {
 
 std::string DebugCommand(wy_context* ctx, const std::string& json) {
   wy_buffer* buffer = nullptr;
-  WY_TEST_CHECK_EQ(wy_context_debug_command_json(
-                       ctx, json.data(), static_cast<uint32_t>(json.size()), &buffer),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_context_debug_command_json(ctx, json.data(), static_cast<uint32_t>(json.size()), &buffer),
+      WY_OK);
   return ReadBuffer(buffer);
 }
 
@@ -921,15 +922,13 @@ void TestW5DRedactionAndCheckpoint() {
   WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
 
   // Invalid annotation targets are rejected rather than silently stored.
-  WY_TEST_CHECK_EQ(wy_diagnostics_set_value_sensitivity(
-                       app, WY_DIAG_SENSITIVE_STORE_FIELD, slice, 2, 1),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_diagnostics_set_value_sensitivity(
-                       app, 99, slice, 2, 1),
+  WY_TEST_CHECK_EQ(
+      wy_diagnostics_set_value_sensitivity(app, WY_DIAG_SENSITIVE_STORE_FIELD, slice, 2, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_diagnostics_set_value_sensitivity(app, 99, slice, 2, 1),
                    WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_diagnostics_set_value_sensitivity(
-                       app, WY_DIAG_SENSITIVE_STORE_FIELD, 0x999, 2, 1),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(
+      wy_diagnostics_set_value_sensitivity(app, WY_DIAG_SENSITIVE_STORE_FIELD, 0x999, 2, 1),
+      WY_ERR_NOT_FOUND);
 
   const std::string stores = AppJson(app, WY_DIAG_RUNTIME_STORES);
   MaybeDump("w5d_stores_secret", stores);
@@ -955,8 +954,7 @@ void TestW5DRedactionAndCheckpoint() {
 
   // Explicit strict mode redacts all application-authored runtime values and
   // core text while preserving stable automation identities.
-  WY_TEST_CHECK_EQ(wy_diagnostics_set_redaction_mode(ctx, WY_DIAG_REDACTION_STRICT),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_diagnostics_set_redaction_mode(ctx, WY_DIAG_REDACTION_STRICT), WY_OK);
   uint32_t mode = WY_DIAG_REDACTION_DEFAULT;
   WY_TEST_CHECK_EQ(wy_diagnostics_get_redaction_mode(ctx, &mode), WY_OK);
   WY_TEST_CHECK_EQ(mode, WY_DIAG_REDACTION_STRICT);
@@ -969,8 +967,7 @@ void TestW5DRedactionAndCheckpoint() {
   WY_TEST_CHECK(!Has(strict_scene, "public-greeting"));
   WY_TEST_CHECK(Has(strict_scene, "bound.public"));
   WY_TEST_CHECK_EQ(wy_diagnostics_set_redaction_mode(ctx, 7), WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_diagnostics_set_redaction_mode(ctx, WY_DIAG_REDACTION_DEFAULT),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_diagnostics_set_redaction_mode(ctx, WY_DIAG_REDACTION_DEFAULT), WY_OK);
 
   // Per-call strict flags do not mutate the context-wide mode.
   {
@@ -991,8 +988,7 @@ void TestW5DRedactionAndCheckpoint() {
 
   // Checkpoint captures redacted markers for secret values; restore refuses
   // them with WY_ERR_SECURE without mutating any live value.
-  const std::string checkpoint_response =
-      DebugCommand(ctx, "{\"command\":\"debug.checkpoint\"}");
+  const std::string checkpoint_response = DebugCommand(ctx, "{\"command\":\"debug.checkpoint\"}");
   const std::string checkpoint = ExtractResultObject(checkpoint_response);
   WY_TEST_CHECK(Has(checkpoint, "\"schema_version\":3"));
   WY_TEST_CHECK(Has(checkpoint, "\"non_restorable\""));
@@ -1009,9 +1005,10 @@ void TestW5DRedactionAndCheckpoint() {
   WY_TEST_CHECK_EQ(stored.i64, 99);
 
   // Watches on annotated secret state are redacted in debug.state/output.
-  const std::string watch_response = DebugCommand(
-      ctx, "{\"command\":\"debug.watch.add\",\"label\":\"token\","
-           "\"condition\":{\"source\":\"state\",\"id\":273,\"key\":2,\"op\":\"truthy\"}}");
+  const std::string watch_response =
+      DebugCommand(ctx,
+                   "{\"command\":\"debug.watch.add\",\"label\":\"token\","
+                   "\"condition\":{\"source\":\"state\",\"id\":273,\"key\":2,\"op\":\"truthy\"}}");
   WY_TEST_CHECK(Has(watch_response, "\"ok\":true"));
   WY_TEST_CHECK(Has(watch_response, "\"sensitivity\":\"secret\""));
   WY_TEST_CHECK(!Has(watch_response, "top-secret-token"));
@@ -1026,9 +1023,8 @@ void TestW5DRedactionAndCheckpoint() {
   std::error_code remove_error;
   std::filesystem::remove_all(bundle_dir, remove_error);
   wy_buffer* bundle_buffer = nullptr;
-  WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(
-                       ctx, app, bundle_dir.string().c_str(),
-                       WY_DIAG_BUNDLE_INCLUDE_STORE_VALUES, &bundle_buffer),
+  WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(ctx, app, bundle_dir.string().c_str(),
+                                               WY_DIAG_BUNDLE_INCLUDE_STORE_VALUES, &bundle_buffer),
                    WY_OK);
   const std::string manifest = ReadBuffer(bundle_buffer);
   WY_TEST_CHECK(Has(manifest, "\"annotated_secrets\":\"redacted\""));
@@ -1044,12 +1040,11 @@ void TestW5DRedactionAndCheckpoint() {
       std::filesystem::temp_directory_path() / "wenyi_w5d_bundle_strict";
   std::filesystem::remove_all(strict_dir, remove_error);
   bundle_buffer = nullptr;
-  WY_TEST_CHECK_EQ(wy_diagnostics_bundle_write(
-                       ctx, app, strict_dir.string().c_str(),
-                       WY_DIAG_BUNDLE_INCLUDE_STORE_VALUES |
-                           WY_DIAG_BUNDLE_STRICT_REDACTION,
-                       &bundle_buffer),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_diagnostics_bundle_write(
+          ctx, app, strict_dir.string().c_str(),
+          WY_DIAG_BUNDLE_INCLUDE_STORE_VALUES | WY_DIAG_BUNDLE_STRICT_REDACTION, &bundle_buffer),
+      WY_OK);
   const std::string strict_manifest = ReadBuffer(bundle_buffer);
   WY_TEST_CHECK(Has(strict_manifest, "\"mode\":\"strict\""));
   WY_TEST_CHECK(Has(strict_manifest, "\"store_values\":\"redacted-strict\""));

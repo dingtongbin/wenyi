@@ -62,8 +62,8 @@ void CopyOutput(T* out, const T& temp) {
   out->struct_size = written;
 }
 
-const MemberDef* FindMember(const MemberDef* entries, uint32_t count, uint32_t owner,
-                            uint32_t id, uint32_t* out_flags) {
+const MemberDef* FindMember(const MemberDef* entries, uint32_t count, uint32_t owner, uint32_t id,
+                            uint32_t* out_flags) {
   for (uint32_t index = 0; index < count; ++index) {
     if (entries[index].owner == owner && entries[index].id == id) {
       if (out_flags != nullptr) {
@@ -198,8 +198,8 @@ const DomainDef* DomainById(uint32_t id) {
 }
 
 void FillMetadata(wy_metadata* out, uint32_t kind, uint32_t id, uint32_t owner, uint32_t flags,
-                  uint32_t value_kind, uint32_t event_class, uint32_t base_type,
-                  const char* name, int64_t min_i64, int64_t max_i64) {
+                  uint32_t value_kind, uint32_t event_class, uint32_t base_type, const char* name,
+                  int64_t min_i64, int64_t max_i64) {
   wy_metadata temp = {};
   temp.struct_size = WY_METADATA_MIN_SIZE;
   temp.kind = kind;
@@ -326,9 +326,9 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
         entry = &wenyi::component_registry::kProperties[index];
         flags = entry->flags;
       } else {
-        const MemberDef* member = MemberAt(wenyi::component_registry::kTypeProps,
-                                           ArrayCount(wenyi::component_registry::kTypeProps),
-                                           owner, index);
+        const MemberDef* member =
+            MemberAt(wenyi::component_registry::kTypeProps,
+                     ArrayCount(wenyi::component_registry::kTypeProps), owner, index);
         if (member == nullptr) {
           return WY_ERR_NOT_FOUND;
         }
@@ -354,9 +354,9 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
         entry = &wenyi::component_registry::kEvents[index];
         flags = entry->flags;
       } else {
-        const MemberDef* member = MemberAt(wenyi::component_registry::kTypeEvents,
-                                           ArrayCount(wenyi::component_registry::kTypeEvents),
-                                           owner, index);
+        const MemberDef* member =
+            MemberAt(wenyi::component_registry::kTypeEvents,
+                     ArrayCount(wenyi::component_registry::kTypeEvents), owner, index);
         if (member == nullptr) {
           return WY_ERR_NOT_FOUND;
         }
@@ -380,9 +380,9 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
         entry = &wenyi::component_registry::kActions[index];
         flags = entry->flags;
       } else {
-        const MemberDef* member = MemberAt(wenyi::component_registry::kTypeActions,
-                                           ArrayCount(wenyi::component_registry::kTypeActions),
-                                           owner, index);
+        const MemberDef* member =
+            MemberAt(wenyi::component_registry::kTypeActions,
+                     ArrayCount(wenyi::component_registry::kTypeActions), owner, index);
         if (member == nullptr) {
           return WY_ERR_NOT_FOUND;
         }
@@ -406,9 +406,9 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
         entry = &wenyi::component_registry::kQueries[index];
         flags = entry->flags;
       } else {
-        const MemberDef* member = MemberAt(wenyi::component_registry::kTypeQueries,
-                                           ArrayCount(wenyi::component_registry::kTypeQueries),
-                                           owner, index);
+        const MemberDef* member =
+            MemberAt(wenyi::component_registry::kTypeQueries,
+                     ArrayCount(wenyi::component_registry::kTypeQueries), owner, index);
         if (member == nullptr) {
           return WY_ERR_NOT_FOUND;
         }
@@ -430,8 +430,8 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
         return WY_ERR_NOT_FOUND;
       }
       FillMetadata(out, kind, entry->id, owner,
-                   owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC), entry->value_kind, UINT32_MAX, 0,
-                   entry->name, 0, 0);
+                   owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC),
+                   entry->value_kind, UINT32_MAX, 0, entry->name, 0, 0);
       return WY_OK;
     }
     case WY_REGISTRY_STYLE_STATE:
@@ -457,9 +457,10 @@ wy_status FillKindAt(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata*
       if (entry == nullptr) {
         return WY_ERR_NOT_FOUND;
       }
-      FillMetadata(out, kind, entry->id, owner,
-                   entry->flags | (owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC)),
-                   WY_VALUE_NONE, UINT32_MAX, 0, entry->name, 0, 0);
+      FillMetadata(
+          out, kind, entry->id, owner,
+          entry->flags | (owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC)),
+          WY_VALUE_NONE, UINT32_MAX, 0, entry->name, 0, 0);
       return WY_OK;
     }
     case WY_REGISTRY_CAPABILITY:
@@ -593,8 +594,8 @@ wy_status FillKindGet(uint32_t kind, uint32_t owner, uint32_t id, wy_metadata* o
         return WY_ERR_NOT_FOUND;
       }
       FillMetadata(out, kind, id, owner,
-                   owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC), entry->value_kind, UINT32_MAX, 0,
-                   entry->name, 0, 0);
+                   owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC),
+                   entry->value_kind, UINT32_MAX, 0, entry->name, 0, 0);
       return WY_OK;
     }
     case WY_REGISTRY_STYLE_STATE:
@@ -620,9 +621,10 @@ wy_status FillKindGet(uint32_t kind, uint32_t owner, uint32_t id, wy_metadata* o
       if (entry == nullptr) {
         return WY_ERR_NOT_FOUND;
       }
-      FillMetadata(out, kind, id, owner,
-                   entry->flags | (owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC)),
-                   WY_VALUE_NONE, UINT32_MAX, 0, entry->name, 0, 0);
+      FillMetadata(
+          out, kind, id, owner,
+          entry->flags | (owner == 0 ? 0u : static_cast<uint32_t>(WY_META_FLAG_TYPE_SPECIFIC)),
+          WY_VALUE_NONE, UINT32_MAX, 0, entry->name, 0, 0);
       return WY_OK;
     }
     case WY_REGISTRY_CAPABILITY:
@@ -778,8 +780,7 @@ wy_status WY_CALL wy_registry_count(uint32_t kind, uint32_t owner, uint32_t* out
   return KindCount(kind, owner, out_count);
 }
 
-wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index,
-                                 wy_metadata* out) {
+wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index, wy_metadata* out) {
   if (out == nullptr || out->struct_size < WY_METADATA_MIN_SIZE) {
     return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
@@ -789,8 +790,7 @@ wy_status WY_CALL wy_registry_at(uint32_t kind, uint32_t owner, uint32_t index,
   return FillKindAt(kind, owner, index, out);
 }
 
-wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id,
-                                  wy_metadata* out) {
+wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id, wy_metadata* out) {
   if (out == nullptr || out->struct_size < WY_METADATA_MIN_SIZE) {
     return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }

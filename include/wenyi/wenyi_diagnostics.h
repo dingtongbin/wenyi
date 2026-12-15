@@ -176,8 +176,7 @@ WY_API wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, ui
 WY_API wy_status wy_context_hit_test_json(wy_context* ctx, float x, float y, wy_buffer** out);
 
 /* One application-runtime snapshot category. Requires an owner-thread app. */
-WY_API wy_status wy_app_snapshot_json(struct wy_app* app, uint32_t category,
-                                      wy_buffer** out);
+WY_API wy_status wy_app_snapshot_json(struct wy_app* app, uint32_t category, wy_buffer** out);
 
 /* Semantic automation lookup and control. `action` uses WY_ACTION_* and is
  * delivered through wy_component_invoke, the same action/query/event path used
@@ -185,9 +184,8 @@ WY_API wy_status wy_app_snapshot_json(struct wy_app* app, uint32_t category,
 WY_API wy_status wy_context_automation_query_json(wy_context* ctx,
                                                   const wy_automation_query_desc* query,
                                                   wy_buffer** out);
-WY_API wy_status wy_context_automation_invoke_json(wy_context* ctx,
-                                                   const char* automation_id, uint32_t action,
-                                                   const struct wy_value* value,
+WY_API wy_status wy_context_automation_invoke_json(wy_context* ctx, const char* automation_id,
+                                                   uint32_t action, const struct wy_value* value,
                                                    wy_buffer** out);
 
 /* Condition-based waits. No sleeps are used for synchronization: the call
@@ -196,8 +194,7 @@ WY_API wy_status wy_context_automation_invoke_json(wy_context* ctx,
  * runtime-only conditions on a core context are WY_ERR_UNSUPPORTED. */
 WY_API wy_status wy_context_wait_for(wy_context* ctx, uint32_t condition, uint32_t timeout_ms);
 WY_API wy_status wy_app_wait_for(struct wy_app* app, uint32_t condition,
-                                 wy_diag_wait_predicate predicate, void* user,
-                                 uint32_t timeout_ms);
+                                 wy_diag_wait_predicate predicate, void* user, uint32_t timeout_ms);
 
 /* -------------------------------------------------------------------------
  * Versioned debug control and AI protocol (W5B, protocol schema 1)
@@ -265,14 +262,12 @@ typedef struct wy_diff_desc {
  * terminator). `size` 0 means NUL-terminated. A NULL context or wrong owner
  * thread is rejected. Runtime commands require an app created on this context;
  * otherwise the response is an explicit ok:false "no-app" error. */
-WY_API wy_status wy_context_debug_command_json(
-    wy_context* ctx, const char* command_json, uint32_t size,
-    wy_buffer** out);
+WY_API wy_status wy_context_debug_command_json(wy_context* ctx, const char* command_json,
+                                               uint32_t size, wy_buffer** out);
 /* Same protocol rooted at a public application runtime. Core snapshots use the
  * runtime context when one exists. */
-WY_API wy_status wy_app_debug_command_json(
-    struct wy_app* app, const char* command_json, uint32_t size,
-    wy_buffer** out);
+WY_API wy_status wy_app_debug_command_json(struct wy_app* app, const char* command_json,
+                                           uint32_t size, wy_buffer** out);
 
 /* Deterministic replay of a JSONL command stream. Legacy input records use the
  * existing {"type":N,...} event format; control records use
@@ -280,45 +275,37 @@ WY_API wy_status wy_app_debug_command_json(
  * observed boundary markers {"record":"message",...}/{"record":"task",...}.
  * `size` 0 means NUL-terminated. `flags` is reserved and must be zero. The
  * result document reports counts and errors. */
-WY_API wy_status wy_context_replay_jsonl(wy_context* ctx, const char* jsonl,
-                                         uint32_t size, uint32_t flags,
-                                         wy_buffer** out);
+WY_API wy_status wy_context_replay_jsonl(wy_context* ctx, const char* jsonl, uint32_t size,
+                                         uint32_t flags, wy_buffer** out);
 
 /* Generic bounded JSON diff (schema 1). */
-WY_API wy_status wy_diagnostics_diff_json(const wy_diff_desc* desc,
-                                          wy_buffer** out);
+WY_API wy_status wy_diagnostics_diff_json(const wy_diff_desc* desc, wy_buffer** out);
 /* Pixel diff of two RGBA captures. `tolerance` is the maximum per-channel
  * absolute error counted as equal (0..255). */
-WY_API wy_status wy_image_diff_json(wy_image* before, wy_image* after,
-                                    uint32_t tolerance, wy_buffer** out);
+WY_API wy_status wy_image_diff_json(wy_image* before, wy_image* after, uint32_t tolerance,
+                                    wy_buffer** out);
 /* File-based capture compare for the AI CLI and CI. Supports uncompressed
  * 24/32-bit Windows BMP files (the capture format). */
-WY_API wy_status wy_diagnostics_bmp_diff_json(const char* before_path,
-                                              const char* after_path,
-                                              uint32_t tolerance,
-                                              wy_buffer** out);
+WY_API wy_status wy_diagnostics_bmp_diff_json(const char* before_path, const char* after_path,
+                                              uint32_t tolerance, wy_buffer** out);
 
 /* Native stack context for the calling thread. Stack frames contain
  * module-relative addresses and module base names only; no symbol names are
  * fabricated and no pointer, full module path or OS/GPU handle is emitted.
  * Implementations without a supported native unwind return an explicit
  * available:false document. */
-WY_API wy_status wy_diagnostics_stack_json(uint32_t max_frames,
-                                           wy_buffer** out);
+WY_API wy_status wy_diagnostics_stack_json(uint32_t max_frames, wy_buffer** out);
 
 /* Structured error context linking the last core/runtime error to stable IDs,
  * environment and a native stack. `app` may be NULL. */
-WY_API wy_status wy_diagnostics_error_context_json(wy_context* ctx,
-                                                   struct wy_app* app,
+WY_API wy_status wy_diagnostics_error_context_json(wy_context* ctx, struct wy_app* app,
                                                    wy_buffer** out);
 
 /* Writes a bounded, redacted diagnostic bundle to `directory` and returns a
  * manifest document. Artifact names are generated (never caller-controlled).
  * The directory must be writable; files are overwritten. */
-WY_API wy_status wy_diagnostics_bundle_write(wy_context* ctx,
-                                             struct wy_app* app,
-                                             const char* directory,
-                                             uint32_t flags,
+WY_API wy_status wy_diagnostics_bundle_write(wy_context* ctx, struct wy_app* app,
+                                             const char* directory, uint32_t flags,
                                              wy_buffer** out);
 
 /* -------------------------------------------------------------------------
@@ -334,8 +321,8 @@ WY_API wy_status wy_diagnostics_bundle_write(wy_context* ctx,
 
 /* Runtime/application snapshot with explicit flags. The legacy
  * wy_app_snapshot_json function is equivalent to flags == 0. */
-WY_API wy_status wy_app_snapshot_json_ex(struct wy_app* app, uint32_t category,
-                                         uint32_t flags, wy_buffer** out);
+WY_API wy_status wy_app_snapshot_json_ex(struct wy_app* app, uint32_t category, uint32_t flags,
+                                         wy_buffer** out);
 #define WY_DIAG_BUNDLE_STRICT_REDACTION (1u << 4)
 
 /* Context-wide live redaction mode. Accepted when attaching an app or when
@@ -356,9 +343,8 @@ WY_API wy_status wy_diagnostics_get_redaction_mode(wy_context* ctx, uint32_t* ou
 #define WY_DIAG_SENSITIVE_COMPONENT_PROP 3u
 #define WY_DIAG_SENSITIVE_COMPONENT_STATE 4u
 #define WY_DIAG_SENSITIVE_COMPONENT_CONTEXT 5u
-WY_API wy_status wy_diagnostics_set_value_sensitivity(struct wy_app* app,
-                                                       uint32_t target, uint64_t id,
-                                                       uint64_t key, uint32_t secret);
+WY_API wy_status wy_diagnostics_set_value_sensitivity(struct wy_app* app, uint32_t target,
+                                                      uint64_t id, uint64_t key, uint32_t secret);
 
 /* Native crash context and optional installed Windows unhandled-exception
  * handler. The handler writes a bounded, redacted JSON document named
@@ -377,11 +363,9 @@ typedef struct wy_diag_crash_info {
 
 #define WY_DIAG_CRASH_INFO_MIN_SIZE ((uint32_t)sizeof(wy_diag_crash_info))
 
-WY_API wy_status wy_diagnostics_install_crash_handler(const char* directory,
-                                                      uint32_t flags);
+WY_API wy_status wy_diagnostics_install_crash_handler(const char* directory, uint32_t flags);
 WY_API wy_status wy_diagnostics_uninstall_crash_handler(void);
-WY_API wy_status wy_diagnostics_crash_context_json(const wy_diag_crash_info* info,
-                                                   wy_buffer** out);
+WY_API wy_status wy_diagnostics_crash_context_json(const wy_diag_crash_info* info, wy_buffer** out);
 
 #ifdef __cplusplus
 } /* extern "C" */

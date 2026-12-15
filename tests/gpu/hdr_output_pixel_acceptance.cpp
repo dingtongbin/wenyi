@@ -209,8 +209,7 @@ int main(int argc, char** argv) {
     wy_context_get_present_stats(ctx, &after);
     if (after.present_configures != before.present_configures ||
         after.present_frames - before.present_frames < 4) {
-      std::fprintf(stderr,
-                   "HDR swapchain reattached per frame: configures=%u->%u frames=%u->%u\n",
+      std::fprintf(stderr, "HDR swapchain reattached per frame: configures=%u->%u frames=%u->%u\n",
                    before.present_configures, after.present_configures, before.present_frames,
                    after.present_frames);
       wy_surface_destroy(surface);

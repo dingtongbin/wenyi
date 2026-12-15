@@ -164,13 +164,10 @@ inline wy_status WY_CALL ComponentBuildThunk(void* user,
   }
 }
 
-using EffectCallback =
-    std::function<Status(ComponentInstanceId, EffectPhase, EffectId)>;
-using ComponentErrorCallback =
-    std::function<void(ComponentInstanceId, Status, std::string_view)>;
+using EffectCallback = std::function<Status(ComponentInstanceId, EffectPhase, EffectId)>;
+using ComponentErrorCallback = std::function<void(ComponentInstanceId, Status, std::string_view)>;
 
-inline wy_status WY_CALL ComponentEffectThunk(void* user,
-                                              wy_app_component_instance instance,
+inline wy_status WY_CALL ComponentEffectThunk(void* user, wy_app_component_instance instance,
                                               uint32_t phase, wy_app_effect effect) {
   auto* callback = static_cast<EffectCallback*>(user);
   if (callback == nullptr || !*callback) {
@@ -192,10 +189,9 @@ inline void WY_CALL ComponentErrorThunk(void* user, wy_app_component_instance in
     return;
   }
   try {
-    const std::string_view text =
-        message.data == nullptr || message.len == 0
-            ? std::string_view()
-            : std::string_view(message.data, message.len);
+    const std::string_view text = message.data == nullptr || message.len == 0
+                                      ? std::string_view()
+                                      : std::string_view(message.data, message.len);
     (*callback)(instance, Status(status), text);
   } catch (...) {
   }
@@ -215,10 +211,9 @@ inline wy_status WY_CALL ComponentFallbackThunk(void* user,
     typed.instance = context->instance;
     typed.parent = context->parent;
     typed.scene_context = context->scene_context;
-    const std::string_view text =
-        message.data == nullptr || message.len == 0
-            ? std::string_view()
-            : std::string_view(message.data, message.len);
+    const std::string_view text = message.data == nullptr || message.len == 0
+                                      ? std::string_view()
+                                      : std::string_view(message.data, message.len);
     Result<wy_component> built = desc->fallback(typed, Status(status), text);
     if (!built.ok()) {
       return built.status().code();
@@ -290,8 +285,7 @@ class ComponentModel {
 
  private:
   friend class App;
-  ComponentModel(wy_app* app, detail::CallbackArena arena)
-      : app_(app), arena_(std::move(arena)) {}
+  ComponentModel(wy_app* app, detail::CallbackArena arena) : app_(app), arena_(std::move(arena)) {}
 
   wy_app* app_ = nullptr;
   detail::CallbackArena arena_;
@@ -344,8 +338,8 @@ inline Result<void> ComponentInstance::set_props(const std::vector<AppValue>& pr
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
   const std::vector<wy_app_value> raw = detail::MakeAppValues(props);
-  const wy_status status = wy_app_component_set_props(
-      app_, id_, raw.empty() ? nullptr : raw.data(), static_cast<uint32_t>(raw.size()));
+  const wy_status status = wy_app_component_set_props(app_, id_, raw.empty() ? nullptr : raw.data(),
+                                                      static_cast<uint32_t>(raw.size()));
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_component_set_props");
   }
@@ -371,24 +365,21 @@ inline Result<std::vector<AppValue>> ComponentInstance::get_props() const {
   uint32_t count = 0;
   wy_status status = wy_app_component_get_props(app_, id_, nullptr, 0, &count);
   if (status != WY_OK) {
-    return detail::Fail<std::vector<AppValue>>(app_, status,
-                                                "wy_app_component_get_props");
+    return detail::Fail<std::vector<AppValue>>(app_, status, "wy_app_component_get_props");
   }
   std::vector<wy_app_value> raw(count);
   for (auto& entry : raw) {
     entry = wy_app_value{};
     entry.value = wy_value_zero();
   }
-  status = wy_app_component_get_props(app_, id_, raw.empty() ? nullptr : raw.data(),
-                                      count, &count);
+  status = wy_app_component_get_props(app_, id_, raw.empty() ? nullptr : raw.data(), count, &count);
   if (status != WY_OK) {
     for (auto& entry : raw) {
       if (entry.value.kind == WY_VALUE_STR) {
         (void)wy_value_release(&entry.value);
       }
     }
-    return detail::Fail<std::vector<AppValue>>(app_, status,
-                                                "wy_app_component_get_props");
+    return detail::Fail<std::vector<AppValue>>(app_, status, "wy_app_component_get_props");
   }
   std::vector<AppValue> result;
   result.reserve(raw.size());
@@ -476,8 +467,7 @@ inline Result<void> ComponentInstance::slot_attach(uint64_t slot_key,
   if (app_ == nullptr || id_ == 0) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
-  const wy_status status =
-      wy_app_component_slot_attach(app_, id_, slot_key, native_component);
+  const wy_status status = wy_app_component_slot_attach(app_, id_, slot_key, native_component);
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_component_slot_attach");
   }
@@ -603,8 +593,7 @@ inline Error ComponentInstance::error() const {
   return result;
 }
 
-inline Result<void> ComponentInstance::set_error_boundary(
-    const ComponentErrorBoundaryDesc& desc) {
+inline Result<void> ComponentInstance::set_error_boundary(const ComponentErrorBoundaryDesc& desc) {
   if (app_ == nullptr || id_ == 0) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -645,8 +634,7 @@ inline Result<BoundaryInfo> ComponentInstance::boundary_info() const {
   raw.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
   const wy_status status = wy_app_component_get_boundary_info(app_, id_, &raw);
   if (status != WY_OK) {
-    return detail::Fail<BoundaryInfo>(app_, status,
-                                      "wy_app_component_get_boundary_info");
+    return detail::Fail<BoundaryInfo>(app_, status, "wy_app_component_get_boundary_info");
   }
   BoundaryInfo info;
   info.configured = raw.configured != 0;
@@ -744,8 +732,7 @@ inline Result<ComponentDefinition> ComponentModel::register_definition(
   const wy_status status = wy_app_component_def_register(app_, &raw, &definition);
   if (status != WY_OK) {
     delete holder;
-    return detail::Fail<ComponentDefinition>(app_, status,
-                                            "wy_app_component_def_register");
+    return detail::Fail<ComponentDefinition>(app_, status, "wy_app_component_def_register");
   }
   detail::RetainHolder(arena_, holder);
   return Result<ComponentDefinition>(ComponentDefinition(app_, definition));
@@ -800,8 +787,8 @@ inline Result<void> ComponentModel::destroy_instance(ComponentInstanceId instanc
   return success();
 }
 
-inline Result<ComponentInstance> ComponentModel::find_instance(
-    ComponentInstanceId parent, uint64_t key) const {
+inline Result<ComponentInstance> ComponentModel::find_instance(ComponentInstanceId parent,
+                                                               uint64_t key) const {
   if (app_ == nullptr) {
     return Result<ComponentInstance>(Status(WY_ERR_INVALID_HANDLE));
   }

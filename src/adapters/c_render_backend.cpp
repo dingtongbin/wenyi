@@ -488,8 +488,7 @@ class CRenderBackend final : public RenderBackend {
         surface.present_mode != WY_PRESENT_MODE_VSYNC) {
       if (adapter_.present_mode_supported == nullptr ||
           adapter_.present_mode_supported(handle_, surface.window, surface.present_mode) == 0) {
-        SetError(ctx, WY_ERR_UNSUPPORTED,
-                 "C backend does not support the requested present mode");
+        SetError(ctx, WY_ERR_UNSUPPORTED, "C backend does not support the requested present mode");
         return false;
       }
     }

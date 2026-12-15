@@ -158,9 +158,7 @@ class Style {
     style_.border_color = color.to_wy();
     return *this;
   }
-  Style& border(float width, Color color) {
-    return border_width(width).border_color(color);
-  }
+  Style& border(float width, Color color) { return border_width(width).border_color(color); }
 
   Style& background(Color color) {
     style_.background = color.to_wy();
@@ -261,9 +259,7 @@ class Style {
     style_.transform[5] = f;
     return *this;
   }
-  Style& translate(float x, float y) {
-    return transform(1.0f, 0.0f, 0.0f, 1.0f, x, y);
-  }
+  Style& translate(float x, float y) { return transform(1.0f, 0.0f, 0.0f, 1.0f, x, y); }
   Style& fill_width() { return width_percent(100.0f); }
   Style& fill_height() { return height_percent(100.0f); }
 

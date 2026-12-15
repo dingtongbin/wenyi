@@ -27,8 +27,7 @@ namespace wenyi::client {
 
 namespace detail {
 
-inline Result<std::string> TakeBuffer(wy_status status, wy_buffer* buffer,
-                                      const char* operation) {
+inline Result<std::string> TakeBuffer(wy_status status, wy_buffer* buffer, const char* operation) {
   if (status != WY_OK) {
     return Result<std::string>(Status(status), MakeError(status, operation));
   }
@@ -66,9 +65,7 @@ class CapturedImage {
   CapturedImage(const CapturedImage&) = delete;
   CapturedImage& operator=(const CapturedImage&) = delete;
 
-  CapturedImage(CapturedImage&& other) noexcept : image_(other.image_) {
-    other.image_ = nullptr;
-  }
+  CapturedImage(CapturedImage&& other) noexcept : image_(other.image_) { other.image_ = nullptr; }
 
   CapturedImage& operator=(CapturedImage&& other) noexcept {
     if (this != &other) {
@@ -202,8 +199,7 @@ class Diagnostics {
     wy_image* image = nullptr;
     const wy_status status = wy_context_capture(context.native_handle(), &image);
     if (status != WY_OK || image == nullptr) {
-      return Result<CapturedImage>(Status(status),
-                                   detail::MakeError(status, "wy_context_capture"));
+      return Result<CapturedImage>(Status(status), detail::MakeError(status, "wy_context_capture"));
     }
     return Result<CapturedImage>(CapturedImage(image));
   }
@@ -212,8 +208,7 @@ class Diagnostics {
     wy_image* image = nullptr;
     const wy_status status = wy_window_capture(window.native_handle(), &image);
     if (status != WY_OK || image == nullptr) {
-      return Result<CapturedImage>(Status(status),
-                                   detail::MakeError(status, "wy_window_capture"));
+      return Result<CapturedImage>(Status(status), detail::MakeError(status, "wy_window_capture"));
     }
     return Result<CapturedImage>(CapturedImage(image));
   }
@@ -232,8 +227,7 @@ class Diagnostics {
 
   static Result<void> replay_events(Context& context, std::string_view path) {
     const std::string copy(path);
-    const wy_status status =
-        wy_context_replay_events(context.native_handle(), copy.c_str());
+    const wy_status status = wy_context_replay_events(context.native_handle(), copy.c_str());
     return status == WY_OK ? success() : failure(Status(status));
   }
 
@@ -246,24 +240,23 @@ class Diagnostics {
 
   static Result<void> inject_key(Context& context, int32_t event_type, int32_t key,
                                  uint32_t modifiers = 0) {
-    const wy_status status = wy_context_inject_key(context.native_handle(), event_type, key,
-                                                   modifiers);
+    const wy_status status =
+        wy_context_inject_key(context.native_handle(), event_type, key, modifiers);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
   static Result<void> inject_text(Context& context, std::string_view text) {
-    const wy_status status = wy_context_inject_text(
-        context.native_handle(), text.data(), static_cast<uint32_t>(text.size()));
+    const wy_status status = wy_context_inject_text(context.native_handle(), text.data(),
+                                                    static_cast<uint32_t>(text.size()));
     return status == WY_OK ? success() : failure(Status(status));
   }
 
   static Result<void> inject_text_editing(Context& context, std::string_view text,
                                           int32_t selection_start, int32_t selection_end,
-                                          int32_t composition_start,
-                                          int32_t composition_end) {
+                                          int32_t composition_start, int32_t composition_end) {
     const wy_status status = wy_context_inject_text_editing(
-        context.native_handle(), text.data(), static_cast<uint32_t>(text.size()),
-        selection_start, selection_end, composition_start, composition_end);
+        context.native_handle(), text.data(), static_cast<uint32_t>(text.size()), selection_start,
+        selection_end, composition_start, composition_end);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
@@ -281,8 +274,7 @@ class Diagnostics {
     return status == WY_OK ? success() : failure(Status(status));
   }
 
-  static Result<void> inject_file_drop(Context& context,
-                                       const std::vector<std::string>& paths,
+  static Result<void> inject_file_drop(Context& context, const std::vector<std::string>& paths,
                                        std::string_view text, float x, float y) {
     std::vector<const char*> pointers;
     pointers.reserve(paths.size());
@@ -291,8 +283,8 @@ class Diagnostics {
     }
     const wy_status status = wy_context_inject_file_drop(
         context.native_handle(), pointers.empty() ? nullptr : pointers.data(),
-        static_cast<uint32_t>(pointers.size()), text.data(),
-        static_cast<uint32_t>(text.size()), x, y);
+        static_cast<uint32_t>(pointers.size()), text.data(), static_cast<uint32_t>(text.size()), x,
+        y);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
@@ -303,9 +295,7 @@ class Diagnostics {
     return status == WY_OK ? success() : failure(Status(status));
   }
 
-  static void clear_events(Context& context) {
-    wy_context_clear_events(context.native_handle());
-  }
+  static void clear_events(Context& context) { wy_context_clear_events(context.native_handle()); }
 
   static void set_debug_flags(Context& context, uint32_t flags) {
     wy_context_set_debug_flags(context.native_handle(), flags);
@@ -325,8 +315,7 @@ class Diagnostics {
 
   static Result<std::string> context_hit_test_json(Context& context, float x, float y) {
     wy_buffer* buffer = nullptr;
-    const wy_status status =
-        wy_context_hit_test_json(context.native_handle(), x, y, &buffer);
+    const wy_status status = wy_context_hit_test_json(context.native_handle(), x, y, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_context_hit_test_json");
   }
 
@@ -336,17 +325,17 @@ class Diagnostics {
     return detail::TakeBuffer(status, buffer, "wy_app_snapshot_json");
   }
 
-  static Result<std::string> app_snapshot_json_ex(App& app, uint32_t category,
-                                                  uint32_t flags) {
+  static Result<std::string> app_snapshot_json_ex(App& app, uint32_t category, uint32_t flags) {
     wy_buffer* buffer = nullptr;
-    const wy_status status =
-        wy_app_snapshot_json_ex(app.native_handle(), category, flags, &buffer);
+    const wy_status status = wy_app_snapshot_json_ex(app.native_handle(), category, flags, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_app_snapshot_json_ex");
   }
 
-  static Result<std::string> context_automation_query_json(
-      Context& context, std::string_view automation_id, std::string_view role,
-      std::string_view name, uint32_t limit = 0) {
+  static Result<std::string> context_automation_query_json(Context& context,
+                                                           std::string_view automation_id,
+                                                           std::string_view role,
+                                                           std::string_view name,
+                                                           uint32_t limit = 0) {
     const std::string id_copy(automation_id);
     const std::string role_copy(role);
     const std::string name_copy(name);
@@ -362,26 +351,25 @@ class Diagnostics {
     return detail::TakeBuffer(status, buffer, "wy_context_automation_query_json");
   }
 
-  static Result<std::string> context_automation_invoke_json(
-      Context& context, std::string_view automation_id, uint32_t action,
-      const Value* value = nullptr) {
+  static Result<std::string> context_automation_invoke_json(Context& context,
+                                                            std::string_view automation_id,
+                                                            uint32_t action,
+                                                            const Value* value = nullptr) {
     const std::string id_copy(automation_id);
     wy_buffer* buffer = nullptr;
-    const wy_status status = wy_context_automation_invoke_json(
-        context.native_handle(), id_copy.c_str(), action,
-        value == nullptr ? nullptr : &value->raw(), &buffer);
+    const wy_status status =
+        wy_context_automation_invoke_json(context.native_handle(), id_copy.c_str(), action,
+                                          value == nullptr ? nullptr : &value->raw(), &buffer);
     return detail::TakeBuffer(status, buffer, "wy_context_automation_invoke_json");
   }
 
-  static Result<void> context_wait_for(Context& context, uint32_t condition,
-                                       uint32_t timeout_ms) {
-    const wy_status status =
-        wy_context_wait_for(context.native_handle(), condition, timeout_ms);
+  static Result<void> context_wait_for(Context& context, uint32_t condition, uint32_t timeout_ms) {
+    const wy_status status = wy_context_wait_for(context.native_handle(), condition, timeout_ms);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
-  static Result<void> app_wait_for(App& app, uint32_t condition,
-                                   std::function<bool()> predicate, uint32_t timeout_ms) {
+  static Result<void> app_wait_for(App& app, uint32_t condition, std::function<bool()> predicate,
+                                   uint32_t timeout_ms) {
     std::function<bool()> holder = std::move(predicate);
     wy_diag_wait_predicate callback = nullptr;
     void* user = nullptr;
@@ -406,8 +394,8 @@ class Diagnostics {
   static Result<std::string> app_debug_command_json(App& app, std::string_view command) {
     const std::string copy(command);
     wy_buffer* buffer = nullptr;
-    const wy_status status = wy_app_debug_command_json(
-        app.native_handle(), copy.c_str(), static_cast<uint32_t>(copy.size()), &buffer);
+    const wy_status status = wy_app_debug_command_json(app.native_handle(), copy.c_str(),
+                                                       static_cast<uint32_t>(copy.size()), &buffer);
     return detail::TakeBuffer(status, buffer, "wy_app_debug_command_json");
   }
 
@@ -416,8 +404,7 @@ class Diagnostics {
     const std::string copy(jsonl);
     wy_buffer* buffer = nullptr;
     const wy_status status = wy_context_replay_jsonl(
-        context.native_handle(), copy.c_str(), static_cast<uint32_t>(copy.size()), flags,
-        &buffer);
+        context.native_handle(), copy.c_str(), static_cast<uint32_t>(copy.size()), flags, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_context_replay_jsonl");
   }
 
@@ -448,8 +435,8 @@ class Diagnostics {
       return Result<std::string>(Status(WY_ERR_INVALID_HANDLE));
     }
     wy_buffer* buffer = nullptr;
-    const wy_status status = wy_image_diff_json(
-        before.native_handle(), after.native_handle(), tolerance, &buffer);
+    const wy_status status =
+        wy_image_diff_json(before.native_handle(), after.native_handle(), tolerance, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_image_diff_json");
   }
 
@@ -459,8 +446,8 @@ class Diagnostics {
     const std::string before_copy(before_path);
     const std::string after_copy(after_path);
     wy_buffer* buffer = nullptr;
-    const wy_status status = wy_diagnostics_bmp_diff_json(
-        before_copy.c_str(), after_copy.c_str(), tolerance, &buffer);
+    const wy_status status =
+        wy_diagnostics_bmp_diff_json(before_copy.c_str(), after_copy.c_str(), tolerance, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_diagnostics_bmp_diff_json");
   }
 
@@ -477,45 +464,40 @@ class Diagnostics {
     return detail::TakeBuffer(status, buffer, "wy_diagnostics_error_context_json");
   }
 
-  static Result<std::string> bundle_write(Context& context, App* app,
-                                          std::string_view directory,
+  static Result<std::string> bundle_write(Context& context, App* app, std::string_view directory,
                                           uint32_t flags = 0) {
     const std::string copy(directory);
     wy_buffer* buffer = nullptr;
     const wy_status status = wy_diagnostics_bundle_write(
-        context.native_handle(), app == nullptr ? nullptr : app->native_handle(),
-        copy.c_str(), flags, &buffer);
+        context.native_handle(), app == nullptr ? nullptr : app->native_handle(), copy.c_str(),
+        flags, &buffer);
     return detail::TakeBuffer(status, buffer, "wy_diagnostics_bundle_write");
   }
 
   static Result<void> set_redaction_mode(Context& context, uint32_t mode) {
-    const wy_status status =
-        wy_diagnostics_set_redaction_mode(context.native_handle(), mode);
+    const wy_status status = wy_diagnostics_set_redaction_mode(context.native_handle(), mode);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
   static Result<uint32_t> get_redaction_mode(Context& context) {
     uint32_t mode = 0;
-    const wy_status status =
-        wy_diagnostics_get_redaction_mode(context.native_handle(), &mode);
+    const wy_status status = wy_diagnostics_get_redaction_mode(context.native_handle(), &mode);
     if (status != WY_OK) {
       return Result<uint32_t>(Status(status));
     }
     return Result<uint32_t>(mode);
   }
 
-  static Result<void> set_value_sensitivity(App& app, uint32_t target, uint64_t id,
-                                            uint64_t key, bool secret) {
-    const wy_status status = wy_diagnostics_set_value_sensitivity(
-        app.native_handle(), target, id, key, secret ? 1u : 0u);
+  static Result<void> set_value_sensitivity(App& app, uint32_t target, uint64_t id, uint64_t key,
+                                            bool secret) {
+    const wy_status status = wy_diagnostics_set_value_sensitivity(app.native_handle(), target, id,
+                                                                  key, secret ? 1u : 0u);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
-  static Result<void> install_crash_handler(std::string_view directory,
-                                            uint32_t flags = 0) {
+  static Result<void> install_crash_handler(std::string_view directory, uint32_t flags = 0) {
     const std::string copy(directory);
-    const wy_status status =
-        wy_diagnostics_install_crash_handler(copy.c_str(), flags);
+    const wy_status status = wy_diagnostics_install_crash_handler(copy.c_str(), flags);
     return status == WY_OK ? success() : failure(Status(status));
   }
 
@@ -524,8 +506,8 @@ class Diagnostics {
     return status == WY_OK ? success() : failure(Status(status));
   }
 
-  static Result<std::string> crash_context_json(int32_t code, uint32_t thread_id,
-                                                uint64_t address, uint32_t max_frames) {
+  static Result<std::string> crash_context_json(int32_t code, uint32_t thread_id, uint64_t address,
+                                                uint32_t max_frames) {
     wy_diag_crash_info info{};
     info.struct_size = WY_DIAG_CRASH_INFO_MIN_SIZE;
     info.code = code;

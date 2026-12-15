@@ -126,8 +126,8 @@ int AcceleratedAttach(void* handle, const wy_backend_surface* surface) {
   if (handle != &g_accelerated || surface == nullptr || surface->struct_size < sizeof(*surface) ||
       surface->native_window == nullptr || surface->width <= 0 || surface->height <= 0 ||
       surface->present_mode < WY_PRESENT_MODE_DEFAULT ||
-      surface->present_mode > WY_PRESENT_MODE_IMMEDIATE ||
-      surface->max_frames_in_flight < 1 || surface->max_frames_in_flight > 3) {
+      surface->present_mode > WY_PRESENT_MODE_IMMEDIATE || surface->max_frames_in_flight < 1 ||
+      surface->max_frames_in_flight > 3) {
     ++g_accelerated.failures;
     return 1;
   }

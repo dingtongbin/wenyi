@@ -74,10 +74,9 @@ wy_status Fail(wy_app* app, wy_status status, const char* operation,
 }
 
 uint64_t SteadyNowNs() {
-  return static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now().time_since_epoch())
-          .count());
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
 }
 
 uint64_t RuntimeNowNs(Runtime& runtime) {
@@ -123,9 +122,8 @@ void PushBoundedHistory(Deque& history, uint64_t& dropped, Record&& record) {
   history.push_back(std::forward<Record>(record));
 }
 
-void RecordMessageHistory(Runtime& runtime, MessageHistoryEvent event,
-                          wy_app_window sender, wy_app_window target,
-                          wy_app_message message, wy_app_request request,
+void RecordMessageHistory(Runtime& runtime, MessageHistoryEvent event, wy_app_window sender,
+                          wy_app_window target, wy_app_message message, wy_app_request request,
                           wy_status status, bool broadcast, uint32_t payload_kind) {
   MessageHistoryRecord record;
   record.sequence = runtime.next_message_history_sequence++;
@@ -138,13 +136,11 @@ void RecordMessageHistory(Runtime& runtime, MessageHistoryEvent event,
   record.status = status;
   record.broadcast = broadcast ? 1u : 0u;
   record.clock_ns = runtime.clock_initialized ? runtime.last_clock_ns : 0;
-  PushBoundedHistory(runtime.message_history, runtime.message_history_dropped,
-                     std::move(record));
+  PushBoundedHistory(runtime.message_history, runtime.message_history_dropped, std::move(record));
 }
 
-void RecordTaskHistoryLocked(Runtime& runtime, TaskHistoryEvent event,
-                             const Task& task, wy_status status,
-                             uint64_t clock_ns) {
+void RecordTaskHistoryLocked(Runtime& runtime, TaskHistoryEvent event, const Task& task,
+                             wy_status status, uint64_t clock_ns) {
   TaskHistoryRecord record;
   record.sequence = runtime.next_task_history_sequence++;
   record.event = static_cast<uint32_t>(event);
@@ -155,8 +151,7 @@ void RecordTaskHistoryLocked(Runtime& runtime, TaskHistoryEvent event,
   record.deadline_ns = task.deadline_ns;
   record.clock_ns = clock_ns;
   record.timed = task.timed ? 1u : 0u;
-  PushBoundedHistory(runtime.task_history, runtime.task_history_dropped,
-                     std::move(record));
+  PushBoundedHistory(runtime.task_history, runtime.task_history_dropped, std::move(record));
 }
 
 bool IsApp(const wy_app* app) {
@@ -236,8 +231,7 @@ wy_status ValidateValueForField(const wy_value& value, const Field& field) {
   return WY_OK;
 }
 
-wy_status BuildSchema(Schema& schema, const wy_store_field_desc* fields,
-                      uint32_t field_count) {
+wy_status BuildSchema(Schema& schema, const wy_store_field_desc* fields, uint32_t field_count) {
   if (field_count > kMaxFields || (field_count != 0 && fields == nullptr)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -246,9 +240,8 @@ wy_status BuildSchema(Schema& schema, const wy_store_field_desc* fields,
     const wy_store_field_desc& descriptor = fields[index];
     if (descriptor.struct_size < WY_STORE_FIELD_DESC_MIN_SIZE ||
         (descriptor.flags & ~(WY_STORE_FIELD_READ_ONLY | WY_STORE_FIELD_REQUIRED)) != 0 ||
-        descriptor.key == 0 || descriptor.key == WY_STORE_KEY_ANY ||
-        descriptor.reserved != 0 || !ValidFieldKind(descriptor.value_kind) ||
-        !ValidName(descriptor.name)) {
+        descriptor.key == 0 || descriptor.key == WY_STORE_KEY_ANY || descriptor.reserved != 0 ||
+        !ValidFieldKind(descriptor.value_kind) || !ValidName(descriptor.name)) {
       return WY_ERR_INVALID_ARGUMENT;
     }
     Field field;
@@ -263,8 +256,7 @@ wy_status BuildSchema(Schema& schema, const wy_store_field_desc* fields,
   return WY_OK;
 }
 
-wy_status ValidateValuesAgainstSchema(const Schema& schema,
-                                      const wy_app_value* values,
+wy_status ValidateValuesAgainstSchema(const Schema& schema, const wy_app_value* values,
                                       uint32_t value_count, bool allow_read_only,
                                       bool require_required) {
   if (value_count != 0 && values == nullptr) {
@@ -365,8 +357,7 @@ void EraseBindingsForSlice(Runtime& runtime, uint64_t slice) {
 void EraseBindingsForSelector(Runtime& runtime, uint64_t selector) {
   for (auto it = runtime.binding_order.begin(); it != runtime.binding_order.end();) {
     const auto found = runtime.bindings.find(*it);
-    if (found != runtime.bindings.end() &&
-        found->second.source == WY_BINDING_SOURCE_SELECTOR &&
+    if (found != runtime.bindings.end() && found->second.source == WY_BINDING_SOURCE_SELECTOR &&
         found->second.selector == selector) {
       runtime.bindings.erase(found);
       it = runtime.binding_order.erase(it);
@@ -465,8 +456,7 @@ wy_status ComputeSelector(wy_app* app, Selector& selector, bool* out_changed = n
   if (copy_status != WY_OK) {
     return Fail(app, copy_status, "selector.get", "selector value copy failed");
   }
-  const bool changed =
-      !selector.has_value || wy_value_equal(&selector.value.value, &result) == 0;
+  const bool changed = !selector.has_value || wy_value_equal(&selector.value.value, &result) == 0;
   if (out_changed != nullptr) {
     *out_changed = changed;
   }
@@ -515,8 +505,8 @@ wy_status ApplyBinding(wy_app* app, Binding& binding, bool* remove) {
     if (!binding.has_applied) {
       return WY_OK;
     }
-    const wy_status reset_status = wy_component_reset(binding.context, binding.component,
-                                                      binding.property);
+    const wy_status reset_status =
+        wy_component_reset(binding.context, binding.component, binding.property);
     if (reset_status == WY_ERR_INVALID_HANDLE || reset_status == WY_ERR_INVALID_STATE) {
       *remove = true;
     }
@@ -551,17 +541,16 @@ wy_status ApplyBinding(wy_app* app, Binding& binding, bool* remove) {
 
 wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   Runtime& runtime = app->runtime;
-  changes.erase(
-      std::remove_if(changes.begin(), changes.end(),
-                     [](const Change& change) {
-                       if (!change.had_old && !change.has_new) {
-                         return true;
-                       }
-                       return change.had_old && change.has_new &&
-                              wy_value_equal(&change.old_value.value,
-                                             &change.new_value.value) != 0;
-                     }),
-      changes.end());
+  changes.erase(std::remove_if(changes.begin(), changes.end(),
+                               [](const Change& change) {
+                                 if (!change.had_old && !change.has_new) {
+                                   return true;
+                                 }
+                                 return change.had_old && change.has_new &&
+                                        wy_value_equal(&change.old_value.value,
+                                                       &change.new_value.value) != 0;
+                               }),
+                changes.end());
   if (changes.empty()) {
     return WY_OK;
   }
@@ -597,8 +586,8 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   std::vector<uint64_t> changed_selectors;
   for (uint64_t id : selector_ids) {
     const auto found = runtime.selectors.find(id);
-    if (found == runtime.selectors.end() || !found->second.dirty ||
-        !found->second.valid || subscribed_selectors.find(id) == subscribed_selectors.end()) {
+    if (found == runtime.selectors.end() || !found->second.dirty || !found->second.valid ||
+        subscribed_selectors.find(id) == subscribed_selectors.end()) {
       continue;
     }
     bool changed = false;
@@ -630,8 +619,9 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
     }
   }
   runtime.binding_order.erase(
-      std::remove_if(runtime.binding_order.begin(), runtime.binding_order.end(),
-                     [&](uint64_t id) { return runtime.bindings.find(id) == runtime.bindings.end(); }),
+      std::remove_if(
+          runtime.binding_order.begin(), runtime.binding_order.end(),
+          [&](uint64_t id) { return runtime.bindings.find(id) == runtime.bindings.end(); }),
       runtime.binding_order.end());
 
   // Store subscriptions receive the durable old/new pair. A callback cannot
@@ -659,8 +649,7 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   std::vector<uint64_t> selector_subscription_ids = runtime.selector_subscription_order;
   for (uint64_t id : changed_selectors) {
     const auto found = runtime.selectors.find(id);
-    if (found == runtime.selectors.end() || !found->second.valid ||
-        !found->second.has_value) {
+    if (found == runtime.selectors.end() || !found->second.valid || !found->second.has_value) {
       continue;
     }
     for (uint64_t subscription_id : selector_subscription_ids) {
@@ -806,8 +795,7 @@ wy_component ComponentParentNative(wy_app* app, const ComponentInstance& instanc
   Runtime& runtime = app->runtime;
   wy_component parent = instance.parent_native;
   if (parent == 0 && instance.parent_instance != 0) {
-    ComponentInstance* parent_instance =
-        FindComponentInstance(runtime, instance.parent_instance);
+    ComponentInstance* parent_instance = FindComponentInstance(runtime, instance.parent_instance);
     if (parent_instance != nullptr) {
       parent = parent_instance->root;
     }
@@ -821,12 +809,10 @@ wy_component ComponentParentNative(wy_app* app, const ComponentInstance& instanc
   return parent;
 }
 
-wy_context* ResolveInstanceSceneContext(wy_app* app,
-                                        const wy_app_component_instance_desc* desc,
+wy_context* ResolveInstanceSceneContext(wy_app* app, const wy_app_component_instance_desc* desc,
                                         uint64_t parent_instance) {
   Runtime& runtime = app->runtime;
-  if (desc != nullptr &&
-      desc->struct_size >= WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE &&
+  if (desc != nullptr && desc->struct_size >= WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE &&
       desc->scene_context != nullptr) {
     return desc->scene_context;
   }
@@ -855,8 +841,8 @@ wy_context* ResolveInstanceSceneContext(wy_app* app,
       wy_component_info info = {};
       info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
       if (wy_component_is_valid(scene, desc->parent) != 0 &&
-          wy_component_get_info(scene, desc->parent, &info) == WY_OK &&
-          info.type_id != 0 && info.window == found->second.native) {
+          wy_component_get_info(scene, desc->parent, &info) == WY_OK && info.type_id != 0 &&
+          info.window == found->second.native) {
         return scene;
       }
     }
@@ -869,8 +855,7 @@ wy_context* ResolveInstanceSceneContext(wy_app* app,
         return scene;
       }
     }
-    if (runtime.context != nullptr &&
-        wy_component_is_valid(runtime.context, desc->parent) != 0) {
+    if (runtime.context != nullptr && wy_component_is_valid(runtime.context, desc->parent) != 0) {
       return runtime.context;
     }
   }
@@ -895,8 +880,7 @@ wy_context* ResolveInstanceSceneContext(wy_app* app,
 }
 
 wy_status BuildComponentRootRaw(wy_app* app, ComponentInstance& instance,
-                                const ComponentDef& definition,
-                                std::string* out_message) {
+                                const ComponentDef& definition, std::string* out_message) {
   Runtime& runtime = app->runtime;
   wy_context* scene = ComponentSceneContext(runtime, instance);
   if (scene == nullptr) {
@@ -946,9 +930,8 @@ wy_status BuildComponentRootRaw(wy_app* app, ComponentInstance& instance,
   return WY_OK;
 }
 
-wy_status BuildComponentFallback(wy_app* app, ComponentInstance& boundary,
-                                 uint64_t origin, wy_status error_status,
-                                 std::string_view message) {
+wy_status BuildComponentFallback(wy_app* app, ComponentInstance& boundary, uint64_t origin,
+                                 wy_status error_status, std::string_view message) {
   Runtime& runtime = app->runtime;
   if (boundary.boundary.building_fallback) {
     return Fail(app, WY_ERR_REENTRANT, "component.fallback",
@@ -983,15 +966,14 @@ wy_status BuildComponentFallback(wy_app* app, ComponentInstance& boundary,
                     message.empty() ? nullptr : message.data()};
   wy_status status = WY_OK;
   try {
-    status = boundary.boundary.fallback(boundary.boundary.user, &context,
-                                        error_status, text, &root);
+    status =
+        boundary.boundary.fallback(boundary.boundary.user, &context, error_status, text, &root);
   } catch (const std::bad_alloc&) {
     status = WY_ERR_OUT_OF_MEMORY;
   } catch (...) {
     status = WY_ERR_INVALID_STATE;
   }
-  if (status == WY_OK && root != 0 &&
-      wy_component_is_valid(scene, root) == 0) {
+  if (status == WY_OK && root != 0 && wy_component_is_valid(scene, root) == 0) {
     status = WY_ERR_INVALID_HANDLE;
   }
   if (status != WY_OK) {
@@ -1013,9 +995,8 @@ wy_status BuildComponentFallback(wy_app* app, ComponentInstance& boundary,
   return WY_OK;
 }
 
-wy_status RecoverComponentBoundary(wy_app* app, uint64_t origin,
-                                   bool include_self, wy_status origin_status,
-                                   std::string_view message,
+wy_status RecoverComponentBoundary(wy_app* app, uint64_t origin, bool include_self,
+                                   wy_status origin_status, std::string_view message,
                                    BuildRecovery* out_recovery) {
   Runtime& runtime = app->runtime;
   ComponentInstance* origin_instance = FindComponentInstance(runtime, origin);
@@ -1039,9 +1020,8 @@ wy_status RecoverComponentBoundary(wy_app* app, uint64_t origin,
           BuildComponentFallback(app, *candidate, origin, origin_status, message);
       if (fallback_status == WY_OK) {
         if (out_recovery != nullptr) {
-          *out_recovery = candidate->id == origin
-                              ? BuildRecovery::kSelfFallback
-                              : BuildRecovery::kAncestorFallback;
+          *out_recovery = candidate->id == origin ? BuildRecovery::kSelfFallback
+                                                  : BuildRecovery::kAncestorFallback;
         }
         return WY_OK;
       }
@@ -1059,18 +1039,16 @@ wy_status BuildComponentRoot(wy_app* app, ComponentInstance& instance,
     *out_recovery = BuildRecovery::kNone;
   }
   std::string message;
-  const wy_status raw_status =
-      BuildComponentRootRaw(app, instance, definition, &message);
+  const wy_status raw_status = BuildComponentRootRaw(app, instance, definition, &message);
   if (raw_status == WY_OK) {
     return WY_OK;
   }
   const std::string_view error_message =
-      message.empty() ? std::string_view("component build failed")
-                      : std::string_view(message);
+      message.empty() ? std::string_view("component build failed") : std::string_view(message);
   RecordComponentError(app, instance, raw_status, error_message);
   BuildRecovery recovery = BuildRecovery::kNone;
-  const wy_status recovered = RecoverComponentBoundary(
-      app, instance.id, true, raw_status, error_message, &recovery);
+  const wy_status recovered =
+      RecoverComponentBoundary(app, instance.id, true, raw_status, error_message, &recovery);
   if (recovered == WY_OK) {
     if (out_recovery != nullptr) {
       *out_recovery = recovery;
@@ -1108,8 +1086,7 @@ wy_status RebuildChildInstances(wy_app* app, ComponentInstance& instance) {
     child->root = 0;
     child->slots.clear();
     BuildRecovery recovery = BuildRecovery::kNone;
-    const wy_status status =
-        BuildComponentRoot(app, *child, *child_def, &recovery);
+    const wy_status status = BuildComponentRoot(app, *child, *child_def, &recovery);
     if (status != WY_OK) {
       if (first_error == WY_OK) {
         first_error = status;
@@ -1135,15 +1112,13 @@ wy_status RebuildInstanceSubtree(wy_app* app, ComponentInstance& instance,
                                  BuildRecovery* out_recovery = nullptr) {
   Runtime& runtime = app->runtime;
   wy_context* scene = ComponentSceneContext(runtime, instance);
-  if (instance.root != 0 && scene != nullptr &&
-      wy_component_is_valid(scene, instance.root) != 0) {
+  if (instance.root != 0 && scene != nullptr && wy_component_is_valid(scene, instance.root) != 0) {
     wy_component_destroy(scene, instance.root);
   }
   instance.root = 0;
   instance.slots.clear();
   BuildRecovery recovery = BuildRecovery::kNone;
-  const wy_status status =
-      BuildComponentRoot(app, instance, definition, &recovery);
+  const wy_status status = BuildComponentRoot(app, instance, definition, &recovery);
   if (out_recovery != nullptr) {
     *out_recovery = recovery;
   }
@@ -1172,8 +1147,7 @@ bool ContextTreeBusy(Runtime& runtime, uint64_t instance_id) {
   return false;
 }
 
-const OwnedValue* ResolveContextValue(Runtime& runtime, uint64_t instance_id,
-                                      uint64_t key) {
+const OwnedValue* ResolveContextValue(Runtime& runtime, uint64_t instance_id, uint64_t key) {
   uint64_t cursor = instance_id;
   std::unordered_set<uint64_t> seen;
   while (cursor != 0) {
@@ -1193,8 +1167,7 @@ const OwnedValue* ResolveContextValue(Runtime& runtime, uint64_t instance_id,
   return nullptr;
 }
 
-uint64_t ResolveContextOwner(Runtime& runtime, uint64_t instance_id,
-                             uint64_t key) {
+uint64_t ResolveContextOwner(Runtime& runtime, uint64_t instance_id, uint64_t key) {
   uint64_t cursor = instance_id;
   std::unordered_set<uint64_t> seen;
   while (cursor != 0) {
@@ -1216,22 +1189,18 @@ uint64_t ResolveContextOwner(Runtime& runtime, uint64_t instance_id,
 wy_status CheckRequiredContext(wy_app* app, const ComponentDef& definition,
                                uint64_t parent_instance) {
   for (const auto& entry : definition.context.fields) {
-    const OwnedValue* value =
-        ResolveContextValue(app->runtime, parent_instance, entry.first);
+    const OwnedValue* value = ResolveContextValue(app->runtime, parent_instance, entry.first);
     if (value == nullptr) {
       return WY_ERR_NOT_FOUND;
     }
-    if (entry.second.kind != WY_VALUE_UNKNOWN &&
-        value->value.kind != entry.second.kind) {
+    if (entry.second.kind != WY_VALUE_UNKNOWN && value->value.kind != entry.second.kind) {
       return WY_ERR_INVALID_ARGUMENT;
     }
   }
   return WY_OK;
 }
 
-wy_status ValidateContextConsumersForChange(wy_app* app,
-                                            ComponentInstance& provider,
-                                            uint64_t key,
+wy_status ValidateContextConsumersForChange(wy_app* app, ComponentInstance& provider, uint64_t key,
                                             const wy_value& value) {
   Runtime& runtime = app->runtime;
   std::vector<uint64_t> pending{provider.id};
@@ -1245,8 +1214,7 @@ wy_status ValidateContextConsumersForChange(wy_app* app,
     ComponentDef* definition = FindComponentDef(runtime, instance->definition);
     if (definition != nullptr) {
       const Field* field = definition->context.FindField(key);
-      if (field != nullptr &&
-          ResolveContextOwner(runtime, id, key) == provider.id &&
+      if (field != nullptr && ResolveContextOwner(runtime, id, key) == provider.id &&
           field->kind != WY_VALUE_UNKNOWN && field->kind != value.kind) {
         return WY_ERR_INVALID_ARGUMENT;
       }
@@ -1258,18 +1226,15 @@ wy_status ValidateContextConsumersForChange(wy_app* app,
   return WY_OK;
 }
 
-wy_status NotifyContextConsumers(wy_app* app, ComponentInstance& provider,
-                                 uint64_t key) {
+wy_status NotifyContextConsumers(wy_app* app, ComponentInstance& provider, uint64_t key) {
   Runtime& runtime = app->runtime;
   wy_status first_error = WY_OK;
   std::vector<uint64_t> pending;
   {
     ComponentDef* definition = FindComponentDef(runtime, provider.definition);
-    if (definition != nullptr &&
-        definition->context.FindField(key) != nullptr &&
+    if (definition != nullptr && definition->context.FindField(key) != nullptr &&
         definition->update_policy == WY_APP_COMPONENT_UPDATE_REBUILD) {
-      const wy_status status =
-          RebuildInstanceSubtree(app, provider, *definition);
+      const wy_status status = RebuildInstanceSubtree(app, provider, *definition);
       if (status != WY_OK) {
         first_error = status;
       }
@@ -1306,8 +1271,7 @@ wy_status NotifyContextConsumers(wy_app* app, ComponentInstance& provider,
     if (definition->update_policy != WY_APP_COMPONENT_UPDATE_REBUILD) {
       continue;
     }
-    const wy_status status =
-        RebuildInstanceSubtree(app, *instance, *definition);
+    const wy_status status = RebuildInstanceSubtree(app, *instance, *definition);
     if (status != WY_OK && first_error == WY_OK) {
       first_error = status;
     }
@@ -1315,8 +1279,7 @@ wy_status NotifyContextConsumers(wy_app* app, ComponentInstance& provider,
   return first_error;
 }
 
-wy_status RunInstanceEffects(wy_app* app, ComponentInstance& instance,
-                             uint32_t* out_ran) {
+wy_status RunInstanceEffects(wy_app* app, ComponentInstance& instance, uint32_t* out_ran) {
   if (out_ran != nullptr) {
     *out_ran = 0;
   }
@@ -1402,13 +1365,11 @@ void DetachChildKey(Runtime& runtime, ComponentInstance& instance) {
       runtime.component_children.erase(parent);
     }
   }
-  ComponentInstance* parent_instance =
-      FindComponentInstance(runtime, instance.parent_instance);
+  ComponentInstance* parent_instance = FindComponentInstance(runtime, instance.parent_instance);
   if (parent_instance != nullptr) {
-    parent_instance->child_order.erase(
-        std::remove(parent_instance->child_order.begin(),
-                    parent_instance->child_order.end(), instance.id),
-        parent_instance->child_order.end());
+    parent_instance->child_order.erase(std::remove(parent_instance->child_order.begin(),
+                                                   parent_instance->child_order.end(), instance.id),
+                                       parent_instance->child_order.end());
   }
 }
 
@@ -1486,8 +1447,7 @@ bool HasWindowChild(Runtime& runtime, wy_app_window window) {
   return false;
 }
 
-bool NativeWindowAssociated(Runtime& runtime, wy_window* native,
-                            wy_app_window except) {
+bool NativeWindowAssociated(Runtime& runtime, wy_window* native, wy_app_window except) {
   if (native == nullptr) {
     return false;
   }
@@ -1499,19 +1459,16 @@ bool NativeWindowAssociated(Runtime& runtime, wy_window* native,
   return false;
 }
 
-wy_status ValidateWindowParent(wy_app* app, wy_app_window window,
-                               wy_app_window parent) {
+wy_status ValidateWindowParent(wy_app* app, wy_app_window window, wy_app_window parent) {
   if (parent == 0) {
     return WY_OK;
   }
   if (parent == window) {
-    return Fail(app, WY_ERR_INVALID_ARGUMENT, "window.parent",
-                "a window cannot be its own parent");
+    return Fail(app, WY_ERR_INVALID_ARGUMENT, "window.parent", "a window cannot be its own parent");
   }
   Window* cursor = FindWindow(app->runtime, parent);
   if (cursor == nullptr) {
-    return Fail(app, WY_ERR_INVALID_HANDLE, "window.parent",
-                "parent window is not registered");
+    return Fail(app, WY_ERR_INVALID_HANDLE, "window.parent", "parent window is not registered");
   }
   std::unordered_set<uint64_t> seen;
   while (cursor != nullptr) {
@@ -1531,8 +1488,8 @@ wy_status ValidateWindowParent(wy_app* app, wy_app_window window,
   return WY_OK;
 }
 
-wy_status ResolveNavigation(wy_app* app, wy_app_window window,
-                            const char* operation, NavigationStack** out_stack) {
+wy_status ResolveNavigation(wy_app* app, wy_app_window window, const char* operation,
+                            NavigationStack** out_stack) {
   if (out_stack == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -1543,8 +1500,7 @@ wy_status ResolveNavigation(wy_app* app, wy_app_window window,
   }
   Window* target = FindWindow(app->runtime, window);
   if (target == nullptr) {
-    return Fail(app, WY_ERR_INVALID_HANDLE, operation,
-                "runtime window is not registered");
+    return Fail(app, WY_ERR_INVALID_HANDLE, operation, "runtime window is not registered");
   }
   *out_stack = &target->navigation;
   return WY_OK;
@@ -1586,14 +1542,13 @@ void FillPageContext(wy_app* app, Page& page, wy_app_page_context* out) {
   out->route = page.route;
   out->window = page.window;
   out->scene_context = page.scene_context;
-  out->parent =
-      page.scene_context == nullptr ? 0 : wy_context_root(page.scene_context);
+  out->parent = page.scene_context == nullptr ? 0 : wy_context_root(page.scene_context);
   out->params = page.param_view.empty() ? nullptr : page.param_view.data();
   out->param_count = static_cast<uint32_t>(page.param_view.size());
 }
 
-wy_status CallPageLifecycle(wy_app* app, Page& page,
-                            wy_app_page_lifecycle_fn callback, void* user) {
+wy_status CallPageLifecycle(wy_app* app, Page& page, wy_app_page_lifecycle_fn callback,
+                            void* user) {
   if (callback == nullptr) {
     return WY_OK;
   }
@@ -1629,14 +1584,13 @@ wy_status CancelPageTasks(Runtime& runtime, uint64_t page_id) {
         return WY_ERR_BUSY;
       }
     }
-    const uint64_t now_ns =
-        runtime.clock_initialized ? runtime.last_clock_ns : SteadyNowNs();
+    const uint64_t now_ns = runtime.clock_initialized ? runtime.last_clock_ns : SteadyNowNs();
     std::vector<uint64_t> canceled;
     for (auto it = runtime.tasks.begin(); it != runtime.tasks.end();) {
       if (it->second.owner_page == page_id) {
         if (!it->second.canceled) {
-          RecordTaskHistoryLocked(runtime, TaskHistoryEvent::kCanceled,
-                                  it->second, WY_ERR_CANCELED, now_ns);
+          RecordTaskHistoryLocked(runtime, TaskHistoryEvent::kCanceled, it->second, WY_ERR_CANCELED,
+                                  now_ns);
           ++runtime.task_counters.canceled;
         }
         canceled.push_back(it->first);
@@ -1646,13 +1600,12 @@ wy_status CancelPageTasks(Runtime& runtime, uint64_t page_id) {
       }
     }
     if (!canceled.empty()) {
-      runtime.task_queue.erase(
-          std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
-                         [&canceled](uint64_t id) {
-                           return std::find(canceled.begin(), canceled.end(), id) !=
-                                  canceled.end();
-                         }),
-          runtime.task_queue.end());
+      runtime.task_queue.erase(std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
+                                              [&canceled](uint64_t id) {
+                                                return std::find(canceled.begin(), canceled.end(),
+                                                                 id) != canceled.end();
+                                              }),
+                               runtime.task_queue.end());
     }
     return WY_OK;
   } catch (...) {
@@ -1671,8 +1624,7 @@ wy_status CancelPageLoad(wy_app* app, Page& page) {
   page.load.state = WY_APP_PAGE_LOAD_CANCELED;
   page.load.status = WY_ERR_CANCELED;
   RouteDef* route = FindRoute(runtime, page.route);
-  if (route != nullptr && route->loader.configured &&
-      route->loader.cancel != nullptr) {
+  if (route != nullptr && route->loader.configured && route->loader.cancel != nullptr) {
     wy_app_page_context context = {};
     FillPageContext(app, page, &context);
     try {
@@ -1689,13 +1641,11 @@ wy_status StartPageLoad(wy_app* app, Page& page, uint64_t* out_load) {
   }
   Runtime& runtime = app->runtime;
   RouteDef* route = FindRoute(runtime, page.route);
-  if (route == nullptr || !route->loader.configured ||
-      route->loader.start == nullptr) {
+  if (route == nullptr || !route->loader.configured || route->loader.start == nullptr) {
     return WY_ERR_NOT_FOUND;
   }
   uint64_t load_id = runtime.next_page_load++;
-  while (load_id == 0 ||
-         runtime.page_loads.find(load_id) != runtime.page_loads.end()) {
+  while (load_id == 0 || runtime.page_loads.find(load_id) != runtime.page_loads.end()) {
     load_id = runtime.next_page_load++;
   }
   const uint64_t page_id = page.id;
@@ -1726,16 +1676,15 @@ wy_status StartPageLoad(wy_app* app, Page& page, uint64_t* out_load) {
       Page* live = FindPage(runtime, page_id);
       if (live != nullptr && live->load.current_load == load_id) {
         live->load.current_load = 0;
-        live->load.state = start_status == WY_ERR_CANCELED
-                               ? WY_APP_PAGE_LOAD_CANCELED
-                               : WY_APP_PAGE_LOAD_ERROR;
+        live->load.state =
+            start_status == WY_ERR_CANCELED ? WY_APP_PAGE_LOAD_CANCELED : WY_APP_PAGE_LOAD_ERROR;
         live->load.status = start_status;
         if (route->loader.complete != nullptr) {
           wy_app_page_context callback_context = {};
           FillPageContext(app, *live, &callback_context);
           try {
-            route->loader.complete(route->loader.user, &callback_context,
-                                   load_id, start_status, nullptr);
+            route->loader.complete(route->loader.user, &callback_context, load_id, start_status,
+                                   nullptr);
           } catch (...) {
           }
         }
@@ -1751,8 +1700,7 @@ struct PageChildCollector {
 
 wy_status WY_CALL CollectPageChildQuery(void* user, const wy_query_item* item) {
   PageChildCollector* collector = static_cast<PageChildCollector*>(user);
-  if (collector != nullptr && item != nullptr &&
-      item->value.kind == WY_VALUE_HANDLE) {
+  if (collector != nullptr && item != nullptr && item->value.kind == WY_VALUE_HANDLE) {
     collector->children.push_back(item->value.handle);
   }
   return WY_OK;
@@ -1765,10 +1713,8 @@ struct PageComponentNode {
   int64_t type_id = 0;
 };
 
-void GatherPageComponents(wy_context* scene, wy_component node,
-                          const std::string& path,
-                          std::vector<PageComponentNode>& out,
-                          size_t depth = 0) {
+void GatherPageComponents(wy_context* scene, wy_component node, const std::string& path,
+                          std::vector<PageComponentNode>& out, size_t depth = 0) {
   if (scene == nullptr || node == 0 || depth > 128 || out.size() >= 8192) {
     return;
   }
@@ -1777,8 +1723,7 @@ void GatherPageComponents(wy_context* scene, wy_component node,
   }
   wy_component_info info = {};
   info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
-  if (wy_component_get_info(scene, node, &info) != WY_OK ||
-      info.type_id == 0) {
+  if (wy_component_get_info(scene, node, &info) != WY_OK || info.type_id == 0) {
     return;
   }
   PageComponentNode record;
@@ -1801,19 +1746,16 @@ void GatherPageComponents(wy_context* scene, wy_component node,
   out.push_back(record);
 
   PageChildCollector collector;
-  if (wy_component_query(scene, node, WY_QUERY_CHILDREN, nullptr, 0,
-                         CollectPageChildQuery, &collector) == WY_OK) {
+  if (wy_component_query(scene, node, WY_QUERY_CHILDREN, nullptr, 0, CollectPageChildQuery,
+                         &collector) == WY_OK) {
     for (size_t index = 0; index < collector.children.size(); ++index) {
-      const std::string child_path =
-          path + "/" + std::to_string(index);
-      GatherPageComponents(scene, collector.children[index], child_path, out,
-                           depth + 1);
+      const std::string child_path = path + "/" + std::to_string(index);
+      GatherPageComponents(scene, collector.children[index], child_path, out, depth + 1);
     }
   }
 }
 
-bool ReadComponentF64(wy_context* scene, wy_component node, uint32_t prop,
-                      double* out) {
+bool ReadComponentF64(wy_context* scene, wy_component node, uint32_t prop, double* out) {
   wy_value value = wy_value_zero();
   if (wy_component_get(scene, node, prop, &value) != WY_OK) {
     return false;
@@ -1843,8 +1785,7 @@ void CapturePageViewState(wy_app* app, Page& page) {
   for (const PageComponentNode& node : nodes) {
     if (!next.has_focus) {
       wy_value focused = wy_value_zero();
-      if (wy_component_get(page.scene_context, node.node, WY_PROP_FOCUSED,
-                           &focused) == WY_OK &&
+      if (wy_component_get(page.scene_context, node.node, WY_PROP_FOCUSED, &focused) == WY_OK &&
           focused.kind == WY_VALUE_BOOL && focused.u64 != 0) {
         next.has_focus = true;
         next.focus_name = node.name;
@@ -1855,12 +1796,10 @@ void CapturePageViewState(wy_app* app, Page& page) {
     if (node.type_id == WY_TYPE_SCROLL_AREA || node.type_id == WY_TYPE_LIST) {
       double offset = 0.0;
       double max_offset = 0.0;
-      if (!ReadComponentF64(page.scene_context, node.node, WY_PROP_OFFSET,
-                            &offset)) {
+      if (!ReadComponentF64(page.scene_context, node.node, WY_PROP_OFFSET, &offset)) {
         continue;
       }
-      (void)ReadComponentF64(page.scene_context, node.node,
-                             WY_PROP_MAX_OFFSET, &max_offset);
+      (void)ReadComponentF64(page.scene_context, node.node, WY_PROP_MAX_OFFSET, &max_offset);
       PageScrollEntry entry;
       entry.name = node.name;
       entry.key = HashStableKey(node.name);
@@ -1885,8 +1824,7 @@ wy_status RestorePageViewState(wy_app* app, Page& page) {
   }
   std::vector<PageComponentNode> nodes;
   GatherPageComponents(page.scene_context, page.root, "0", nodes);
-  auto find_node = [&](const std::string& name,
-                       wy_component fallback) -> wy_component {
+  auto find_node = [&](const std::string& name, wy_component fallback) -> wy_component {
     for (const PageComponentNode& node : nodes) {
       if (node.name == name) {
         return node.node;
@@ -1910,41 +1848,35 @@ wy_status RestorePageViewState(wy_app* app, Page& page) {
     entry.resolved = true;
     double actual_offset = entry.offset;
     double actual_max = entry.max_offset;
-    if (ReadComponentF64(page.scene_context, target, WY_PROP_MAX_OFFSET,
-                         &actual_max)) {
+    if (ReadComponentF64(page.scene_context, target, WY_PROP_MAX_OFFSET, &actual_max)) {
       entry.max_offset = actual_max;
     }
     wy_value offset_value = wy_value_f64(entry.offset);
-    const wy_status set_status = wy_component_set(
-        page.scene_context, target, WY_PROP_OFFSET, &offset_value);
+    const wy_status set_status =
+        wy_component_set(page.scene_context, target, WY_PROP_OFFSET, &offset_value);
     if (set_status != WY_OK) {
       entry.resolved = false;
       continue;
     }
-    if (ReadComponentF64(page.scene_context, target, WY_PROP_OFFSET,
-                         &actual_offset)) {
+    if (ReadComponentF64(page.scene_context, target, WY_PROP_OFFSET, &actual_offset)) {
       entry.offset = actual_offset;
     }
-    if (ReadComponentF64(page.scene_context, target, WY_PROP_MAX_OFFSET,
-                         &actual_max)) {
+    if (ReadComponentF64(page.scene_context, target, WY_PROP_MAX_OFFSET, &actual_max)) {
       entry.max_offset = actual_max;
     }
   }
   if (page.view.has_focus) {
-    const wy_component target =
-        find_node(page.view.focus_name, page.view.focus_component);
+    const wy_component target = find_node(page.view.focus_name, page.view.focus_component);
     if (target != 0) {
       const wy_value focused = wy_value_bool(1);
-      wy_status focus_status = wy_component_set(
-          page.scene_context, target, WY_PROP_FOCUSED, &focused);
+      wy_status focus_status =
+          wy_component_set(page.scene_context, target, WY_PROP_FOCUSED, &focused);
       if (focus_status == WY_OK) {
         wy_value check = wy_value_zero();
-        if (wy_component_get(page.scene_context, target, WY_PROP_FOCUSED,
-                             &check) != WY_OK ||
+        if (wy_component_get(page.scene_context, target, WY_PROP_FOCUSED, &check) != WY_OK ||
             check.kind != WY_VALUE_BOOL || check.u64 == 0) {
           (void)wy_node_set_focus(page.scene_context, target, 0);
-          focus_status = wy_component_set(page.scene_context, target,
-                                          WY_PROP_FOCUSED, &focused);
+          focus_status = wy_component_set(page.scene_context, target, WY_PROP_FOCUSED, &focused);
         }
       }
       page.view.focus_component = focus_status == WY_OK ? target : 0;
@@ -1976,8 +1908,7 @@ wy_status BuildPageRoot(wy_app* app, Page& page) {
   } catch (...) {
     status = WY_ERR_INVALID_STATE;
   }
-  if (status == WY_OK && root != 0 &&
-      wy_component_is_valid(page.scene_context, root) == 0) {
+  if (status == WY_OK && root != 0 && wy_component_is_valid(page.scene_context, root) == 0) {
     status = WY_ERR_INVALID_HANDLE;
     build_message = "page build returned an invalid root";
   }
@@ -1992,8 +1923,7 @@ wy_status BuildPageRoot(wy_app* app, Page& page) {
     return WY_OK;
   }
 
-  if (route->error_boundary.fallback != nullptr &&
-      !page.boundary.building_fallback) {
+  if (route->error_boundary.fallback != nullptr && !page.boundary.building_fallback) {
     struct FallbackScope {
       PageRuntimeBoundary& boundary;
       ~FallbackScope() { boundary.building_fallback = false; }
@@ -2007,14 +1937,12 @@ wy_status BuildPageRoot(wy_app* app, Page& page) {
     wy_app_page_context fallback_context = {};
     FillPageContext(app, page, &fallback_context);
     wy_component fallback_root = 0;
-    const wy_str text{static_cast<uint32_t>(build_message.size()),
-                      WY_STR_BORROWED,
+    const wy_str text{static_cast<uint32_t>(build_message.size()), WY_STR_BORROWED,
                       build_message.empty() ? nullptr : build_message.data()};
     wy_status fallback_status = WY_OK;
     try {
       fallback_status = route->error_boundary.fallback(
-          route->error_boundary.user, &fallback_context, status, text,
-          &fallback_root);
+          route->error_boundary.user, &fallback_context, status, text, &fallback_root);
     } catch (const std::bad_alloc&) {
       fallback_status = WY_ERR_OUT_OF_MEMORY;
     } catch (...) {
@@ -2049,13 +1977,11 @@ wy_status DeactivatePage(wy_app* app, Page& page) {
   }
   const wy_status task_status = CancelPageTasks(runtime, page.id);
   if (task_status != WY_OK) {
-    return Fail(app, task_status, "page.deactivate",
-                "a page-owned task is still running");
+    return Fail(app, task_status, "page.deactivate", "a page-owned task is still running");
   }
   RouteDef* route = FindRoute(runtime, page.route);
   if (route != nullptr) {
-    const wy_status status =
-        CallPageLifecycle(app, page, route->ops.leave, route->ops.user);
+    const wy_status status = CallPageLifecycle(app, page, route->ops.leave, route->ops.user);
     if (status != WY_OK) {
       return status;
     }
@@ -2091,8 +2017,7 @@ wy_status ActivatePage(wy_app* app, Page& page) {
   if (visible_status != WY_OK) {
     return visible_status;
   }
-  const wy_status status =
-      CallPageLifecycle(app, page, route->ops.enter, route->ops.user);
+  const wy_status status = CallPageLifecycle(app, page, route->ops.enter, route->ops.user);
   if (status != WY_OK) {
     SetPageRootVisible(app, page, false);
     return status;
@@ -2124,8 +2049,7 @@ wy_status DisposePage(wy_app* app, uint64_t id) {
   }
   const wy_status task_status = CancelPageTasks(runtime, id);
   if (task_status != WY_OK) {
-    return Fail(app, task_status, "page.dispose",
-                "a page-owned task is still running");
+    return Fail(app, task_status, "page.dispose", "a page-owned task is still running");
   }
   CancelPageLoad(app, *page);
   if (route != nullptr) {
@@ -2139,8 +2063,7 @@ wy_status DisposePage(wy_app* app, uint64_t id) {
   page->scene_context = nullptr;
   std::vector<uint64_t> owned_slices;
   for (const auto& entry : runtime.slices) {
-    if (entry.second.scope == WY_STORE_SCOPE_PAGE &&
-        entry.second.owner == id) {
+    if (entry.second.scope == WY_STORE_SCOPE_PAGE && entry.second.owner == id) {
       owned_slices.push_back(entry.first);
     }
   }
@@ -2164,10 +2087,8 @@ wy_status DisposePage(wy_app* app, uint64_t id) {
   return WY_OK;
 }
 
-wy_status DestroyForwardPages(wy_app* app, NavigationStack& navigation,
-                              uint64_t except) {
-  if (navigation.pages.empty() ||
-      navigation.index + 1 >= navigation.pages.size()) {
+wy_status DestroyForwardPages(wy_app* app, NavigationStack& navigation, uint64_t except) {
+  if (navigation.pages.empty() || navigation.index + 1 >= navigation.pages.size()) {
     return WY_OK;
   }
   std::vector<uint64_t> removed(
@@ -2213,15 +2134,14 @@ const Field* FindFieldByName(const Schema& schema, std::string_view name) {
   return nullptr;
 }
 
-wy_status ConvertPathValue(const Field& field, std::string_view text,
-                           std::string& storage, wy_value* out) {
+wy_status ConvertPathValue(const Field& field, std::string_view text, std::string& storage,
+                           wy_value* out) {
   out->struct_size = WY_VALUE_MIN_SIZE;
   switch (field.kind) {
     case WY_VALUE_STR:
       storage.assign(text.data(), text.size());
       out->kind = WY_VALUE_STR;
-      out->str = wy_str{static_cast<uint32_t>(storage.size()), WY_STR_BORROWED,
-                        storage.data()};
+      out->str = wy_str{static_cast<uint32_t>(storage.size()), WY_STR_BORROWED, storage.data()};
       return WY_OK;
     case WY_VALUE_I64: {
       const std::string parsed_text(text);
@@ -2236,8 +2156,7 @@ wy_status ConvertPathValue(const Field& field, std::string_view text,
     case WY_VALUE_U64: {
       const std::string parsed_text(text);
       char* end = nullptr;
-      const unsigned long long parsed =
-          std::strtoull(parsed_text.c_str(), &end, 10);
+      const unsigned long long parsed = std::strtoull(parsed_text.c_str(), &end, 10);
       if (end == nullptr || end == parsed_text.c_str() || *end != '\0') {
         return WY_ERR_INVALID_ARGUMENT;
       }
@@ -2270,8 +2189,7 @@ wy_status ConvertPathValue(const Field& field, std::string_view text,
   }
 }
 
-wy_status MatchRoutePath(const RouteDef& route, wy_str path,
-                         std::vector<std::string>& storage,
+wy_status MatchRoutePath(const RouteDef& route, wy_str path, std::vector<std::string>& storage,
                          std::vector<wy_app_value>& values) {
   if (!ValidName(path) || path.data == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -2287,16 +2205,14 @@ wy_status MatchRoutePath(const RouteDef& route, wy_str path,
   std::unordered_set<uint64_t> seen;
   for (size_t index = 0; index < pattern.size(); ++index) {
     if (!pattern[index].empty() && pattern[index][0] == ':') {
-      const std::string_view name(pattern[index].data() + 1,
-                                  pattern[index].size() - 1);
+      const std::string_view name(pattern[index].data() + 1, pattern[index].size() - 1);
       const Field* field = FindFieldByName(route.params, name);
       if (field == nullptr || !seen.insert(field->key).second) {
         return WY_ERR_INVALID_ARGUMENT;
       }
       std::string captured;
       wy_value value = wy_value_zero();
-      const wy_status status =
-          ConvertPathValue(*field, actual[index], captured, &value);
+      const wy_status status = ConvertPathValue(*field, actual[index], captured, &value);
       if (status != WY_OK) {
         return status;
       }
@@ -2313,8 +2229,7 @@ wy_status MatchRoutePath(const RouteDef& route, wy_str path,
   return WY_OK;
 }
 
-void MergeParams(std::vector<wy_app_value>& values, const wy_app_value* params,
-                 uint32_t count) {
+void MergeParams(std::vector<wy_app_value>& values, const wy_app_value* params, uint32_t count) {
   for (uint32_t index = 0; index < count; ++index) {
     bool replaced = false;
     for (wy_app_value& existing : values) {
@@ -2356,21 +2271,18 @@ wy_status CanLeavePage(wy_app* app, Page* page) {
   return WY_OK;
 }
 
-wy_status NavigateInternal(wy_app* app, NavigationStack& navigation,
-                           wy_app_window window, RouteDef& route,
-                           const wy_app_value* params, uint32_t param_count,
+wy_status NavigateInternal(wy_app* app, NavigationStack& navigation, wy_app_window window,
+                           RouteDef& route, const wy_app_value* params, uint32_t param_count,
                            bool replace, bool require_modal) {
   Runtime& runtime = app->runtime;
   if (runtime.navigating) {
-    return Fail(app, WY_ERR_REENTRANT, "router.navigate",
-                "navigation is already in progress");
+    return Fail(app, WY_ERR_REENTRANT, "router.navigate", "navigation is already in progress");
   }
   if (require_modal && route.presentation != WY_APP_ROUTE_MODAL) {
-    return Fail(app, WY_ERR_INVALID_ARGUMENT, "router.modal",
-                "route is not a modal route");
+    return Fail(app, WY_ERR_INVALID_ARGUMENT, "router.modal", "route is not a modal route");
   }
-  const wy_status validation = ValidateValuesAgainstSchema(
-      route.params, params, param_count, false, true);
+  const wy_status validation =
+      ValidateValuesAgainstSchema(route.params, params, param_count, false, true);
   if (validation != WY_OK) {
     return Fail(app, validation, "router.navigate", "invalid route parameters");
   }
@@ -2394,8 +2306,7 @@ wy_status NavigateInternal(wy_app* app, NavigationStack& navigation,
   page.route = route.id;
   page.window = window;
   page.scene_context = PageSceneContext(app, window);
-  const wy_status param_status =
-      StoreSchemaValues(page.params, params, param_count);
+  const wy_status param_status = StoreSchemaValues(page.params, params, param_count);
   if (param_status != WY_OK) {
     return Fail(app, param_status, "router.navigate", "parameter copy failed");
   }
@@ -2450,8 +2361,7 @@ wy_status NavigateInternal(wy_app* app, NavigationStack& navigation,
     const uint64_t failed_id = active->id;
     DisposePage(app, failed_id);
     navigation.pages.pop_back();
-    navigation.index =
-        navigation.pages.empty() ? 0 : navigation.pages.size() - 1;
+    navigation.index = navigation.pages.empty() ? 0 : navigation.pages.size() - 1;
     if (current != nullptr) {
       ActivatePage(app, *current);
     }
@@ -2461,8 +2371,7 @@ wy_status NavigateInternal(wy_app* app, NavigationStack& navigation,
   return WY_OK;
 }
 
-wy_status StepBack(wy_app* app, NavigationStack& navigation,
-                   bool require_modal) {
+wy_status StepBack(wy_app* app, NavigationStack& navigation, bool require_modal) {
   Runtime& runtime = app->runtime;
   if (navigation.pages.empty() || navigation.index == 0) {
     return WY_ERR_NOT_FOUND;
@@ -2473,8 +2382,7 @@ wy_status StepBack(wy_app* app, NavigationStack& navigation,
   }
   if (require_modal) {
     RouteDef* current_route = FindRoute(runtime, current->route);
-    if (current_route == nullptr ||
-        current_route->presentation != WY_APP_ROUTE_MODAL) {
+    if (current_route == nullptr || current_route->presentation != WY_APP_ROUTE_MODAL) {
       return WY_ERR_NOT_FOUND;
     }
   }
@@ -2509,8 +2417,7 @@ wy_status StepBack(wy_app* app, NavigationStack& navigation,
 
 wy_status StepForward(wy_app* app, NavigationStack& navigation) {
   Runtime& runtime = app->runtime;
-  if (navigation.pages.empty() ||
-      navigation.index + 1 >= navigation.pages.size()) {
+  if (navigation.pages.empty() || navigation.index + 1 >= navigation.pages.size()) {
     return WY_ERR_NOT_FOUND;
   }
   Page* current = FindPage(runtime, navigation.pages[navigation.index]);
@@ -2560,9 +2467,8 @@ void DisposeAllPages(wy_app* app) {
   }
 }
 
-wy_status NavigatePathInternal(wy_app* app, NavigationStack& navigation,
-                               wy_app_window window, wy_str path,
-                               const wy_app_value* params, uint32_t param_count) {
+wy_status NavigatePathInternal(wy_app* app, NavigationStack& navigation, wy_app_window window,
+                               wy_str path, const wy_app_value* params, uint32_t param_count) {
   if (!ValidName(path) || path.data == nullptr || path.len == 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -2574,8 +2480,7 @@ wy_status NavigatePathInternal(wy_app* app, NavigationStack& navigation,
       continue;
     }
     if (route->path == input) {
-      return NavigateInternal(app, navigation, window, *route, params,
-                              param_count, false, false);
+      return NavigateInternal(app, navigation, window, *route, params, param_count, false, false);
     }
     patterns.push_back(route);
   }
@@ -2596,18 +2501,15 @@ wy_status NavigatePathInternal(wy_app* app, NavigationStack& navigation,
   return WY_ERR_NOT_FOUND;
 }
 
-wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation,
-                            wy_app_window window,
+wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation, wy_app_window window,
                             const wy_app_route_entry* entries, uint32_t count,
                             uint32_t active_index) {
   Runtime& runtime = app->runtime;
   if (runtime.navigating) {
-    return Fail(app, WY_ERR_REENTRANT, "router.restore",
-                "navigation is already in progress");
+    return Fail(app, WY_ERR_REENTRANT, "router.restore", "navigation is already in progress");
   }
   if (count > kMaxPages) {
-    return Fail(app, WY_ERR_LIMIT, "router.restore",
-                "restored navigation stack is too large");
+    return Fail(app, WY_ERR_LIMIT, "router.restore", "restored navigation stack is too large");
   }
   if (count == 0) {
     if (active_index != 0) {
@@ -2622,22 +2524,18 @@ wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation,
     for (uint32_t index = 0; index < count; ++index) {
       const wy_app_route_entry& entry = entries[index];
       if (entry.struct_size < WY_APP_ROUTE_ENTRY_MIN_SIZE || entry.flags != 0 ||
-          entry.reserved != 0 || entry.route == 0 ||
-          entry.param_count > kMaxFields ||
+          entry.reserved != 0 || entry.route == 0 || entry.param_count > kMaxFields ||
           (entry.param_count != 0 && entry.params == nullptr)) {
-        return Fail(app, WY_ERR_INVALID_ARGUMENT, "router.restore",
-                    "invalid route entry");
+        return Fail(app, WY_ERR_INVALID_ARGUMENT, "router.restore", "invalid route entry");
       }
       RouteDef* route = FindRoute(runtime, entry.route);
       if (route == nullptr) {
-        return Fail(app, WY_ERR_INVALID_HANDLE, "router.restore",
-                    "route is not registered");
+        return Fail(app, WY_ERR_INVALID_HANDLE, "router.restore", "route is not registered");
       }
-      const wy_status validation = ValidateValuesAgainstSchema(
-          route->params, entry.params, entry.param_count, false, true);
+      const wy_status validation =
+          ValidateValuesAgainstSchema(route->params, entry.params, entry.param_count, false, true);
       if (validation != WY_OK) {
-        return Fail(app, validation, "router.restore",
-                    "invalid route parameters");
+        return Fail(app, validation, "router.restore", "invalid route parameters");
       }
     }
   }
@@ -2651,8 +2549,7 @@ wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation,
     return guard_status;
   }
   if (runtime.navigating) {
-    return Fail(app, WY_ERR_REENTRANT, "router.restore",
-                "navigation is already in progress");
+    return Fail(app, WY_ERR_REENTRANT, "router.restore", "navigation is already in progress");
   }
   struct NavigatingScope {
     Runtime& runtime;
@@ -2679,14 +2576,12 @@ wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation,
     page.route = entry.route;
     page.window = window;
     page.scene_context = PageSceneContext(app, window);
-    const wy_status param_status =
-        StoreSchemaValues(page.params, entry.params, entry.param_count);
+    const wy_status param_status = StoreSchemaValues(page.params, entry.params, entry.param_count);
     if (param_status != WY_OK) {
       for (uint64_t created : restored) {
         DisposePage(app, created);
       }
-      return Fail(app, param_status, "router.restore",
-                  "route parameter copy failed");
+      return Fail(app, param_status, "router.restore", "route parameter copy failed");
     }
     const uint64_t page_id = page.id;
     runtime.pages.emplace(page_id, std::move(page));
@@ -2719,8 +2614,7 @@ wy_status RestoreNavigation(wy_app* app, NavigationStack& navigation,
 uint64_t AllocateWindowId(Runtime& runtime) {
   while (runtime.next_window == 0 ||
          runtime.windows.find(runtime.next_window) != runtime.windows.end() ||
-         runtime.destroyed_windows.find(runtime.next_window) !=
-             runtime.destroyed_windows.end()) {
+         runtime.destroyed_windows.find(runtime.next_window) != runtime.destroyed_windows.end()) {
     ++runtime.next_window;
   }
   const uint64_t id = runtime.next_window;
@@ -2731,8 +2625,8 @@ uint64_t AllocateWindowId(Runtime& runtime) {
 /* The runtime records parent/modal metadata and forwards it through the public
  * application-owned native window boundary when both endpoints are associated.
  * It never creates, destroys or owns the native window. */
-wy_status SyncWindowNativeForwarding(wy_app* app, Window& window,
-                                     bool explicit_call, bool force_forward) {
+wy_status SyncWindowNativeForwarding(wy_app* app, Window& window, bool explicit_call,
+                                     bool force_forward) {
   if (window.native == nullptr) {
     if (explicit_call) {
       return Fail(app, WY_ERR_INVALID_STATE, "window.sync_native",
@@ -2740,8 +2634,7 @@ wy_status SyncWindowNativeForwarding(wy_app* app, Window& window,
     }
     return WY_OK;
   }
-  if (!explicit_call && !force_forward && window.parent == 0 &&
-      window.modal == 0) {
+  if (!explicit_call && !force_forward && window.parent == 0 && window.modal == 0) {
     return WY_OK;
   }
   wy_window* parent_native = nullptr;
@@ -2758,16 +2651,13 @@ wy_status SyncWindowNativeForwarding(wy_app* app, Window& window,
       return WY_OK;
     }
   }
-  if (!window.native_parent_applied_valid ||
-      window.native_parent_applied != parent_native) {
-    const wy_status parent_status =
-        wy_window_set_parent(window.native, parent_native);
+  if (!window.native_parent_applied_valid || window.native_parent_applied != parent_native) {
+    const wy_status parent_status = wy_window_set_parent(window.native, parent_native);
     if (parent_status == WY_ERR_UNSUPPORTED && !explicit_call) {
       return WY_OK;
     }
     if (parent_status != WY_OK) {
-      return Fail(app, parent_status, "window.sync_native",
-                  "native parent forwarding failed");
+      return Fail(app, parent_status, "window.sync_native", "native parent forwarding failed");
     }
     window.native_parent_applied = parent_native;
     window.native_parent_applied_valid = true;
@@ -2775,15 +2665,13 @@ wy_status SyncWindowNativeForwarding(wy_app* app, Window& window,
   }
   if (window.parent != 0 || window.modal != 0) {
     const uint8_t modal = window.modal != 0 ? 1u : 0u;
-    if (!window.native_modal_applied_valid ||
-        window.native_modal_applied != modal) {
+    if (!window.native_modal_applied_valid || window.native_modal_applied != modal) {
       const wy_status modal_status = wy_window_set_modal(window.native, modal);
       if (modal_status == WY_ERR_UNSUPPORTED && !explicit_call) {
         return WY_OK;
       }
       if (modal_status != WY_OK) {
-        return Fail(app, modal_status, "window.sync_native",
-                    "native modal forwarding failed");
+        return Fail(app, modal_status, "window.sync_native", "native modal forwarding failed");
       }
       window.native_modal_applied = modal;
       window.native_modal_applied_valid = true;
@@ -2800,8 +2688,7 @@ wy_status ValidateMessagePayload(const wy_value* payload) {
   if (payload == nullptr) {
     return WY_OK;
   }
-  if (payload->struct_size < WY_VALUE_MIN_SIZE ||
-      payload->kind > WY_VALUE_UNKNOWN) {
+  if (payload->struct_size < WY_VALUE_MIN_SIZE || payload->kind > WY_VALUE_UNKNOWN) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if (payload->kind == WY_VALUE_UNKNOWN) {
@@ -2810,43 +2697,35 @@ wy_status ValidateMessagePayload(const wy_value* payload) {
   if (payload->kind == WY_VALUE_HANDLE || payload->kind == WY_VALUE_POINTER) {
     return WY_ERR_UNSUPPORTED;
   }
-  if (payload->kind == WY_VALUE_STR && payload->str.data == nullptr &&
-      payload->str.len != 0) {
+  if (payload->kind == WY_VALUE_STR && payload->str.data == nullptr && payload->str.len != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   return WY_OK;
 }
 
-bool MessageMatches(const MessageSubscription& subscription,
-                    uint64_t message) {
-  return subscription.message == WY_APP_MESSAGE_ANY ||
-         subscription.message == message;
+bool MessageMatches(const MessageSubscription& subscription, uint64_t message) {
+  return subscription.message == WY_APP_MESSAGE_ANY || subscription.message == message;
 }
 
-wy_status EnqueueMessage(wy_app* app, wy_app_window sender,
-                         wy_app_window target, wy_app_message message,
-                         const wy_value* payload, bool broadcast) {
+wy_status EnqueueMessage(wy_app* app, wy_app_window sender, wy_app_window target,
+                         wy_app_message message, const wy_value* payload, bool broadcast) {
   Runtime& runtime = app->runtime;
   if (message == 0 || message == WY_APP_MESSAGE_ANY) {
     return Fail(app, WY_ERR_INVALID_ARGUMENT, "message.send",
                 "message ID must be a stable nonzero value");
   }
   if (sender != 0 && FindWindow(runtime, sender) == nullptr) {
-    return Fail(app, WY_ERR_INVALID_HANDLE, "message.send",
-                "sender window is not registered");
+    return Fail(app, WY_ERR_INVALID_HANDLE, "message.send", "sender window is not registered");
   }
   if (!broadcast && target != 0 && FindWindow(runtime, target) == nullptr) {
-    return Fail(app, WY_ERR_INVALID_HANDLE, "message.send",
-                "target window is not registered");
+    return Fail(app, WY_ERR_INVALID_HANDLE, "message.send", "target window is not registered");
   }
   const wy_status payload_status = ValidateMessagePayload(payload);
   if (payload_status != WY_OK) {
-    return Fail(app, payload_status, "message.send",
-                "message payload kind is not transportable");
+    return Fail(app, payload_status, "message.send", "message payload kind is not transportable");
   }
   if (runtime.message_queue.size() >= kMaxQueuedMessages) {
-    return Fail(app, WY_ERR_LIMIT, "message.send",
-                "message queue is full");
+    return Fail(app, WY_ERR_LIMIT, "message.send", "message queue is full");
   }
   QueuedMessage queued;
   queued.kind = MessageRecordKind::kMessage;
@@ -2870,10 +2749,8 @@ wy_status EnqueueMessage(wy_app* app, wy_app_window sender,
     ++runtime.message_counters.sent;
   }
   RecordMessageHistory(runtime,
-                       broadcast ? MessageHistoryEvent::kBroadcast
-                                 : MessageHistoryEvent::kSent,
-                       sender, broadcast ? 0 : target, message, 0, WY_OK,
-                       broadcast, payload_kind);
+                       broadcast ? MessageHistoryEvent::kBroadcast : MessageHistoryEvent::kSent,
+                       sender, broadcast ? 0 : target, message, 0, WY_OK, broadcast, payload_kind);
   return WY_OK;
 }
 
@@ -2888,8 +2765,8 @@ void DropQueuedRequest(Runtime& runtime, uint64_t request) {
       runtime.message_queue.end());
 }
 
-wy_status EnqueueReplyRecord(wy_app* app, const RequestRecord& request,
-                            wy_status status, const wy_value* payload) {
+wy_status EnqueueReplyRecord(wy_app* app, const RequestRecord& request, wy_status status,
+                             const wy_value* payload) {
   Runtime& runtime = app->runtime;
   if (runtime.message_queue.size() >= kMaxQueuedMessages) {
     return WY_ERR_LIMIT;
@@ -2916,11 +2793,9 @@ wy_status EnqueueReplyRecord(wy_app* app, const RequestRecord& request,
   ++runtime.message_counters.replies;
   const auto found_request = runtime.requests.find(request.id);
   const wy_app_window requester =
-      found_request != runtime.requests.end() ? found_request->second.requester
-                                              : request.requester;
-  RecordMessageHistory(runtime, MessageHistoryEvent::kReply, requester,
-                       request.target, request.message, request.id, status,
-                       false, payload_kind);
+      found_request != runtime.requests.end() ? found_request->second.requester : request.requester;
+  RecordMessageHistory(runtime, MessageHistoryEvent::kReply, requester, request.target,
+                       request.message, request.id, status, false, payload_kind);
   return WY_OK;
 }
 
@@ -2934,9 +2809,8 @@ void CancelRequestsForRequester(Runtime& runtime, wy_app_window window) {
   for (uint64_t request : canceled) {
     const auto record = runtime.requests.find(request);
     if (record != runtime.requests.end()) {
-      RecordMessageHistory(runtime, MessageHistoryEvent::kCanceled,
-                           record->second.requester, record->second.target,
-                           record->second.message, request, WY_ERR_CANCELED,
+      RecordMessageHistory(runtime, MessageHistoryEvent::kCanceled, record->second.requester,
+                           record->second.target, record->second.message, request, WY_ERR_CANCELED,
                            false, WY_VALUE_NONE);
     }
     runtime.requests.erase(request);
@@ -2964,11 +2838,10 @@ void FailRequestsForTarget(wy_app* app, wy_app_window window) {
     // The target window is closing. Complete the request with an explicit
     // cancellation reply so the requester is not left waiting forever. If the
     // shared queue is full the request is dropped without a callback.
-    const wy_status queue_status =
-        EnqueueReplyRecord(app, record, WY_ERR_CANCELED, nullptr);
-    RecordMessageHistory(runtime, MessageHistoryEvent::kCompletedError,
-                         record.requester, record.target, record.message,
-                         request, WY_ERR_CANCELED, false, WY_VALUE_NONE);
+    const wy_status queue_status = EnqueueReplyRecord(app, record, WY_ERR_CANCELED, nullptr);
+    RecordMessageHistory(runtime, MessageHistoryEvent::kCompletedError, record.requester,
+                         record.target, record.message, request, WY_ERR_CANCELED, false,
+                         WY_VALUE_NONE);
     ++runtime.message_counters.canceled;
     ++runtime.message_counters.completed_with_error;
     if (queue_status == WY_OK) {
@@ -3002,18 +2875,16 @@ void RemoveWindowMessageSubscriptions(wy_app* app, wy_app_window window) {
   runtime.message_queue.erase(
       std::remove_if(runtime.message_queue.begin(), runtime.message_queue.end(),
                      [window](const QueuedMessage& queued) {
-                       return queued.kind == MessageRecordKind::kMessage &&
-                              !queued.broadcast && queued.target == window;
+                       return queued.kind == MessageRecordKind::kMessage && !queued.broadcast &&
+                              queued.target == window;
                      }),
       runtime.message_queue.end());
 }
 
-wy_status PumpMessages(wy_app* app, uint32_t max_messages,
-                       uint32_t* out_delivered) {
+wy_status PumpMessages(wy_app* app, uint32_t max_messages, uint32_t* out_delivered) {
   Runtime& runtime = app->runtime;
   if (runtime.pumping_messages) {
-    return Fail(app, WY_ERR_REENTRANT, "message.pump",
-                "message pump is already active");
+    return Fail(app, WY_ERR_REENTRANT, "message.pump", "message pump is already active");
   }
   wy_context* debug_context = runtime.context;
   if (wenyi::DebugIsPaused(debug_context) &&
@@ -3035,8 +2906,7 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
     RequestRecord record = found->second;
     record.replied = true;
     DropQueuedRequest(runtime, request);
-    const wy_status queue_status =
-        EnqueueReplyRecord(app, record, status, nullptr);
+    const wy_status queue_status = EnqueueReplyRecord(app, record, status, nullptr);
     if (queue_status == WY_OK) {
       found->second = std::move(record);
     } else {
@@ -3066,15 +2936,12 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
       }
       RecordMessageHistory(
           runtime, MessageHistoryEvent::kDelivered, queued.sender,
-          queued.broadcast ? 0 : queued.target, queued.message, 0, WY_OK,
-          queued.broadcast,
-          queued.has_payload ? queued.payload.value.kind
-                             : static_cast<uint32_t>(WY_VALUE_NONE));
+          queued.broadcast ? 0 : queued.target, queued.message, 0, WY_OK, queued.broadcast,
+          queued.has_payload ? queued.payload.value.kind : static_cast<uint32_t>(WY_VALUE_NONE));
       std::vector<uint64_t> order = runtime.message_subscription_order;
       for (uint64_t subscription_id : order) {
         const auto found = runtime.message_subscriptions.find(subscription_id);
-        if (found == runtime.message_subscriptions.end() ||
-            found->second.handles_requests) {
+        if (found == runtime.message_subscriptions.end() || found->second.handles_requests) {
           continue;
         }
         const MessageSubscription& subscription = found->second;
@@ -3086,12 +2953,11 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
         }
         const wy_app_window callback_target =
             queued.broadcast ? subscription.window : queued.target;
-        const wy_value* payload =
-            queued.has_payload ? &queued.payload.value : nullptr;
+        const wy_value* payload = queued.has_payload ? &queued.payload.value : nullptr;
         runtime.dispatching_message = true;
         try {
-          subscription.callback(subscription.user, queued.sender,
-                                callback_target, queued.message, payload);
+          subscription.callback(subscription.user, queued.sender, callback_target, queued.message,
+                                payload);
         } catch (const std::bad_alloc&) {
           if (first_error == WY_OK) {
             first_error = WY_ERR_OUT_OF_MEMORY;
@@ -3125,8 +2991,7 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
       wy_status handler_error = WY_OK;
       std::vector<uint64_t> order = runtime.message_subscription_order;
       for (uint64_t subscription_id : order) {
-        const auto subscription =
-            runtime.message_subscriptions.find(subscription_id);
+        const auto subscription = runtime.message_subscriptions.find(subscription_id);
         if (subscription == runtime.message_subscriptions.end() ||
             !subscription->second.handles_requests) {
           continue;
@@ -3138,13 +3003,12 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
           continue;
         }
         handled = true;
-        const wy_value* payload =
-            queued.has_payload ? &queued.payload.value : nullptr;
+        const wy_value* payload = queued.has_payload ? &queued.payload.value : nullptr;
         runtime.dispatching_message = true;
         try {
-          subscription->second.request_callback(
-              subscription->second.user, queued.sender, queued.target,
-              queued.message, queued.request, payload);
+          subscription->second.request_callback(subscription->second.user, queued.sender,
+                                                queued.target, queued.message, queued.request,
+                                                payload);
         } catch (const std::bad_alloc&) {
           handler_error = WY_ERR_OUT_OF_MEMORY;
         } catch (...) {
@@ -3160,19 +3024,16 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
         }
         complete_request(queued.request, handler_error);
       }
-      const wy_status request_status =
-          !handled ? WY_ERR_NOT_FOUND : handler_error;
+      const wy_status request_status = !handled ? WY_ERR_NOT_FOUND : handler_error;
       RecordMessageHistory(
-          runtime, MessageHistoryEvent::kRequestDelivered, queued.sender,
-          queued.target, queued.message, queued.request, request_status, false,
-          queued.has_payload ? queued.payload.value.kind
-                             : static_cast<uint32_t>(WY_VALUE_NONE));
+          runtime, MessageHistoryEvent::kRequestDelivered, queued.sender, queued.target,
+          queued.message, queued.request, request_status, false,
+          queued.has_payload ? queued.payload.value.kind : static_cast<uint32_t>(WY_VALUE_NONE));
       if (request_status != WY_OK) {
         RecordMessageHistory(
-            runtime, MessageHistoryEvent::kCompletedError, queued.sender,
-            queued.target, queued.message, queued.request, request_status,
-            false, queued.has_payload ? queued.payload.value.kind
-                                      : static_cast<uint32_t>(WY_VALUE_NONE));
+            runtime, MessageHistoryEvent::kCompletedError, queued.sender, queued.target,
+            queued.message, queued.request, request_status, false,
+            queued.has_payload ? queued.payload.value.kind : static_cast<uint32_t>(WY_VALUE_NONE));
       }
       wenyi::DebugAfterMessage(app, queued.message, queued.target, queued.sender, queued.request);
       continue;
@@ -3191,15 +3052,13 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
     const RequestRecord record = found->second;
     runtime.requests.erase(found);
     RecordMessageHistory(
-        runtime, MessageHistoryEvent::kDelivered, queued.sender, queued.target,
-        queued.message, queued.request, queued.reply_status, false,
-        queued.has_payload ? queued.payload.value.kind
-                           : static_cast<uint32_t>(WY_VALUE_NONE));
+        runtime, MessageHistoryEvent::kDelivered, queued.sender, queued.target, queued.message,
+        queued.request, queued.reply_status, false,
+        queued.has_payload ? queued.payload.value.kind : static_cast<uint32_t>(WY_VALUE_NONE));
     if (record.reply == nullptr) {
       continue;
     }
-    const wy_value* payload =
-        queued.has_payload ? &queued.payload.value : nullptr;
+    const wy_value* payload = queued.has_payload ? &queued.payload.value : nullptr;
     runtime.dispatching_message = true;
     try {
       record.reply(record.user, queued.request, queued.reply_status, payload);
@@ -3216,15 +3075,13 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages,
     wenyi::DebugAfterMessage(app, queued.message, queued.target, queued.sender, queued.request);
   }
   if (first_error != WY_OK) {
-    return Fail(app, first_error, "message.pump",
-                "a message callback failed");
+    return Fail(app, first_error, "message.pump", "a message callback failed");
   }
   return WY_OK;
 }
 
-wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window,
-                           wy_app_page owner_page, bool timed, uint64_t delay_ns,
-                           wy_app_task_fn callback, void* user,
+wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window, wy_app_page owner_page,
+                           bool timed, uint64_t delay_ns, wy_app_task_fn callback, void* user,
                            wy_app_task* out_task) {
   if (out_task == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -3243,13 +3100,11 @@ wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window,
       return WY_ERR_INVALID_HANDLE;
     }
     if (owner_window != 0 &&
-        app->runtime.live_task_windows.find(owner_window) ==
-            app->runtime.live_task_windows.end()) {
+        app->runtime.live_task_windows.find(owner_window) == app->runtime.live_task_windows.end()) {
       return WY_ERR_INVALID_HANDLE;
     }
     if (owner_page != 0 &&
-        app->runtime.live_task_pages.find(owner_page) ==
-            app->runtime.live_task_pages.end()) {
+        app->runtime.live_task_pages.find(owner_page) == app->runtime.live_task_pages.end()) {
       return WY_ERR_INVALID_HANDLE;
     }
     Task task;
@@ -3262,15 +3117,12 @@ wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window,
     task.sequence = app->runtime.next_task_sequence++;
     task.posted_at_ns = posted_now;
     if (timed) {
-      task.deadline_ns = delay_ns > UINT64_MAX - posted_now
-                             ? UINT64_MAX
-                             : posted_now + delay_ns;
+      task.deadline_ns = delay_ns > UINT64_MAX - posted_now ? UINT64_MAX : posted_now + delay_ns;
     }
     app->runtime.tasks.emplace(task.id, task);
     app->runtime.task_queue.push_back(task.id);
     ++app->runtime.task_counters.posted;
-    RecordTaskHistoryLocked(app->runtime, TaskHistoryEvent::kPosted, task,
-                            WY_OK, posted_now);
+    RecordTaskHistoryLocked(app->runtime, TaskHistoryEvent::kPosted, task, WY_OK, posted_now);
     *out_task = task.id;
     return WY_OK;
   } catch (...) {
@@ -3286,14 +3138,13 @@ wy_status CancelWindowTasks(Runtime& runtime, wy_app_window window) {
         return WY_ERR_BUSY;
       }
     }
-    const uint64_t now_ns =
-        runtime.clock_initialized ? runtime.last_clock_ns : SteadyNowNs();
+    const uint64_t now_ns = runtime.clock_initialized ? runtime.last_clock_ns : SteadyNowNs();
     std::vector<uint64_t> canceled;
     for (auto it = runtime.tasks.begin(); it != runtime.tasks.end();) {
       if (it->second.owner_window == window) {
         if (!it->second.canceled) {
-          RecordTaskHistoryLocked(runtime, TaskHistoryEvent::kCanceled,
-                                  it->second, WY_ERR_CANCELED, now_ns);
+          RecordTaskHistoryLocked(runtime, TaskHistoryEvent::kCanceled, it->second, WY_ERR_CANCELED,
+                                  now_ns);
           ++runtime.task_counters.canceled;
         }
         canceled.push_back(it->first);
@@ -3303,13 +3154,12 @@ wy_status CancelWindowTasks(Runtime& runtime, wy_app_window window) {
       }
     }
     if (!canceled.empty()) {
-      runtime.task_queue.erase(
-          std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
-                         [&canceled](uint64_t id) {
-                           return std::find(canceled.begin(), canceled.end(), id) !=
-                                  canceled.end();
-                         }),
-          runtime.task_queue.end());
+      runtime.task_queue.erase(std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
+                                              [&canceled](uint64_t id) {
+                                                return std::find(canceled.begin(), canceled.end(),
+                                                                 id) != canceled.end();
+                                              }),
+                               runtime.task_queue.end());
     }
     runtime.live_task_windows.erase(window);
     return WY_OK;
@@ -3469,8 +3319,7 @@ wy_store* WY_CALL wy_app_store(wy_app* app) {
 }
 
 wy_status WY_CALL wy_app_get_info(wy_app* app, wy_app_info* out) {
-  constexpr uint32_t kBaseInfoSize =
-      static_cast<uint32_t>(offsetof(wy_app_info, window_count));
+  constexpr uint32_t kBaseInfoSize = static_cast<uint32_t>(offsetof(wy_app_info, window_count));
   if (out == nullptr || out->struct_size < kBaseInfoSize) {
     return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
@@ -3484,38 +3333,27 @@ wy_status WY_CALL wy_app_get_info(wy_app* app, wy_app_info* out) {
   info.abi_minor = WY_VERSION_MINOR;
   info.abi_revision = WY_VERSION_PATCH;
   info.feature_level = WY_APP_ABI_FEATURE_LEVEL;
-  info.feature_bits = WY_APP_FEATURE_STORE | WY_APP_FEATURE_TRANSACTIONS |
-                      WY_APP_FEATURE_SELECTORS | WY_APP_FEATURE_BINDINGS |
-                      WY_APP_FEATURE_SUBSCRIPTIONS | WY_APP_FEATURE_TASKS |
-                      WY_APP_FEATURE_COMPONENTS | WY_APP_FEATURE_PAGES |
-                      WY_APP_FEATURE_ROUTER | WY_APP_FEATURE_WINDOWS |
-                      WY_APP_FEATURE_MESSAGES | WY_APP_FEATURE_WINDOW_ROUTER |
-                      WY_APP_FEATURE_CONTEXT | WY_APP_FEATURE_KEYED_CHILDREN |
-                      WY_APP_FEATURE_ROUTER_RESTORE |
-                      WY_APP_FEATURE_MESSAGE_REQUESTS |
-                      WY_APP_FEATURE_WINDOW_TASKS |
-                      WY_APP_FEATURE_PAGE_LOADERS |
-                      WY_APP_FEATURE_TIMERS |
-                      WY_APP_FEATURE_PAGE_SCOPES |
-                      WY_APP_FEATURE_PAGE_VIEW_STATE |
-                      WY_APP_FEATURE_ERROR_BOUNDARIES |
-                      WY_APP_FEATURE_SCENE_CONTEXT_BUILDERS |
-                      WY_APP_FEATURE_NATIVE_FORWARDING |
-                      WY_APP_FEATURE_RUNTIME_HISTORY;
+  info.feature_bits =
+      WY_APP_FEATURE_STORE | WY_APP_FEATURE_TRANSACTIONS | WY_APP_FEATURE_SELECTORS |
+      WY_APP_FEATURE_BINDINGS | WY_APP_FEATURE_SUBSCRIPTIONS | WY_APP_FEATURE_TASKS |
+      WY_APP_FEATURE_COMPONENTS | WY_APP_FEATURE_PAGES | WY_APP_FEATURE_ROUTER |
+      WY_APP_FEATURE_WINDOWS | WY_APP_FEATURE_MESSAGES | WY_APP_FEATURE_WINDOW_ROUTER |
+      WY_APP_FEATURE_CONTEXT | WY_APP_FEATURE_KEYED_CHILDREN | WY_APP_FEATURE_ROUTER_RESTORE |
+      WY_APP_FEATURE_MESSAGE_REQUESTS | WY_APP_FEATURE_WINDOW_TASKS | WY_APP_FEATURE_PAGE_LOADERS |
+      WY_APP_FEATURE_TIMERS | WY_APP_FEATURE_PAGE_SCOPES | WY_APP_FEATURE_PAGE_VIEW_STATE |
+      WY_APP_FEATURE_ERROR_BOUNDARIES | WY_APP_FEATURE_SCENE_CONTEXT_BUILDERS |
+      WY_APP_FEATURE_NATIVE_FORWARDING | WY_APP_FEATURE_RUNTIME_HISTORY;
   info.slice_count = static_cast<uint32_t>(app->runtime.slices.size());
   info.selector_count = static_cast<uint32_t>(app->runtime.selectors.size());
   info.binding_count = static_cast<uint32_t>(app->runtime.bindings.size());
-  info.subscription_count = static_cast<uint32_t>(
-      app->runtime.subscriptions.size() + app->runtime.selector_subscriptions.size());
-  info.component_def_count =
-      static_cast<uint32_t>(app->runtime.component_defs.size());
-  info.component_instance_count =
-      static_cast<uint32_t>(app->runtime.component_instances.size());
+  info.subscription_count = static_cast<uint32_t>(app->runtime.subscriptions.size() +
+                                                  app->runtime.selector_subscriptions.size());
+  info.component_def_count = static_cast<uint32_t>(app->runtime.component_defs.size());
+  info.component_instance_count = static_cast<uint32_t>(app->runtime.component_instances.size());
   info.window_count = static_cast<uint32_t>(app->runtime.windows.size());
   info.message_subscription_count =
       static_cast<uint32_t>(app->runtime.message_subscriptions.size());
-  info.queued_message_count =
-      static_cast<uint32_t>(app->runtime.message_queue.size());
+  info.queued_message_count = static_cast<uint32_t>(app->runtime.message_queue.size());
   uint32_t pending_requests = 0;
   for (const auto& entry : app->runtime.requests) {
     if (!entry.second.replied) {
@@ -3523,8 +3361,7 @@ wy_status WY_CALL wy_app_get_info(wy_app* app, wy_app_info* out) {
     }
   }
   info.pending_request_count = pending_requests;
-  const uint32_t copy_size =
-      std::min<uint32_t>(capacity, static_cast<uint32_t>(sizeof(info)));
+  const uint32_t copy_size = std::min<uint32_t>(capacity, static_cast<uint32_t>(sizeof(info)));
   std::memcpy(out, &info, copy_size);
   out->struct_size = copy_size;
   return WY_OK;
@@ -3577,18 +3414,16 @@ void WY_CALL wy_app_request_frame(wy_app* app) {
 
 wy_status WY_CALL wy_app_post_task(wy_app* app, wy_app_task_fn callback, void* user,
                                    wy_app_task* out_task) {
-  return wenyi::app::PostTaskInternal(app, 0, 0, false, 0, callback, user,
-                                      out_task);
+  return wenyi::app::PostTaskInternal(app, 0, 0, false, 0, callback, user, out_task);
 }
 
-wy_status WY_CALL wy_app_post_task_for_window(
-    wy_app* app, wy_app_window window, wy_app_task_fn callback, void* user,
-    wy_app_task* out_task) {
+wy_status WY_CALL wy_app_post_task_for_window(wy_app* app, wy_app_window window,
+                                              wy_app_task_fn callback, void* user,
+                                              wy_app_task* out_task) {
   if (window == 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  return wenyi::app::PostTaskInternal(app, window, 0, false, 0, callback, user,
-                                      out_task);
+  return wenyi::app::PostTaskInternal(app, window, 0, false, 0, callback, user, out_task);
 }
 
 uint64_t WY_CALL wy_app_now_ns(wy_app* app) {
@@ -3601,8 +3436,7 @@ uint64_t WY_CALL wy_app_now_ns(wy_app* app) {
   return wenyi::app::RuntimeNowNs(app->runtime);
 }
 
-wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now,
-                                   void* user) {
+wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now, void* user) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -3618,8 +3452,7 @@ wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now,
       }
     }
     if (has_timed_tasks) {
-      return wenyi::app::Fail(app, WY_ERR_BUSY, "app.set_clock",
-                              "timed tasks are still pending");
+      return wenyi::app::Fail(app, WY_ERR_BUSY, "app.set_clock", "timed tasks are still pending");
     }
     app->runtime.clock_fn = now;
     app->runtime.clock_user = now == nullptr ? nullptr : user;
@@ -3630,38 +3463,34 @@ wy_status WY_CALL wy_app_set_clock(wy_app* app, wy_app_clock_fn now,
   });
 }
 
-wy_status WY_CALL wy_app_post_task_after(
-    wy_app* app, wy_app_window window, uint64_t delay_ns,
-    wy_app_task_fn callback, void* user, wy_app_task* out_task) {
+wy_status WY_CALL wy_app_post_task_after(wy_app* app, wy_app_window window, uint64_t delay_ns,
+                                         wy_app_task_fn callback, void* user,
+                                         wy_app_task* out_task) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "app.post_task_after", [&]() -> wy_status {
-    if (window != 0 &&
-        wenyi::app::FindWindow(app->runtime, window) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "app.post_task_after",
+    if (window != 0 && wenyi::app::FindWindow(app->runtime, window) == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "app.post_task_after",
                               "window is not registered");
     }
-    return wenyi::app::PostTaskInternal(app, window, 0, true, delay_ns,
-                                        callback, user, out_task);
+    return wenyi::app::PostTaskInternal(app, window, 0, true, delay_ns, callback, user, out_task);
   });
 }
 
-wy_status WY_CALL wy_app_post_task_for_page(
-    wy_app* app, wy_app_page page, uint64_t delay_ns,
-    wy_app_task_fn callback, void* user, wy_app_task* out_task) {
+wy_status WY_CALL wy_app_post_task_for_page(wy_app* app, wy_app_page page, uint64_t delay_ns,
+                                            wy_app_task_fn callback, void* user,
+                                            wy_app_task* out_task) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "app.post_task_for_page", [&]() -> wy_status {
     if (page == 0 || wenyi::app::FindPage(app->runtime, page) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "app.post_task_for_page",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "app.post_task_for_page",
                               "page is not live");
     }
-    return wenyi::app::PostTaskInternal(app, 0, page, delay_ns != 0, delay_ns,
-                                        callback, user, out_task);
+    return wenyi::app::PostTaskInternal(app, 0, page, delay_ns != 0, delay_ns, callback, user,
+                                        out_task);
   });
 }
 
@@ -3680,11 +3509,9 @@ wy_status WY_CALL wy_app_cancel_task(wy_app* app, wy_app_task task_id) {
     }
     if (!found->second.canceled) {
       const uint64_t now_ns =
-          app->runtime.clock_initialized ? app->runtime.last_clock_ns
-                                         : wenyi::app::SteadyNowNs();
-      wenyi::app::RecordTaskHistoryLocked(
-          app->runtime, wenyi::app::TaskHistoryEvent::kCanceled, found->second,
-          WY_ERR_CANCELED, now_ns);
+          app->runtime.clock_initialized ? app->runtime.last_clock_ns : wenyi::app::SteadyNowNs();
+      wenyi::app::RecordTaskHistoryLocked(app->runtime, wenyi::app::TaskHistoryEvent::kCanceled,
+                                          found->second, WY_ERR_CANCELED, now_ns);
       ++app->runtime.task_counters.canceled;
     }
     found->second.canceled = true;
@@ -3736,16 +3563,14 @@ wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* o
           const uint64_t id = app->runtime.task_queue[position];
           const auto found = app->runtime.tasks.find(id);
           if (found == app->runtime.tasks.end()) {
-            app->runtime.task_queue.erase(
-                app->runtime.task_queue.begin() +
-                static_cast<std::ptrdiff_t>(position));
+            app->runtime.task_queue.erase(app->runtime.task_queue.begin() +
+                                          static_cast<std::ptrdiff_t>(position));
             continue;
           }
           if (found->second.canceled) {
             app->runtime.tasks.erase(found);
-            app->runtime.task_queue.erase(
-                app->runtime.task_queue.begin() +
-                static_cast<std::ptrdiff_t>(position));
+            app->runtime.task_queue.erase(app->runtime.task_queue.begin() +
+                                          static_cast<std::ptrdiff_t>(position));
             continue;
           }
           if (found->second.timed && found->second.deadline_ns > now_ns) {
@@ -3756,12 +3581,10 @@ wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* o
           app->runtime.running_task = id;
           task = found->second;
           have_task = true;
-          app->runtime.task_queue.erase(
-              app->runtime.task_queue.begin() +
-              static_cast<std::ptrdiff_t>(position));
-          wenyi::app::RecordTaskHistoryLocked(
-              app->runtime, wenyi::app::TaskHistoryEvent::kStarted, task,
-              WY_OK, now_ns);
+          app->runtime.task_queue.erase(app->runtime.task_queue.begin() +
+                                        static_cast<std::ptrdiff_t>(position));
+          wenyi::app::RecordTaskHistoryLocked(app->runtime, wenyi::app::TaskHistoryEvent::kStarted,
+                                              task, WY_OK, now_ns);
           break;
         }
       }
@@ -3779,16 +3602,14 @@ wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* o
       if (callback_status != WY_OK && first_error == WY_OK) {
         first_error = callback_status;
       }
-      const uint64_t completed_now =
-          wenyi::app::RuntimeNowNs(app->runtime);
+      const uint64_t completed_now = wenyi::app::RuntimeNowNs(app->runtime);
       {
         std::lock_guard<std::mutex> lock(app->runtime.task_mutex);
         app->runtime.tasks.erase(task.id);
         app->runtime.running_task = 0;
         ++app->runtime.task_counters.completed;
-        wenyi::app::RecordTaskHistoryLocked(
-            app->runtime, wenyi::app::TaskHistoryEvent::kCompleted, task,
-            callback_status, completed_now);
+        wenyi::app::RecordTaskHistoryLocked(app->runtime, wenyi::app::TaskHistoryEvent::kCompleted,
+                                            task, callback_status, completed_now);
       }
       ++*out_ran;
       wenyi::DebugAfterTask(app, task.id, task.owner_window);
@@ -3800,8 +3621,7 @@ wy_status WY_CALL wy_app_pump_tasks(wy_app* app, uint32_t max_tasks, uint32_t* o
   });
 }
 
-wy_status WY_CALL wy_app_window_register(wy_app* app,
-                                         const wy_app_window_desc* desc,
+wy_status WY_CALL wy_app_window_register(wy_app* app, const wy_app_window_desc* desc,
                                          wy_app_window* out_window) {
   if (out_window == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -3813,20 +3633,17 @@ wy_status WY_CALL wy_app_window_register(wy_app* app,
   return wenyi::app::Guard(app, "window.register", [&]() -> wy_status {
     if (desc == nullptr || desc->struct_size < WY_APP_WINDOW_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "window.register", "window descriptor is missing or too small");
     }
-    if (desc->flags != 0 || desc->reserved != 0 || desc->modal > 1 ||
-        desc->reserved2[0] != 0 || desc->reserved2[1] != 0 ||
-        !wenyi::app::ValidName(desc->name)) {
+    if (desc->flags != 0 || desc->reserved != 0 || desc->modal > 1 || desc->reserved2[0] != 0 ||
+        desc->reserved2[1] != 0 || !wenyi::app::ValidName(desc->name)) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "window.register",
                               "invalid window descriptor");
     }
     wenyi::app::Runtime& runtime = app->runtime;
     if (runtime.windows.size() >= wenyi::app::kMaxWindows) {
-      return wenyi::app::Fail(app, WY_ERR_LIMIT, "window.register",
-                              "window registry is full");
+      return wenyi::app::Fail(app, WY_ERR_LIMIT, "window.register", "window registry is full");
     }
     if (desc->modal != 0 && desc->parent == 0) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "window.register",
@@ -3835,13 +3652,11 @@ wy_status WY_CALL wy_app_window_register(wy_app* app,
     uint64_t window_id = desc->id;
     if (window_id != 0 &&
         (runtime.windows.find(window_id) != runtime.windows.end() ||
-         runtime.destroyed_windows.find(window_id) !=
-             runtime.destroyed_windows.end())) {
+         runtime.destroyed_windows.find(window_id) != runtime.destroyed_windows.end())) {
       return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "window.register",
                               "runtime window ID is already used");
     }
-    const wy_status parent_status = wenyi::app::ValidateWindowParent(
-        app, window_id, desc->parent);
+    const wy_status parent_status = wenyi::app::ValidateWindowParent(app, window_id, desc->parent);
     if (parent_status != WY_OK) {
       return parent_status;
     }
@@ -3876,8 +3691,7 @@ wy_status WY_CALL wy_app_window_register(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_unregister(wy_app* app,
-                                           wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_unregister(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -3886,8 +3700,7 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
       return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "window.unregister",
                               "0 is the app-level route stack, not a window");
     }
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -3900,8 +3713,9 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
                               "registered child or modal windows must close first");
     }
     if (app->runtime.in_transaction || app->runtime.notifying) {
-      return wenyi::app::Fail(app, WY_ERR_BUSY, "window.unregister",
-                              "window teardown is not allowed during a store transaction or callback");
+      return wenyi::app::Fail(
+          app, WY_ERR_BUSY, "window.unregister",
+          "window teardown is not allowed during a store transaction or callback");
     }
     struct TeardownScope {
       wenyi::app::Runtime& runtime;
@@ -3910,8 +3724,7 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
     app->runtime.navigating = true;
 
     wenyi::app::NavigationStack& navigation = window->navigation;
-    if (!navigation.pages.empty() &&
-        navigation.index < navigation.pages.size()) {
+    if (!navigation.pages.empty() && navigation.index < navigation.pages.size()) {
       wenyi::app::Page* current =
           wenyi::app::FindPage(app->runtime, navigation.pages[navigation.index]);
       const wy_status guard_status = wenyi::app::CanLeavePage(app, current);
@@ -3935,8 +3748,7 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
         }
       }
     }
-    const wy_status task_status =
-        wenyi::app::CancelWindowTasks(app->runtime, window_id);
+    const wy_status task_status = wenyi::app::CancelWindowTasks(app->runtime, window_id);
     if (task_status != WY_OK) {
       return wenyi::app::Fail(app, task_status, "window.unregister",
                               "a window-owned task is still running");
@@ -3953,8 +3765,7 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
     wenyi::app::RemoveWindowMessageSubscriptions(app, window_id);
     std::vector<uint64_t> owned_slices;
     for (const auto& entry : app->runtime.slices) {
-      if (entry.second.scope == WY_STORE_SCOPE_WINDOW &&
-          entry.second.owner == window_id) {
+      if (entry.second.scope == WY_STORE_SCOPE_WINDOW && entry.second.owner == window_id) {
         owned_slices.push_back(entry.first);
       }
     }
@@ -3963,8 +3774,7 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
     }
     app->runtime.windows.erase(window_id);
     app->runtime.window_order.erase(
-        std::remove(app->runtime.window_order.begin(),
-                    app->runtime.window_order.end(), window_id),
+        std::remove(app->runtime.window_order.begin(), app->runtime.window_order.end(), window_id),
         app->runtime.window_order.end());
     app->runtime.destroyed_windows.insert(window_id);
     wenyi::DebugAfterWindow(app, window_id, 3);
@@ -3972,21 +3782,18 @@ wy_status WY_CALL wy_app_window_unregister(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_get_info(wy_app* app,
-                                         wy_app_window window_id,
+wy_status WY_CALL wy_app_window_get_info(wy_app* app, wy_app_window window_id,
                                          wy_app_window_info* out) {
-  constexpr uint32_t kLegacyWindowInfoSize = static_cast<uint32_t>(
-      offsetof(wy_app_window_info, native_parent_forwards));
+  constexpr uint32_t kLegacyWindowInfoSize =
+      static_cast<uint32_t>(offsetof(wy_app_window_info, native_parent_forwards));
   if (out == nullptr || out->struct_size < kLegacyWindowInfoSize) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.get_info", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -3999,18 +3806,14 @@ wy_status WY_CALL wy_app_window_get_info(wy_app* app,
     info.modal = window->modal;
     info.focused = window->focused ? 1u : 0u;
     info.native_attached = window->native != nullptr ? 1u : 0u;
-    info.page_stack_size =
-        static_cast<uint32_t>(window->navigation.pages.size());
+    info.page_stack_size = static_cast<uint32_t>(window->navigation.pages.size());
     info.page_stack_index =
-        window->navigation.pages.empty()
-            ? 0u
-            : static_cast<uint32_t>(window->navigation.index);
+        window->navigation.pages.empty() ? 0u : static_cast<uint32_t>(window->navigation.index);
     info.focus_requests = window->focus_requests;
     info.close_requests = window->close_requests;
     info.native_parent_forwards = window->native_parent_forwards;
     info.native_modal_forwards = window->native_modal_forwards;
-    const uint32_t copy_size =
-        std::min<uint32_t>(capacity, static_cast<uint32_t>(sizeof(info)));
+    const uint32_t copy_size = std::min<uint32_t>(capacity, static_cast<uint32_t>(sizeof(info)));
     std::memcpy(out, &info, copy_size);
     out->struct_size = copy_size;
     return WY_OK;
@@ -4031,8 +3834,7 @@ wy_status WY_CALL wy_app_window_count(wy_app* app, uint32_t* out_count) {
   });
 }
 
-wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index,
-                                   wy_app_window* out_window) {
+wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index, wy_app_window* out_window) {
   if (out_window == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -4049,15 +3851,13 @@ wy_status WY_CALL wy_app_window_at(wy_app* app, uint32_t index,
   });
 }
 
-wy_status WY_CALL wy_app_window_set_native(wy_app* app,
-                                           wy_app_window window_id,
+wy_status WY_CALL wy_app_window_set_native(wy_app* app, wy_app_window window_id,
                                            wy_window* native_window) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.set_native", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -4068,10 +3868,8 @@ wy_status WY_CALL wy_app_window_set_native(wy_app* app,
       return wenyi::app::Fail(app, WY_ERR_BUSY, "window.set_native",
                               "native association is fixed while pages exist");
     }
-    if (wenyi::app::NativeWindowAssociated(app->runtime, native_window,
-                                           window_id)) {
-      return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS,
-                              "window.set_native",
+    if (wenyi::app::NativeWindowAssociated(app->runtime, native_window, window_id)) {
+      return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "window.set_native",
                               "native window is already associated");
     }
     wy_window* previous_native = window->native;
@@ -4090,26 +3888,21 @@ wy_status WY_CALL wy_app_window_set_native(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_set_parent(wy_app* app,
-                                           wy_app_window window_id,
-                                           wy_app_window parent,
-                                           uint32_t modal) {
+wy_status WY_CALL wy_app_window_set_parent(wy_app* app, wy_app_window window_id,
+                                           wy_app_window parent, uint32_t modal) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.set_parent", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
     if (modal > 1 || (modal != 0 && parent == 0)) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "window.set_parent",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "window.set_parent",
                               "modal windows require a parent");
     }
-    const wy_status parent_status =
-        wenyi::app::ValidateWindowParent(app, window_id, parent);
+    const wy_status parent_status = wenyi::app::ValidateWindowParent(app, window_id, parent);
     if (parent_status != WY_OK) {
       return parent_status;
     }
@@ -4117,8 +3910,7 @@ wy_status WY_CALL wy_app_window_set_parent(wy_app* app,
     const uint32_t old_modal = window->modal;
     window->parent = parent;
     window->modal = modal;
-    const wy_status sync_status =
-        wenyi::app::SyncWindowNativeForwarding(app, *window, false, true);
+    const wy_status sync_status = wenyi::app::SyncWindowNativeForwarding(app, *window, false, true);
     if (sync_status != WY_OK) {
       window->parent = old_parent;
       window->modal = old_modal;
@@ -4129,14 +3921,12 @@ wy_status WY_CALL wy_app_window_set_parent(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_request_focus(wy_app* app,
-                                              wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_request_focus(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.request_focus", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -4157,14 +3947,12 @@ wy_status WY_CALL wy_app_window_request_focus(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_request_close(wy_app* app,
-                                              wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_request_close(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.request_close", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -4182,14 +3970,12 @@ wy_status WY_CALL wy_app_window_request_close(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_cancel_close(wy_app* app,
-                                             wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_cancel_close(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.cancel_close", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -4198,14 +3984,12 @@ wy_status WY_CALL wy_app_window_cancel_close(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_sync_native(wy_app* app,
-                                            wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_sync_native(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window.sync_native", [&]() -> wy_status {
-    wenyi::app::Window* window =
-        wenyi::app::FindWindow(app->runtime, window_id);
+    wenyi::app::Window* window = wenyi::app::FindWindow(app->runtime, window_id);
     if (window == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -4213,22 +3997,18 @@ wy_status WY_CALL wy_app_window_sync_native(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_message_send(wy_app* app, wy_app_window sender,
-                                      wy_app_window target,
-                                      wy_app_message message,
-                                      const wy_value* payload) {
+wy_status WY_CALL wy_app_message_send(wy_app* app, wy_app_window sender, wy_app_window target,
+                                      wy_app_message message, const wy_value* payload) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "message.send", [&]() -> wy_status {
-    return wenyi::app::EnqueueMessage(app, sender, target, message, payload,
-                                      false);
+    return wenyi::app::EnqueueMessage(app, sender, target, message, payload, false);
   });
 }
 
 wy_status WY_CALL wy_app_message_broadcast(wy_app* app, wy_app_window sender,
-                                           wy_app_message message,
-                                           const wy_value* payload) {
+                                           wy_app_message message, const wy_value* payload) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -4237,9 +4017,9 @@ wy_status WY_CALL wy_app_message_broadcast(wy_app* app, wy_app_window sender,
   });
 }
 
-wy_status WY_CALL wy_app_message_subscribe(
-    wy_app* app, const wy_app_message_subscription_desc* desc,
-    wy_app_message_subscription* out_subscription) {
+wy_status WY_CALL wy_app_message_subscribe(wy_app* app,
+                                           const wy_app_message_subscription_desc* desc,
+                                           wy_app_message_subscription* out_subscription) {
   if (out_subscription == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -4248,26 +4028,20 @@ wy_status WY_CALL wy_app_message_subscribe(
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "message.subscribe", [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size < WY_APP_MESSAGE_SUBSCRIPTION_DESC_MIN_SIZE) {
+    if (desc == nullptr || desc->struct_size < WY_APP_MESSAGE_SUBSCRIPTION_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "message.subscribe", "subscription descriptor is missing or too small");
     }
     if (desc->flags != 0 || desc->callback == nullptr || desc->message == 0) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "message.subscribe",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "message.subscribe",
                               "invalid message subscription descriptor");
     }
-    if (desc->window != 0 &&
-        wenyi::app::FindWindow(app->runtime, desc->window) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "message.subscribe",
+    if (desc->window != 0 && wenyi::app::FindWindow(app->runtime, desc->window) == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "message.subscribe",
                               "subscription window is not registered");
     }
-    if (app->runtime.message_subscriptions.size() >=
-        wenyi::app::kMaxMessageSubscriptions) {
+    if (app->runtime.message_subscriptions.size() >= wenyi::app::kMaxMessageSubscriptions) {
       return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.subscribe",
                               "message subscription registry is full");
     }
@@ -4277,8 +4051,8 @@ wy_status WY_CALL wy_app_message_subscribe(
     subscription.message = desc->message;
     subscription.callback = desc->callback;
     subscription.user = desc->user;
-    app->runtime.message_subscription_order.reserve(
-        app->runtime.message_subscription_order.size() + 1);
+    app->runtime.message_subscription_order.reserve(app->runtime.message_subscription_order.size() +
+                                                    1);
     app->runtime.message_subscriptions.emplace(subscription.id, subscription);
     app->runtime.message_subscription_order.push_back(subscription.id);
     *out_subscription = subscription.id;
@@ -4286,22 +4060,20 @@ wy_status WY_CALL wy_app_message_subscribe(
   });
 }
 
-wy_status WY_CALL wy_app_message_unsubscribe(
-    wy_app* app, wy_app_message_subscription subscription_id) {
+wy_status WY_CALL wy_app_message_unsubscribe(wy_app* app,
+                                             wy_app_message_subscription subscription_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "message.unsubscribe", [&]() -> wy_status {
-    const auto found =
-        app->runtime.message_subscriptions.find(subscription_id);
+    const auto found = app->runtime.message_subscriptions.find(subscription_id);
     if (found == app->runtime.message_subscriptions.end()) {
       return WY_ERR_INVALID_HANDLE;
     }
     app->runtime.message_subscriptions.erase(found);
     app->runtime.message_subscription_order.erase(
         std::remove(app->runtime.message_subscription_order.begin(),
-                    app->runtime.message_subscription_order.end(),
-                    subscription_id),
+                    app->runtime.message_subscription_order.end(), subscription_id),
         app->runtime.message_subscription_order.end());
     return WY_OK;
   });
@@ -4321,9 +4093,8 @@ wy_status WY_CALL wy_app_pump_messages(wy_app* app, uint32_t max_messages,
   });
 }
 
-wy_status WY_CALL wy_app_message_request(
-    wy_app* app, const wy_app_message_request_desc* desc,
-    wy_app_request* out_request) {
+wy_status WY_CALL wy_app_message_request(wy_app* app, const wy_app_message_request_desc* desc,
+                                         wy_app_request* out_request) {
   if (out_request == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -4332,45 +4103,34 @@ wy_status WY_CALL wy_app_message_request(
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "message.request", [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size < WY_APP_MESSAGE_REQUEST_DESC_MIN_SIZE) {
+    if (desc == nullptr || desc->struct_size < WY_APP_MESSAGE_REQUEST_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "message.request", "request descriptor is missing or too small");
     }
-    if (desc->flags != 0 || desc->reserved != 0 || desc->reply == nullptr ||
-        desc->message == 0 || desc->message == WY_APP_MESSAGE_ANY) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "message.request",
+    if (desc->flags != 0 || desc->reserved != 0 || desc->reply == nullptr || desc->message == 0 ||
+        desc->message == WY_APP_MESSAGE_ANY) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "message.request",
                               "invalid message request descriptor");
     }
-    if (desc->sender != 0 &&
-        wenyi::app::FindWindow(app->runtime, desc->sender) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "message.request",
+    if (desc->sender != 0 && wenyi::app::FindWindow(app->runtime, desc->sender) == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "message.request",
                               "requester window is not registered");
     }
-    if (desc->target != 0 &&
-        wenyi::app::FindWindow(app->runtime, desc->target) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "message.request",
+    if (desc->target != 0 && wenyi::app::FindWindow(app->runtime, desc->target) == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "message.request",
                               "target window is not registered");
     }
-    const wy_status payload_status =
-        wenyi::app::ValidateMessagePayload(desc->payload);
+    const wy_status payload_status = wenyi::app::ValidateMessagePayload(desc->payload);
     if (payload_status != WY_OK) {
       return wenyi::app::Fail(app, payload_status, "message.request",
                               "message payload kind is not transportable");
     }
     if (app->runtime.requests.size() >= wenyi::app::kMaxPendingRequests) {
-      return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.request",
-                              "request registry is full");
+      return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.request", "request registry is full");
     }
-    if (app->runtime.message_queue.size() >=
-        wenyi::app::kMaxQueuedMessages) {
-      return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.request",
-                              "message queue is full");
+    if (app->runtime.message_queue.size() >= wenyi::app::kMaxQueuedMessages) {
+      return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.request", "message queue is full");
     }
     wenyi::app::RequestRecord record;
     record.id = app->runtime.next_request++;
@@ -4393,8 +4153,7 @@ wy_status WY_CALL wy_app_message_request(
       const wy_status copy_status = queued.payload.Set(*desc->payload);
       if (copy_status != WY_OK) {
         app->runtime.requests.erase(record.id);
-        return wenyi::app::Fail(app, copy_status, "message.request",
-                                "payload copy failed");
+        return wenyi::app::Fail(app, copy_status, "message.request", "payload copy failed");
       }
       queued.has_payload = true;
     }
@@ -4408,16 +4167,14 @@ wy_status WY_CALL wy_app_message_request(
     *out_request = record.id;
     ++app->runtime.message_counters.requests;
     wenyi::app::RecordMessageHistory(
-        app->runtime, wenyi::app::MessageHistoryEvent::kRequest, desc->sender,
-        desc->target, desc->message, record.id, WY_OK, false,
-        desc->payload != nullptr ? desc->payload->kind
-                                 : static_cast<uint32_t>(WY_VALUE_NONE));
+        app->runtime, wenyi::app::MessageHistoryEvent::kRequest, desc->sender, desc->target,
+        desc->message, record.id, WY_OK, false,
+        desc->payload != nullptr ? desc->payload->kind : static_cast<uint32_t>(WY_VALUE_NONE));
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request,
-                                       wy_status status,
+wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request, wy_status status,
                                        const wy_value* payload) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
@@ -4435,8 +4192,7 @@ wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request,
       return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "message.reply",
                               "request already has a reply");
     }
-    const wy_status payload_status =
-        wenyi::app::ValidateMessagePayload(payload);
+    const wy_status payload_status = wenyi::app::ValidateMessagePayload(payload);
     if (payload_status != WY_OK) {
       return wenyi::app::Fail(app, payload_status, "message.reply",
                               "reply payload kind is not transportable");
@@ -4444,21 +4200,18 @@ wy_status WY_CALL wy_app_message_reply(wy_app* app, wy_app_request request,
     const wy_status queue_status =
         wenyi::app::EnqueueReplyRecord(app, found->second, status, payload);
     if (queue_status != WY_OK) {
-      return wenyi::app::Fail(app, queue_status, "message.reply",
-                              "reply could not be queued");
+      return wenyi::app::Fail(app, queue_status, "message.reply", "reply could not be queued");
     }
     found->second.replied = true;
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_message_cancel_request(wy_app* app,
-                                                wy_app_request request) {
+wy_status WY_CALL wy_app_message_cancel_request(wy_app* app, wy_app_request request) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "message.cancel_request",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "message.cancel_request", [&]() -> wy_status {
     if (request == 0) {
       return WY_ERR_INVALID_ARGUMENT;
     }
@@ -4473,17 +4226,16 @@ wy_status WY_CALL wy_app_message_cancel_request(wy_app* app,
     app->runtime.requests.erase(found);
     wenyi::app::DropQueuedRequest(app->runtime, request);
     ++app->runtime.message_counters.canceled;
-    wenyi::app::RecordMessageHistory(
-        app->runtime, wenyi::app::MessageHistoryEvent::kCanceled,
-        record.requester, record.target, record.message, request,
-        WY_ERR_CANCELED, false, WY_VALUE_NONE);
+    wenyi::app::RecordMessageHistory(app->runtime, wenyi::app::MessageHistoryEvent::kCanceled,
+                                     record.requester, record.target, record.message, request,
+                                     WY_ERR_CANCELED, false, WY_VALUE_NONE);
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_message_subscribe_requests(
-    wy_app* app, const wy_app_message_request_subscription_desc* desc,
-    wy_app_message_subscription* out_subscription) {
+wy_status WY_CALL
+wy_app_message_subscribe_requests(wy_app* app, const wy_app_message_request_subscription_desc* desc,
+                                  wy_app_message_subscription* out_subscription) {
   if (out_subscription == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -4491,32 +4243,22 @@ wy_status WY_CALL wy_app_message_subscribe_requests(
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "message.subscribe_requests",
-                           [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size <
-            WY_APP_MESSAGE_REQUEST_SUBSCRIPTION_DESC_MIN_SIZE) {
+  return wenyi::app::Guard(app, "message.subscribe_requests", [&]() -> wy_status {
+    if (desc == nullptr || desc->struct_size < WY_APP_MESSAGE_REQUEST_SUBSCRIPTION_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
-          "message.subscribe_requests",
-          "request subscription descriptor is missing or too small");
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          "message.subscribe_requests", "request subscription descriptor is missing or too small");
     }
     if (desc->flags != 0 || desc->callback == nullptr || desc->message == 0) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "message.subscribe_requests",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "message.subscribe_requests",
                               "invalid request subscription descriptor");
     }
-    if (desc->window != 0 &&
-        wenyi::app::FindWindow(app->runtime, desc->window) == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                              "message.subscribe_requests",
+    if (desc->window != 0 && wenyi::app::FindWindow(app->runtime, desc->window) == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "message.subscribe_requests",
                               "subscription window is not registered");
     }
-    if (app->runtime.message_subscriptions.size() >=
-        wenyi::app::kMaxMessageSubscriptions) {
-      return wenyi::app::Fail(app, WY_ERR_LIMIT,
-                              "message.subscribe_requests",
+    if (app->runtime.message_subscriptions.size() >= wenyi::app::kMaxMessageSubscriptions) {
+      return wenyi::app::Fail(app, WY_ERR_LIMIT, "message.subscribe_requests",
                               "message subscription registry is full");
     }
     wenyi::app::MessageSubscription subscription;
@@ -4527,8 +4269,8 @@ wy_status WY_CALL wy_app_message_subscribe_requests(
     subscription.user = desc->user;
     subscription.handles_requests = true;
     app->runtime.message_subscriptions.emplace(subscription.id, subscription);
-    app->runtime.message_subscription_order.reserve(
-        app->runtime.message_subscription_order.size() + 1);
+    app->runtime.message_subscription_order.reserve(app->runtime.message_subscription_order.size() +
+                                                    1);
     app->runtime.message_subscription_order.push_back(subscription.id);
     *out_subscription = subscription.id;
     return WY_OK;
@@ -4586,8 +4328,8 @@ wy_status WY_CALL wy_store_slice_create(wy_store* store, const wy_store_slice_de
       const wy_store_field_desc& field_desc = desc->fields[index];
       if (field_desc.struct_size < WY_STORE_FIELD_DESC_MIN_SIZE ||
           (field_desc.flags & ~(WY_STORE_FIELD_READ_ONLY | WY_STORE_FIELD_REQUIRED)) != 0 ||
-          field_desc.key == 0 || field_desc.key == WY_STORE_KEY_ANY ||
-          field_desc.reserved != 0 || !wenyi::app::ValidFieldKind(field_desc.value_kind) ||
+          field_desc.key == 0 || field_desc.key == WY_STORE_KEY_ANY || field_desc.reserved != 0 ||
+          !wenyi::app::ValidFieldKind(field_desc.value_kind) ||
           !wenyi::app::ValidName(field_desc.name)) {
         return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.slice_create",
                                 "invalid field descriptor");
@@ -4646,8 +4388,7 @@ wy_status WY_CALL wy_store_set(wy_store* store, wy_store_slice slice_id, uint64_
     }
     wenyi::app::Slice* slice = wenyi::app::FindSlice(app->runtime, slice_id);
     if (slice == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.set",
-                              "slice handle is not live");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.set", "slice handle is not live");
     }
     const wenyi::app::Field* field = slice->FindField(key);
     if (!slice->fields.empty() && field == nullptr) {
@@ -4676,8 +4417,7 @@ wy_status WY_CALL wy_store_remove(wy_store* store, wy_store_slice slice_id, uint
                               "store mutation is not allowed during notification");
     }
     if (key == WY_STORE_KEY_ANY) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.remove",
-                              "reserved key");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.remove", "reserved key");
     }
     wenyi::app::Slice* slice = wenyi::app::FindSlice(app->runtime, slice_id);
     if (slice == nullptr) {
@@ -4706,8 +4446,7 @@ wy_status WY_CALL wy_store_get(wy_store* store, wy_store_slice slice_id, uint64_
     }
     wenyi::app::Slice* slice = wenyi::app::FindSlice(app->runtime, slice_id);
     if (slice == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.get",
-                              "slice handle is not live");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.get", "slice handle is not live");
     }
     const wenyi::app::OwnedValue* value = slice->FindValue(key);
     if (value == nullptr) {
@@ -4733,8 +4472,7 @@ wy_status WY_CALL wy_store_contains(wy_store* store, wy_store_slice slice_id, ui
   }
   return wenyi::app::Guard(app, "store.contains", [&]() -> wy_status {
     if (key == WY_STORE_KEY_ANY) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.contains",
-                              "reserved key");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.contains", "reserved key");
     }
     wenyi::app::Slice* slice = wenyi::app::FindSlice(app->runtime, slice_id);
     if (slice == nullptr) {
@@ -4774,8 +4512,7 @@ wy_status WY_CALL wy_store_transaction_begin(wy_store* store,
   });
 }
 
-wy_status WY_CALL wy_store_transaction_commit(wy_store* store,
-                                              wy_store_transaction transaction) {
+wy_status WY_CALL wy_store_transaction_commit(wy_store* store, wy_store_transaction transaction) {
   wy_app* app = wenyi::app::AppFromStore(store);
   if (app == nullptr) {
     return WY_ERR_INVALID_HANDLE;
@@ -4786,8 +4523,7 @@ wy_status WY_CALL wy_store_transaction_commit(wy_store* store,
       return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.transaction_commit",
                               "transaction handle is not active");
     }
-    std::vector<wenyi::app::Change> changes =
-        std::move(app->runtime.transaction_changes);
+    std::vector<wenyi::app::Change> changes = std::move(app->runtime.transaction_changes);
     app->runtime.transaction_changes.clear();
     app->runtime.transaction_index.clear();
     app->runtime.in_transaction = false;
@@ -4796,8 +4532,7 @@ wy_status WY_CALL wy_store_transaction_commit(wy_store* store,
   });
 }
 
-wy_status WY_CALL wy_store_transaction_rollback(wy_store* store,
-                                                wy_store_transaction transaction) {
+wy_status WY_CALL wy_store_transaction_rollback(wy_store* store, wy_store_transaction transaction) {
   wy_app* app = wenyi::app::AppFromStore(store);
   if (app == nullptr) {
     return WY_ERR_INVALID_HANDLE;
@@ -4862,8 +4597,7 @@ wy_status WY_CALL wy_store_subscribe(wy_store* store, wy_store_slice slice_id, u
   });
 }
 
-wy_status WY_CALL wy_store_unsubscribe(wy_store* store,
-                                       wy_store_subscription subscription_id) {
+wy_status WY_CALL wy_store_unsubscribe(wy_store* store, wy_store_subscription subscription_id) {
   wy_app* app = wenyi::app::AppFromStore(store);
   if (app == nullptr) {
     return WY_ERR_INVALID_HANDLE;
@@ -4875,8 +4609,8 @@ wy_status WY_CALL wy_store_unsubscribe(wy_store* store,
     }
     app->runtime.subscriptions.erase(subscription_id);
     app->runtime.subscription_order.erase(
-        std::remove(app->runtime.subscription_order.begin(),
-                    app->runtime.subscription_order.end(), subscription_id),
+        std::remove(app->runtime.subscription_order.begin(), app->runtime.subscription_order.end(),
+                    subscription_id),
         app->runtime.subscription_order.end());
     return WY_OK;
   });
@@ -4898,16 +4632,15 @@ wy_status WY_CALL wy_selector_create(wy_store* store, const wy_selector_desc* de
           app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "selector.create", "selector descriptor is missing or too small");
     }
-    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 ||
-        desc->compute == nullptr || !wenyi::app::ValidName(desc->name) ||
+    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 || desc->compute == nullptr ||
+        !wenyi::app::ValidName(desc->name) ||
         desc->dependency_count > wenyi::app::kMaxDependencies ||
         (desc->dependency_count != 0 && desc->dependencies == nullptr)) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "selector.create",
                               "invalid selector descriptor");
     }
     if (app->runtime.selectors.find(desc->id) != app->runtime.selectors.end() ||
-        app->runtime.destroyed_selectors.find(desc->id) !=
-            app->runtime.destroyed_selectors.end()) {
+        app->runtime.destroyed_selectors.find(desc->id) != app->runtime.destroyed_selectors.end()) {
       return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "selector.create",
                               "selector ID is already used");
     }
@@ -4958,16 +4691,14 @@ wy_status WY_CALL wy_selector_destroy(wy_store* store, wy_selector selector_id) 
     app->runtime.destroyed_selectors.insert(selector_id);
     wenyi::app::EraseBindingsForSelector(app->runtime, selector_id);
     wenyi::app::EraseSubscriptionsForSelector(app->runtime, selector_id);
-    app->runtime.selector_order.erase(
-        std::remove(app->runtime.selector_order.begin(), app->runtime.selector_order.end(),
-                    selector_id),
-        app->runtime.selector_order.end());
+    app->runtime.selector_order.erase(std::remove(app->runtime.selector_order.begin(),
+                                                  app->runtime.selector_order.end(), selector_id),
+                                      app->runtime.selector_order.end());
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector_id,
-                                  wy_value* out) {
+wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector_id, wy_value* out) {
   wy_app* app = wenyi::app::AppFromStore(store);
   if (app == nullptr) {
     return WY_ERR_INVALID_HANDLE;
@@ -4987,8 +4718,7 @@ wy_status WY_CALL wy_selector_get(wy_store* store, wy_selector selector_id,
       return compute_status;
     }
     if (!selector->has_value) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "selector.get",
-                              "selector has no value");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "selector.get", "selector has no value");
     }
     const wy_status status = wenyi::app::CopyValue(selector->value.value, out);
     if (status != WY_OK) {
@@ -5010,8 +4740,7 @@ wy_status WY_CALL wy_selector_subscribe(wy_store* store, wy_selector selector_id
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "selector.subscribe", [&]() -> wy_status {
-    if (callback == nullptr ||
-        wenyi::app::FindSelector(app->runtime, selector_id) == nullptr) {
+    if (callback == nullptr || wenyi::app::FindSelector(app->runtime, selector_id) == nullptr) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "selector.subscribe",
                               "callback and live selector are required");
     }
@@ -5120,17 +4849,15 @@ wy_status WY_CALL wy_store_unbind(wy_store* store, wy_binding binding_id) {
                               "binding cannot be removed during notification");
     }
     app->runtime.bindings.erase(binding_id);
-    app->runtime.binding_order.erase(
-        std::remove(app->runtime.binding_order.begin(), app->runtime.binding_order.end(),
-                    binding_id),
-        app->runtime.binding_order.end());
+    app->runtime.binding_order.erase(std::remove(app->runtime.binding_order.begin(),
+                                                 app->runtime.binding_order.end(), binding_id),
+                                     app->runtime.binding_order.end());
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_component_def_register(
-    wy_app* app, const wy_app_component_def_desc* desc,
-    wy_app_component_def* out_definition) {
+wy_status WY_CALL wy_app_component_def_register(wy_app* app, const wy_app_component_def_desc* desc,
+                                                wy_app_component_def* out_definition) {
   if (out_definition == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5144,12 +4871,11 @@ wy_status WY_CALL wy_app_component_def_register(
           app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "component.def_register", "definition descriptor is missing or too small");
     }
-    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 ||
-        desc->reserved2 != 0 || desc->reserved3 != 0 || desc->reserved4 != 0 ||
-        desc->build == nullptr || !wenyi::app::ValidName(desc->name) ||
+    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 || desc->reserved2 != 0 ||
+        desc->reserved3 != 0 || desc->reserved4 != 0 || desc->build == nullptr ||
+        !wenyi::app::ValidName(desc->name) ||
         desc->update_policy > WY_APP_COMPONENT_UPDATE_MANUAL ||
-        desc->prop_count > wenyi::app::kMaxFields ||
-        desc->state_count > wenyi::app::kMaxFields ||
+        desc->prop_count > wenyi::app::kMaxFields || desc->state_count > wenyi::app::kMaxFields ||
         desc->slot_count > wenyi::app::kMaxFields ||
         (desc->prop_count != 0 && desc->props == nullptr) ||
         (desc->state_count != 0 && desc->state == nullptr) ||
@@ -5157,8 +4883,7 @@ wy_status WY_CALL wy_app_component_def_register(
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.def_register",
                               "invalid definition descriptor");
     }
-    if (app->runtime.component_defs.find(desc->id) !=
-            app->runtime.component_defs.end() ||
+    if (app->runtime.component_defs.find(desc->id) != app->runtime.component_defs.end() ||
         app->runtime.destroyed_component_defs.find(desc->id) !=
             app->runtime.destroyed_component_defs.end()) {
       return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "component.def_register",
@@ -5170,32 +4895,29 @@ wy_status WY_CALL wy_app_component_def_register(
     definition.build = desc->build;
     definition.user = desc->user;
     definition.update_policy = desc->update_policy;
-    wy_status status =
-        wenyi::app::BuildSchema(definition.props, desc->props, desc->prop_count);
+    wy_status status = wenyi::app::BuildSchema(definition.props, desc->props, desc->prop_count);
     if (status != WY_OK) {
-      return wenyi::app::Fail(app, status, "component.def_register",
-                              "invalid props schema");
+      return wenyi::app::Fail(app, status, "component.def_register", "invalid props schema");
     }
     status = wenyi::app::BuildSchema(definition.state, desc->state, desc->state_count);
     if (status != WY_OK) {
-      return wenyi::app::Fail(app, status, "component.def_register",
-                              "invalid state schema");
+      return wenyi::app::Fail(app, status, "component.def_register", "invalid state schema");
     }
     for (uint32_t index = 0; index < desc->slot_count; ++index) {
       const wy_app_slot_def& slot = desc->slots[index];
-      if (slot.struct_size < WY_APP_SLOT_DEF_MIN_SIZE || slot.flags != 0 ||
-          slot.key == 0 || slot.key == WY_STORE_KEY_ANY || slot.reserved != 0 ||
-          slot.required > 1 || !wenyi::app::ValidName(slot.name)) {
-        return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                                "component.def_register", "invalid slot definition");
+      if (slot.struct_size < WY_APP_SLOT_DEF_MIN_SIZE || slot.flags != 0 || slot.key == 0 ||
+          slot.key == WY_STORE_KEY_ANY || slot.reserved != 0 || slot.required > 1 ||
+          !wenyi::app::ValidName(slot.name)) {
+        return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.def_register",
+                                "invalid slot definition");
       }
       wenyi::app::SlotDef stored;
       stored.key = slot.key;
       stored.required = slot.required != 0;
       stored.name = wenyi::app::CopyName(slot.name);
       if (!definition.slots.emplace(stored.key, std::move(stored)).second) {
-        return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS,
-                                "component.def_register", "duplicate slot key");
+        return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "component.def_register",
+                                "duplicate slot key");
       }
     }
     app->runtime.component_defs.emplace(definition.id, std::move(definition));
@@ -5204,8 +4926,7 @@ wy_status WY_CALL wy_app_component_def_register(
   });
 }
 
-wy_status WY_CALL wy_app_component_def_unregister(
-    wy_app* app, wy_app_component_def definition_id) {
+wy_status WY_CALL wy_app_component_def_unregister(wy_app* app, wy_app_component_def definition_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5226,9 +4947,8 @@ wy_status WY_CALL wy_app_component_def_unregister(
   });
 }
 
-wy_status WY_CALL wy_app_component_create(
-    wy_app* app, const wy_app_component_instance_desc* desc,
-    wy_app_component_instance* out_instance) {
+wy_status WY_CALL wy_app_component_create(wy_app* app, const wy_app_component_instance_desc* desc,
+                                          wy_app_component_instance* out_instance) {
   if (out_instance == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5237,33 +4957,28 @@ wy_status WY_CALL wy_app_component_create(
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "component.create", [&]() -> wy_status {
-    constexpr uint32_t kLegacyInstanceDescSize = static_cast<uint32_t>(
-        offsetof(wy_app_component_instance_desc, scene_context));
-    if (desc == nullptr ||
-        desc->struct_size < kLegacyInstanceDescSize) {
+    constexpr uint32_t kLegacyInstanceDescSize =
+        static_cast<uint32_t>(offsetof(wy_app_component_instance_desc, scene_context));
+    if (desc == nullptr || desc->struct_size < kLegacyInstanceDescSize) {
       return wenyi::app::Fail(
           app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "component.create", "instance descriptor is missing or too small");
     }
-    if (desc->flags != 0 || desc->reserved != 0 || desc->reserved2 != 0 ||
-        desc->reserved3 != 0 ||
-        (desc->struct_size >= WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE &&
-         desc->reserved4 != 0) ||
+    if (desc->flags != 0 || desc->reserved != 0 || desc->reserved2 != 0 || desc->reserved3 != 0 ||
+        (desc->struct_size >= WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE && desc->reserved4 != 0) ||
         app->runtime.context == nullptr) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.create",
                               "invalid instance descriptor or missing context");
     }
-    wy_context* resolved_scene = wenyi::app::ResolveInstanceSceneContext(
-        app, desc, desc->parent_instance);
+    wy_context* resolved_scene =
+        wenyi::app::ResolveInstanceSceneContext(app, desc, desc->parent_instance);
     if (desc->parent != 0 &&
-        (resolved_scene == nullptr ||
-         wy_component_is_valid(resolved_scene, desc->parent) == 0)) {
+        (resolved_scene == nullptr || wy_component_is_valid(resolved_scene, desc->parent) == 0)) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "component.create",
                               "native parent is invalid");
     }
     if (desc->struct_size >= WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE &&
-        desc->scene_context != nullptr &&
-        wy_context_is_owner_thread(desc->scene_context) == 0) {
+        desc->scene_context != nullptr && wy_context_is_owner_thread(desc->scene_context) == 0) {
       return wenyi::app::Fail(app, WY_ERR_WRONG_THREAD, "component.create",
                               "scene context is not on the owner thread");
     }
@@ -5281,12 +4996,10 @@ wy_status WY_CALL wy_app_component_create(
     const wy_status prop_status = wenyi::app::ValidateValuesAgainstSchema(
         definition->props, desc->props, desc->prop_count, true, true);
     if (prop_status != WY_OK) {
-      return wenyi::app::Fail(app, prop_status, "component.create",
-                              "invalid initial props");
+      return wenyi::app::Fail(app, prop_status, "component.create", "invalid initial props");
     }
     if (desc->key != 0) {
-      const auto parent_children =
-          app->runtime.component_children.find(desc->parent_instance);
+      const auto parent_children = app->runtime.component_children.find(desc->parent_instance);
       if (parent_children != app->runtime.component_children.end() &&
           parent_children->second.find(desc->key) != parent_children->second.end()) {
         return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "component.create",
@@ -5296,11 +5009,10 @@ wy_status WY_CALL wy_app_component_create(
     const wy_status context_status =
         wenyi::app::CheckRequiredContext(app, *definition, desc->parent_instance);
     if (context_status != WY_OK) {
-      return wenyi::app::Fail(
-          app, context_status, "component.create",
-          context_status == WY_ERR_NOT_FOUND
-              ? "required component context is not provided"
-              : "required component context has the wrong value kind");
+      return wenyi::app::Fail(app, context_status, "component.create",
+                              context_status == WY_ERR_NOT_FOUND
+                                  ? "required component context is not provided"
+                                  : "required component context has the wrong value kind");
     }
 
     wenyi::app::ComponentInstance instance;
@@ -5314,8 +5026,7 @@ wy_status WY_CALL wy_app_component_create(
     const wy_status store_status =
         wenyi::app::StoreSchemaValues(instance.props, desc->props, desc->prop_count);
     if (store_status != WY_OK) {
-      return wenyi::app::Fail(app, store_status, "component.create",
-                              "props copy failed");
+      return wenyi::app::Fail(app, store_status, "component.create", "props copy failed");
     }
     if (desc->key != 0) {
       app->runtime.component_children[desc->parent_instance][desc->key] = instance.id;
@@ -5335,8 +5046,7 @@ wy_status WY_CALL wy_app_component_create(
     if (created == nullptr) {
       return WY_ERR_INVALID_STATE;
     }
-    const wy_status build_status =
-        wenyi::app::BuildComponentRoot(app, *created, *definition);
+    const wy_status build_status = wenyi::app::BuildComponentRoot(app, *created, *definition);
     if (build_status != WY_OK) {
       return build_status;
     }
@@ -5344,8 +5054,7 @@ wy_status WY_CALL wy_app_component_create(
   });
 }
 
-wy_status WY_CALL wy_app_component_destroy(
-    wy_app* app, wy_app_component_instance instance_id) {
+wy_status WY_CALL wy_app_component_destroy(wy_app* app, wy_app_component_instance instance_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5358,9 +5067,8 @@ wy_status WY_CALL wy_app_component_destroy(
   });
 }
 
-wy_status WY_CALL wy_app_component_set_props(
-    wy_app* app, wy_app_component_instance instance_id,
-    const wy_app_value* props, uint32_t prop_count) {
+wy_status WY_CALL wy_app_component_set_props(wy_app* app, wy_app_component_instance instance_id,
+                                             const wy_app_value* props, uint32_t prop_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5379,17 +5087,15 @@ wy_status WY_CALL wy_app_component_set_props(
       return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.set_props",
                               "props cannot change during build/effects");
     }
-    const wy_status status = wenyi::app::ValidateValuesAgainstSchema(
-        definition->props, props, prop_count, false, false);
+    const wy_status status =
+        wenyi::app::ValidateValuesAgainstSchema(definition->props, props, prop_count, false, false);
     if (status != WY_OK) {
-      return wenyi::app::Fail(app, status, "component.set_props",
-                              "invalid props update");
+      return wenyi::app::Fail(app, status, "component.set_props", "invalid props update");
     }
     const wy_status store_status =
         wenyi::app::StoreSchemaValues(instance->props, props, prop_count);
     if (store_status != WY_OK) {
-      return wenyi::app::Fail(app, store_status, "component.set_props",
-                              "props copy failed");
+      return wenyi::app::Fail(app, store_status, "component.set_props", "props copy failed");
     }
     if (definition->update_policy == WY_APP_COMPONENT_UPDATE_REBUILD) {
       const wy_status build_status =
@@ -5402,9 +5108,8 @@ wy_status WY_CALL wy_app_component_set_props(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_prop(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key,
-    wy_value* out) {
+wy_status WY_CALL wy_app_component_get_prop(wy_app* app, wy_app_component_instance instance_id,
+                                            uint64_t key, wy_value* out) {
   if (out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5425,9 +5130,9 @@ wy_status WY_CALL wy_app_component_get_prop(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_props(
-    wy_app* app, wy_app_component_instance instance_id, wy_app_value* out,
-    uint32_t capacity, uint32_t* out_count) {
+wy_status WY_CALL wy_app_component_get_props(wy_app* app, wy_app_component_instance instance_id,
+                                             wy_app_value* out, uint32_t capacity,
+                                             uint32_t* out_count) {
   if (out_count == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5458,8 +5163,7 @@ wy_status WY_CALL wy_app_component_get_props(
       out[index].key = keys[index];
       out[index].value = wy_value_zero();
       const wy_status status =
-          wenyi::app::CopyValue(instance->props.at(keys[index]).value,
-                                &out[index].value);
+          wenyi::app::CopyValue(instance->props.at(keys[index]).value, &out[index].value);
       if (status != WY_OK) {
         for (size_t cleanup = 0; cleanup < index; ++cleanup) {
           if (out[cleanup].value.kind == WY_VALUE_STR) {
@@ -5473,8 +5177,8 @@ wy_status WY_CALL wy_app_component_get_props(
   });
 }
 
-wy_status WY_CALL wy_app_component_set_key(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key) {
+wy_status WY_CALL wy_app_component_set_key(wy_app* app, wy_app_component_instance instance_id,
+                                           uint64_t key) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5492,8 +5196,7 @@ wy_status WY_CALL wy_app_component_set_key(
       return WY_OK;
     }
     if (key != 0) {
-      const auto parent_children =
-          app->runtime.component_children.find(instance->parent_instance);
+      const auto parent_children = app->runtime.component_children.find(instance->parent_instance);
       if (parent_children != app->runtime.component_children.end() &&
           parent_children->second.find(key) != parent_children->second.end()) {
         return WY_ERR_ALREADY_EXISTS;
@@ -5508,9 +5211,8 @@ wy_status WY_CALL wy_app_component_set_key(
   });
 }
 
-wy_status WY_CALL wy_app_component_find(
-    wy_app* app, wy_app_component_instance parent_id, uint64_t key,
-    wy_app_component_instance* out_instance) {
+wy_status WY_CALL wy_app_component_find(wy_app* app, wy_app_component_instance parent_id,
+                                        uint64_t key, wy_app_component_instance* out_instance) {
   if (out_instance == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5522,8 +5224,7 @@ wy_status WY_CALL wy_app_component_find(
     return WY_ERR_INVALID_ARGUMENT;
   }
   return wenyi::app::Guard(app, "component.find", [&]() -> wy_status {
-    if (parent_id != 0 &&
-        wenyi::app::FindComponentInstance(app->runtime, parent_id) == nullptr) {
+    if (parent_id != 0 && wenyi::app::FindComponentInstance(app->runtime, parent_id) == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
     const auto found = app->runtime.component_children.find(parent_id);
@@ -5539,9 +5240,8 @@ wy_status WY_CALL wy_app_component_find(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_state(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key,
-    wy_value* out) {
+wy_status WY_CALL wy_app_component_get_state(wy_app* app, wy_app_component_instance instance_id,
+                                             uint64_t key, wy_value* out) {
   if (out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5562,9 +5262,8 @@ wy_status WY_CALL wy_app_component_get_state(
   });
 }
 
-wy_status WY_CALL wy_app_component_set_state(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key,
-    const wy_value* value) {
+wy_status WY_CALL wy_app_component_set_state(wy_app* app, wy_app_component_instance instance_id,
+                                             uint64_t key, const wy_value* value) {
   if (!wenyi::app::IsApp(app) || value == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5584,17 +5283,15 @@ wy_status WY_CALL wy_app_component_set_state(
       return WY_ERR_INVALID_STATE;
     }
     const wy_app_value entry{key, *value};
-    const wy_status status = wenyi::app::ValidateValuesAgainstSchema(
-        definition->state, &entry, 1, false, false);
+    const wy_status status =
+        wenyi::app::ValidateValuesAgainstSchema(definition->state, &entry, 1, false, false);
     if (status != WY_OK) {
-      return wenyi::app::Fail(app, status, "component.set_state",
-                              "invalid state value");
+      return wenyi::app::Fail(app, status, "component.set_state", "invalid state value");
     }
     wenyi::app::OwnedValue next;
     const wy_status copy_status = next.Set(*value);
     if (copy_status != WY_OK) {
-      return wenyi::app::Fail(app, copy_status, "component.set_state",
-                              "state copy failed");
+      return wenyi::app::Fail(app, copy_status, "component.set_state", "state copy failed");
     }
     instance->state[key] = std::move(next);
     for (uint64_t effect_id : instance->effect_order) {
@@ -5602,8 +5299,7 @@ wy_status WY_CALL wy_app_component_set_state(
       if (effect == instance->effects.end()) {
         continue;
       }
-      if (std::find(effect->second.dependencies.begin(),
-                    effect->second.dependencies.end(), key) !=
+      if (std::find(effect->second.dependencies.begin(), effect->second.dependencies.end(), key) !=
           effect->second.dependencies.end()) {
         effect->second.dirty = true;
         if (instance->running_effects) {
@@ -5619,8 +5315,8 @@ wy_status WY_CALL wy_app_component_set_state(
   });
 }
 
-wy_status WY_CALL wy_app_component_request_rebuild(
-    wy_app* app, wy_app_component_instance instance_id) {
+wy_status WY_CALL wy_app_component_request_rebuild(wy_app* app,
+                                                   wy_app_component_instance instance_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5643,8 +5339,8 @@ wy_status WY_CALL wy_app_component_request_rebuild(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_root(
-    wy_app* app, wy_app_component_instance instance_id, wy_component* out_root) {
+wy_status WY_CALL wy_app_component_get_root(wy_app* app, wy_app_component_instance instance_id,
+                                            wy_component* out_root) {
   if (out_root == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5663,9 +5359,8 @@ wy_status WY_CALL wy_app_component_get_root(
   });
 }
 
-wy_status WY_CALL wy_app_component_slot_attach(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t slot_key,
-    wy_component native_component) {
+wy_status WY_CALL wy_app_component_slot_attach(wy_app* app, wy_app_component_instance instance_id,
+                                               uint64_t slot_key, wy_component native_component) {
   if (!wenyi::app::IsApp(app) || native_component == 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5677,14 +5372,11 @@ wy_status WY_CALL wy_app_component_slot_attach(
     }
     wenyi::app::ComponentDef* definition =
         wenyi::app::FindComponentDef(app->runtime, instance->definition);
-    if (definition == nullptr || definition->slots.find(slot_key) ==
-                                     definition->slots.end()) {
+    if (definition == nullptr || definition->slots.find(slot_key) == definition->slots.end()) {
       return WY_ERR_NOT_FOUND;
     }
-    wy_context* scene =
-        wenyi::app::ComponentSceneContext(app->runtime, *instance);
-    if (scene == nullptr ||
-        wy_component_is_valid(scene, native_component) == 0) {
+    wy_context* scene = wenyi::app::ComponentSceneContext(app->runtime, *instance);
+    if (scene == nullptr || wy_component_is_valid(scene, native_component) == 0) {
       return WY_ERR_INVALID_HANDLE;
     }
     instance->slots[slot_key] = native_component;
@@ -5692,9 +5384,8 @@ wy_status WY_CALL wy_app_component_slot_attach(
   });
 }
 
-wy_status WY_CALL wy_app_component_slot_get(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t slot_key,
-    wy_component* out_native_component) {
+wy_status WY_CALL wy_app_component_slot_get(wy_app* app, wy_app_component_instance instance_id,
+                                            uint64_t slot_key, wy_component* out_native_component) {
   if (out_native_component == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5717,8 +5408,8 @@ wy_status WY_CALL wy_app_component_slot_get(
   });
 }
 
-wy_status WY_CALL wy_app_component_slot_detach(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t slot_key) {
+wy_status WY_CALL wy_app_component_slot_detach(wy_app* app, wy_app_component_instance instance_id,
+                                               uint64_t slot_key) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5733,9 +5424,9 @@ wy_status WY_CALL wy_app_component_slot_detach(
   });
 }
 
-wy_status WY_CALL wy_app_component_effect_add(
-    wy_app* app, wy_app_component_instance instance_id,
-    const wy_app_effect_desc* desc, wy_app_effect* out_effect) {
+wy_status WY_CALL wy_app_component_effect_add(wy_app* app, wy_app_component_instance instance_id,
+                                              const wy_app_effect_desc* desc,
+                                              wy_app_effect* out_effect) {
   if (out_effect == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5791,8 +5482,8 @@ wy_status WY_CALL wy_app_component_effect_add(
   });
 }
 
-wy_status WY_CALL wy_app_component_effect_remove(
-    wy_app* app, wy_app_component_instance instance_id, wy_app_effect effect_id) {
+wy_status WY_CALL wy_app_component_effect_remove(wy_app* app, wy_app_component_instance instance_id,
+                                                 wy_app_effect effect_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5813,23 +5504,21 @@ wy_status WY_CALL wy_app_component_effect_remove(
     if (found->second.has_run) {
       found->second.running = true;
       try {
-        found->second.callback(found->second.user, instance_id,
-                               WY_APP_EFFECT_CLEANUP, effect_id);
+        found->second.callback(found->second.user, instance_id, WY_APP_EFFECT_CLEANUP, effect_id);
       } catch (...) {
       }
       found->second.running = false;
     }
     instance->effects.erase(found);
     instance->effect_order.erase(
-        std::remove(instance->effect_order.begin(), instance->effect_order.end(),
-                    effect_id),
+        std::remove(instance->effect_order.begin(), instance->effect_order.end(), effect_id),
         instance->effect_order.end());
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_component_run_effects(
-    wy_app* app, wy_app_component_instance instance_id, uint32_t* out_ran) {
+wy_status WY_CALL wy_app_component_run_effects(wy_app* app, wy_app_component_instance instance_id,
+                                               uint32_t* out_ran) {
   if (out_ran == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5847,9 +5536,10 @@ wy_status WY_CALL wy_app_component_run_effects(
   });
 }
 
-wy_status WY_CALL wy_app_component_set_error_handler(
-    wy_app* app, wy_app_component_instance instance_id,
-    wy_app_component_error_fn callback, void* user) {
+wy_status WY_CALL wy_app_component_set_error_handler(wy_app* app,
+                                                     wy_app_component_instance instance_id,
+                                                     wy_app_component_error_fn callback,
+                                                     void* user) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5865,8 +5555,8 @@ wy_status WY_CALL wy_app_component_set_error_handler(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_error(
-    wy_app* app, wy_app_component_instance instance_id, wy_error* out) {
+wy_status WY_CALL wy_app_component_get_error(wy_app* app, wy_app_component_instance instance_id,
+                                             wy_error* out) {
   if (out == nullptr || out->struct_size < WY_ERROR_MIN_SIZE) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -5884,34 +5574,29 @@ wy_status WY_CALL wy_app_component_get_error(
     out->status = instance->error_status;
     out->domain = WY_DOMAIN_STATE;
     out->severity = instance->error_status == WY_OK ? 0 : 2;
-    out->message = wy_str{
-        static_cast<uint32_t>(instance->error_message.size()), WY_STR_BORROWED,
-        instance->error_message.empty() ? nullptr : instance->error_message.data()};
+    out->message =
+        wy_str{static_cast<uint32_t>(instance->error_message.size()), WY_STR_BORROWED,
+               instance->error_message.empty() ? nullptr : instance->error_message.data()};
     out->operation = wy_str{9, WY_STR_STATIC, "component"};
     out->detail = instance_id;
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_component_set_error_boundary(
-    wy_app* app, wy_app_component_instance instance_id,
-    const wy_app_component_error_boundary_desc* desc) {
+wy_status WY_CALL
+wy_app_component_set_error_boundary(wy_app* app, wy_app_component_instance instance_id,
+                                    const wy_app_component_error_boundary_desc* desc) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "component.set_error_boundary",
-                           [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size < WY_APP_COMPONENT_ERROR_BOUNDARY_DESC_MIN_SIZE) {
+  return wenyi::app::Guard(app, "component.set_error_boundary", [&]() -> wy_status {
+    if (desc == nullptr || desc->struct_size < WY_APP_COMPONENT_ERROR_BOUNDARY_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
-          "component.set_error_boundary",
-          "error boundary descriptor is missing or too small");
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          "component.set_error_boundary", "error boundary descriptor is missing or too small");
     }
     if (desc->flags != 0 || desc->reserved != 0 || desc->fallback == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "component.set_error_boundary",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.set_error_boundary",
                               "invalid error boundary descriptor");
     }
     wenyi::app::ComponentInstance* instance =
@@ -5919,15 +5604,13 @@ wy_status WY_CALL wy_app_component_set_error_boundary(
     if (instance == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    if (instance->building || instance->running_effects ||
-        instance->boundary.retrying || instance->boundary.building_fallback) {
-      return wenyi::app::Fail(app, WY_ERR_REENTRANT,
-                              "component.set_error_boundary",
+    if (instance->building || instance->running_effects || instance->boundary.retrying ||
+        instance->boundary.building_fallback) {
+      return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.set_error_boundary",
                               "boundary cannot change during build/fallback/retry");
     }
     if (instance->boundary.fallback_active) {
-      return wenyi::app::Fail(app, WY_ERR_BUSY,
-                              "component.set_error_boundary",
+      return wenyi::app::Fail(app, WY_ERR_BUSY, "component.set_error_boundary",
                               "boundary cannot change while fallback is active");
     }
     instance->boundary = wenyi::app::ComponentBoundary{};
@@ -5939,8 +5622,7 @@ wy_status WY_CALL wy_app_component_set_error_boundary(
   });
 }
 
-wy_status WY_CALL wy_app_component_retry(
-    wy_app* app, wy_app_component_instance instance_id) {
+wy_status WY_CALL wy_app_component_retry(wy_app* app, wy_app_component_instance instance_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -5954,8 +5636,8 @@ wy_status WY_CALL wy_app_component_retry(
       return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "component.retry",
                               "component has no error boundary");
     }
-    if (instance->building || instance->running_effects ||
-        instance->boundary.retrying || instance->boundary.building_fallback) {
+    if (instance->building || instance->running_effects || instance->boundary.retrying ||
+        instance->boundary.building_fallback) {
       return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.retry",
                               "retry cannot re-enter build/fallback/retry");
     }
@@ -5979,18 +5661,16 @@ wy_status WY_CALL wy_app_component_retry(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_boundary_info(
-    wy_app* app, wy_app_component_instance instance_id,
-    wy_app_boundary_info* out) {
+wy_status WY_CALL wy_app_component_get_boundary_info(wy_app* app,
+                                                     wy_app_component_instance instance_id,
+                                                     wy_app_boundary_info* out) {
   if (out == nullptr || out->struct_size < WY_APP_BOUNDARY_INFO_MIN_SIZE) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "component.get_boundary_info",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "component.get_boundary_info", [&]() -> wy_status {
     wenyi::app::ComponentInstance* instance =
         wenyi::app::FindComponentInstance(app->runtime, instance_id);
     if (instance == nullptr) {
@@ -6009,9 +5689,10 @@ wy_status WY_CALL wy_app_component_get_boundary_info(
   });
 }
 
-wy_status WY_CALL wy_app_component_def_require_context(
-    wy_app* app, wy_app_component_def definition_id,
-    const wy_store_field_desc* context, uint32_t context_count) {
+wy_status WY_CALL wy_app_component_def_require_context(wy_app* app,
+                                                       wy_app_component_def definition_id,
+                                                       const wy_store_field_desc* context,
+                                                       uint32_t context_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -6023,19 +5704,15 @@ wy_status WY_CALL wy_app_component_def_require_context(
     }
     for (const auto& entry : app->runtime.component_instances) {
       if (entry.second.definition == definition_id) {
-        return wenyi::app::Fail(app, WY_ERR_BUSY,
-                                "component.require_context",
+        return wenyi::app::Fail(app, WY_ERR_BUSY, "component.require_context",
                                 "context requirements cannot change while an instance exists");
       }
     }
-    if (context_count > wenyi::app::kMaxContextKeys ||
-        (context_count != 0 && context == nullptr)) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "component.require_context",
+    if (context_count > wenyi::app::kMaxContextKeys || (context_count != 0 && context == nullptr)) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.require_context",
                               "invalid context requirement table");
     }
-    const wy_status status =
-        wenyi::app::BuildSchema(definition->context, context, context_count);
+    const wy_status status = wenyi::app::BuildSchema(definition->context, context, context_count);
     if (status != WY_OK) {
       return wenyi::app::Fail(app, status, "component.require_context",
                               "invalid context requirement schema");
@@ -6044,9 +5721,8 @@ wy_status WY_CALL wy_app_component_def_require_context(
   });
 }
 
-wy_status WY_CALL wy_app_component_set_context(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key,
-    const wy_value* value) {
+wy_status WY_CALL wy_app_component_set_context(wy_app* app, wy_app_component_instance instance_id,
+                                               uint64_t key, const wy_value* value) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -6057,20 +5733,20 @@ wy_status WY_CALL wy_app_component_set_context(
       return WY_ERR_INVALID_HANDLE;
     }
     if (value == nullptr || key == 0 || key == WY_STORE_KEY_ANY ||
-        value->struct_size < WY_VALUE_MIN_SIZE ||
-        value->kind <= WY_VALUE_NONE || value->kind > WY_VALUE_UNKNOWN ||
-        (value->kind == WY_VALUE_STR && value->str.data == nullptr &&
-         value->str.len != 0)) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "component.set_context", "invalid context value");
+        value->struct_size < WY_VALUE_MIN_SIZE || value->kind <= WY_VALUE_NONE ||
+        value->kind > WY_VALUE_UNKNOWN ||
+        (value->kind == WY_VALUE_STR && value->str.data == nullptr && value->str.len != 0)) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.set_context",
+                              "invalid context value");
     }
     if (instance->building || instance->running_effects) {
       return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.set_context",
                               "context cannot change during build or effects");
     }
     if (wenyi::app::ContextTreeBusy(app->runtime, instance_id)) {
-      return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.set_context",
-                              "context cannot change while the subtree is building or running effects");
+      return wenyi::app::Fail(
+          app, WY_ERR_REENTRANT, "component.set_context",
+          "context cannot change while the subtree is building or running effects");
     }
     const auto existing = instance->context.find(key);
     if (existing != instance->context.end() &&
@@ -6078,8 +5754,7 @@ wy_status WY_CALL wy_app_component_set_context(
       return WY_OK;
     }
     const wy_status kind_status =
-        wenyi::app::ValidateContextConsumersForChange(app, *instance, key,
-                                                      *value);
+        wenyi::app::ValidateContextConsumersForChange(app, *instance, key, *value);
     if (kind_status != WY_OK) {
       return wenyi::app::Fail(app, kind_status, "component.set_context",
                               "context value kind does not match a consumer schema");
@@ -6095,9 +5770,8 @@ wy_status WY_CALL wy_app_component_set_context(
   });
 }
 
-wy_status WY_CALL wy_app_component_get_context(
-    wy_app* app, wy_app_component_instance instance_id, uint64_t key,
-    wy_value* out) {
+wy_status WY_CALL wy_app_component_get_context(wy_app* app, wy_app_component_instance instance_id,
+                                               uint64_t key, wy_value* out) {
   if (out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6122,28 +5796,25 @@ wy_status WY_CALL wy_app_component_get_context(
   });
 }
 
-wy_status WY_CALL wy_app_component_reconcile_children(
-    wy_app* app, wy_app_component_instance parent_id,
-    const wy_app_component_child_desc* children, uint32_t child_count) {
+wy_status WY_CALL wy_app_component_reconcile_children(wy_app* app,
+                                                      wy_app_component_instance parent_id,
+                                                      const wy_app_component_child_desc* children,
+                                                      uint32_t child_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "component.reconcile_children",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "component.reconcile_children", [&]() -> wy_status {
     wenyi::app::ComponentInstance* parent =
         wenyi::app::FindComponentInstance(app->runtime, parent_id);
     if (parent == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
     if (parent->building || parent->running_effects) {
-      return wenyi::app::Fail(app, WY_ERR_REENTRANT,
-                              "component.reconcile_children",
+      return wenyi::app::Fail(app, WY_ERR_REENTRANT, "component.reconcile_children",
                               "children cannot change during build or effects");
     }
-    if (child_count > wenyi::app::kMaxChildren ||
-        (child_count != 0 && children == nullptr)) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "component.reconcile_children",
+    if (child_count > wenyi::app::kMaxChildren || (child_count != 0 && children == nullptr)) {
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.reconcile_children",
                               "invalid child collection");
     }
     std::unordered_set<uint64_t> requested;
@@ -6152,36 +5823,30 @@ wy_status WY_CALL wy_app_component_reconcile_children(
     std::vector<uint32_t> retained;
     for (uint32_t index = 0; index < child_count; ++index) {
       const wy_app_component_child_desc& entry = children[index];
-      if (entry.struct_size < WY_APP_COMPONENT_CHILD_DESC_MIN_SIZE ||
-          entry.flags != 0 || entry.reserved != 0 || entry.key == 0 ||
-          entry.key == WY_STORE_KEY_ANY) {
-        return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                                "component.reconcile_children",
+      if (entry.struct_size < WY_APP_COMPONENT_CHILD_DESC_MIN_SIZE || entry.flags != 0 ||
+          entry.reserved != 0 || entry.key == 0 || entry.key == WY_STORE_KEY_ANY) {
+        return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.reconcile_children",
                                 "invalid keyed child descriptor");
       }
       if (!requested.insert(entry.key).second) {
-        return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS,
-                                "component.reconcile_children",
+        return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "component.reconcile_children",
                                 "duplicate child key");
       }
       wenyi::app::ComponentDef* definition =
           wenyi::app::FindComponentDef(app->runtime, entry.definition);
       if (definition == nullptr) {
-        return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE,
-                                "component.reconcile_children",
+        return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "component.reconcile_children",
                                 "child definition is not registered");
       }
       const wy_status prop_status = wenyi::app::ValidateValuesAgainstSchema(
           definition->props, entry.props, entry.prop_count, true, true);
       if (prop_status != WY_OK) {
-        return wenyi::app::Fail(app, prop_status,
-                                "component.reconcile_children",
+        return wenyi::app::Fail(app, prop_status, "component.reconcile_children",
                                 "invalid child props");
       }
       bool is_existing = false;
       uint64_t existing_id = 0;
-      const auto existing_children =
-          app->runtime.component_children.find(parent_id);
+      const auto existing_children = app->runtime.component_children.find(parent_id);
       if (existing_children != app->runtime.component_children.end()) {
         const auto found = existing_children->second.find(entry.key);
         if (found != existing_children->second.end()) {
@@ -6193,13 +5858,11 @@ wy_status WY_CALL wy_app_component_reconcile_children(
         wenyi::app::ComponentInstance* child =
             wenyi::app::FindComponentInstance(app->runtime, existing_id);
         if (child == nullptr) {
-          return wenyi::app::Fail(app, WY_ERR_INVALID_STATE,
-                                  "component.reconcile_children",
+          return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "component.reconcile_children",
                                   "keyed child record is stale");
         }
         if (child->definition != entry.definition) {
-          return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                                  "component.reconcile_children",
+          return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.reconcile_children",
                                   "a retained key cannot change definition");
         }
         retained.push_back(index);
@@ -6207,11 +5870,10 @@ wy_status WY_CALL wy_app_component_reconcile_children(
         const wy_status context_status =
             wenyi::app::CheckRequiredContext(app, *definition, parent_id);
         if (context_status != WY_OK) {
-          return wenyi::app::Fail(
-              app, context_status, "component.reconcile_children",
-              context_status == WY_ERR_NOT_FOUND
-                  ? "required component context is not provided"
-                  : "required component context has the wrong value kind");
+          return wenyi::app::Fail(app, context_status, "component.reconcile_children",
+                                  context_status == WY_ERR_NOT_FOUND
+                                      ? "required component context is not provided"
+                                      : "required component context has the wrong value kind");
         }
         additions.push_back(index);
       }
@@ -6228,8 +5890,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(
       desc.props = entry.props;
       desc.prop_count = entry.prop_count;
       wy_app_component_instance instance = 0;
-      const wy_status create_status =
-          wy_app_component_create(app, &desc, &instance);
+      const wy_status create_status = wy_app_component_create(app, &desc, &instance);
       if (instance != 0) {
         created.push_back(instance);
       }
@@ -6243,8 +5904,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(
 
     for (uint32_t index : retained) {
       const wy_app_component_child_desc& entry = children[index];
-      const auto parent_children =
-          app->runtime.component_children.find(parent_id);
+      const auto parent_children = app->runtime.component_children.find(parent_id);
       if (parent_children == app->runtime.component_children.end()) {
         continue;
       }
@@ -6271,8 +5931,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(
         for (wy_app_component_instance added : created) {
           wenyi::app::DestroyComponentInternal(app, added);
         }
-        return wenyi::app::Fail(app, prop_status,
-                                "component.reconcile_children",
+        return wenyi::app::Fail(app, prop_status, "component.reconcile_children",
                                 "invalid retained child props update");
       }
       // Read-only props may be restated with their existing value, but cannot
@@ -6280,8 +5939,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(
       for (uint32_t prop_index = 0; prop_index < entry.prop_count; ++prop_index) {
         const wy_app_value& prop = entry.props[prop_index];
         const wenyi::app::Field* field = definition->props.FindField(prop.key);
-        if (field == nullptr ||
-            (field->flags & WY_STORE_FIELD_READ_ONLY) == 0) {
+        if (field == nullptr || (field->flags & WY_STORE_FIELD_READ_ONLY) == 0) {
           continue;
         }
         const auto current = child->props.find(prop.key);
@@ -6290,19 +5948,17 @@ wy_status WY_CALL wy_app_component_reconcile_children(
           for (wy_app_component_instance added : created) {
             wenyi::app::DestroyComponentInternal(app, added);
           }
-          return wenyi::app::Fail(app, WY_ERR_READ_ONLY,
-                                  "component.reconcile_children",
+          return wenyi::app::Fail(app, WY_ERR_READ_ONLY, "component.reconcile_children",
                                   "retained child read-only prop cannot change");
         }
       }
-      const wy_status store_status = wenyi::app::StoreSchemaValues(
-          child->props, entry.props, entry.prop_count);
+      const wy_status store_status =
+          wenyi::app::StoreSchemaValues(child->props, entry.props, entry.prop_count);
       if (store_status != WY_OK) {
         for (wy_app_component_instance added : created) {
           wenyi::app::DestroyComponentInternal(app, added);
         }
-        return wenyi::app::Fail(app, store_status,
-                                "component.reconcile_children",
+        return wenyi::app::Fail(app, store_status, "component.reconcile_children",
                                 "retained child props copy failed");
       }
       if (definition->update_policy == WY_APP_COMPONENT_UPDATE_REBUILD) {
@@ -6321,12 +5977,10 @@ wy_status WY_CALL wy_app_component_reconcile_children(
     for (uint64_t child_id : order) {
       wenyi::app::ComponentInstance* child =
           wenyi::app::FindComponentInstance(app->runtime, child_id);
-      if (child == nullptr || child->key == 0 ||
-          requested.find(child->key) != requested.end()) {
+      if (child == nullptr || child->key == 0 || requested.find(child->key) != requested.end()) {
         continue;
       }
-      const wy_status destroy_status =
-          wenyi::app::DestroyComponentInternal(app, child_id);
+      const wy_status destroy_status = wenyi::app::DestroyComponentInternal(app, child_id);
       if (destroy_status != WY_OK) {
         return destroy_status;
       }
@@ -6335,8 +5989,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(
   });
 }
 
-wy_status WY_CALL wy_app_route_register(wy_app* app,
-                                        const wy_app_route_desc* desc,
+wy_status WY_CALL wy_app_route_register(wy_app* app, const wy_app_route_desc* desc,
                                         wy_app_route* out_route) {
   if (out_route == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -6351,21 +6004,18 @@ wy_status WY_CALL wy_app_route_register(wy_app* app,
           app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "route.register", "route descriptor is missing or too small");
     }
-    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 ||
-        desc->ops == nullptr || desc->ops->struct_size < WY_APP_PAGE_OPS_MIN_SIZE ||
-        desc->ops->flags != 0 || desc->ops->build == nullptr ||
-        !wenyi::app::ValidName(desc->path) || desc->path.len == 0 ||
+    if (desc->id == 0 || desc->flags != 0 || desc->reserved != 0 || desc->ops == nullptr ||
+        desc->ops->struct_size < WY_APP_PAGE_OPS_MIN_SIZE || desc->ops->flags != 0 ||
+        desc->ops->build == nullptr || !wenyi::app::ValidName(desc->path) || desc->path.len == 0 ||
         desc->path.data == nullptr || !wenyi::app::ValidName(desc->name) ||
         desc->param_count > wenyi::app::kMaxFields ||
         (desc->param_count != 0 && desc->params == nullptr) ||
-        desc->cache_policy > WY_APP_PAGE_CACHE_RETAIN ||
-        desc->presentation > WY_APP_ROUTE_MODAL) {
+        desc->cache_policy > WY_APP_PAGE_CACHE_RETAIN || desc->presentation > WY_APP_ROUTE_MODAL) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "route.register",
                               "invalid route descriptor");
     }
     if (app->runtime.routes.find(desc->id) != app->runtime.routes.end() ||
-        app->runtime.destroyed_routes.find(desc->id) !=
-            app->runtime.destroyed_routes.end()) {
+        app->runtime.destroyed_routes.find(desc->id) != app->runtime.destroyed_routes.end()) {
       return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "route.register",
                               "route ID is already used");
     }
@@ -6429,8 +6079,7 @@ wy_status WY_CALL wy_app_route_unregister(wy_app* app, wy_app_route route_id) {
     }
     app->runtime.routes.erase(found);
     app->runtime.route_order.erase(
-        std::remove(app->runtime.route_order.begin(), app->runtime.route_order.end(),
-                    route_id),
+        std::remove(app->runtime.route_order.begin(), app->runtime.route_order.end(), route_id),
         app->runtime.route_order.end());
     app->runtime.destroyed_routes.insert(route_id);
     return WY_OK;
@@ -6438,8 +6087,7 @@ wy_status WY_CALL wy_app_route_unregister(wy_app* app, wy_app_route route_id) {
 }
 
 wy_status WY_CALL wy_app_router_navigate(wy_app* app, wy_app_route route_id,
-                                         const wy_app_value* params,
-                                         uint32_t param_count) {
+                                         const wy_app_value* params, uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -6448,15 +6096,13 @@ wy_status WY_CALL wy_app_router_navigate(wy_app* app, wy_app_route route_id,
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0,
-                                        *route, params, param_count, false,
-                                        false);
+    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0, *route, params,
+                                        param_count, false, false);
   });
 }
 
 wy_status WY_CALL wy_app_router_replace(wy_app* app, wy_app_route route_id,
-                                        const wy_app_value* params,
-                                        uint32_t param_count) {
+                                        const wy_app_value* params, uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -6465,15 +6111,13 @@ wy_status WY_CALL wy_app_router_replace(wy_app* app, wy_app_route route_id,
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0,
-                                        *route, params, param_count, true,
-                                        false);
+    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0, *route, params,
+                                        param_count, true, false);
   });
 }
 
 wy_status WY_CALL wy_app_router_push_modal(wy_app* app, wy_app_route route_id,
-                                           const wy_app_value* params,
-                                           uint32_t param_count) {
+                                           const wy_app_value* params, uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
@@ -6482,21 +6126,19 @@ wy_status WY_CALL wy_app_router_push_modal(wy_app* app, wy_app_route route_id,
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0,
-                                        *route, params, param_count, false,
-                                        true);
+    return wenyi::app::NavigateInternal(app, app->runtime.app_navigation, 0, *route, params,
+                                        param_count, false, true);
   });
 }
 
-wy_status WY_CALL wy_app_router_navigate_path(wy_app* app, wy_str path,
-                                              const wy_app_value* params,
+wy_status WY_CALL wy_app_router_navigate_path(wy_app* app, wy_str path, const wy_app_value* params,
                                               uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "router.navigate_path", [&]() -> wy_status {
-    return wenyi::app::NavigatePathInternal(app, app->runtime.app_navigation, 0,
-                                            path, params, param_count);
+    return wenyi::app::NavigatePathInternal(app, app->runtime.app_navigation, 0, path, params,
+                                            param_count);
   });
 }
 
@@ -6504,30 +6146,27 @@ wy_status WY_CALL wy_app_router_back(wy_app* app) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(
-      app, "router.back", [&]() -> wy_status {
-        return wenyi::app::StepBack(app, app->runtime.app_navigation, false);
-      });
+  return wenyi::app::Guard(app, "router.back", [&]() -> wy_status {
+    return wenyi::app::StepBack(app, app->runtime.app_navigation, false);
+  });
 }
 
 wy_status WY_CALL wy_app_router_forward(wy_app* app) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(
-      app, "router.forward", [&]() -> wy_status {
-        return wenyi::app::StepForward(app, app->runtime.app_navigation);
-      });
+  return wenyi::app::Guard(app, "router.forward", [&]() -> wy_status {
+    return wenyi::app::StepForward(app, app->runtime.app_navigation);
+  });
 }
 
 wy_status WY_CALL wy_app_router_pop_modal(wy_app* app) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(
-      app, "router.pop_modal", [&]() -> wy_status {
-        return wenyi::app::StepBack(app, app->runtime.app_navigation, true);
-      });
+  return wenyi::app::Guard(app, "router.pop_modal", [&]() -> wy_status {
+    return wenyi::app::StepBack(app, app->runtime.app_navigation, true);
+  });
 }
 
 wy_status WY_CALL wy_app_router_current(wy_app* app, wy_app_page* out_page,
@@ -6549,8 +6188,7 @@ wy_status WY_CALL wy_app_router_current(wy_app* app, wy_app_page* out_page,
     if (navigation.pages.empty() || navigation.index >= navigation.pages.size()) {
       return WY_ERR_NOT_FOUND;
     }
-    wenyi::app::Page* page =
-        wenyi::app::FindPage(app->runtime, navigation.pages[navigation.index]);
+    wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, navigation.pages[navigation.index]);
     if (page == nullptr) {
       return WY_ERR_INVALID_STATE;
     }
@@ -6573,14 +6211,12 @@ wy_status WY_CALL wy_app_router_stack_size(wy_app* app, uint32_t* out_size) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "router.stack_size", [&]() -> wy_status {
-    *out_size =
-        static_cast<uint32_t>(app->runtime.app_navigation.pages.size());
+    *out_size = static_cast<uint32_t>(app->runtime.app_navigation.pages.size());
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index,
-                                         wy_app_page* out_page,
+wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index, wy_app_page* out_page,
                                          wy_app_route* out_route) {
   if (out_page == nullptr && out_route == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -6599,8 +6235,7 @@ wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index,
     if (index >= navigation.pages.size()) {
       return WY_ERR_NOT_FOUND;
     }
-    wenyi::app::Page* page =
-        wenyi::app::FindPage(app->runtime, navigation.pages[index]);
+    wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, navigation.pages[index]);
     if (page == nullptr) {
       return WY_ERR_INVALID_STATE;
     }
@@ -6614,135 +6249,125 @@ wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index,
   });
 }
 
-wy_status WY_CALL wy_app_router_restore(
-    wy_app* app, const wy_app_route_entry* entries, uint32_t count,
-    uint32_t active_index) {
+wy_status WY_CALL wy_app_router_restore(wy_app* app, const wy_app_route_entry* entries,
+                                        uint32_t count, uint32_t active_index) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "router.restore", [&]() -> wy_status {
-    return wenyi::app::RestoreNavigation(app, app->runtime.app_navigation, 0,
-                                         entries, count, active_index);
+    return wenyi::app::RestoreNavigation(app, app->runtime.app_navigation, 0, entries, count,
+                                         active_index);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_restore(
-    wy_app* app, wy_app_window window_id, const wy_app_route_entry* entries,
-    uint32_t count, uint32_t active_index) {
+wy_status WY_CALL wy_app_window_router_restore(wy_app* app, wy_app_window window_id,
+                                               const wy_app_route_entry* entries, uint32_t count,
+                                               uint32_t active_index) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window_router.restore", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.restore", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.restore", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    return wenyi::app::RestoreNavigation(app, *navigation, window_id, entries,
-                                         count, active_index);
+    return wenyi::app::RestoreNavigation(app, *navigation, window_id, entries, count, active_index);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_navigate(
-    wy_app* app, wy_app_window window_id, wy_app_route route_id,
-    const wy_app_value* params, uint32_t param_count) {
+wy_status WY_CALL wy_app_window_router_navigate(wy_app* app, wy_app_window window_id,
+                                                wy_app_route route_id, const wy_app_value* params,
+                                                uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window_router.navigate", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.navigate", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.navigate", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, route_id);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, route_id);
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route,
-                                        params, param_count, false, false);
+    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route, params, param_count,
+                                        false, false);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_navigate_path(
-    wy_app* app, wy_app_window window_id, wy_str path,
-    const wy_app_value* params, uint32_t param_count) {
+wy_status WY_CALL wy_app_window_router_navigate_path(wy_app* app, wy_app_window window_id,
+                                                     wy_str path, const wy_app_value* params,
+                                                     uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.navigate_path",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.navigate_path", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.navigate_path", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.navigate_path", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    return wenyi::app::NavigatePathInternal(
-        app, *navigation, window_id, path, params, param_count);
+    return wenyi::app::NavigatePathInternal(app, *navigation, window_id, path, params, param_count);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_replace(
-    wy_app* app, wy_app_window window_id, wy_app_route route_id,
-    const wy_app_value* params, uint32_t param_count) {
+wy_status WY_CALL wy_app_window_router_replace(wy_app* app, wy_app_window window_id,
+                                               wy_app_route route_id, const wy_app_value* params,
+                                               uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window_router.replace", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.replace", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.replace", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, route_id);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, route_id);
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route,
-                                        params, param_count, true, false);
+    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route, params, param_count,
+                                        true, false);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_push_modal(
-    wy_app* app, wy_app_window window_id, wy_app_route route_id,
-    const wy_app_value* params, uint32_t param_count) {
+wy_status WY_CALL wy_app_window_router_push_modal(wy_app* app, wy_app_window window_id,
+                                                  wy_app_route route_id, const wy_app_value* params,
+                                                  uint32_t param_count) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.push_modal",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.push_modal", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.push_modal", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.push_modal", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, route_id);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, route_id);
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route,
-                                        params, param_count, false, true);
+    return wenyi::app::NavigateInternal(app, *navigation, window_id, *route, params, param_count,
+                                        false, true);
   });
 }
 
-wy_status WY_CALL wy_app_window_router_pop_modal(
-    wy_app* app, wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_router_pop_modal(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.pop_modal",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.pop_modal", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.pop_modal", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.pop_modal", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
@@ -6750,15 +6375,14 @@ wy_status WY_CALL wy_app_window_router_pop_modal(
   });
 }
 
-wy_status WY_CALL wy_app_window_router_back(wy_app* app,
-                                            wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_router_back(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "window_router.back", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.back", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.back", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
@@ -6766,16 +6390,14 @@ wy_status WY_CALL wy_app_window_router_back(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_router_forward(wy_app* app,
-                                               wy_app_window window_id) {
+wy_status WY_CALL wy_app_window_router_forward(wy_app* app, wy_app_window window_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.forward",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.forward", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.forward", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.forward", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
@@ -6783,9 +6405,8 @@ wy_status WY_CALL wy_app_window_router_forward(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_window_router_current(
-    wy_app* app, wy_app_window window_id, wy_app_page* out_page,
-    wy_app_route* out_route) {
+wy_status WY_CALL wy_app_window_router_current(wy_app* app, wy_app_window window_id,
+                                               wy_app_page* out_page, wy_app_route* out_route) {
   if (out_page == nullptr && out_route == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6798,20 +6419,18 @@ wy_status WY_CALL wy_app_window_router_current(
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.current",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.current", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.current", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.current", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
-    if (navigation->pages.empty() ||
-        navigation->index >= navigation->pages.size()) {
+    if (navigation->pages.empty() || navigation->index >= navigation->pages.size()) {
       return WY_ERR_NOT_FOUND;
     }
-    wenyi::app::Page* page = wenyi::app::FindPage(
-        app->runtime, navigation->pages[navigation->index]);
+    wenyi::app::Page* page =
+        wenyi::app::FindPage(app->runtime, navigation->pages[navigation->index]);
     if (page == nullptr) {
       return WY_ERR_INVALID_STATE;
     }
@@ -6825,8 +6444,8 @@ wy_status WY_CALL wy_app_window_router_current(
   });
 }
 
-wy_status WY_CALL wy_app_window_router_stack_size(
-    wy_app* app, wy_app_window window_id, uint32_t* out_size) {
+wy_status WY_CALL wy_app_window_router_stack_size(wy_app* app, wy_app_window window_id,
+                                                  uint32_t* out_size) {
   if (out_size == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6834,11 +6453,10 @@ wy_status WY_CALL wy_app_window_router_stack_size(
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.stack_size",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.stack_size", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.stack_size", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.stack_size", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
@@ -6847,9 +6465,9 @@ wy_status WY_CALL wy_app_window_router_stack_size(
   });
 }
 
-wy_status WY_CALL wy_app_window_router_stack_at(
-    wy_app* app, wy_app_window window_id, uint32_t index,
-    wy_app_page* out_page, wy_app_route* out_route) {
+wy_status WY_CALL wy_app_window_router_stack_at(wy_app* app, wy_app_window window_id,
+                                                uint32_t index, wy_app_page* out_page,
+                                                wy_app_route* out_route) {
   if (out_page == nullptr && out_route == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6862,19 +6480,17 @@ wy_status WY_CALL wy_app_window_router_stack_at(
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "window_router.stack_at",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "window_router.stack_at", [&]() -> wy_status {
     wenyi::app::NavigationStack* navigation = nullptr;
-    const wy_status resolve_status = wenyi::app::ResolveNavigation(
-        app, window_id, "window_router.stack_at", &navigation);
+    const wy_status resolve_status =
+        wenyi::app::ResolveNavigation(app, window_id, "window_router.stack_at", &navigation);
     if (resolve_status != WY_OK) {
       return resolve_status;
     }
     if (index >= navigation->pages.size()) {
       return WY_ERR_NOT_FOUND;
     }
-    wenyi::app::Page* page =
-        wenyi::app::FindPage(app->runtime, navigation->pages[index]);
+    wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, navigation->pages[index]);
     if (page == nullptr) {
       return WY_ERR_INVALID_STATE;
     }
@@ -6888,8 +6504,7 @@ wy_status WY_CALL wy_app_window_router_stack_at(
   });
 }
 
-wy_status WY_CALL wy_app_page_get_root(wy_app* app, wy_app_page page_id,
-                                       wy_component* out_root) {
+wy_status WY_CALL wy_app_page_get_root(wy_app* app, wy_app_page page_id, wy_component* out_root) {
   if (out_root == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6907,8 +6522,7 @@ wy_status WY_CALL wy_app_page_get_root(wy_app* app, wy_app_page page_id,
   });
 }
 
-wy_status WY_CALL wy_app_page_get_route(wy_app* app, wy_app_page page_id,
-                                        wy_app_route* out_route) {
+wy_status WY_CALL wy_app_page_get_route(wy_app* app, wy_app_page page_id, wy_app_route* out_route) {
   if (out_route == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6926,8 +6540,8 @@ wy_status WY_CALL wy_app_page_get_route(wy_app* app, wy_app_page page_id,
   });
 }
 
-wy_status WY_CALL wy_app_page_get_param(wy_app* app, wy_app_page page_id,
-                                        uint64_t key, wy_value* out) {
+wy_status WY_CALL wy_app_page_get_param(wy_app* app, wy_app_page page_id, uint64_t key,
+                                        wy_value* out) {
   if (out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6966,33 +6580,28 @@ wy_status WY_CALL wy_app_page_get_window(wy_app* app, wy_app_page page_id,
   });
 }
 
-wy_status WY_CALL wy_app_route_set_loader(
-    wy_app* app, wy_app_route route_id,
-    const wy_app_page_loader_desc* desc) {
+wy_status WY_CALL wy_app_route_set_loader(wy_app* app, wy_app_route route_id,
+                                          const wy_app_page_loader_desc* desc) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
   return wenyi::app::Guard(app, "route.set_loader", [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size < WY_APP_PAGE_LOADER_DESC_MIN_SIZE) {
+    if (desc == nullptr || desc->struct_size < WY_APP_PAGE_LOADER_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
           "route.set_loader", "page loader descriptor is missing or too small");
     }
     if (desc->flags != 0 || desc->reserved != 0 || desc->start == nullptr) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "route.set_loader",
                               "invalid page loader descriptor");
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, route_id);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, route_id);
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
     for (const auto& entry : app->runtime.pages) {
       if (entry.second.route == route_id) {
-        return wenyi::app::Fail(app, WY_ERR_BUSY, "route.set_loader",
-                                "route has live pages");
+        return wenyi::app::Fail(app, WY_ERR_BUSY, "route.set_loader", "route has live pages");
       }
     }
     route->loader.configured = true;
@@ -7004,9 +6613,7 @@ wy_status WY_CALL wy_app_route_set_loader(
   });
 }
 
-wy_status WY_CALL wy_app_page_load_complete(wy_app* app,
-                                            wy_app_page_load load,
-                                            wy_status status,
+wy_status WY_CALL wy_app_page_load_complete(wy_app* app, wy_app_page_load load, wy_status status,
                                             const wy_value* value) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
@@ -7027,8 +6634,7 @@ wy_status WY_CALL wy_app_page_load_complete(wy_app* app,
     }
     const uint64_t page_id = token->second;
     wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, page_id);
-    if (page == nullptr || !page->active ||
-        page->load.current_load != load) {
+    if (page == nullptr || !page->active || page->load.current_load != load) {
       app->runtime.page_loads.erase(token);
       return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "page.load_complete",
                               "load handle is not active");
@@ -7037,8 +6643,7 @@ wy_status WY_CALL wy_app_page_load_complete(wy_app* app,
     if (status == WY_OK && value != nullptr) {
       const wy_status copy_status = copy.Set(*value);
       if (copy_status != WY_OK) {
-        return wenyi::app::Fail(app, copy_status, "page.load_complete",
-                                "load value copy failed");
+        return wenyi::app::Fail(app, copy_status, "page.load_complete", "load value copy failed");
       }
     }
     app->runtime.page_loads.erase(token);
@@ -7053,19 +6658,14 @@ wy_status WY_CALL wy_app_page_load_complete(wy_app* app,
     page->load.status = status;
     page->load.has_value = status == WY_OK && value != nullptr;
     page->load.value = std::move(copy);
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, page->route);
-    if (route != nullptr && route->loader.configured &&
-        route->loader.complete != nullptr) {
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, page->route);
+    if (route != nullptr && route->loader.configured && route->loader.complete != nullptr) {
       wy_app_page_context context = {};
       wenyi::app::FillPageContext(app, *page, &context);
       const wy_value* payload =
-          (status == WY_OK && page->load.has_value)
-              ? &page->load.value.value
-              : nullptr;
+          (status == WY_OK && page->load.has_value) ? &page->load.value.value : nullptr;
       try {
-        route->loader.complete(route->loader.user, &context, load, status,
-                               payload);
+        route->loader.complete(route->loader.user, &context, load, status, payload);
       } catch (...) {
       }
     }
@@ -7087,16 +6687,12 @@ wy_status WY_CALL wy_app_page_load_retry(wy_app* app, wy_app_page page_id,
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, page->route);
-    if (route == nullptr || !route->loader.configured ||
-        route->loader.start == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_NOT_FOUND, "page.load_retry",
-                              "route has no page loader");
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, page->route);
+    if (route == nullptr || !route->loader.configured || route->loader.start == nullptr) {
+      return wenyi::app::Fail(app, WY_ERR_NOT_FOUND, "page.load_retry", "route has no page loader");
     }
     if (!page->active) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.load_retry",
-                              "page is not active");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.load_retry", "page is not active");
     }
     if (page->load.current_load != 0) {
       wenyi::app::CancelPageLoad(app, *page);
@@ -7106,8 +6702,7 @@ wy_status WY_CALL wy_app_page_load_retry(wy_app* app, wy_app_page page_id,
       }
     }
     wy_app_page_load load = 0;
-    const wy_status status =
-        wenyi::app::StartPageLoad(app, *page, &load);
+    const wy_status status = wenyi::app::StartPageLoad(app, *page, &load);
     if (status == WY_OK) {
       *out_load = load;
     }
@@ -7115,11 +6710,10 @@ wy_status WY_CALL wy_app_page_load_retry(wy_app* app, wy_app_page page_id,
   });
 }
 
-wy_status WY_CALL wy_app_page_get_load_state(
-    wy_app* app, wy_app_page page_id, wy_app_page_load_info* out) {
+wy_status WY_CALL wy_app_page_get_load_state(wy_app* app, wy_app_page page_id,
+                                             wy_app_page_load_info* out) {
   if (out == nullptr || out->struct_size < WY_APP_PAGE_LOAD_INFO_MIN_SIZE) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
@@ -7136,11 +6730,9 @@ wy_status WY_CALL wy_app_page_get_load_state(
     info.attempts = page->load.attempts;
     info.status = page->load.status;
     if (page->load.has_value) {
-      const wy_status copy_status =
-          wenyi::app::CopyValue(page->load.value.value, &info.value);
+      const wy_status copy_status = wenyi::app::CopyValue(page->load.value.value, &info.value);
       if (copy_status != WY_OK) {
-        return wenyi::app::Fail(app, copy_status, "page.get_load_state",
-                                "load value copy failed");
+        return wenyi::app::Fail(app, copy_status, "page.get_load_state", "load value copy failed");
       }
     }
     *out = info;
@@ -7148,29 +6740,22 @@ wy_status WY_CALL wy_app_page_get_load_state(
   });
 }
 
-wy_status WY_CALL wy_app_route_set_error_boundary(
-    wy_app* app, wy_app_route route_id,
-    const wy_app_page_error_boundary_desc* desc) {
+wy_status WY_CALL wy_app_route_set_error_boundary(wy_app* app, wy_app_route route_id,
+                                                  const wy_app_page_error_boundary_desc* desc) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "route.set_error_boundary",
-                           [&]() -> wy_status {
-    if (desc == nullptr ||
-        desc->struct_size < WY_APP_PAGE_ERROR_BOUNDARY_DESC_MIN_SIZE) {
+  return wenyi::app::Guard(app, "route.set_error_boundary", [&]() -> wy_status {
+    if (desc == nullptr || desc->struct_size < WY_APP_PAGE_ERROR_BOUNDARY_DESC_MIN_SIZE) {
       return wenyi::app::Fail(
-          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT
-                               : WY_ERR_ABI_STRUCT_TOO_SMALL,
-          "route.set_error_boundary",
-          "page error boundary descriptor is missing or too small");
+          app, desc == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL,
+          "route.set_error_boundary", "page error boundary descriptor is missing or too small");
     }
     if (desc->flags != 0 || desc->reserved != 0 || desc->fallback == nullptr) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT,
-                              "route.set_error_boundary",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "route.set_error_boundary",
                               "invalid page error boundary descriptor");
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, route_id);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, route_id);
     if (route == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
@@ -7190,15 +6775,13 @@ wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page_id) {
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, page->route);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, page->route);
     if (route == nullptr || route->error_boundary.fallback == nullptr) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.retry",
                               "route has no error boundary");
     }
     if (!page->active) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.retry",
-                              "page is not active");
+      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.retry", "page is not active");
     }
     if (page->boundary.retrying || page->boundary.building_fallback) {
       return wenyi::app::Fail(app, WY_ERR_REENTRANT, "page.retry",
@@ -7206,8 +6789,7 @@ wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page_id) {
     }
     if (route->error_boundary.max_retries != 0 &&
         page->boundary.retry_count >= route->error_boundary.max_retries) {
-      return wenyi::app::Fail(app, WY_ERR_LIMIT, "page.retry",
-                              "page retry limit reached");
+      return wenyi::app::Fail(app, WY_ERR_LIMIT, "page.retry", "page retry limit reached");
     }
     struct RetryScope {
       wenyi::app::PageRuntimeBoundary& boundary;
@@ -7225,8 +6807,7 @@ wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page_id) {
       return build_status;
     }
     if (page->active) {
-      const wy_status visible_status =
-          wenyi::app::SetPageRootVisible(app, *page, true);
+      const wy_status visible_status = wenyi::app::SetPageRootVisible(app, *page, true);
       if (visible_status != WY_OK) {
         return visible_status;
       }
@@ -7238,53 +6819,45 @@ wy_status WY_CALL wy_app_page_retry(wy_app* app, wy_app_page page_id) {
   });
 }
 
-wy_status WY_CALL wy_app_page_get_boundary_info(
-    wy_app* app, wy_app_page page_id, wy_app_boundary_info* out) {
+wy_status WY_CALL wy_app_page_get_boundary_info(wy_app* app, wy_app_page page_id,
+                                                wy_app_boundary_info* out) {
   if (out == nullptr || out->struct_size < WY_APP_BOUNDARY_INFO_MIN_SIZE) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "page.get_boundary_info",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "page.get_boundary_info", [&]() -> wy_status {
     wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, page_id);
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    wenyi::app::RouteDef* route =
-        wenyi::app::FindRoute(app->runtime, page->route);
+    wenyi::app::RouteDef* route = wenyi::app::FindRoute(app->runtime, page->route);
     wy_app_boundary_info info = {};
     info.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-    info.configured =
-        (route != nullptr && route->error_boundary.fallback != nullptr) ? 1u : 0u;
+    info.configured = (route != nullptr && route->error_boundary.fallback != nullptr) ? 1u : 0u;
     info.fallback_active = page->boundary.fallback_active ? 1u : 0u;
     info.retry_count = page->boundary.retry_count;
     info.error_status = page->boundary.error_status;
-    info.error_origin =
-        page->boundary.error_status == WY_OK ? 0u : page->id;
+    info.error_origin = page->boundary.error_status == WY_OK ? 0u : page->id;
     info.fallback_builds = page->boundary.fallback_builds;
     *out = info;
     return WY_OK;
   });
 }
 
-wy_status WY_CALL wy_app_page_capture_view_state(wy_app* app,
-                                                 wy_app_page page_id) {
+wy_status WY_CALL wy_app_page_capture_view_state(wy_app* app, wy_app_page page_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "page.capture_view_state",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "page.capture_view_state", [&]() -> wy_status {
     wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, page_id);
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
     if (page->root == 0 || page->scene_context == nullptr ||
         wy_component_is_valid(page->scene_context, page->root) == 0) {
-      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE,
-                              "page.capture_view_state",
+      return wenyi::app::Fail(app, WY_ERR_INVALID_STATE, "page.capture_view_state",
                               "page has no live root to capture");
     }
     wenyi::app::CapturePageViewState(app, *page);
@@ -7292,13 +6865,11 @@ wy_status WY_CALL wy_app_page_capture_view_state(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_page_restore_view_state(wy_app* app,
-                                                 wy_app_page page_id) {
+wy_status WY_CALL wy_app_page_restore_view_state(wy_app* app, wy_app_page page_id) {
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "page.restore_view_state",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "page.restore_view_state", [&]() -> wy_status {
     wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, page_id);
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
@@ -7307,11 +6878,10 @@ wy_status WY_CALL wy_app_page_restore_view_state(wy_app* app,
   });
 }
 
-wy_status WY_CALL wy_app_page_get_view_state(
-    wy_app* app, wy_app_page page_id, wy_app_page_view_state* out) {
+wy_status WY_CALL wy_app_page_get_view_state(wy_app* app, wy_app_page page_id,
+                                             wy_app_page_view_state* out) {
   if (out == nullptr || out->struct_size < WY_APP_PAGE_VIEW_STATE_MIN_SIZE) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
@@ -7325,8 +6895,7 @@ wy_status WY_CALL wy_app_page_get_view_state(
     info.struct_size = WY_APP_PAGE_VIEW_STATE_MIN_SIZE;
     info.captured = page->view.captured ? 1u : 0u;
     info.has_focus = page->view.has_focus ? 1u : 0u;
-    info.scroll_count =
-        static_cast<uint32_t>(page->view.scroll.size());
+    info.scroll_count = static_cast<uint32_t>(page->view.scroll.size());
     info.focus_component = page->view.focus_component;
     info.focus_key = page->view.focus_key;
     *out = info;
@@ -7334,18 +6903,15 @@ wy_status WY_CALL wy_app_page_get_view_state(
   });
 }
 
-wy_status WY_CALL wy_app_page_get_scroll_state(
-    wy_app* app, wy_app_page page_id, uint32_t index,
-    wy_app_page_scroll_state* out) {
+wy_status WY_CALL wy_app_page_get_scroll_state(wy_app* app, wy_app_page page_id, uint32_t index,
+                                               wy_app_page_scroll_state* out) {
   if (out == nullptr || out->struct_size < WY_APP_PAGE_SCROLL_STATE_MIN_SIZE) {
-    return out == nullptr ? WY_ERR_INVALID_ARGUMENT
-                          : WY_ERR_ABI_STRUCT_TOO_SMALL;
+    return out == nullptr ? WY_ERR_INVALID_ARGUMENT : WY_ERR_ABI_STRUCT_TOO_SMALL;
   }
   if (!wenyi::app::IsApp(app)) {
     return WY_ERR_INVALID_HANDLE;
   }
-  return wenyi::app::Guard(app, "page.get_scroll_state",
-                           [&]() -> wy_status {
+  return wenyi::app::Guard(app, "page.get_scroll_state", [&]() -> wy_status {
     wenyi::app::Page* page = wenyi::app::FindPage(app->runtime, page_id);
     if (page == nullptr) {
       return WY_ERR_INVALID_HANDLE;
@@ -7361,8 +6927,7 @@ wy_status WY_CALL wy_app_page_get_scroll_state(
     info.offset = entry.offset;
     info.max_offset = entry.max_offset;
     info.key = entry.key;
-    info.name = wy_str{static_cast<uint32_t>(entry.name.size()),
-                       WY_STR_BORROWED,
+    info.name = wy_str{static_cast<uint32_t>(entry.name.size()), WY_STR_BORROWED,
                        entry.name.empty() ? nullptr : entry.name.data()};
     *out = info;
     return WY_OK;

@@ -54,11 +54,7 @@ enum class DebugDomain : uint32_t {
   kTask = 6
 };
 
-enum class DebugStopReason : uint32_t {
-  kPause = 0,
-  kBreakpoint = 1,
-  kStep = 2
-};
+enum class DebugStopReason : uint32_t { kPause = 0, kBreakpoint = 1, kStep = 2 };
 
 enum class DebugConditionSource : uint32_t {
   kFrame = 0,
@@ -85,11 +81,7 @@ enum class DebugConditionOp : uint32_t {
   kFalsy = 7
 };
 
-enum class DebugConditionValueKind : uint32_t {
-  kNumber = 0,
-  kBoolean = 1,
-  kString = 2
-};
+enum class DebugConditionValueKind : uint32_t { kNumber = 0, kBoolean = 1, kString = 2 };
 
 struct DebugCondition {
   uint32_t source = 0;

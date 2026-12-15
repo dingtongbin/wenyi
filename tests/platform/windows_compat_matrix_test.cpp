@@ -131,14 +131,14 @@ int main(int argc, char** argv) {
   WY_TEST_CHECK(metrics.pixel_width > 0 && metrics.pixel_height > 0);
   WY_TEST_CHECK(metrics.display_scale > 0.0f && metrics.scale > 0.0f);
   WY_TEST_CHECK(std::fabs(metrics.scale - metrics.display_scale) < 0.02f);
-  WY_TEST_CHECK(std::llabs(static_cast<long long>(metrics.pixel_width) -
-                           static_cast<long long>(std::llround(
-                               static_cast<double>(metrics.logical_width) * metrics.display_scale))) <=
-                1);
-  WY_TEST_CHECK(std::llabs(static_cast<long long>(metrics.pixel_height) -
-                           static_cast<long long>(std::llround(
-                               static_cast<double>(metrics.logical_height) * metrics.display_scale))) <=
-                1);
+  WY_TEST_CHECK(
+      std::llabs(static_cast<long long>(metrics.pixel_width) -
+                 static_cast<long long>(std::llround(static_cast<double>(metrics.logical_width) *
+                                                     metrics.display_scale))) <= 1);
+  WY_TEST_CHECK(
+      std::llabs(static_cast<long long>(metrics.pixel_height) -
+                 static_cast<long long>(std::llround(static_cast<double>(metrics.logical_height) *
+                                                     metrics.display_scale))) <= 1);
 
   wy_display_info window_display = {};
   wy_display_info_init(&window_display);

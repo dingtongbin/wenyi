@@ -96,8 +96,7 @@ int RunGuiSmoke(wy_context* ctx, const std::string& pipe_name, const std::string
   }
   DeleteFileA(bmp_path.c_str());
   std::string command = "\"" + std::string(executable) + "\" --pipe \"" + pipe_name +
-                        "\" --smoke \"" + bmp_path + "\" --graphical-view " +
-                        graphical_view;
+                        "\" --smoke \"" + bmp_path + "\" --graphical-view " + graphical_view;
   STARTUPINFOA startup = {};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION process = {};
@@ -147,14 +146,13 @@ int RunGuiSmoke(wy_context* ctx, const std::string& pipe_name, const std::string
 #endif
 }
 
-bool BmpHasColorInRegion(const std::string& path, uint8_t r, uint8_t g, uint8_t b,
-                         int32_t y_min, int32_t y_max) {
+bool BmpHasColorInRegion(const std::string& path, uint8_t r, uint8_t g, uint8_t b, int32_t y_min,
+                         int32_t y_max) {
   std::ifstream file(path, std::ios::binary);
   if (!file.good()) {
     return false;
   }
-  const std::string bytes((std::istreambuf_iterator<char>(file)),
-                          std::istreambuf_iterator<char>());
+  const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (bytes.size() < 54 || bytes[0] != 'B' || bytes[1] != 'M') {
     return false;
   }
@@ -198,8 +196,7 @@ bool BmpFingerprint(const std::string& path, uint64_t* hash_out, size_t* size_ou
   if (!file.good()) {
     return false;
   }
-  const std::string bytes((std::istreambuf_iterator<char>(file)),
-                          std::istreambuf_iterator<char>());
+  const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (bytes.empty()) {
     return false;
   }
@@ -219,8 +216,7 @@ bool BmpFingerprint(const std::string& path, uint64_t* hash_out, size_t* size_ou
 
 // Runs the terminal inspector with a script against this context. It exercises
 // the same view/control commands a human uses without requiring a terminal.
-int RunConsoleSmoke(wy_context* ctx, const std::string& pipe_name,
-                    const std::string& script_path) {
+int RunConsoleSmoke(wy_context* ctx, const std::string& pipe_name, const std::string& script_path) {
 #if defined(WY_INSPECTOR_CONSOLE_PATH)
   const char* executable = WY_INSPECTOR_CONSOLE_PATH;
   if (GetFileAttributesA(executable) == INVALID_FILE_ATTRIBUTES) {
@@ -374,8 +370,9 @@ int main() {
   ok = Send(ctx, client, "{\"id\":1,\"command\":\"debug.state\"}", &response) && ok;
   expect(Has(response, "\"schema\":\"wenyi.debug.response\""), "debug state schema", response);
   expect(Has(response, "\"paused\":false"), "debug state running", response);
-  ok = Send(ctx, client, "{\"id\":2,\"command\":\"snapshot\",\"kind\":\"core\","
-                         "\"category\":\"scene\"}",
+  ok = Send(ctx, client,
+            "{\"id\":2,\"command\":\"snapshot\",\"kind\":\"core\","
+            "\"category\":\"scene\"}",
             &response) &&
        ok;
   expect(Has(response, "\"schema\":\"wenyi.core.snapshot\""), "json snapshot", response);
@@ -437,8 +434,8 @@ int main() {
   for (size_t mode_index = 0; mode_index < 3; ++mode_index) {
     const std::string gui_bmp =
         TempPath((std::string("gui-") + graph_modes[mode_index] + ".bmp").c_str());
-    const int result = RunGuiSmoke(ctx, name, gui_bmp, graph_modes[mode_index],
-                                   &graph_sizes[mode_index]);
+    const int result =
+        RunGuiSmoke(ctx, name, gui_bmp, graph_modes[mode_index], &graph_sizes[mode_index]);
     if (result == 1) {
       ok = false;
     } else if (result == 77) {
@@ -485,15 +482,14 @@ int main() {
     return 1;
   }
   if (gui_result == 77) {
-    std::printf(
-        "inspector flow ok: protocol=1 capture=%zu bytes console=%s gui=skipped\n",
-        capture_bytes, console_result == 0 ? "rendered" : "skipped");
+    std::printf("inspector flow ok: protocol=1 capture=%zu bytes console=%s gui=skipped\n",
+                capture_bytes, console_result == 0 ? "rendered" : "skipped");
   } else {
     std::printf(
         "inspector flow ok: protocol=1 capture=%zu bytes console=%s bmp=%zu bytes "
         "gui=rendered views=boxes,tree,overdraw bmp=%zu,%zu,%zu bytes\n",
-        capture_bytes, console_result == 0 ? "rendered" : "skipped", console_bytes,
-        graph_sizes[0], graph_sizes[1], graph_sizes[2]);
+        capture_bytes, console_result == 0 ? "rendered" : "skipped", console_bytes, graph_sizes[0],
+        graph_sizes[1], graph_sizes[2]);
   }
   std::fflush(stdout);
   return 0;

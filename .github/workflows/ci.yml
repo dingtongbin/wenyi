@@ -94,7 +94,12 @@ jobs:
         run: cmake --build --preset ci-fast --target wenyi
       - name: clang-format
         run: |
-          FILES=$(find src include clients tests examples -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \))
+          FILES=$(find src include clients tests examples -type f \
+            \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
+            ! -path 'src/core/component_registry_data.h' \
+            ! -path 'src/render/gpu/gpu2d_shaders.h' \
+            ! -path 'tests/abi/layout_probe.cpp' \
+            ! -path 'tests/abi/api_symbols.cpp')
           clang-format --dry-run --Werror $FILES
       - name: clang-tidy
         run: |

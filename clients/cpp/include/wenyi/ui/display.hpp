@@ -112,8 +112,7 @@ class ProgressBar : public Element {
   }
 
   ProgressBar& indeterminate(bool value) {
-    ui().report(component().set_bool(WY_PROP_INDETERMINATE, value),
-                "progress.indeterminate");
+    ui().report(component().set_bool(WY_PROP_INDETERMINATE, value), "progress.indeterminate");
     return *this;
   }
 

@@ -77,8 +77,7 @@ Capture CaptureFrame(wy_context* ctx) {
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   WY_TEST_CHECK(wy_context_capture(ctx, &capture.image) == WY_OK && capture.image != nullptr);
   if (capture.image != nullptr) {
-    capture.pixels =
-        wy_image_data(capture.image, &capture.width, &capture.height, &capture.stride);
+    capture.pixels = wy_image_data(capture.image, &capture.width, &capture.height, &capture.stride);
   }
   return capture;
 }
@@ -110,8 +109,7 @@ void TestDpiOnlyChangeKeepsLayout() {
                                   1.0f) == WY_OK);
   Capture first = CaptureFrame(ctx);
   wy_scale_info baseline = ScaleInfo(ctx);
-  WY_TEST_CHECK(baseline.layout_width == kLayoutWidth &&
-                baseline.layout_height == kLayoutHeight);
+  WY_TEST_CHECK(baseline.layout_width == kLayoutWidth && baseline.layout_height == kLayoutHeight);
   WY_TEST_CHECK(baseline.physical_width == kLayoutWidth &&
                 baseline.physical_height == kLayoutHeight);
   WY_TEST_CHECK(std::fabs(baseline.device_scale - 1.0f) < 1e-5f);
@@ -188,8 +186,7 @@ void TestPageZoomReflows() {
     const wy_scale_info info = ScaleInfo(ctx);
     WY_TEST_CHECK(info.layout_width == item.layout_width &&
                   info.layout_height == item.layout_height);
-    WY_TEST_CHECK(info.physical_width == kLayoutWidth &&
-                  info.physical_height == kLayoutHeight);
+    WY_TEST_CHECK(info.physical_width == kLayoutWidth && info.physical_height == kLayoutHeight);
     WY_TEST_CHECK(std::fabs(info.render_scale - item.zoom) < 1e-5f);
     if (item.zoom != 1.0f) {
       // Page zoom changes the layout viewport, so layout must rerun.
@@ -254,12 +251,11 @@ void TestPinchIsTransformOnly() {
   // Hit testing stays in layout coordinates: pinch does not move node geometry.
   WY_TEST_CHECK(wy_context_hit_test(ctx, 11.0f, 11.0f) != 0);
   WY_TEST_CHECK(wy_context_hit_test(ctx, 5.0f, 5.0f) == wy_context_root(ctx));
-  std::printf(
-      "zoom pinch=2.0 layout=%dx%d render=%.2f passes=%llu skips=%llu cache_resets=%llu\n",
-      info.layout_width, info.layout_height, static_cast<double>(info.render_scale),
-      static_cast<unsigned long long>(info.layout_passes),
-      static_cast<unsigned long long>(info.layout_skips),
-      static_cast<unsigned long long>(info.tile_cache_resets));
+  std::printf("zoom pinch=2.0 layout=%dx%d render=%.2f passes=%llu skips=%llu cache_resets=%llu\n",
+              info.layout_width, info.layout_height, static_cast<double>(info.render_scale),
+              static_cast<unsigned long long>(info.layout_passes),
+              static_cast<unsigned long long>(info.layout_skips),
+              static_cast<unsigned long long>(info.tile_cache_resets));
 
   WY_TEST_CHECK(wy_context_set_pinch_zoom(ctx, 1.0f) == WY_OK);
   Capture restored = CaptureFrame(ctx);

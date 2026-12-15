@@ -53,8 +53,7 @@ wy_value MakeString(const char* text) {
 }
 
 wy_str MakeStr(const char* text) {
-  return wy_str{static_cast<uint32_t>(std::char_traits<char>::length(text)),
-                WY_STR_STATIC, text};
+  return wy_str{static_cast<uint32_t>(std::char_traits<char>::length(text)), WY_STR_STATIC, text};
 }
 
 wy_app_window_desc MakeWindowDesc(uint64_t id, wy_app_window parent, uint32_t modal,
@@ -144,8 +143,8 @@ void FillSimpleOps(wy_app_page_ops* ops, SimplePageProbe* probe) {
   ops->user = probe;
 }
 
-wy_app_route RegisterSimpleRoute(wy_app* app, uint64_t id, const char* path,
-                                 wy_app_page_ops* ops, uint32_t cache_policy) {
+wy_app_route RegisterSimpleRoute(wy_app* app, uint64_t id, const char* path, wy_app_page_ops* ops,
+                                 uint32_t cache_policy) {
   wy_app_route_desc desc = {};
   desc.struct_size = WY_APP_ROUTE_DESC_MIN_SIZE;
   desc.id = id;
@@ -160,8 +159,7 @@ wy_app_route RegisterSimpleRoute(wy_app* app, uint64_t id, const char* path,
 
 bool GetF64(wy_context* ctx, wy_component component, uint32_t prop, double* out) {
   wy_value value = wy_value_zero();
-  if (wy_component_get(ctx, component, prop, &value) != WY_OK ||
-      value.kind != WY_VALUE_F64) {
+  if (wy_component_get(ctx, component, prop, &value) != WY_OK || value.kind != WY_VALUE_F64) {
     return false;
   }
   *out = value.f64;
@@ -170,8 +168,7 @@ bool GetF64(wy_context* ctx, wy_component component, uint32_t prop, double* out)
 
 bool GetBool(wy_context* ctx, wy_component component, uint32_t prop, bool* out) {
   wy_value value = wy_value_zero();
-  if (wy_component_get(ctx, component, prop, &value) != WY_OK ||
-      value.kind != WY_VALUE_BOOL) {
+  if (wy_component_get(ctx, component, prop, &value) != WY_OK || value.kind != WY_VALUE_BOOL) {
     return false;
   }
   *out = value.u64 != 0;
@@ -224,8 +221,7 @@ wy_status WY_CALL OnLoaderStart(void* user, const wy_app_page_context* context,
   return probe->start_status;
 }
 
-void WY_CALL OnLoaderCancel(void* user, const wy_app_page_context* context,
-                            wy_app_page_load load) {
+void WY_CALL OnLoaderCancel(void* user, const wy_app_page_context* context, wy_app_page_load load) {
   (void)context;
   LoaderProbe* probe = static_cast<LoaderProbe*>(user);
   if (probe != nullptr) {
@@ -234,9 +230,8 @@ void WY_CALL OnLoaderCancel(void* user, const wy_app_page_context* context,
   }
 }
 
-void WY_CALL OnLoaderResult(void* user, const wy_app_page_context* context,
-                            wy_app_page_load load, wy_status status,
-                            const wy_value* value) {
+void WY_CALL OnLoaderResult(void* user, const wy_app_page_context* context, wy_app_page_load load,
+                            wy_status status, const wy_value* value) {
   (void)context;
   (void)load;
   LoaderProbe* probe = static_cast<LoaderProbe*>(user);
@@ -283,8 +278,7 @@ void TestAsyncPageLoaders() {
   loader_desc.complete = OnLoaderResult;
   loader_desc.user = &loader;
   WY_TEST_CHECK_EQ(wy_app_route_set_loader(app, route_a, &loader_desc), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_route_set_loader(app, 999999, &loader_desc),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_route_set_loader(app, 999999, &loader_desc), WY_ERR_INVALID_HANDLE);
 
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, route_a, nullptr, 0), WY_OK);
   wy_app_page page_a = 0;
@@ -306,9 +300,8 @@ void TestAsyncPageLoaders() {
 
   // Completion is owner-thread confined; the deterministic hook is explicit.
   wy_status worker_status = WY_OK;
-  std::thread worker([&]() {
-    worker_status = wy_app_page_load_complete(app, first_load, WY_OK, nullptr);
-  });
+  std::thread worker(
+      [&]() { worker_status = wy_app_page_load_complete(app, first_load, WY_OK, nullptr); });
   worker.join();
   WY_TEST_CHECK_EQ(worker_status, WY_ERR_WRONG_THREAD);
   info = {};
@@ -335,8 +328,7 @@ void TestAsyncPageLoaders() {
   WY_TEST_CHECK_EQ(loader.completes, 1);
 
   // Loader registration is immutable while a live page references the route.
-  WY_TEST_CHECK_EQ(wy_app_route_set_loader(app, route_a, &loader_desc),
-                   WY_ERR_BUSY);
+  WY_TEST_CHECK_EQ(wy_app_route_set_loader(app, route_a, &loader_desc), WY_ERR_BUSY);
 
   // Error completion and retry generations. A stale token never affects the
   // new generation.
@@ -344,8 +336,7 @@ void TestAsyncPageLoaders() {
   WY_TEST_CHECK_EQ(wy_app_page_load_retry(app, page_a, &second_load), WY_OK);
   WY_TEST_CHECK(second_load != 0 && second_load != first_load);
   WY_TEST_CHECK_EQ(loader.starts, 2);
-  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, second_load, WY_ERR_IO, nullptr),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, second_load, WY_ERR_IO, nullptr), WY_OK);
   info = {};
   info.struct_size = WY_APP_PAGE_LOAD_INFO_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, page_a, &info), WY_OK);
@@ -369,8 +360,7 @@ void TestAsyncPageLoaders() {
   // Immediate start failure records the error and invokes the result callback.
   loader.start_status = WY_ERR_DENIED;
   wy_app_page_load failed_load = 99;
-  WY_TEST_CHECK_EQ(wy_app_page_load_retry(app, page_a, &failed_load),
-                   WY_ERR_DENIED);
+  WY_TEST_CHECK_EQ(wy_app_page_load_retry(app, page_a, &failed_load), WY_ERR_DENIED);
   WY_TEST_CHECK_EQ(failed_load, 0u);
   WY_TEST_CHECK_EQ(loader.starts, 4);
   WY_TEST_CHECK_EQ(loader.last_status, WY_ERR_DENIED);
@@ -394,8 +384,7 @@ void TestAsyncPageLoaders() {
   WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, page_a, &info), WY_OK);
   WY_TEST_CHECK_EQ(info.state, WY_APP_PAGE_LOAD_CANCELED);
   WY_TEST_CHECK_EQ(info.load, 0u);
-  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, pending, WY_OK, &seven),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, pending, WY_OK, &seven), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(loader.completes, 4);
 
   // Back to the retained page record starts a fresh attempt; stale completions
@@ -404,8 +393,7 @@ void TestAsyncPageLoaders() {
   WY_TEST_CHECK_EQ(loader.starts, 6);
   const wy_app_page_load back_load = loader.last_load;
   WY_TEST_CHECK(back_load != pending);
-  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, pending, WY_OK, &seven),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, pending, WY_OK, &seven), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, back_load, WY_OK, &seven), WY_OK);
   info = {};
   info.struct_size = WY_APP_PAGE_LOAD_INFO_MIN_SIZE;
@@ -424,18 +412,15 @@ void TestAsyncPageLoaders() {
                    WY_ERR_INVALID_HANDLE);
   info = {};
   info.struct_size = WY_APP_PAGE_LOAD_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, page_a, &info),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, page_a, &info), WY_ERR_INVALID_HANDLE);
 
   // Window close/unregister and app destroy cancel active page loads.
   wy_app_window_desc window_desc = MakeWindowDesc(1900, 0, 0, "loader-window");
   wy_app_window window = 0;
   WY_TEST_CHECK_EQ(wy_app_window_register(app, &window_desc, &window), WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, window, route_a, nullptr, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, window, route_a, nullptr, 0), WY_OK);
   wy_app_page window_page = 0;
-  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, window, &window_page, nullptr),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, window, &window_page, nullptr), WY_OK);
   const wy_app_page_load window_load = loader.last_load;
   WY_TEST_CHECK_EQ(loader.starts, 8);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, window), WY_OK);
@@ -443,8 +428,7 @@ void TestAsyncPageLoaders() {
   WY_TEST_CHECK_EQ(loader.last_cancel, window_load);
   WY_TEST_CHECK_EQ(wy_app_page_load_complete(app, window_load, WY_OK, &seven),
                    WY_ERR_INVALID_HANDLE);
-  WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, window_page, &info),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_page_get_load_state(app, window_page, &info), WY_ERR_INVALID_HANDLE);
 
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, route_a, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(loader.starts, 9);
@@ -488,8 +472,7 @@ void WY_CALL NavigateDuringTask(void* user) {
     return;
   }
   ++counter->runs;
-  counter->navigate_status =
-      wy_app_router_navigate(counter->app, counter->route, nullptr, 0);
+  counter->navigate_status = wy_app_router_navigate(counter->app, counter->route, nullptr, 0);
 }
 
 void WY_CALL UnregisterWindowDuringTask(void* user) {
@@ -539,8 +522,7 @@ void TestTimersAndPageScopes() {
   std::thread worker([&]() {
     worker_clock = wy_app_set_clock(app, nullptr, nullptr);
     wy_app_task thread_task = 0;
-    worker_post = wy_app_post_task_after(app, 0, 10, CountTaskOnOwner, nullptr,
-                                         &thread_task);
+    worker_post = wy_app_post_task_after(app, 0, 10, CountTaskOnOwner, nullptr, &thread_task);
   });
   worker.join();
   WY_TEST_CHECK_EQ(worker_clock, WY_ERR_WRONG_THREAD);
@@ -549,8 +531,7 @@ void TestTimersAndPageScopes() {
   TaskCounter first;
   first.app = app;
   wy_app_task first_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner, &first,
-                                          &first_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner, &first, &first_task),
                    WY_OK);
   WY_TEST_CHECK(first_task != 0);
   uint32_t ran = 99;
@@ -574,8 +555,7 @@ void TestTimersAndPageScopes() {
   // Cancellation removes a delayed task without running it.
   TaskCounter canceled;
   wy_app_task canceled_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 50, CountTaskOnOwner, &canceled,
-                                          &canceled_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 50, CountTaskOnOwner, &canceled, &canceled_task),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, canceled_task), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, canceled_task), WY_OK);
@@ -596,13 +576,9 @@ void TestTimersAndPageScopes() {
   wy_app_task task_a = 0;
   wy_app_task task_b = 0;
   wy_app_task task_w = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner, &a, &task_a),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 10, CountTaskOnOwner, &b, &task_b),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 50, CountTaskOnOwner, &w,
-                                          &task_w),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner, &a, &task_a), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 10, CountTaskOnOwner, &b, &task_b), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 50, CountTaskOnOwner, &w, &task_w), WY_OK);
   clock.now_ns = 2010;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 1, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 1u);
@@ -622,10 +598,9 @@ void TestTimersAndPageScopes() {
   // Deadline addition saturates instead of wrapping.
   wy_app_task overflow_task = 0;
   TaskCounter overflow;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, UINT64_MAX,
-                                          CountTaskOnOwner, &overflow,
-                                          &overflow_task),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_after(app, 0, UINT64_MAX, CountTaskOnOwner, &overflow, &overflow_task),
+      WY_OK);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, overflow_task), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_set_clock(app, nullptr, nullptr), WY_OK);
   WY_TEST_CHECK(wy_app_now_ns(app) > 2100u);
@@ -636,8 +611,8 @@ void TestTimersAndPageScopes() {
   // Window teardown cancels queued delayed tasks and blocks while one runs.
   TaskCounter window_canceled;
   wy_app_task window_canceled_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 100, CountTaskOnOwner,
-                                          &window_canceled, &window_canceled_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 100, CountTaskOnOwner, &window_canceled,
+                                          &window_canceled_task),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, window), WY_OK);
   clock.now_ns = 5200;
@@ -651,8 +626,7 @@ void TestTimersAndPageScopes() {
   self_unregister.app = app;
   self_unregister.window = window;
   wy_app_task self_window_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 0,
-                                          UnregisterWindowDuringTask,
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, window, 0, UnregisterWindowDuringTask,
                                           &self_unregister, &self_window_task),
                    WY_OK);
   clock.now_ns = 6000;
@@ -687,11 +661,9 @@ void TestTimersAndPageScopes() {
   bad_slice.fields = &slice_field;
   bad_slice.field_count = 1;
   wy_store_slice rejected = 0;
-  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected), WY_ERR_INVALID_HANDLE);
   bad_slice.owner = 999999;
-  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &bad_slice, &rejected), WY_ERR_INVALID_HANDLE);
   const wy_store_slice page_slice = CreatePageSlice(store, 2201, page);
   const wy_value slice_value = MakeI64(41);
   WY_TEST_CHECK_EQ(wy_store_set(store, page_slice, 1, &slice_value), WY_OK);
@@ -701,12 +673,12 @@ void TestTimersAndPageScopes() {
   wy_app_task immediate_task = 0;
   wy_app_task delayed_task = 0;
   clock.now_ns = 7000;
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 0, CountTaskOnOwner,
-                                            &page_immediate, &immediate_task),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 100, CountTaskOnOwner,
-                                            &page_delayed, &delayed_task),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_for_page(app, page, 0, CountTaskOnOwner, &page_immediate, &immediate_task),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_for_page(app, page, 100, CountTaskOnOwner, &page_delayed, &delayed_task),
+      WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 1u);
   WY_TEST_CHECK_EQ(page_immediate.runs, 1);
@@ -729,8 +701,8 @@ void TestTimersAndPageScopes() {
   running_page_task.app = app;
   running_page_task.route = other_route;
   wy_app_task running_handle = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 0, NavigateDuringTask,
-                                            &running_page_task, &running_handle),
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 0, NavigateDuringTask, &running_page_task,
+                                             &running_handle),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 1, &ran), WY_OK);
   WY_TEST_CHECK_EQ(ran, 1u);
@@ -744,13 +716,12 @@ void TestTimersAndPageScopes() {
   // queued page tasks.
   TaskCounter replace_canceled;
   wy_app_task replace_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 1000, CountTaskOnOwner,
-                                            &replace_canceled, &replace_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, page, 1000, CountTaskOnOwner, &replace_canceled,
+                                             &replace_task),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_replace(app, other_route, nullptr, 0), WY_OK);
   stored = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_store_get(store, page_slice, 1, &stored),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_get(store, page_slice, 1, &stored), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, replace_task), WY_ERR_INVALID_HANDLE);
   clock.now_ns = 9000;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &ran), WY_OK);
@@ -761,27 +732,21 @@ void TestTimersAndPageScopes() {
   // canceling queued page tasks.
   wy_app_window_desc scoped_window_desc = MakeWindowDesc(2199, 0, 0, "scoped-window");
   wy_app_window scoped_window = 0;
-  WY_TEST_CHECK_EQ(wy_app_window_register(app, &scoped_window_desc, &scoped_window),
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &scoped_window_desc, &scoped_window), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_navigate(app, scoped_window, page_route, nullptr, 0),
                    WY_OK);
-  WY_TEST_CHECK_EQ(
-      wy_app_window_router_navigate(app, scoped_window, page_route, nullptr, 0),
-      WY_OK);
   wy_app_page scoped_page = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_window_router_current(app, scoped_window, &scoped_page, nullptr),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_window_router_current(app, scoped_window, &scoped_page, nullptr), WY_OK);
   const wy_store_slice scoped_slice = CreatePageSlice(store, 2203, scoped_page);
   WY_TEST_CHECK_EQ(wy_store_set(store, scoped_slice, 1, &slice_value), WY_OK);
   TaskCounter scoped_task;
   wy_app_task scoped_handle = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, scoped_page, 1000,
-                                            CountTaskOnOwner, &scoped_task,
-                                            &scoped_handle),
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, scoped_page, 1000, CountTaskOnOwner, &scoped_task,
+                                             &scoped_handle),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_unregister(app, scoped_window), WY_OK);
   wy_value scoped_value = wy_value_zero();
-  WY_TEST_CHECK_EQ(wy_store_get(store, scoped_slice, 1, &scoped_value),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_store_get(store, scoped_slice, 1, &scoped_value), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, scoped_handle), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(scoped_task.runs, 0);
 
@@ -791,12 +756,11 @@ void TestTimersAndPageScopes() {
   TaskCounter app_pending;
   wy_app_task app_pending_task = 0;
   wy_app_task page_pending_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 1000, CountTaskOnOwner,
-                                          &app_pending, &app_pending_task),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, other_page, 1000,
-                                            CountTaskOnOwner, &app_pending,
-                                            &page_pending_task),
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_after(app, 0, 1000, CountTaskOnOwner, &app_pending, &app_pending_task),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_for_page(app, other_page, 1000, CountTaskOnOwner, &app_pending,
+                                             &page_pending_task),
                    WY_OK);
   wy_app_destroy(app);
   WY_TEST_CHECK_EQ(app_pending.runs, 0);
@@ -849,8 +813,8 @@ wy_status WY_CALL ViewPageBuild(void* user, const wy_app_page_context* context,
   }
   ++probe->builds;
   wy_context* scene = context->scene_context;
-  wy_component root = CreateScrollArea(scene, context->parent, "main-scroll", 500.0,
-                                       probe->initial_offset);
+  wy_component root =
+      CreateScrollArea(scene, context->parent, "main-scroll", 500.0, probe->initial_offset);
   wy_component nested = CreateScrollArea(scene, root, "nested-scroll", 200.0, 45.25);
   wy_component_desc desc = wy_component_desc_zero();
   desc.type_id = WY_TYPE_BUTTON;
@@ -873,8 +837,8 @@ wy_status WY_CALL ViewPageLifecycle(void* user, const wy_app_page_context* conte
   return WY_OK;
 }
 
-wy_app_route RegisterViewRoute(wy_app* app, uint64_t id, const char* path,
-                               ViewPageProbe* probe, uint32_t cache_policy) {
+wy_app_route RegisterViewRoute(wy_app* app, uint64_t id, const char* path, ViewPageProbe* probe,
+                               uint32_t cache_policy) {
   wy_app_page_ops ops = {};
   ops.struct_size = WY_APP_PAGE_OPS_MIN_SIZE;
   ops.build = ViewPageBuild;
@@ -915,8 +879,7 @@ void TestPageFocusAndScrollState() {
   const wy_app_route none_route =
       RegisterViewRoute(app, 2301, "/view-none", &none_probe, WY_APP_PAGE_CACHE_NONE);
   const wy_app_route retain_route =
-      RegisterViewRoute(app, 2302, "/view-retain", &retain_probe,
-                        WY_APP_PAGE_CACHE_RETAIN);
+      RegisterViewRoute(app, 2302, "/view-retain", &retain_probe, WY_APP_PAGE_CACHE_RETAIN);
   const wy_app_route other_route =
       RegisterSimpleRoute(app, 2303, "/view-other", &other_ops, WY_APP_PAGE_CACHE_NONE);
 
@@ -924,28 +887,20 @@ void TestPageFocusAndScrollState() {
   wy_app_page page_none = 0;
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page_none, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(none_probe.builds, 1);
-  WY_TEST_CHECK(none_probe.root != 0 && none_probe.nested != 0 &&
-                none_probe.focus != 0);
+  WY_TEST_CHECK(none_probe.root != 0 && none_probe.nested != 0 && none_probe.focus != 0);
   const wy_value root_offset = wy_value_f64(77.5);
   const wy_value nested_offset = wy_value_f64(12.25);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET,
-                                    &root_offset),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET,
-                                    &nested_offset),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET, &root_offset), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET, &nested_offset), WY_OK);
   const wy_value focused = wy_value_bool(1);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED,
-                                    &focused),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED, &focused), WY_OK);
 
   wy_app_page_view_state view = {};
   view.struct_size = WY_APP_PAGE_VIEW_STATE_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_app_page_get_view_state(app, page_none, &view), WY_OK);
   WY_TEST_CHECK_EQ(view.captured, 0u);
   WY_TEST_CHECK_EQ(view.scroll_count, 0u);
-  WY_TEST_CHECK_EQ(wy_app_page_restore_view_state(app, page_none),
-                   WY_ERR_INVALID_STATE);
+  WY_TEST_CHECK_EQ(wy_app_page_restore_view_state(app, page_none), WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(wy_app_page_capture_view_state(app, page_none), WY_OK);
   view = {};
   view.struct_size = WY_APP_PAGE_VIEW_STATE_MIN_SIZE;
@@ -967,18 +922,13 @@ void TestPageFocusAndScrollState() {
   WY_TEST_CHECK_EQ(scroll.component, none_probe.nested);
   WY_TEST_CHECK(std::fabs(scroll.offset - 12.25) < 1.0e-9);
   WY_TEST_CHECK(std::fabs(scroll.max_offset - 200.0) < 1.0e-9);
-  WY_TEST_CHECK_EQ(wy_app_page_get_scroll_state(app, page_none, 2, &scroll),
-                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(wy_app_page_get_scroll_state(app, page_none, 2, &scroll), WY_ERR_NOT_FOUND);
 
   const wy_value small = wy_value_f64(5.0);
   const wy_value unfocused = wy_value_bool(0);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET, &small),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET, &small),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED,
-                                    &unfocused),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET, &small), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET, &small), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED, &unfocused), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_page_restore_view_state(app, page_none), WY_OK);
   double actual = 0.0;
   WY_TEST_CHECK(GetF64(ctx, none_probe.root, WY_PROP_OFFSET, &actual));
@@ -1000,15 +950,10 @@ void TestPageFocusAndScrollState() {
   WY_TEST_CHECK_EQ(retain_probe.builds, 1);
   const wy_value retain_offset = wy_value_f64(123.5);
   const wy_value retain_nested = wy_value_f64(22.5);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.root, WY_PROP_OFFSET,
-                                    &retain_offset),
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.root, WY_PROP_OFFSET, &retain_offset), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.nested, WY_PROP_OFFSET, &retain_nested),
                    WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.nested, WY_PROP_OFFSET,
-                                    &retain_nested),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.focus, WY_PROP_FOCUSED,
-                                    &focused),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, retain_probe.focus, WY_PROP_FOCUSED, &focused), WY_OK);
   const wy_component retained_root = retain_probe.root;
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, other_route, nullptr, 0), WY_OK);
   view = {};
@@ -1036,19 +981,13 @@ void TestPageFocusAndScrollState() {
   const wy_component old_focus = none_probe.focus;
   const wy_value rebuild_offset = wy_value_f64(66.5);
   const wy_value rebuild_nested = wy_value_f64(9.25);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET,
-                                    &rebuild_offset),
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.root, WY_PROP_OFFSET, &rebuild_offset), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET, &rebuild_nested),
                    WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.nested, WY_PROP_OFFSET,
-                                    &rebuild_nested),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED,
-                                    &focused),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, none_probe.focus, WY_PROP_FOCUSED, &focused), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, other_route, nullptr, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, old_root), 0);
-  WY_TEST_CHECK_EQ(wy_app_page_capture_view_state(app, page_rebuild),
-                   WY_ERR_INVALID_STATE);
+  WY_TEST_CHECK_EQ(wy_app_page_capture_view_state(app, page_rebuild), WY_ERR_INVALID_STATE);
   WY_TEST_CHECK_EQ(wy_app_router_back(app), WY_OK);
   WY_TEST_CHECK(none_probe.root != old_root);
   WY_TEST_CHECK(none_probe.focus != old_focus);
@@ -1064,8 +1003,7 @@ void TestPageFocusAndScrollState() {
   WY_TEST_CHECK_EQ(view.focus_component, none_probe.focus);
   scroll = {};
   scroll.struct_size = WY_APP_PAGE_SCROLL_STATE_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_page_get_scroll_state(app, page_rebuild, 0, &scroll),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_page_get_scroll_state(app, page_rebuild, 0, &scroll), WY_OK);
   WY_TEST_CHECK_EQ(scroll.component, none_probe.root);
   WY_TEST_CHECK_EQ(scroll.resolved, 1u);
   WY_TEST_CHECK(std::fabs(scroll.offset - 66.5) < 1.0e-9);
@@ -1097,8 +1035,7 @@ struct BuildFailureProbe {
   wy_component root = 0;
 };
 
-wy_status WY_CALL FailableComponentBuild(void* user,
-                                         const wy_app_component_build_context* context,
+wy_status WY_CALL FailableComponentBuild(void* user, const wy_app_component_build_context* context,
                                          wy_component* out_root) {
   BuildFailureProbe* probe = static_cast<BuildFailureProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr) {
@@ -1114,8 +1051,7 @@ wy_status WY_CALL FailableComponentBuild(void* user,
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -1124,10 +1060,8 @@ wy_status WY_CALL FailableComponentBuild(void* user,
   return WY_OK;
 }
 
-wy_status WY_CALL FallbackComponentBuild(void* user,
-                                         const wy_app_component_build_context* context,
-                                         wy_status status, wy_str message,
-                                         wy_component* out_root) {
+wy_status WY_CALL FallbackComponentBuild(void* user, const wy_app_component_build_context* context,
+                                         wy_status status, wy_str message, wy_component* out_root) {
   BuildFailureProbe* probe = static_cast<BuildFailureProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -1142,8 +1076,7 @@ wy_status WY_CALL FallbackComponentBuild(void* user,
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status create_status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status create_status = wy_component_create(context->scene_context, &desc, &root);
   if (create_status != WY_OK) {
     return create_status;
   }
@@ -1168,8 +1101,7 @@ wy_status WY_CALL FailablePageBuild(void* user, const wy_app_page_context* conte
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -1179,8 +1111,7 @@ wy_status WY_CALL FailablePageBuild(void* user, const wy_app_page_context* conte
 }
 
 wy_status WY_CALL FallbackPageBuild(void* user, const wy_app_page_context* context,
-                                    wy_status status, wy_str message,
-                                    wy_component* out_root) {
+                                    wy_status status, wy_str message, wy_component* out_root) {
   BuildFailureProbe* probe = static_cast<BuildFailureProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr ||
       context->scene_context == nullptr) {
@@ -1196,8 +1127,7 @@ wy_status WY_CALL FallbackPageBuild(void* user, const wy_app_page_context* conte
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status create_status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status create_status = wy_component_create(context->scene_context, &desc, &root);
   if (create_status != WY_OK) {
     return create_status;
   }
@@ -1231,8 +1161,7 @@ void TestErrorBoundaries() {
   def_desc.user = &component_probe;
   def_desc.update_policy = WY_APP_COMPONENT_UPDATE_MANUAL;
   wy_app_component_def component_def = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &component_def),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &component_def), WY_OK);
 
   wy_app_component_instance_desc inst_desc = {};
   inst_desc.struct_size = WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE;
@@ -1246,9 +1175,8 @@ void TestErrorBoundaries() {
   boundary_desc.struct_size = WY_APP_COMPONENT_ERROR_BOUNDARY_DESC_MIN_SIZE;
   boundary_desc.fallback = FallbackComponentBuild;
   boundary_desc.user = &component_fallback;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_set_error_boundary(app, failed_instance, &boundary_desc),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_error_boundary(app, failed_instance, &boundary_desc),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_retry(app, failed_instance), WY_OK);
   WY_TEST_CHECK_EQ(component_fallback.fallbacks, 1);
   WY_TEST_CHECK_EQ(component_fallback.last_fallback_status, WY_ERR_INVALID_STATE);
@@ -1259,8 +1187,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK(root != 0 && wy_component_is_valid(ctx, root) == 1);
   wy_app_boundary_info boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_get_boundary_info(app, failed_instance, &boundary), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(app, failed_instance, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.configured, 1u);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 1u);
   WY_TEST_CHECK_EQ(boundary.error_status, WY_ERR_INVALID_STATE);
@@ -1277,8 +1204,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(component_fallback.fallbacks, 1);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_get_boundary_info(app, failed_instance, &boundary), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(app, failed_instance, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 0u);
   WY_TEST_CHECK_EQ(boundary.error_status, WY_OK);
   WY_TEST_CHECK_EQ(boundary.retry_count, 2u);
@@ -1293,8 +1219,7 @@ void TestErrorBoundaries() {
   def_desc.name = MakeStr("boundary.capped");
   def_desc.user = &capped_probe;
   wy_app_component_def capped_def = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &capped_def),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &capped_def), WY_OK);
   wy_app_component_instance capped_instance = 0;
   inst_desc.definition = capped_def;
   WY_TEST_CHECK_EQ(wy_app_component_create(app, &inst_desc, &capped_instance),
@@ -1302,9 +1227,8 @@ void TestErrorBoundaries() {
   boundary_desc.fallback = FallbackComponentBuild;
   boundary_desc.user = &capped_fallback;
   boundary_desc.max_retries = 1;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_set_error_boundary(app, capped_instance, &boundary_desc),
-      WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_set_error_boundary(app, capped_instance, &boundary_desc),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_retry(app, capped_instance), WY_OK);
   WY_TEST_CHECK_EQ(capped_fallback.fallbacks, 1);
   WY_TEST_CHECK_EQ(wy_app_component_retry(app, capped_instance), WY_ERR_LIMIT);
@@ -1319,24 +1243,20 @@ void TestErrorBoundaries() {
   def_desc.name = MakeStr("boundary.failed-fallback");
   def_desc.user = &failed_fallback_probe;
   wy_app_component_def failed_fallback_def = 0;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_def_register(app, &def_desc, &failed_fallback_def), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &failed_fallback_def), WY_OK);
   wy_app_component_instance failed_fallback_instance = 0;
   inst_desc.definition = failed_fallback_def;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_create(app, &inst_desc, &failed_fallback_instance),
-      WY_ERR_INVALID_STATE);
+  WY_TEST_CHECK_EQ(wy_app_component_create(app, &inst_desc, &failed_fallback_instance),
+                   WY_ERR_INVALID_STATE);
   boundary_desc.max_retries = 0;
   boundary_desc.user = &failed_fallback;
-  WY_TEST_CHECK_EQ(wy_app_component_set_error_boundary(
-                       app, failed_fallback_instance, &boundary_desc),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_app_component_set_error_boundary(app, failed_fallback_instance, &boundary_desc), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_component_retry(app, failed_fallback_instance), WY_ERR_IO);
   WY_TEST_CHECK_EQ(failed_fallback.fallbacks, 1);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(
-                       app, failed_fallback_instance, &boundary),
+  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(app, failed_fallback_instance, &boundary),
                    WY_OK);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 0u);
   WY_TEST_CHECK_EQ(boundary.fallback_builds, 1u);
@@ -1361,8 +1281,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(wy_app_component_create(app, &inst_desc, &parent_instance), WY_OK);
   boundary_desc.fallback = FallbackComponentBuild;
   boundary_desc.user = &parent_fallback;
-  WY_TEST_CHECK_EQ(wy_app_component_set_error_boundary(
-                       app, parent_instance, &boundary_desc),
+  WY_TEST_CHECK_EQ(wy_app_component_set_error_boundary(app, parent_instance, &boundary_desc),
                    WY_OK);
   wy_app_component_instance_desc child_desc = {};
   child_desc.struct_size = WY_APP_COMPONENT_INSTANCE_DESC_MIN_SIZE;
@@ -1377,8 +1296,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(parent_fallback.last_fallback_status, WY_ERR_INVALID_STATE);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_get_boundary_info(app, parent_instance, &boundary), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(app, parent_instance, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 1u);
   WY_TEST_CHECK_EQ(boundary.error_origin, child_instance);
   child_probe.fail_status = WY_OK;
@@ -1387,8 +1305,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(root, parent_probe.root);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(
-      wy_app_component_get_boundary_info(app, parent_instance, &boundary), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_get_boundary_info(app, parent_instance, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 0u);
 
   // Page error boundary: fallback keeps the page routable, retry restores the
@@ -1415,8 +1332,7 @@ void TestErrorBoundaries() {
   page_boundary_desc.struct_size = WY_APP_PAGE_ERROR_BOUNDARY_DESC_MIN_SIZE;
   page_boundary_desc.fallback = FallbackPageBuild;
   page_boundary_desc.user = &page_fallback;
-  WY_TEST_CHECK_EQ(
-      wy_app_route_set_error_boundary(app, page_route, &page_boundary_desc), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_route_set_error_boundary(app, page_route, &page_boundary_desc), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, page_route, nullptr, 0), WY_OK);
   wy_app_page boundary_page = 0;
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &boundary_page, nullptr), WY_OK);
@@ -1426,8 +1342,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(root, page_fallback.root);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_page_get_boundary_info(app, boundary_page, &boundary),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_page_get_boundary_info(app, boundary_page, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.configured, 1u);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 1u);
   WY_TEST_CHECK_EQ(boundary.error_status, WY_ERR_INVALID_STATE);
@@ -1439,8 +1354,7 @@ void TestErrorBoundaries() {
   WY_TEST_CHECK_EQ(root, page_probe.root);
   boundary = {};
   boundary.struct_size = WY_APP_BOUNDARY_INFO_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_app_page_get_boundary_info(app, boundary_page, &boundary),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_page_get_boundary_info(app, boundary_page, &boundary), WY_OK);
   WY_TEST_CHECK_EQ(boundary.fallback_active, 0u);
   WY_TEST_CHECK_EQ(boundary.error_status, WY_OK);
   WY_TEST_CHECK_EQ(boundary.retry_count, 1u);
@@ -1454,12 +1368,10 @@ void TestErrorBoundaries() {
   page_route_desc.path = MakeStr("/boundary-page-capped");
   page_route_desc.name = MakeStr("boundary-page-capped");
   wy_app_route capped_page_route = 0;
-  WY_TEST_CHECK_EQ(wy_app_route_register(app, &page_route_desc, &capped_page_route),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_route_register(app, &page_route_desc, &capped_page_route), WY_OK);
   page_boundary_desc.user = &capped_page_fallback;
   page_boundary_desc.max_retries = 1;
-  WY_TEST_CHECK_EQ(wy_app_route_set_error_boundary(app, capped_page_route,
-                                                   &page_boundary_desc),
+  WY_TEST_CHECK_EQ(wy_app_route_set_error_boundary(app, capped_page_route, &page_boundary_desc),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_router_navigate(app, capped_page_route, nullptr, 0), WY_OK);
   wy_app_page capped_page = 0;
@@ -1478,15 +1390,12 @@ void TestErrorBoundaries() {
   page_route_desc.path = MakeStr("/boundary-page-broken");
   page_route_desc.name = MakeStr("boundary-page-broken");
   wy_app_route broken_page_route = 0;
-  WY_TEST_CHECK_EQ(wy_app_route_register(app, &page_route_desc, &broken_page_route),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_route_register(app, &page_route_desc, &broken_page_route), WY_OK);
   page_boundary_desc.user = &broken_page_fallback;
   page_boundary_desc.max_retries = 0;
-  WY_TEST_CHECK_EQ(wy_app_route_set_error_boundary(app, broken_page_route,
-                                                   &page_boundary_desc),
+  WY_TEST_CHECK_EQ(wy_app_route_set_error_boundary(app, broken_page_route, &page_boundary_desc),
                    WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_router_navigate(app, broken_page_route, nullptr, 0),
-                   WY_ERR_IO);
+  WY_TEST_CHECK_EQ(wy_app_router_navigate(app, broken_page_route, nullptr, 0), WY_ERR_IO);
   WY_TEST_CHECK_EQ(broken_page_fallback.fallbacks, 1);
   uint32_t stack = 99;
   WY_TEST_CHECK_EQ(wy_app_router_stack_size(app, &stack), WY_OK);
@@ -1506,8 +1415,7 @@ struct SceneProbe {
   wy_component root = 0;
 };
 
-wy_status WY_CALL SceneComponentBuild(void* user,
-                                      const wy_app_component_build_context* context,
+wy_status WY_CALL SceneComponentBuild(void* user, const wy_app_component_build_context* context,
                                       wy_component* out_root) {
   SceneProbe* probe = static_cast<SceneProbe*>(user);
   if (probe == nullptr || context == nullptr || out_root == nullptr ||
@@ -1521,8 +1429,7 @@ wy_status WY_CALL SceneComponentBuild(void* user,
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_component root = 0;
-  const wy_status status =
-      wy_component_create(context->scene_context, &desc, &root);
+  const wy_status status = wy_component_create(context->scene_context, &desc, &root);
   if (status != WY_OK) {
     return status;
   }
@@ -1561,8 +1468,7 @@ void TestComponentSceneContextBuilders() {
   def_desc.user = &probe;
   def_desc.update_policy = WY_APP_COMPONENT_UPDATE_MANUAL;
   wy_app_component_def definition = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &definition),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_component_def_register(app, &def_desc, &definition), WY_OK);
 
   // App-level instances keep the app context (including headless apps).
   wy_app_component_instance_desc inst_desc = {};
@@ -1604,8 +1510,8 @@ void TestComponentSceneContextBuilders() {
   // A pre-scene-context (legacy-sized) descriptor remains accepted and uses
   // the app context default.
   wy_app_component_instance_desc legacy_desc = {};
-  legacy_desc.struct_size = static_cast<uint32_t>(
-      offsetof(wy_app_component_instance_desc, scene_context));
+  legacy_desc.struct_size =
+      static_cast<uint32_t>(offsetof(wy_app_component_instance_desc, scene_context));
   legacy_desc.definition = definition;
   wy_app_component_instance legacy_instance = 0;
   WY_TEST_CHECK_EQ(wy_app_component_create(app, &legacy_desc, &legacy_instance), WY_OK);
@@ -1624,8 +1530,7 @@ void TestComponentSceneContextBuilders() {
 
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, other_instance), WY_OK);
   wy_component stale = 0;
-  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, other_instance, &stale),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_component_get_root(app, other_instance, &stale), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_component_destroy(app, app_instance), WY_OK);
   wy_app_destroy(app);
   wy_context_destroy(other);
@@ -1640,9 +1545,8 @@ struct HistoryMessageProbe {
   wy_status last_reply_status = WY_OK;
 };
 
-void WY_CALL HistoryMessageCallback(void* user, wy_app_window sender,
-                                    wy_app_window target, wy_app_message message,
-                                    const wy_value* payload) {
+void WY_CALL HistoryMessageCallback(void* user, wy_app_window sender, wy_app_window target,
+                                    wy_app_message message, const wy_value* payload) {
   (void)target;
   (void)message;
   (void)payload;
@@ -1651,8 +1555,8 @@ void WY_CALL HistoryMessageCallback(void* user, wy_app_window sender,
   }
 }
 
-void WY_CALL HistoryReplyCallback(void* user, wy_app_request request,
-                                   wy_status status, const wy_value* payload) {
+void WY_CALL HistoryReplyCallback(void* user, wy_app_request request, wy_status status,
+                                  const wy_value* payload) {
   (void)request;
   (void)payload;
   HistoryMessageProbe* probe = static_cast<HistoryMessageProbe*>(user);
@@ -1707,8 +1611,7 @@ void TestRuntimeHistorySnapshots() {
   request_desc.reply = HistoryReplyCallback;
   request_desc.user = &probe;
   wy_app_request missing_request = 0;
-  WY_TEST_CHECK_EQ(wy_app_message_request(app, &request_desc, &missing_request),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_request(app, &request_desc, &missing_request), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 4, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 4, &delivered), WY_OK);
   WY_TEST_CHECK_EQ(probe.replies, 1);
@@ -1716,8 +1619,7 @@ void TestRuntimeHistorySnapshots() {
 
   wy_app_request canceled_request = 0;
   request_desc.message = 503;
-  WY_TEST_CHECK_EQ(wy_app_message_request(app, &request_desc, &canceled_request),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_request(app, &request_desc, &canceled_request), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_message_cancel_request(app, canceled_request), WY_OK);
 
   std::string messages_json = AppSnapshot(app, WY_DIAG_RUNTIME_MESSAGES);
@@ -1737,11 +1639,8 @@ void TestRuntimeHistorySnapshots() {
   TaskCounter task_probe;
   wy_app_task immediate_task = 0;
   wy_app_task timed_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTaskOnOwner, &task_probe,
-                                    &immediate_task),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner,
-                                          &task_probe, &timed_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTaskOnOwner, &task_probe, &immediate_task), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 100, CountTaskOnOwner, &task_probe, &timed_task),
                    WY_OK);
   uint32_t ran = 0;
   WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &ran), WY_OK);
@@ -1764,8 +1663,7 @@ void TestRuntimeHistorySnapshots() {
   WY_TEST_CHECK_EQ(AppSnapshot(app, WY_DIAG_RUNTIME_TASKS), tasks_json);
 
   wy_app_task cancel_task = 0;
-  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 50, CountTaskOnOwner,
-                                          &task_probe, &cancel_task),
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, 50, CountTaskOnOwner, &task_probe, &cancel_task),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_app_cancel_task(app, cancel_task), WY_OK);
   tasks_json = AppSnapshot(app, WY_DIAG_RUNTIME_TASKS);
@@ -1777,8 +1675,7 @@ void TestRuntimeHistorySnapshots() {
   // valid, deterministic and non-mutating.
   for (int index = 0; index < 300; ++index) {
     WY_TEST_CHECK_EQ(
-        wy_app_message_send(app, 0, window, static_cast<wy_app_message>(600 + index),
-                            nullptr),
+        wy_app_message_send(app, 0, window, static_cast<wy_app_message>(600 + index), nullptr),
         WY_OK);
   }
   WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 400, &delivered), WY_OK);

@@ -159,8 +159,8 @@ class Window {
 
     window.runtime_ = &application.runtime();
     client::Component root = client::Component::view(*window.context_, root_handle);
-    window.ui_ = std::make_unique<UiContext>(*window.context_, std::move(root),
-                                             &application.runtime());
+    window.ui_ =
+        std::make_unique<UiContext>(*window.context_, std::move(root), &application.runtime());
     if (!window.ui_->ok()) {
       return client::Result<Window>(window.ui_->failure_status());
     }

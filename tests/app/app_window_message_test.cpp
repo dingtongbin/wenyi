@@ -140,10 +140,8 @@ void TestWindowRegistryLifecycle() {
 
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, main, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, main, second, 0), WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, second, 0),
-                   WY_ERR_INVALID_ARGUMENT);
-  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, 999999, 0),
-                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, second, 0), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, 999999, 0), WY_ERR_INVALID_HANDLE);
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, 0, 1), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, second, 0, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_app_window_set_parent(app, modal, 0, 0), WY_OK);

@@ -25,14 +25,7 @@ namespace wenyi::diag {
 struct JsonMember;
 
 struct JsonValue {
-  enum class Type : uint32_t {
-    kNull = 0,
-    kBool,
-    kNumber,
-    kString,
-    kArray,
-    kObject
-  };
+  enum class Type : uint32_t { kNull = 0, kBool, kNumber, kString, kArray, kObject };
 
   Type type = Type::kNull;
   bool boolean = false;
@@ -450,8 +443,7 @@ inline bool Parser::Parse(JsonValue* out, std::string* error) {
 
 }  // namespace json_detail
 
-inline bool ParseJson(std::string_view text, JsonValue* out,
-                      std::string* error = nullptr,
+inline bool ParseJson(std::string_view text, JsonValue* out, std::string* error = nullptr,
                       JsonParseLimits limits = JsonParseLimits{}) {
   if (out == nullptr) {
     if (error != nullptr) {
@@ -463,8 +455,7 @@ inline bool ParseJson(std::string_view text, JsonValue* out,
   return parser.Parse(out, error);
 }
 
-inline void AppendJson(JsonWriter& out, const JsonValue& value,
-                       size_t text_limit = 4096) {
+inline void AppendJson(JsonWriter& out, const JsonValue& value, size_t text_limit = 4096) {
   switch (value.type) {
     case JsonValue::Type::kNull:
       out.Null();

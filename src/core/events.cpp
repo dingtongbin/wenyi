@@ -132,9 +132,8 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
     if (stopped) {
       return true;
     }
-    if (has_component_event &&
-        wenyi::DispatchComponentRawEvent(ctx, debug_event.target, target,
-                                         index == 0 ? 1u : 2u, event)) {
+    if (has_component_event && wenyi::DispatchComponentRawEvent(ctx, debug_event.target, target,
+                                                                index == 0 ? 1u : 2u, event)) {
       return true;
     }
   }
@@ -854,8 +853,8 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     // instead of staying attached to the node that scrolled away. If no hover
     // has been established yet (for example a synthetic wheel-only test), do
     // not fabricate a pointer-enter transition.
-    DispatchHoverTransition(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y),
-                            event.x, event.y);
+    DispatchHoverTransition(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y), event.x,
+                            event.y);
   }
   return type;
 }
@@ -981,8 +980,7 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.selected_candidate =
             input.candidates.empty()
                 ? -1
-                : std::clamp(input.selected_candidate, -1,
-                             event.candidate_count - 1);
+                : std::clamp(input.selected_candidate, -1, event.candidate_count - 1);
         event.candidate_items = input.candidates;
         if (event.selected_candidate >= 0) {
           event.text = event.candidate_items[static_cast<size_t>(event.selected_candidate)];

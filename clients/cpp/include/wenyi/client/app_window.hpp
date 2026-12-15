@@ -54,10 +54,9 @@ struct AppWindowInfo {
 
 namespace detail {
 
-using MessageCallback = std::function<void(AppWindowId, AppWindowId, MessageId,
-                                           const Value*)>;
-using MessageRequestCallback = std::function<void(AppWindowId, AppWindowId, MessageId,
-                                                   RequestId, const Value*)>;
+using MessageCallback = std::function<void(AppWindowId, AppWindowId, MessageId, const Value*)>;
+using MessageRequestCallback =
+    std::function<void(AppWindowId, AppWindowId, MessageId, RequestId, const Value*)>;
 using MessageReplyCallback = std::function<void(RequestId, Status, const Value*)>;
 using TaskCallback = std::function<void()>;
 using ClockCallback = std::function<uint64_t()>;
@@ -80,9 +79,9 @@ inline void WY_CALL MessageThunk(void* user, wy_app_window sender, wy_app_window
   }
 }
 
-inline void WY_CALL MessageRequestThunk(void* user, wy_app_window sender,
-                                        wy_app_window target, wy_app_message message,
-                                        wy_app_request request, const wy_value* payload) {
+inline void WY_CALL MessageRequestThunk(void* user, wy_app_window sender, wy_app_window target,
+                                        wy_app_message message, wy_app_request request,
+                                        const wy_value* payload) {
   auto* callback = static_cast<MessageRequestCallback*>(user);
   if (callback == nullptr || !*callback) {
     return;
@@ -185,8 +184,7 @@ class MessageSubscription {
  private:
   friend class MessageBus;
   MessageSubscription(wy_app* app, MessageSubscriptionId id, std::shared_ptr<bool> alive,
-                      void* user, std::function<void()> cleanup,
-                      detail::CallbackArena arena)
+                      void* user, std::function<void()> cleanup, detail::CallbackArena arena)
       : app_(app),
         id_(id),
         alive_(std::move(alive)),
@@ -244,8 +242,7 @@ class WindowRegistry {
 
  private:
   friend class App;
-  WindowRegistry(wy_app* app, detail::CallbackArena arena)
-      : app_(app), arena_(std::move(arena)) {}
+  WindowRegistry(wy_app* app, detail::CallbackArena arena) : app_(app), arena_(std::move(arena)) {}
 
   wy_app* app_ = nullptr;
   detail::CallbackArena arena_;
@@ -257,12 +254,10 @@ class MessageBus {
 
   Result<void> send(AppWindowId sender, AppWindowId target, MessageId message,
                     const Value* payload = nullptr);
-  Result<void> broadcast(AppWindowId sender, MessageId message,
-                         const Value* payload = nullptr);
-  Result<MessageSubscription> subscribe(AppWindowId window, MessageId message,
-                                        std::function<void(AppWindowId, AppWindowId,
-                                                            MessageId, const Value*)>
-                                            callback);
+  Result<void> broadcast(AppWindowId sender, MessageId message, const Value* payload = nullptr);
+  Result<MessageSubscription> subscribe(
+      AppWindowId window, MessageId message,
+      std::function<void(AppWindowId, AppWindowId, MessageId, const Value*)> callback);
   Result<void> unsubscribe(MessageSubscriptionId subscription);
   Result<uint32_t> pump(uint32_t max_messages);
   Result<RequestId> request(AppWindowId sender, AppWindowId target, MessageId message,
@@ -272,13 +267,11 @@ class MessageBus {
   Result<void> cancel_request(RequestId request);
   Result<MessageSubscription> subscribe_requests(
       AppWindowId window, MessageId message,
-      std::function<void(AppWindowId, AppWindowId, MessageId, RequestId, const Value*)>
-          callback);
+      std::function<void(AppWindowId, AppWindowId, MessageId, RequestId, const Value*)> callback);
 
  private:
   friend class App;
-  MessageBus(wy_app* app, detail::CallbackArena arena)
-      : app_(app), arena_(std::move(arena)) {}
+  MessageBus(wy_app* app, detail::CallbackArena arena) : app_(app), arena_(std::move(arena)) {}
 
   wy_app* app_ = nullptr;
   detail::CallbackArena arena_;
@@ -290,8 +283,7 @@ class TaskQueue {
 
   Result<TaskId> post(std::function<void()> task);
   Result<TaskId> post_for_window(AppWindowId window, std::function<void()> task);
-  Result<TaskId> post_after(AppWindowId window, uint64_t delay_ns,
-                            std::function<void()> task);
+  Result<TaskId> post_after(AppWindowId window, uint64_t delay_ns, std::function<void()> task);
   Result<TaskId> post_for_page(PageId page, uint64_t delay_ns, std::function<void()> task);
   Result<void> cancel(TaskId task);
   Result<uint32_t> pump(uint32_t max_tasks);
@@ -301,8 +293,7 @@ class TaskQueue {
 
  private:
   friend class App;
-  TaskQueue(wy_app* app, detail::CallbackArena arena)
-      : app_(app), arena_(std::move(arena)) {}
+  TaskQueue(wy_app* app, detail::CallbackArena arena) : app_(app), arena_(std::move(arena)) {}
 
   wy_app* app_ = nullptr;
   detail::CallbackArena arena_;
@@ -346,9 +337,8 @@ inline Result<AppWindowInfo> AppWindow::info() const {
     return detail::Fail<AppWindowInfo>(app_, status, "wy_app_window_get_info");
   }
   AppWindowInfo info;
-  info.state = raw.state == WY_APP_WINDOW_STATE_CLOSE_REQUESTED
-                   ? AppWindowState::kCloseRequested
-                   : AppWindowState::kOpen;
+  info.state = raw.state == WY_APP_WINDOW_STATE_CLOSE_REQUESTED ? AppWindowState::kCloseRequested
+                                                                : AppWindowState::kOpen;
   info.window = raw.window;
   info.parent = raw.parent;
   info.modal = raw.modal != 0;
@@ -378,8 +368,7 @@ inline Result<void> AppWindow::unregister() {
 }
 
 inline Result<void> AppWindow::set_native(Window* native_window) {
-  return set_native_handle(native_window == nullptr ? nullptr
-                                                    : native_window->native_handle());
+  return set_native_handle(native_window == nullptr ? nullptr : native_window->native_handle());
 }
 
 inline Result<void> AppWindow::set_native_handle(wy_window* native_window) {
@@ -397,8 +386,7 @@ inline Result<void> AppWindow::set_parent(AppWindowId parent, bool modal) {
   if (app_ == nullptr || id_ == 0) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
-  const wy_status status =
-      wy_app_window_set_parent(app_, id_, parent, modal ? 1u : 0u);
+  const wy_status status = wy_app_window_set_parent(app_, id_, parent, modal ? 1u : 0u);
   if (status != WY_OK) {
     return detail::FailVoid(app_, status, "wy_app_window_set_parent");
   }
@@ -516,8 +504,8 @@ inline Result<AppWindow> WindowRegistry::find(AppWindowId window) const {
   return Result<AppWindow>(AppWindow(app_, arena_, window));
 }
 
-inline Result<void> MessageBus::send(AppWindowId sender, AppWindowId target,
-                                     MessageId message, const Value* payload) {
+inline Result<void> MessageBus::send(AppWindowId sender, AppWindowId target, MessageId message,
+                                     const Value* payload) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -553,8 +541,8 @@ inline Result<MessageSubscription> MessageBus::subscribe(
   }
   auto alive = std::make_shared<bool>(true);
   auto* holder = new detail::MessageCallback(
-      [alive, callback = std::move(callback)](
-          AppWindowId sender, AppWindowId target, MessageId id, const Value* payload) mutable {
+      [alive, callback = std::move(callback)](AppWindowId sender, AppWindowId target, MessageId id,
+                                              const Value* payload) mutable {
         if (alive && *alive && callback) {
           callback(sender, target, id, payload);
         }
@@ -626,8 +614,7 @@ inline Result<RequestId> MessageBus::request(
   return Result<RequestId>(request);
 }
 
-inline Result<void> MessageBus::reply(RequestId request, Status status,
-                                      const Value* payload) {
+inline Result<void> MessageBus::reply(RequestId request, Status status, const Value* payload) {
   if (app_ == nullptr) {
     return Result<void>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -652,8 +639,7 @@ inline Result<void> MessageBus::cancel_request(RequestId request) {
 
 inline Result<MessageSubscription> MessageBus::subscribe_requests(
     AppWindowId window, MessageId message,
-    std::function<void(AppWindowId, AppWindowId, MessageId, RequestId, const Value*)>
-        callback) {
+    std::function<void(AppWindowId, AppWindowId, MessageId, RequestId, const Value*)> callback) {
   if (app_ == nullptr) {
     return Result<MessageSubscription>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -662,9 +648,8 @@ inline Result<MessageSubscription> MessageBus::subscribe_requests(
   }
   auto alive = std::make_shared<bool>(true);
   auto* holder = new detail::MessageRequestCallback(
-      [alive, callback = std::move(callback)](
-          AppWindowId sender, AppWindowId target, MessageId id, RequestId request,
-          const Value* payload) mutable {
+      [alive, callback = std::move(callback)](AppWindowId sender, AppWindowId target, MessageId id,
+                                              RequestId request, const Value* payload) mutable {
         if (alive && *alive && callback) {
           callback(sender, target, id, request, payload);
         }
@@ -679,8 +664,7 @@ inline Result<MessageSubscription> MessageBus::subscribe_requests(
   const wy_status status = wy_app_message_subscribe_requests(app_, &raw, &subscription);
   if (status != WY_OK) {
     delete holder;
-    return detail::Fail<MessageSubscription>(app_, status,
-                                            "wy_app_message_subscribe_requests");
+    return detail::Fail<MessageSubscription>(app_, status, "wy_app_message_subscribe_requests");
   }
   return Result<MessageSubscription>(MessageSubscription(
       app_, subscription, std::move(alive), holder, [holder]() { delete holder; }, arena_));
@@ -704,8 +688,7 @@ inline Result<TaskId> TaskQueue::post(std::function<void()> task) {
   return Result<TaskId>(id);
 }
 
-inline Result<TaskId> TaskQueue::post_for_window(AppWindowId window,
-                                                 std::function<void()> task) {
+inline Result<TaskId> TaskQueue::post_for_window(AppWindowId window, std::function<void()> task) {
   if (app_ == nullptr) {
     return Result<TaskId>(Status(WY_ERR_INVALID_HANDLE));
   }
@@ -787,9 +770,7 @@ inline Result<uint32_t> TaskQueue::pump(uint32_t max_tasks) {
   return Result<uint32_t>(ran);
 }
 
-inline uint64_t TaskQueue::now_ns() const {
-  return app_ == nullptr ? 0 : wy_app_now_ns(app_);
-}
+inline uint64_t TaskQueue::now_ns() const { return app_ == nullptr ? 0 : wy_app_now_ns(app_); }
 
 inline Result<void> TaskQueue::set_clock(std::function<uint64_t()> clock) {
   if (app_ == nullptr) {

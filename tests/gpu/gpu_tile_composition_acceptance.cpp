@@ -219,19 +219,17 @@ bool CheckScaledPresent(SDL_Window* window) {
     std::fprintf(stderr,
                  "scaled present failed: tile_presents=%u tile_blits=%llu frames=%u readbacks=%u "
                  "downloads=%u\n",
-                 present.tile_presents,
-                 static_cast<unsigned long long>(present.present_tile_blits), present.present_frames,
-                 present.present_readbacks, present.present_downloads);
+                 present.tile_presents, static_cast<unsigned long long>(present.present_tile_blits),
+                 present.present_frames, present.present_readbacks, present.present_downloads);
   }
   // Pixel equality: compose the scaled tiles and the scaled full-frame target
   // through the same tile shader and compare byte-for-byte. This proves the
   // border/filtering mapping has no seams.
   Raster tiled;
   Raster full;
-  const bool scaled_sources =
-      ok && wenyi::gpu::CaptureScaledPresentSources(&tiled.rgba, &full.rgba, &tiled.width,
-                                                    &tiled.height, &tiled.stride, 320, 200, 480,
-                                                    300);
+  const bool scaled_sources = ok && wenyi::gpu::CaptureScaledPresentSources(
+                                        &tiled.rgba, &full.rgba, &tiled.width, &tiled.height,
+                                        &tiled.stride, 320, 200, 480, 300);
   ok = ok && scaled_sources;
   full.width = tiled.width;
   full.height = tiled.height;

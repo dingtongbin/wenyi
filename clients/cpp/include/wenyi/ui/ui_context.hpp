@@ -46,8 +46,7 @@ class UiContext {
  public:
   using KeyHandler = std::function<bool(const client::KeyEvent&)>;
 
-  UiContext(client::Context& context, client::Component root,
-            client::App* runtime = nullptr)
+  UiContext(client::Context& context, client::Component root, client::App* runtime = nullptr)
       : context_(&context),
         root_(std::move(root)),
         runtime_(runtime),

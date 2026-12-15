@@ -74,9 +74,7 @@ inline Result<AbiInfo> abi_info() {
   return Result<AbiInfo>(std::move(info));
 }
 
-inline bool abi_supports(uint64_t feature_bit) {
-  return wy_abi_supports(feature_bit) != 0;
-}
+inline bool abi_supports(uint64_t feature_bit) { return wy_abi_supports(feature_bit) != 0; }
 
 class Context {
  public:
@@ -261,9 +259,7 @@ class Context {
     }
   }
 
-  bool should_quit() const {
-    return context_ != nullptr && wy_context_should_quit(context_) != 0;
-  }
+  bool should_quit() const { return context_ != nullptr && wy_context_should_quit(context_) != 0; }
 
   void request_frame() {
     if (context_ != nullptr) {
@@ -273,9 +269,7 @@ class Context {
 
   // Scene root as a component handle. The scene root is a valid generic
   // Component in the current core, so style/focus can use the component API.
-  wy_component root_handle() const {
-    return context_ == nullptr ? 0 : wy_context_root(context_);
-  }
+  wy_component root_handle() const { return context_ == nullptr ? 0 : wy_context_root(context_); }
 
   Result<wy_scale_info> scale_info() const {
     if (context_ == nullptr) {
@@ -310,8 +304,8 @@ class Context {
     if (context_ == nullptr) {
       return failure(Status(WY_ERR_INVALID_HANDLE));
     }
-    const wy_status status = wy_context_clipboard_write_text(
-        context_, text.data(), static_cast<uint32_t>(text.size()));
+    const wy_status status =
+        wy_context_clipboard_write_text(context_, text.data(), static_cast<uint32_t>(text.size()));
     return status == WY_OK ? success() : Result<void>(Status(status), error());
   }
 
@@ -324,8 +318,7 @@ class Context {
   }
 
   Result<wy_text_caret> text_caret_at(std::string_view text, const wy_text_style& style,
-                                      float max_width, int32_t wrap,
-                                      int32_t byte_offset) const {
+                                      float max_width, int32_t wrap, int32_t byte_offset) const {
     if (context_ == nullptr) {
       return Result<wy_text_caret>(Status(WY_ERR_INVALID_HANDLE));
     }
@@ -340,8 +333,8 @@ class Context {
     return Result<wy_text_caret>(caret);
   }
 
-  Result<int32_t> text_offset_at(std::string_view text, const wy_text_style& style,
-                                 float max_width, int32_t wrap, float x, float y) const {
+  Result<int32_t> text_offset_at(std::string_view text, const wy_text_style& style, float max_width,
+                                 int32_t wrap, float x, float y) const {
     if (context_ == nullptr) {
       return Result<int32_t>(Status(WY_ERR_INVALID_HANDLE));
     }

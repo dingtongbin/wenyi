@@ -112,7 +112,7 @@ typedef struct wy_abi_identity {
   uint32_t abi_revision;
   uint32_t feature_level;
   uint32_t flags;
-  wy_str build_id; /* static borrowed */
+  wy_str build_id;  /* static borrowed */
   wy_str lock_hash; /* static borrowed */
   wy_caps capabilities;
   uint64_t reserved[4];
@@ -145,8 +145,8 @@ typedef struct wy_abi_report {
 typedef struct wy_error {
   uint32_t struct_size;
   wy_status status;
-  int32_t domain; /* WY_DOMAIN_* */
-  int32_t code;   /* stable within domain */
+  int32_t domain;   /* WY_DOMAIN_* */
+  int32_t code;     /* stable within domain */
   int32_t severity; /* 0 info, 1 warning, 2 error, 3 fatal */
   wy_str message;   /* borrowed until the next error/clear */
   wy_str operation; /* stable operation name, borrowed */
@@ -206,7 +206,7 @@ enum {
 
 typedef struct wy_metadata {
   uint32_t struct_size;
-  uint32_t kind;        /* WY_REGISTRY_* */
+  uint32_t kind; /* WY_REGISTRY_* */
   uint32_t id;
   uint32_t owner;       /* type id for membership; 0 for global */
   uint32_t flags;       /* WY_META_FLAG_* */
@@ -246,11 +246,7 @@ enum {
 #define WY_EVENT_CLASS_MASK(class_index) (UINT64_C(1) << (class_index))
 #define WY_EVENT_CLASS_ALL UINT64_MAX
 
-enum {
-  WY_EVENT_CONTINUE = 0,
-  WY_EVENT_STOP = 1,
-  WY_QUERY_STOP = 1
-};
+enum { WY_EVENT_CONTINUE = 0, WY_EVENT_STOP = 1, WY_QUERY_STOP = 1 };
 
 /* Raw input events are delivered to component subscriptions with their
  * registry event IDs. They target the hit node and bubble through the parent
@@ -752,10 +748,10 @@ typedef struct wy_component_desc {
 
 typedef struct wy_component_info {
   uint32_t struct_size;
-  uint32_t type_id;  /* 0 for Canvas/Image/raw scene nodes */
+  uint32_t type_id;   /* 0 for Canvas/Image/raw scene nodes */
   uint32_t node_kind; /* WY_NODE_* */
   uint32_t flags;
-  uint32_t state;    /* WY_COMPONENT_STATE_* */
+  uint32_t state; /* WY_COMPONENT_STATE_* */
   uint32_t reserved0;
   wy_component parent;
   wy_window* window;
@@ -900,8 +896,7 @@ typedef struct wy_animation_info {
 
 typedef wy_status(WY_CALL* wy_task_fn)(void* user);
 typedef wy_status(WY_CALL* wy_query_fn)(void* user, const wy_query_item* item);
-typedef int32_t(WY_CALL* wy_component_event_fn)(void* user,
-                                                const wy_component_event* event);
+typedef int32_t(WY_CALL* wy_component_event_fn)(void* user, const wy_component_event* event);
 
 /* ABI identity and content registry. */
 WY_API wy_status WY_CALL wy_abi_query(wy_abi_identity* out);
@@ -942,8 +937,7 @@ WY_API wy_status WY_CALL wy_component_subscribe(wy_context* ctx, wy_component co
                                                 uint64_t class_mask, uint32_t event_id,
                                                 wy_component_event_fn fn, void* user,
                                                 wy_subscription* out);
-WY_API wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx,
-                                                  wy_subscription subscription);
+WY_API wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx, wy_subscription subscription);
 WY_API wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component,
                                              uint32_t action, const wy_value* args, uint32_t argc,
                                              wy_value* result);
@@ -973,11 +967,9 @@ WY_API wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component c
 
 /* List data provider. The provider struct and user pointer are copied; the
  * user object must outlive the list or be replaced first. */
-WY_API wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx,
-                                                        wy_component component,
+WY_API wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component component,
                                                         const wy_data_provider* provider);
-WY_API wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx,
-                                                        wy_component component,
+WY_API wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component component,
                                                         wy_data_provider* out);
 WY_API wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component component,
                                                   uint32_t start, uint32_t count);
@@ -1131,15 +1123,14 @@ static inline int32_t wy_value_equal(const wy_value* left, const wy_value* right
     }
     return 1;
   }
-  return left->i64 == right->i64 && left->u64 == right->u64 &&
-         left->f64 == right->f64 && left->color.r == right->color.r &&
-         left->color.g == right->color.g && left->color.b == right->color.b &&
-         left->color.a == right->color.a && left->rect.x == right->rect.x &&
-         left->rect.y == right->rect.y && left->rect.w == right->rect.w &&
-         left->rect.h == right->rect.h && left->insets.top == right->insets.top &&
-         left->insets.right == right->insets.right &&
-         left->insets.bottom == right->insets.bottom &&
-         left->insets.left == right->insets.left && left->handle == right->handle;
+  return left->i64 == right->i64 && left->u64 == right->u64 && left->f64 == right->f64 &&
+         left->color.r == right->color.r && left->color.g == right->color.g &&
+         left->color.b == right->color.b && left->color.a == right->color.a &&
+         left->rect.x == right->rect.x && left->rect.y == right->rect.y &&
+         left->rect.w == right->rect.w && left->rect.h == right->rect.h &&
+         left->insets.top == right->insets.top && left->insets.right == right->insets.right &&
+         left->insets.bottom == right->insets.bottom && left->insets.left == right->insets.left &&
+         left->handle == right->handle;
 }
 
 static inline wy_status wy_button_create(wy_context* ctx, wy_component parent, const char* label,
@@ -1188,8 +1179,8 @@ static inline wy_status wy_text_component_create(wy_context* ctx, wy_component p
   return wy_component_create(ctx, &desc, out);
 }
 
-static inline wy_status wy_input_create(wy_context* ctx, wy_component parent, const char* placeholder,
-                                        wy_component* out) {
+static inline wy_status wy_input_create(wy_context* ctx, wy_component parent,
+                                        const char* placeholder, wy_component* out) {
   wy_value value = wy_value_str(placeholder, 0);
   wy_prop prop = wy_prop_zero();
   wy_component_desc desc = wy_component_desc_zero();
@@ -1303,14 +1294,14 @@ static inline wy_status wy_component_set_bool(wy_context* ctx, wy_component comp
   return wy_component_set(ctx, component, prop, &value);
 }
 
-static inline wy_status wy_component_set_i64(wy_context* ctx, wy_component component,
-                                             uint32_t prop, int64_t scalar) {
+static inline wy_status wy_component_set_i64(wy_context* ctx, wy_component component, uint32_t prop,
+                                             int64_t scalar) {
   wy_value value = wy_value_i64(scalar);
   return wy_component_set(ctx, component, prop, &value);
 }
 
-static inline wy_status wy_component_set_f64(wy_context* ctx, wy_component component,
-                                             uint32_t prop, double scalar) {
+static inline wy_status wy_component_set_f64(wy_context* ctx, wy_component component, uint32_t prop,
+                                             double scalar) {
   wy_value value = wy_value_f64(scalar);
   return wy_component_set(ctx, component, prop, &value);
 }
@@ -1362,9 +1353,8 @@ static inline wy_status wy_component_subscribe_event(wy_context* ctx, wy_compone
 static inline wy_status wy_component_on_pointer(wy_context* ctx, wy_component component,
                                                 wy_component_event_fn fn, void* user,
                                                 wy_subscription* out) {
-  return wy_component_subscribe(ctx, component,
-                                WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER), 0, fn, user,
-                                out);
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER),
+                                0, fn, user, out);
 }
 
 static inline wy_status wy_component_on_key(wy_context* ctx, wy_component component,
@@ -1411,12 +1401,11 @@ static inline wy_status wy_component_on_drag(wy_context* ctx, wy_component compo
 static inline wy_status wy_component_on_gesture(wy_context* ctx, wy_component component,
                                                 wy_component_event_fn fn, void* user,
                                                 wy_subscription* out) {
-  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_GESTURE), 0,
-                                fn, user, out);
+  return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_GESTURE), 0, fn,
+                                user, out);
 }
 
-static inline wy_status wy_component_on_animation_completed(wy_context* ctx,
-                                                            wy_component component,
+static inline wy_status wy_component_on_animation_completed(wy_context* ctx, wy_component component,
                                                             wy_component_event_fn fn, void* user,
                                                             wy_subscription* out) {
   return wy_component_subscribe(ctx, component, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),

@@ -146,8 +146,7 @@ bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int
       output_mode == 0 ? swapchain_format : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   if (state.target_format == working_format && state.swapchain_format == swapchain_format &&
       state.output_mode == output_mode && state.quad_pipeline != nullptr &&
-      state.tile_pipeline != nullptr &&
-      (output_mode == 0 || state.output_pipeline != nullptr)) {
+      state.tile_pipeline != nullptr && (output_mode == 0 || state.output_pipeline != nullptr)) {
     return true;
   }
   if (!CreatePipelines(state, working_format)) {

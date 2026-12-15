@@ -653,6 +653,91 @@ void TestSoftwareCapture() {
   wy_context_destroy(ctx);
 }
 
+void TestSoftwareCaptureReuse() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 32;
+  config.height = 32;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
+
+  wy_image* held = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &held) == WY_OK);
+  WY_TEST_CHECK(held != nullptr);
+  const uint8_t* held_pixels = nullptr;
+  if (held != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    held_pixels = wy_image_data(held, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32 && height == 32);
+    WY_TEST_CHECK(held_pixels[2] == 255 && held_pixels[0] == 0);
+  }
+
+  // Changing the scene while a capture is held must allocate a different
+  // buffer and leave the held image untouched.
+  root_style.background = wy_color{255, 0, 0, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_image* changed = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &changed) == WY_OK);
+  WY_TEST_CHECK(changed != nullptr);
+  if (changed != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(changed, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32 && height == 32);
+    WY_TEST_CHECK(pixels[0] == 255 && pixels[2] == 0);
+    if (held_pixels != nullptr) {
+      WY_TEST_CHECK(held_pixels[0] == 0 && held_pixels[2] == 255);
+    }
+    wy_image_release(changed);
+  }
+  if (held != nullptr) {
+    wy_image_release(held);
+  }
+
+  // Reusing a released buffer for identical content must keep the exact frame.
+  wy_image* reused = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &reused) == WY_OK);
+  WY_TEST_CHECK(reused != nullptr);
+  if (reused != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(reused, &width, &height, &stride);
+    WY_TEST_CHECK(width == 32 && height == 32);
+    WY_TEST_CHECK(pixels[0] == 255 && pixels[2] == 0);
+    wy_image_release(reused);
+  }
+
+  // A same-byte-size dimension change must invalidate the pooled buffer tag.
+  WY_TEST_CHECK(wy_context_resize(ctx, 16, 64, 16, 64, 1.0f) == WY_OK);
+  wy_image* resized = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &resized) == WY_OK);
+  WY_TEST_CHECK(resized != nullptr);
+  if (resized != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(resized, &width, &height, &stride);
+    WY_TEST_CHECK(width == 16 && height == 64);
+    WY_TEST_CHECK(pixels[0] == 255 && pixels[2] == 0);
+    wy_image_release(resized);
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestSoftwareCanvasCapture() {
   wy_config config = {};
   wy_config_init(&config);
@@ -3270,6 +3355,7 @@ int main() {
   TestAbsoluteLayout();
   TestRelativeOffset();
   TestSoftwareCapture();
+  TestSoftwareCaptureReuse();
   TestSoftwareCanvasCapture();
   TestCanvasRecording();
   TestConfigValidation();

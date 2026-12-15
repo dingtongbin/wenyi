@@ -62,6 +62,8 @@ struct PixelRect {
 bool BoundsIntersect(const Bounds& bounds, const wy_rect& rect);
 uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
                          const std::vector<CommandInfo>& infos, const Tile& tile, int margin);
+std::vector<CommandInfo> BuildCommandInfos(const FrameSnapshot& frame,
+                                           const std::vector<CommandAnalysis>& analysis);
 void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
                                     const std::vector<CommandInfo>& infos, const wy_rect& expanded,
                                     int origin_x, int origin_y,
@@ -129,6 +131,7 @@ void BlurImage(Image* image, float radius);
 void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
                     int32_t blend, const std::vector<Clip>& clips);
 void DrawPath(Surface& surface, const PaintPath& path, const std::vector<Clip>& clips);
+bool RasterizeShapeSdf(Surface& surface, const PaintPath& path);
 void DrawRect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips);
 void DrawImage(wy_context* ctx, Surface& surface, const PaintImage& image,
                const std::vector<Clip>& clips);

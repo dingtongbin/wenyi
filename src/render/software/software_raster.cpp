@@ -20,8 +20,13 @@ struct Span {
 
 struct EdgeEntry {
   Segment segment;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  float min_x = 0.0f;
+  float max_x = 0.0f;
   float min_y = 0.0f;
   float max_y = 0.0f;
+  int direction = 1;
 };
 
 // Sparse active-edge table for one contour set. Rows must be requested in
@@ -33,14 +38,16 @@ class ActiveEdgeTable {
   explicit ActiveEdgeTable(const std::vector<Segment>& segments) {
     edges_.reserve(segments.size());
     for (const Segment& segment : segments) {
-      edges_.push_back(
-          EdgeEntry{segment, std::min(segment.ay, segment.by), std::max(segment.ay, segment.by)});
+      edges_.push_back(EdgeEntry{segment, segment.bx - segment.ax, segment.by - segment.ay,
+                                 std::min(segment.ax, segment.bx), std::max(segment.ax, segment.bx),
+                                 std::min(segment.ay, segment.by), std::max(segment.ay, segment.by),
+                                 segment.by > segment.ay ? 1 : -1});
     }
     std::sort(edges_.begin(), edges_.end(),
               [](const EdgeEntry& a, const EdgeEntry& b) { return a.min_y < b.min_y; });
   }
 
-  const std::vector<Segment>& AtRow(int row) {
+  const std::vector<const EdgeEntry*>& AtRow(int row) {
     const float top = static_cast<float>(row);
     const float bottom = static_cast<float>(row + 1);
     while (next_ < edges_.size() && edges_[next_].min_y < bottom) {
@@ -50,40 +57,124 @@ class ActiveEdgeTable {
     active_.erase(std::remove_if(active_.begin(), active_.end(),
                                  [top](const EdgeEntry* entry) { return entry->max_y <= top; }),
                   active_.end());
-    active_segments_.clear();
-    active_segments_.reserve(active_.size());
-    for (const EdgeEntry* entry : active_) {
-      active_segments_.push_back(entry->segment);
-    }
-    return active_segments_;
+    return active_;
   }
 
  private:
   std::vector<EdgeEntry> edges_;
   std::vector<const EdgeEntry*> active_;
-  std::vector<Segment> active_segments_;
   size_t next_ = 0;
 };
 
-void CollectSpans(const std::vector<Segment>& segments, wy_fill_rule rule, float y,
-                  std::vector<std::pair<float, int>>* crossings, std::vector<Span>* spans) {
+void CollectSpans(const std::vector<const EdgeEntry*>& edges, wy_fill_rule rule, float y,
+                  float clip_left, float clip_right, std::vector<std::pair<float, int>>* crossings,
+                  std::vector<Span>* spans) {
   crossings->clear();
-  for (const Segment& segment : segments) {
+  int left_winding = 0;
+  int left_count = 0;
+  for (const EdgeEntry* entry : edges) {
+    const Segment& segment = entry->segment;
     if ((segment.ay > y) == (segment.by > y)) {
       continue;
     }
-    const float t = (y - segment.ay) / (segment.by - segment.ay);
-    crossings->emplace_back(segment.ax + t * (segment.bx - segment.ax),
-                            segment.by > segment.ay ? 1 : -1);
+    if (entry->max_x < clip_left) {
+      if (rule == WY_FILL_EVENODD) {
+        left_count ^= 1;
+      } else {
+        left_winding += entry->direction;
+      }
+      continue;
+    }
+    if (entry->min_x > clip_right) {
+      continue;
+    }
+    const float t = (y - segment.ay) / entry->dy;
+    const float crossing_x = segment.ax + t * entry->dx;
+    if (crossing_x < clip_left) {
+      if (rule == WY_FILL_EVENODD) {
+        left_count ^= 1;
+      } else {
+        left_winding += entry->direction;
+      }
+      continue;
+    }
+    if (crossing_x > clip_right) {
+      continue;
+    }
+    crossings->emplace_back(crossing_x, entry->direction);
   }
   if (crossings->empty()) {
+    if (rule == WY_FILL_EVENODD ? left_count != 0 : left_winding != 0) {
+      spans->push_back(Span{clip_left, clip_right});
+    }
     return;
   }
   std::sort(crossings->begin(), crossings->end(),
             [](const auto& a, const auto& b) { return a.first < b.first; });
+  bool has_duplicate_x = false;
+  for (size_t index = 1; index < crossings->size(); ++index) {
+    if ((*crossings)[index].first == (*crossings)[index - 1].first) {
+      has_duplicate_x = true;
+      break;
+    }
+  }
+  if (has_duplicate_x) {
+    // Coincident crossings can split spans at the same x in a way that depends
+    // on the unstable sort order of the full crossing list. Reproduce the
+    // original full sort so AA coverage remains bit-identical.
+    crossings->clear();
+    for (const EdgeEntry* entry : edges) {
+      const Segment& segment = entry->segment;
+      if ((segment.ay > y) == (segment.by > y)) {
+        continue;
+      }
+      const float t = (y - segment.ay) / entry->dy;
+      crossings->emplace_back(segment.ax + t * entry->dx, entry->direction);
+    }
+    std::sort(crossings->begin(), crossings->end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    int winding = 0;
+    bool inside = false;
+    float span_start = 0.0f;
+    for (const auto& crossing : *crossings) {
+      if (rule == WY_FILL_EVENODD) {
+        if (!inside) {
+          span_start = crossing.first;
+          inside = true;
+        } else {
+          const float start = std::max(span_start, clip_left);
+          const float end = std::min(crossing.first, clip_right);
+          if (end > start) {
+            spans->push_back(Span{start, end});
+          }
+          inside = false;
+        }
+      } else {
+        const int previous = winding;
+        winding += crossing.second;
+        if (previous == 0 && winding != 0) {
+          span_start = crossing.first;
+        } else if (previous != 0 && winding == 0) {
+          const float start = std::max(span_start, clip_left);
+          const float end = std::min(crossing.first, clip_right);
+          if (end > start) {
+            spans->push_back(Span{start, end});
+          }
+        }
+      }
+    }
+    return;
+  }
   int winding = 0;
   bool inside = false;
   float span_start = 0.0f;
+  if (rule == WY_FILL_EVENODD) {
+    inside = left_count != 0;
+    span_start = inside ? clip_left : 0.0f;
+  } else {
+    winding = left_winding;
+    span_start = winding != 0 ? clip_left : 0.0f;
+  }
   for (const auto& crossing : *crossings) {
     if (rule == WY_FILL_EVENODD) {
       if (!inside) {
@@ -101,6 +192,13 @@ void CollectSpans(const std::vector<Segment>& segments, wy_fill_rule rule, float
       } else if (previous != 0 && winding == 0) {
         spans->push_back(Span{span_start, crossing.first});
       }
+    }
+  }
+  const bool still_inside = rule == WY_FILL_EVENODD ? inside : winding != 0;
+  if (still_inside) {
+    const Span span{span_start, clip_right};
+    if (span.end > span.start) {
+      spans->push_back(span);
     }
   }
 }
@@ -142,6 +240,18 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   // Large DPI-scaled windows have smaller physical edges; 8 subrows with analytic
   // horizontal coverage is visually equivalent while keeping resize interactive.
   const int kSubSamples = (static_cast<int64_t>(surface.width) * surface.height > 1000000) ? 8 : 16;
+  const bool flat_fill = !path.use_gradient;
+  const Color flat_color = flat_fill ? FromWyColor(path.color) : Color{};
+  const bool opaque_flat_src_over =
+      flat_fill && flat_color.a >= 1.0f && path.state.opacity >= 1.0f &&
+      path.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+  uint32_t packed = 0;
+  if (opaque_flat_src_over) {
+    packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
+             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.g) * 255.0f)) << 8) |
+             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.b) * 255.0f)) << 16) |
+             (255u << 24);
+  }
   std::vector<std::pair<float, int>> crossings;
   std::vector<Span> spans;
   std::vector<Span> clip_spans;
@@ -156,12 +266,14 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   for (const Clip& clip : clips) {
     clip_tables.emplace_back(clip.segments);
   }
-  std::vector<const std::vector<Segment>*> clip_rows;
+  std::vector<const std::vector<const EdgeEntry*>*> clip_rows;
   clip_rows.reserve(clips.size());
+  const float x0f = static_cast<float>(x0);
+  const float x1f = static_cast<float>(x1);
   for (int y = y0; y < y1; ++y) {
     std::fill(partial.begin(), partial.end(), 0.0f);
     std::fill(full_delta.begin(), full_delta.end(), 0);
-    const std::vector<Segment>& row_segments = edges.AtRow(y);
+    const std::vector<const EdgeEntry*>& row_segments = edges.AtRow(y);
     clip_rows.clear();
     for (ActiveEdgeTable& table : clip_tables) {
       clip_rows.push_back(&table.AtRow(y));
@@ -170,19 +282,19 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
       const float sample_y = static_cast<float>(y) +
                              (static_cast<float>(sub) + 0.5f) / static_cast<float>(kSubSamples);
       spans.clear();
-      CollectSpans(row_segments, path.fill_rule, sample_y, &crossings, &spans);
+      CollectSpans(row_segments, path.fill_rule, sample_y, x0f, x1f, &crossings, &spans);
       for (size_t clip_index = 0; clip_index < clips.size(); ++clip_index) {
         if (spans.empty()) {
           break;
         }
         clip_spans.clear();
-        CollectSpans(*clip_rows[clip_index], clips[clip_index].rule, sample_y, &crossings,
+        CollectSpans(*clip_rows[clip_index], clips[clip_index].rule, sample_y, x0f, x1f, &crossings,
                      &clip_spans);
         IntersectSpans(&spans, clip_spans);
       }
       for (const Span& span : spans) {
-        const float clipped_start = std::max(span.start, static_cast<float>(x0));
-        const float clipped_end = std::min(span.end, static_cast<float>(x1));
+        const float clipped_start = std::max(span.start, x0f);
+        const float clipped_end = std::min(span.end, x1f);
         if (clipped_end <= clipped_start) {
           continue;
         }
@@ -211,84 +323,43 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
       }
     }
     int32_t full_count = 0;
+    int run_start = -1;
+    uint8_t* row_pixels = surface.pixels + static_cast<size_t>(y) * surface.stride;
+    auto flush_run = [&](int end_x) {
+      if (run_start >= 0) {
+        std::fill_n(reinterpret_cast<uint32_t*>(row_pixels + static_cast<size_t>(run_start) * 4),
+                    static_cast<size_t>(end_x - run_start), packed);
+        run_start = -1;
+      }
+    };
     for (int x = x0; x < x1; ++x) {
-      full_count += full_delta[static_cast<size_t>(x - x0)];
-      const float total = static_cast<float>(full_count) + partial[static_cast<size_t>(x - x0)];
+      const size_t column = static_cast<size_t>(x - x0);
+      full_count += full_delta[column];
+      if (opaque_flat_src_over && full_count >= kSubSamples) {
+        if (run_start < 0) {
+          run_start = x;
+        }
+        continue;
+      }
+      if (run_start >= 0) {
+        flush_run(x);
+      }
+      const float total = static_cast<float>(full_count) + partial[column];
       const float alpha = std::min(1.0f, total / static_cast<float>(kSubSamples));
       if (alpha <= 0.0f) {
         continue;
       }
-      float lx = 0.0f;
-      float ly = 0.0f;
-      AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &lx, &ly);
-      Color color =
-          path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
+      Color color = flat_color;
+      if (!flat_fill) {
+        float lx = 0.0f;
+        float ly = 0.0f;
+        AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &lx, &ly);
+        color = SampleGradient(path.gradient, lx, ly);
+      }
       color.a *= alpha;
       BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
     }
-  }
-  return true;
-}
-
-bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
-  if (!path.state.antialias || path.shape == PaintShapeKind::kNone) {
-    return false;
-  }
-  if (path.shape == PaintShapeKind::kCircle &&
-      std::fabs(path.shape_radius[0] - path.shape_radius[1]) > 0.001f) {
-    return false;
-  }
-  const Affine2D combined = AffineMultiply(path.state.transform, path.shape_transform);
-  Affine2D inverse;
-  if (!AffineInvert(combined, &inverse)) {
-    return false;
-  }
-  const float scale_x = std::hypot(combined.m[0], combined.m[1]);
-  const float scale_y = std::hypot(combined.m[2], combined.m[3]);
-  const float axis_dot = combined.m[0] * combined.m[2] + combined.m[1] * combined.m[3];
-  if (scale_x <= 0.0001f || std::fabs(scale_x - scale_y) > 0.001f || std::fabs(axis_dot) > 0.001f) {
-    return false;
-  }
-  Bounds local{path.shape_rect.x, path.shape_rect.y, path.shape_rect.x + path.shape_rect.w,
-               path.shape_rect.y + path.shape_rect.h};
-  Bounds world;
-  TransformBounds(combined, local, &world);
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
-  if (x0 >= x1 || y0 >= y1) {
-    return true;
-  }
-  const float radius = path.shape_radius[0];
-  const float center_x = path.shape_rect.x + path.shape_rect.w * 0.5f;
-  const float center_y = path.shape_rect.y + path.shape_rect.h * 0.5f;
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      float local_x = 0.0f;
-      float local_y = 0.0f;
-      AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
-                  &local_y);
-      float distance = 0.0f;
-      if (path.shape == PaintShapeKind::kCircle) {
-        distance = std::hypot(local_x - center_x, local_y - center_y) - radius;
-      } else {
-        distance = RoundedRectDistance(local_x, local_y, path.shape_rect, path.shape_radius);
-      }
-      const float coverage = std::clamp(0.5f - distance * scale_x, 0.0f, 1.0f);
-      if (coverage <= 0.0f) {
-        continue;
-      }
-      float gradient_x = 0.0f;
-      float gradient_y = 0.0f;
-      // Canvas gradients are recorded in canvas/world coordinates. The shape transform
-      // (not the layer-local state transform) maps shape-local samples back to that space.
-      AffineApply(path.shape_transform, local_x, local_y, &gradient_x, &gradient_y);
-      Color color = path.use_gradient ? SampleGradient(path.gradient, gradient_x, gradient_y)
-                                      : FromWyColor(path.color);
-      color.a *= coverage;
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
-    }
+    flush_run(x1);
   }
   return true;
 }
@@ -456,6 +527,12 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<C
   if (!AffineInvert(path.state.transform, &inverse)) {
     return;
   }
+  // Analytic shapes do not need flattened segments; try the SDF path before
+  // paying for curve flattening.
+  if (!path.stroke && clips.empty() && path.shape != PaintShapeKind::kNone &&
+      RasterizeShapeSdf(surface, path)) {
+    return;
+  }
   std::vector<Segment> flatten;
   FlattenPath(path.verbs, flatten, path.stroke);
   if (flatten.empty()) {
@@ -471,9 +548,6 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<C
   }
   Bounds world;
   TransformBounds(path.state.transform, local, &world);
-  if (!path.stroke && clips.empty() && RasterizeShapeSdf(surface, path)) {
-    return;
-  }
   if (!path.stroke) {
     std::vector<Segment> world_segments;
     world_segments.reserve(flatten.size());

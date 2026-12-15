@@ -3,8 +3,10 @@
 #include "render/software/software_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +14,20 @@
 #include "text/font.h"
 
 namespace wenyi::software {
+namespace {
+
+const std::array<float, 256>& ByteToFloatTable() {
+  static const std::array<float, 256> table = [] {
+    std::array<float, 256> values{};
+    for (int index = 0; index < 256; ++index) {
+      values[static_cast<size_t>(index)] = static_cast<float>(index) / 255.0f;
+    }
+    return values;
+  }();
+  return table;
+}
+
+}  // namespace
 
 void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const PaintState& state,
                   const std::vector<Clip>& clips) {
@@ -84,6 +100,24 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       text.style.line_height > 0.0f ? text.style.line_height : text.style.size * 1.2f;
   const float physical_size = text.style.size * pixel_scale;
   const Color color = FromWyColor(text.style.color);
+  // Axis-aligned 8-bit glyph blits evaluate the same source-over blend for
+  // every pixel; precompute the per-coverage terms once per draw command so
+  // the inner loop avoids repeated coverage divisions and color scalings.
+  std::array<float, 256> source_alpha{};
+  std::array<float, 256> inverse_alpha{};
+  std::array<float, 256> scale_r{};
+  std::array<float, 256> scale_g{};
+  std::array<float, 256> scale_b{};
+  for (int value = 0; value < 256; ++value) {
+    const float coverage_alpha = static_cast<float>(value) / 255.0f;
+    const float alpha = Clamp01((color.a * coverage_alpha) * text.state.opacity);
+    source_alpha[static_cast<size_t>(value)] = alpha;
+    inverse_alpha[static_cast<size_t>(value)] = 1.0f - alpha;
+    scale_r[static_cast<size_t>(value)] = color.r * alpha;
+    scale_g[static_cast<size_t>(value)] = color.g * alpha;
+    scale_b[static_cast<size_t>(value)] = color.b * alpha;
+  }
+  const auto& byte_to_float = ByteToFloatTable();
 
   auto draw_glyph = [&](const GlyphBitmap& glyph, float left, float top, int device_left,
                         int device_top) {
@@ -98,18 +132,52 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       const int y0 = std::max(0, device_top);
       const int x1 = std::min(surface.width, device_left + glyph.width);
       const int y1 = std::min(surface.height, device_top + glyph.height);
+      const bool src_over = text.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+      const float opacity = text.state.opacity;
+      const uint32_t packed =
+          static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
+          (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
+          (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.b) * 255.0f)) << 16) |
+          (255u << 24);
       for (int y = y0; y < y1; ++y) {
         const uint8_t* row =
             glyph.pixels.data() + static_cast<size_t>(y - device_top) * glyph.width;
+        uint8_t* pixel_row = surface.pixels + static_cast<size_t>(y) * surface.stride;
         for (int x = x0; x < x1; ++x) {
-          if (!InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f)) {
-            continue;
-          }
           const uint8_t coverage = row[x - device_left];
           if (coverage == 0) {
             continue;
           }
-          BlendCoverage(surface, x, y, color, coverage / 255.0f, text.state.opacity,
+          if (!clips.empty() &&
+              !InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f)) {
+            continue;
+          }
+          if (!src_over) {
+            BlendCoverage(surface, x, y, color, static_cast<float>(coverage) / 255.0f, opacity,
+                          text.state.blend);
+            continue;
+          }
+          const size_t coverage_index = coverage;
+          const float alpha = source_alpha[coverage_index];
+          if (alpha <= 0.0f) {
+            continue;
+          }
+          uint8_t* pixel = pixel_row + static_cast<size_t>(x) * 4;
+          if (alpha >= 1.0f) {
+            std::memcpy(pixel, &packed, sizeof(packed));
+            continue;
+          }
+          if (pixel[3] == 255) {
+            const float inv_alpha = inverse_alpha[coverage_index];
+            pixel[0] = static_cast<uint8_t>(
+                Clamp01(scale_r[coverage_index] + byte_to_float[pixel[0]] * inv_alpha) * 255.0f);
+            pixel[1] = static_cast<uint8_t>(
+                Clamp01(scale_g[coverage_index] + byte_to_float[pixel[1]] * inv_alpha) * 255.0f);
+            pixel[2] = static_cast<uint8_t>(
+                Clamp01(scale_b[coverage_index] + byte_to_float[pixel[2]] * inv_alpha) * 255.0f);
+            continue;
+          }
+          BlendCoverage(surface, x, y, color, static_cast<float>(coverage) / 255.0f, opacity,
                         text.state.blend);
         }
       }

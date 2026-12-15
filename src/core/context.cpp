@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <unordered_map>
 #include <utility>
 
 #include "adapters/platform_registry.h"
@@ -24,6 +25,65 @@
 namespace {
 
 constexpr int32_t kMaxSurfaceDimension = 8192;
+
+// Content tag for one capture image buffer. A captured frame can be rendered
+// again into the same buffer without copying cached tiles only when the frame
+// snapshot content is proven identical to the frame that produced the pixels
+// already stored in the buffer. The frame pointer plus frame id, content
+// generation and render-affecting context state form that tag.
+struct CaptureBufferMeta {
+  const void* frame = nullptr;
+  uint64_t frame_id = 0;
+  uint64_t content_generation = 0;
+  uint64_t scale_epoch = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t debug_flags = 0;
+  float render_scale = 1.0f;
+  float content_offset_x = 0.0f;
+  float content_offset_y = 0.0f;
+  wy_color clear_color = {};
+  bool valid = false;
+};
+
+bool SameCaptureMeta(const CaptureBufferMeta& a, const CaptureBufferMeta& b) {
+  return a.valid && b.valid && a.frame == b.frame && a.frame_id == b.frame_id &&
+         a.content_generation == b.content_generation && a.scale_epoch == b.scale_epoch &&
+         a.width == b.width && a.height == b.height && a.debug_flags == b.debug_flags &&
+         a.render_scale == b.render_scale && a.content_offset_x == b.content_offset_x &&
+         a.content_offset_y == b.content_offset_y && a.clear_color.r == b.clear_color.r &&
+         a.clear_color.g == b.clear_color.g && a.clear_color.b == b.clear_color.b &&
+         a.clear_color.a == b.clear_color.a;
+}
+
+// Capture buffers are recycled by the context only. The metadata index is
+// keyed by the buffer's pixel pointer so an image that is still held by a
+// caller can never be mistaken for the pooled buffer.
+struct CaptureBufferPoolState : wenyi::CaptureBufferPool {
+  std::unordered_map<const uint8_t*, CaptureBufferMeta> metadata;
+};
+
+CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnapshot& frame,
+                                  bool software_primary) {
+  CaptureBufferMeta meta;
+  if (!software_primary || ctx->frame == nullptr || ctx->dirty || ctx->frame.get() != &frame) {
+    return meta;
+  }
+  meta.frame = &frame;
+  meta.frame_id = frame.frame_id;
+  meta.content_generation = ctx->content_generation;
+  meta.scale_epoch = frame.scale_epoch;
+  meta.width = frame.width;
+  meta.height = frame.height;
+  meta.debug_flags = ctx->debug_flags;
+  meta.render_scale = frame.render_scale;
+  meta.content_offset_x = ctx->content_offset_x;
+  meta.content_offset_y = ctx->content_offset_y;
+  meta.clear_color = frame.clear_color;
+  meta.valid = true;
+  return meta;
+}
+
 // Documented public page/pinch zoom range. The limits keep a reflowed layout
 // viewport inside the public 1..8192 dimension cap; pinch changes the painted
 // content extent, not the physical render target.
@@ -961,16 +1021,35 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     }
     auto image = std::make_unique<wy_image>();
     if (ctx->capture_pool == nullptr) {
-      ctx->capture_pool = std::make_shared<wenyi::CaptureBufferPool>();
+      ctx->capture_pool = std::make_shared<CaptureBufferPoolState>();
     }
+    auto pool = std::static_pointer_cast<CaptureBufferPoolState>(ctx->capture_pool);
     image->capture_pool = ctx->capture_pool;
+    const bool software_primary =
+        ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kSoftware;
+    const CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
     {
-      std::lock_guard<std::mutex> lock(ctx->capture_pool->mutex);
-      if (!ctx->capture_pool->buffer.empty()) {
-        image->impl.rgba = std::move(ctx->capture_pool->buffer);
-        image->impl.width = 0;
-        image->impl.height = 0;
-        image->impl.stride = 0;
+      std::lock_guard<std::mutex> lock(pool->mutex);
+      if (!pool->buffer.empty()) {
+        image->impl.rgba = std::move(pool->buffer);
+        auto it = pool->metadata.find(image->impl.rgba.data());
+        const bool content_matches =
+            it != pool->metadata.end() && SameCaptureMeta(it->second, desired);
+        if (it != pool->metadata.end()) {
+          pool->metadata.erase(it);
+        }
+        if (content_matches) {
+          // The buffer already holds exactly this frame. Keeping the geometry
+          // lets the software tile renderer treat cache hits as reusable
+          // in-place instead of copying every cached tile back into it.
+          image->impl.width = frame->width;
+          image->impl.height = frame->height;
+          image->impl.stride = frame->width * 4;
+        } else {
+          image->impl.width = 0;
+          image->impl.height = 0;
+          image->impl.stride = 0;
+        }
       }
     }
     ctx->stats.raster_us = 0;
@@ -988,10 +1067,9 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
           WY_TIMING_CAP_PRESENT_WAIT | WY_TIMING_CAP_GPU_WAIT | WY_TIMING_CAP_GPU_TIMESTAMP);
     ctx->last_error.clear();
     ctx->last_error_status = WY_OK;
-    const bool software_primary =
-        ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kSoftware;
     auto render_begin = std::chrono::steady_clock::now();
     bool rendered = ctx->backend != nullptr && ctx->backend->render(ctx, *frame, &image->impl);
+    const bool primary_rendered = rendered;
     auto render_end = std::chrono::steady_clock::now();
     if (software_primary && rendered) {
       ctx->stats.raster_us = wenyi::TimingMicros(render_end - render_begin);
@@ -1023,6 +1101,13 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
       return WY_ERR_INVALID_STATE;
     }
     ctx->software_fallback_active = ctx->gpu && !ctx->gpu_frame;
+    {
+      std::lock_guard<std::mutex> lock(pool->mutex);
+      if (!image->impl.rgba.empty()) {
+        pool->metadata[image->impl.rgba.data()] =
+            (software_primary && primary_rendered) ? desired : CaptureBufferMeta{};
+      }
+    }
     ctx->last_error.clear();
     ctx->last_error_status = WY_OK;
     *out = image.release();
@@ -1062,10 +1147,26 @@ void wy_image_release(wy_image* image) {
   if (image == nullptr) {
     return;
   }
-  if (auto pool = image->capture_pool.lock()) {
-    std::lock_guard<std::mutex> lock(pool->mutex);
-    if (pool->buffer.empty()) {
-      pool->buffer = std::move(image->impl.rgba);
+  if (auto base_pool = image->capture_pool.lock()) {
+    try {
+      auto pool = std::static_pointer_cast<CaptureBufferPoolState>(base_pool);
+      std::lock_guard<std::mutex> lock(pool->mutex);
+      const uint8_t* data = image->impl.rgba.data();
+      CaptureBufferMeta meta;
+      auto it = pool->metadata.find(data);
+      if (it != pool->metadata.end()) {
+        meta = it->second;
+        pool->metadata.erase(it);
+      }
+      if (pool->buffer.empty()) {
+        pool->buffer = std::move(image->impl.rgba);
+        if (!pool->buffer.empty()) {
+          pool->metadata[pool->buffer.data()] = meta;
+        }
+      }
+    } catch (...) {
+      // Releasing an image must never throw across the C ABI. A dropped
+      // metadata entry only makes the recycled buffer conservative again.
     }
   }
   delete image;

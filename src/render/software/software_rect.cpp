@@ -187,4 +187,277 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
   }
 }
 
+bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
+  if (!path.state.antialias || path.shape == PaintShapeKind::kNone) {
+    return false;
+  }
+  if (path.shape == PaintShapeKind::kCircle &&
+      std::fabs(path.shape_radius[0] - path.shape_radius[1]) > 0.001f) {
+    return false;
+  }
+  const Affine2D combined = AffineMultiply(path.state.transform, path.shape_transform);
+  Affine2D inverse;
+  if (!AffineInvert(combined, &inverse)) {
+    return false;
+  }
+  const float scale_x = std::hypot(combined.m[0], combined.m[1]);
+  const float scale_y = std::hypot(combined.m[2], combined.m[3]);
+  const float axis_dot = combined.m[0] * combined.m[2] + combined.m[1] * combined.m[3];
+  if (scale_x <= 0.0001f || std::fabs(scale_x - scale_y) > 0.001f || std::fabs(axis_dot) > 0.001f) {
+    return false;
+  }
+  Bounds local{path.shape_rect.x, path.shape_rect.y, path.shape_rect.x + path.shape_rect.w,
+               path.shape_rect.y + path.shape_rect.h};
+  Bounds world;
+  TransformBounds(combined, local, &world);
+  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
+  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
+  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
+  if (x0 >= x1 || y0 >= y1) {
+    return true;
+  }
+  const float radius = path.shape_radius[0];
+  const float center_x = path.shape_rect.x + path.shape_rect.w * 0.5f;
+  const float center_y = path.shape_rect.y + path.shape_rect.h * 0.5f;
+  const float half_w = path.shape_rect.w * 0.5f;
+  const float half_h = path.shape_rect.h * 0.5f;
+  const float max_corner_radius = std::min(half_w, half_h);
+  auto rounded_distance = [&](float x, float y) {
+    const float px = x - center_x;
+    const float py = y - center_y;
+    const float corner = px < 0.0f ? (py < 0.0f ? path.shape_radius[0] : path.shape_radius[3])
+                                   : (py < 0.0f ? path.shape_radius[1] : path.shape_radius[2]);
+    const float r = std::clamp(corner, 0.0f, max_corner_radius);
+    const float qx = std::abs(px) - (half_w - r);
+    const float qy = std::abs(py) - (half_h - r);
+    const float outside_x = std::max(qx, 0.0f);
+    const float outside_y = std::max(qy, 0.0f);
+    return std::sqrt(outside_x * outside_x + outside_y * outside_y) +
+           std::min(std::max(qx, qy), 0.0f) - r;
+  };
+  const bool flat_fill = !path.use_gradient;
+  const Color flat_color = flat_fill ? FromWyColor(path.color) : Color{};
+  const bool opaque_src_over = flat_fill && flat_color.a >= 1.0f && path.state.opacity >= 1.0f &&
+                               path.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+  uint32_t packed = 0;
+  if (opaque_src_over) {
+    packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
+             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.g) * 255.0f)) << 8) |
+             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.b) * 255.0f)) << 16) |
+             (255u << 24);
+  }
+  const bool axis_aligned = combined.m[1] == 0.0f && combined.m[2] == 0.0f &&
+                            combined.m[0] > 0.0f && combined.m[3] > 0.0f;
+  if (axis_aligned) {
+    const float inv_x = inverse.m[0];
+    const float inv_y = inverse.m[3];
+    // Pixels whose local sample lies inside the shape offset inward by
+    // 0.5/scale + margin are guaranteed full coverage. The margin absorbs
+    // float rounding at the boundary so the fast span stays bit-identical to
+    // the per-pixel SDF clamp.
+    const float inset = 0.5f / scale_x + 0.02f;
+    float corner_radius[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (path.shape == PaintShapeKind::kRoundedRect) {
+      const float max_radius = std::min(path.shape_rect.w, path.shape_rect.h) * 0.5f;
+      for (int corner = 0; corner < 4; ++corner) {
+        const float clamped = std::clamp(path.shape_radius[corner], 0.0f, max_radius);
+        corner_radius[corner] = std::max(0.0f, clamped - inset);
+      }
+    }
+    auto draw_sdf_pixel = [&](int x, int y, float local_x, float local_y) {
+      float distance = 0.0f;
+      if (path.shape == PaintShapeKind::kCircle) {
+        distance = std::hypot(local_x - center_x, local_y - center_y) - radius;
+      } else {
+        distance = rounded_distance(local_x, local_y);
+      }
+      const float coverage = std::clamp(0.5f - distance * scale_x, 0.0f, 1.0f);
+      if (coverage <= 0.0f) {
+        return;
+      }
+      Color color = flat_color;
+      if (!flat_fill) {
+        float gradient_x = 0.0f;
+        float gradient_y = 0.0f;
+        // Canvas gradients are recorded in canvas/world coordinates. The shape transform
+        // (not the layer-local state transform) maps shape-local samples back to that space.
+        AffineApply(path.shape_transform, local_x, local_y, &gradient_x, &gradient_y);
+        color = SampleGradient(path.gradient, gradient_x, gradient_y);
+      }
+      color.a *= coverage;
+      if (opaque_src_over) {
+        uint8_t* pixel =
+            surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
+        const float source_alpha = Clamp01(color.a * path.state.opacity);
+        if (source_alpha >= 1.0f) {
+          pixel[0] = static_cast<uint8_t>(packed);
+          pixel[1] = static_cast<uint8_t>(packed >> 8);
+          pixel[2] = static_cast<uint8_t>(packed >> 16);
+          pixel[3] = 255;
+          return;
+        }
+        if (pixel[3] == 255) {
+          const float blend_inverse = 1.0f - source_alpha;
+          pixel[0] = static_cast<uint8_t>(
+              Clamp01(flat_color.r * source_alpha + pixel[0] / 255.0f * blend_inverse) * 255.0f);
+          pixel[1] = static_cast<uint8_t>(
+              Clamp01(flat_color.g * source_alpha + pixel[1] / 255.0f * blend_inverse) * 255.0f);
+          pixel[2] = static_cast<uint8_t>(
+              Clamp01(flat_color.b * source_alpha + pixel[2] / 255.0f * blend_inverse) * 255.0f);
+          return;
+        }
+      }
+      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+    };
+    for (int y = y0; y < y1; ++y) {
+      const float local_y = inv_y * (static_cast<float>(y) + 0.5f) + inverse.m[5];
+      float inner_left = 0.0f;
+      float inner_right = 0.0f;
+      bool has_inner = false;
+      if (path.shape == PaintShapeKind::kCircle) {
+        const float inner_radius = radius - inset;
+        if (inner_radius > 0.0f) {
+          const float dy = local_y - center_y;
+          if (std::fabs(dy) < inner_radius) {
+            const float dx = std::sqrt(std::max(0.0f, inner_radius * inner_radius - dy * dy));
+            inner_left = center_x - dx;
+            inner_right = center_x + dx;
+            has_inner = true;
+          }
+        }
+      } else {
+        const wy_rect& rect = path.shape_rect;
+        const float top = rect.y + inset;
+        const float bottom = rect.y + rect.h - inset;
+        const float left = rect.x + inset;
+        const float right = rect.x + rect.w - inset;
+        if (local_y >= top && local_y <= bottom && right > left) {
+          float span_left = left;
+          float span_right = right;
+          const float tl = corner_radius[0];
+          const float tr = corner_radius[1];
+          const float br = corner_radius[2];
+          const float bl = corner_radius[3];
+          if (tl > 0.0f && local_y < top + tl) {
+            const float dy = top + tl - local_y;
+            const float dx = std::sqrt(std::max(0.0f, tl * tl - dy * dy));
+            span_left = std::max(span_left, left + tl - dx);
+          }
+          if (bl > 0.0f && local_y > bottom - bl) {
+            const float dy = local_y - (bottom - bl);
+            const float dx = std::sqrt(std::max(0.0f, bl * bl - dy * dy));
+            span_left = std::max(span_left, left + bl - dx);
+          }
+          if (tr > 0.0f && local_y < top + tr) {
+            const float dy = top + tr - local_y;
+            const float dx = std::sqrt(std::max(0.0f, tr * tr - dy * dy));
+            span_right = std::min(span_right, right - tr + dx);
+          }
+          if (br > 0.0f && local_y > bottom - br) {
+            const float dy = local_y - (bottom - br);
+            const float dx = std::sqrt(std::max(0.0f, br * br - dy * dy));
+            span_right = std::min(span_right, right - br + dx);
+          }
+          if (span_right > span_left) {
+            inner_left = span_left;
+            inner_right = span_right;
+            has_inner = true;
+          }
+        }
+      }
+      int inner_begin = x1;
+      int inner_end = x1;
+      if (has_inner) {
+        const float device_left = combined.m[0] * inner_left + combined.m[4];
+        const float device_right = combined.m[0] * inner_right + combined.m[4];
+        inner_begin = std::clamp(static_cast<int>(std::ceil(device_left - 0.5f)), x0, x1);
+        inner_end = std::clamp(static_cast<int>(std::floor(device_right - 0.5f)) + 1, x0, x1);
+        if (inner_end < inner_begin) {
+          inner_end = inner_begin;
+        }
+      }
+      for (int x = x0; x < inner_begin; ++x) {
+        const float local_x = inv_x * (static_cast<float>(x) + 0.5f) + inverse.m[4];
+        draw_sdf_pixel(x, y, local_x, local_y);
+      }
+      if (inner_end > inner_begin) {
+        if (opaque_src_over) {
+          uint8_t* row = surface.pixels + static_cast<size_t>(y) * surface.stride;
+          std::fill_n(reinterpret_cast<uint32_t*>(row + static_cast<size_t>(inner_begin) * 4),
+                      static_cast<size_t>(inner_end - inner_begin), packed);
+        } else if (flat_fill) {
+          for (int x = inner_begin; x < inner_end; ++x) {
+            BlendCoverage(surface, x, y, flat_color, 1.0f, path.state.opacity, path.state.blend);
+          }
+        } else {
+          for (int x = inner_begin; x < inner_end; ++x) {
+            const float local_x = inv_x * (static_cast<float>(x) + 0.5f) + inverse.m[4];
+            float gradient_x = 0.0f;
+            float gradient_y = 0.0f;
+            AffineApply(path.shape_transform, local_x, local_y, &gradient_x, &gradient_y);
+            const Color color = SampleGradient(path.gradient, gradient_x, gradient_y);
+            BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+          }
+        }
+      }
+      for (int x = inner_end; x < x1; ++x) {
+        const float local_x = inv_x * (static_cast<float>(x) + 0.5f) + inverse.m[4];
+        draw_sdf_pixel(x, y, local_x, local_y);
+      }
+    }
+    return true;
+  }
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      float local_x = 0.0f;
+      float local_y = 0.0f;
+      AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
+                  &local_y);
+      float distance = 0.0f;
+      if (path.shape == PaintShapeKind::kCircle) {
+        distance = std::hypot(local_x - center_x, local_y - center_y) - radius;
+      } else {
+        distance = rounded_distance(local_x, local_y);
+      }
+      const float coverage = std::clamp(0.5f - distance * scale_x, 0.0f, 1.0f);
+      if (coverage <= 0.0f) {
+        continue;
+      }
+      Color color = flat_color;
+      if (!flat_fill) {
+        float gradient_x = 0.0f;
+        float gradient_y = 0.0f;
+        AffineApply(path.shape_transform, local_x, local_y, &gradient_x, &gradient_y);
+        color = SampleGradient(path.gradient, gradient_x, gradient_y);
+      }
+      color.a *= coverage;
+      if (opaque_src_over) {
+        uint8_t* pixel =
+            surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
+        const float source_alpha = Clamp01(color.a * path.state.opacity);
+        if (source_alpha >= 1.0f) {
+          pixel[0] = static_cast<uint8_t>(packed);
+          pixel[1] = static_cast<uint8_t>(packed >> 8);
+          pixel[2] = static_cast<uint8_t>(packed >> 16);
+          pixel[3] = 255;
+          continue;
+        }
+        if (pixel[3] == 255) {
+          const float blend_inverse = 1.0f - source_alpha;
+          pixel[0] = static_cast<uint8_t>(
+              Clamp01(flat_color.r * source_alpha + pixel[0] / 255.0f * blend_inverse) * 255.0f);
+          pixel[1] = static_cast<uint8_t>(
+              Clamp01(flat_color.g * source_alpha + pixel[1] / 255.0f * blend_inverse) * 255.0f);
+          pixel[2] = static_cast<uint8_t>(
+              Clamp01(flat_color.b * source_alpha + pixel[2] / 255.0f * blend_inverse) * 255.0f);
+          continue;
+        }
+      }
+      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+    }
+  }
+  return true;
+}
+
 }  // namespace wenyi::software

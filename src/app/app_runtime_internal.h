@@ -57,6 +57,17 @@ struct OwnedValue {
   }
 
   wy_status Set(const wy_value& source) {
+    if (source.struct_size < WY_VALUE_MIN_SIZE || source.kind > WY_VALUE_UNKNOWN) {
+      return WY_ERR_INVALID_ARGUMENT;
+    }
+    if (source.kind != WY_VALUE_STR) {
+      wy_value copy = source;
+      copy.struct_size = WY_VALUE_MIN_SIZE;
+      copy.flags &= ~(WY_VALUE_FLAG_BORROWED | WY_VALUE_FLAG_OWNED);
+      Reset();
+      value = copy;
+      return WY_OK;
+    }
     wy_value copy = wy_value_zero();
     const wy_status status = wy_value_copy(&copy, &source);
     if (status != WY_OK) {

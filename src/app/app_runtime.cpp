@@ -539,24 +539,14 @@ wy_status ApplyBinding(wy_app* app, Binding& binding, bool* remove) {
   return WY_OK;
 }
 
-wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
+wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t count) {
   Runtime& runtime = app->runtime;
-  changes.erase(std::remove_if(changes.begin(), changes.end(),
-                               [](const Change& change) {
-                                 if (!change.had_old && !change.has_new) {
-                                   return true;
-                                 }
-                                 return change.had_old && change.has_new &&
-                                        wy_value_equal(&change.old_value.value,
-                                                       &change.new_value.value) != 0;
-                               }),
-                changes.end());
-  if (changes.empty()) {
+  if (count == 0) {
     return WY_OK;
   }
   ++runtime.commit_sequence;
-  for (const Change& change : changes) {
-    const auto slice = runtime.slices.find(change.slice);
+  for (size_t index = 0; index < count; ++index) {
+    const auto slice = runtime.slices.find(changes[index].slice);
     if (slice != runtime.slices.end()) {
       ++slice->second.version;
     }
@@ -572,115 +562,144 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   // are pulled here; binding-only and application-visible selectors stay lazy
   // until the caller reads them. This keeps an unused selector from turning an
   // unrelated store commit into a failure.
-  for (const Change& change : changes) {
-    MarkSelectorsDirty(runtime, change.slice, change.key);
-  }
-  std::vector<uint64_t> selector_ids = runtime.selector_order;
-  std::unordered_set<uint64_t> subscribed_selectors;
-  for (uint64_t id : runtime.selector_subscription_order) {
-    const auto subscription = runtime.selector_subscriptions.find(id);
-    if (subscription != runtime.selector_subscriptions.end()) {
-      subscribed_selectors.insert(subscription->second.selector);
-    }
+  for (size_t index = 0; index < count; ++index) {
+    MarkSelectorsDirty(runtime, changes[index].slice, changes[index].key);
   }
   std::vector<uint64_t> changed_selectors;
-  for (uint64_t id : selector_ids) {
-    const auto found = runtime.selectors.find(id);
-    if (found == runtime.selectors.end() || !found->second.dirty || !found->second.valid ||
-        subscribed_selectors.find(id) == subscribed_selectors.end()) {
-      continue;
-    }
-    bool changed = false;
-    const wy_status status = ComputeSelector(app, found->second, &changed);
-    if (status != WY_OK) {
-      if (first_error == WY_OK) {
-        first_error = status;
+  if (!runtime.selector_order.empty() && !runtime.selector_subscription_order.empty()) {
+    std::vector<uint64_t> selector_ids = runtime.selector_order;
+    std::unordered_set<uint64_t> subscribed_selectors;
+    for (uint64_t id : runtime.selector_subscription_order) {
+      const auto subscription = runtime.selector_subscriptions.find(id);
+      if (subscription != runtime.selector_subscriptions.end()) {
+        subscribed_selectors.insert(subscription->second.selector);
       }
-      continue;
     }
-    if (changed) {
-      changed_selectors.push_back(id);
+    for (uint64_t id : selector_ids) {
+      const auto found = runtime.selectors.find(id);
+      if (found == runtime.selectors.end() || !found->second.dirty || !found->second.valid ||
+          subscribed_selectors.find(id) == subscribed_selectors.end()) {
+        continue;
+      }
+      bool changed = false;
+      const wy_status status = ComputeSelector(app, found->second, &changed);
+      if (status != WY_OK) {
+        if (first_error == WY_OK) {
+          first_error = status;
+        }
+        continue;
+      }
+      if (changed) {
+        changed_selectors.push_back(id);
+      }
     }
   }
 
-  std::vector<uint64_t> binding_ids = runtime.binding_order;
-  for (uint64_t id : binding_ids) {
-    const auto found = runtime.bindings.find(id);
-    if (found == runtime.bindings.end()) {
-      continue;
+  if (!runtime.binding_order.empty()) {
+    std::vector<uint64_t> binding_ids = runtime.binding_order;
+    for (uint64_t id : binding_ids) {
+      const auto found = runtime.bindings.find(id);
+      if (found == runtime.bindings.end()) {
+        continue;
+      }
+      bool remove = false;
+      const wy_status status = ApplyBinding(app, found->second, &remove);
+      if (status != WY_OK && first_error == WY_OK) {
+        first_error = status;
+      }
+      if (remove) {
+        runtime.bindings.erase(found);
+      }
     }
-    bool remove = false;
-    const wy_status status = ApplyBinding(app, found->second, &remove);
-    if (status != WY_OK && first_error == WY_OK) {
-      first_error = status;
-    }
-    if (remove) {
-      runtime.bindings.erase(found);
-    }
+    runtime.binding_order.erase(
+        std::remove_if(
+            runtime.binding_order.begin(), runtime.binding_order.end(),
+            [&](uint64_t id) { return runtime.bindings.find(id) == runtime.bindings.end(); }),
+        runtime.binding_order.end());
   }
-  runtime.binding_order.erase(
-      std::remove_if(
-          runtime.binding_order.begin(), runtime.binding_order.end(),
-          [&](uint64_t id) { return runtime.bindings.find(id) == runtime.bindings.end(); }),
-      runtime.binding_order.end());
 
   // Store subscriptions receive the durable old/new pair. A callback cannot
   // mutate the store while this dispatch is active.
-  std::vector<uint64_t> subscription_ids = runtime.subscription_order;
-  for (const Change& change : changes) {
-    for (uint64_t id : subscription_ids) {
-      const auto found = runtime.subscriptions.find(id);
-      if (found == runtime.subscriptions.end()) {
-        continue;
+  if (!runtime.subscription_order.empty()) {
+    std::vector<uint64_t> subscription_ids = runtime.subscription_order;
+    for (size_t change_index = 0; change_index < count; ++change_index) {
+      const Change& change = changes[change_index];
+      for (uint64_t id : subscription_ids) {
+        const auto found = runtime.subscriptions.find(id);
+        if (found == runtime.subscriptions.end()) {
+          continue;
+        }
+        const Subscription& subscription = found->second;
+        if (subscription.slice != change.slice ||
+            (subscription.key != WY_STORE_KEY_ANY && subscription.key != change.key)) {
+          continue;
+        }
+        const wy_value* old_value = change.had_old ? &change.old_value.value : nullptr;
+        const wy_value* new_value = change.has_new ? &change.new_value.value : nullptr;
+        subscription.callback(subscription.user, change.slice, change.key, old_value, new_value);
       }
-      const Subscription& subscription = found->second;
-      if (subscription.slice != change.slice ||
-          (subscription.key != WY_STORE_KEY_ANY && subscription.key != change.key)) {
-        continue;
-      }
-      const wy_value* old_value = change.had_old ? &change.old_value.value : nullptr;
-      const wy_value* new_value = change.has_new ? &change.new_value.value : nullptr;
-      subscription.callback(subscription.user, change.slice, change.key, old_value, new_value);
     }
   }
 
   // Selector subscriptions are coalesced per commit. Only selectors whose
   // cached value changed notify, not every selector sharing a commit.
-  std::vector<uint64_t> selector_subscription_ids = runtime.selector_subscription_order;
-  for (uint64_t id : changed_selectors) {
-    const auto found = runtime.selectors.find(id);
-    if (found == runtime.selectors.end() || !found->second.valid || !found->second.has_value) {
-      continue;
-    }
-    for (uint64_t subscription_id : selector_subscription_ids) {
-      const auto subscription = runtime.selector_subscriptions.find(subscription_id);
-      if (subscription == runtime.selector_subscriptions.end() ||
-          subscription->second.selector != id) {
+  if (!changed_selectors.empty() && !runtime.selector_subscription_order.empty()) {
+    std::vector<uint64_t> selector_subscription_ids = runtime.selector_subscription_order;
+    for (uint64_t id : changed_selectors) {
+      const auto found = runtime.selectors.find(id);
+      if (found == runtime.selectors.end() || !found->second.valid || !found->second.has_value) {
         continue;
       }
-      subscription->second.callback(subscription->second.user, id, &found->second.value.value);
+      for (uint64_t subscription_id : selector_subscription_ids) {
+        const auto subscription = runtime.selector_subscriptions.find(subscription_id);
+        if (subscription == runtime.selector_subscriptions.end() ||
+            subscription->second.selector != id) {
+          continue;
+        }
+        subscription->second.callback(subscription->second.user, id, &found->second.value.value);
+      }
     }
   }
 
   // State breakpoints stop after the transaction has committed and all normal
   // notifications/bindings have run, so the inspected values are consistent.
   if (app->runtime.context != nullptr) {
-    for (const Change& change : changes) {
-      wenyi::DebugAfterState(app, change.slice, change.key);
+    for (size_t index = 0; index < count; ++index) {
+      wenyi::DebugAfterState(app, changes[index].slice, changes[index].key);
     }
   }
 
   return first_error;
 }
 
-wy_status RecordSet(wy_app* app, Slice& slice, uint64_t key, const wy_value& value) {
+wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
+  changes.erase(std::remove_if(changes.begin(), changes.end(),
+                               [](const Change& change) {
+                                 if (!change.had_old && !change.has_new) {
+                                   return true;
+                                 }
+                                 return change.had_old && change.has_new &&
+                                        wy_value_equal(&change.old_value.value,
+                                                       &change.new_value.value) != 0;
+                               }),
+                changes.end());
+  return DispatchCommittedChanges(app, changes.data(), changes.size());
+}
+
+bool HasStoreObservers(const Runtime& runtime) {
+  return !runtime.selector_order.empty() || !runtime.binding_order.empty() ||
+         !runtime.subscription_order.empty() || !runtime.selector_subscription_order.empty();
+}
+
+wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
+                    const wy_value& value) {
   Runtime& runtime = app->runtime;
-  const Field* field = slice.FindField(key);
   if (field != nullptr && (field->flags & WY_STORE_FIELD_READ_ONLY) != 0) {
     return Fail(app, WY_ERR_READ_ONLY, "store.set", "field is read-only");
   }
-  const OwnedValue* existing = slice.FindValue(key);
-  if (existing != nullptr && wy_value_equal(&existing->value, &value) != 0) {
+  auto existing_it = slice.values.find(key);
+  const bool has_existing = existing_it != slice.values.end();
+  if (has_existing && wy_value_equal(&existing_it->second.value, &value) != 0) {
     return WY_OK;
   }
   OwnedValue next;
@@ -689,24 +708,32 @@ wy_status RecordSet(wy_app* app, Slice& slice, uint64_t key, const wy_value& val
     return Fail(app, copy_status, "store.set", "value copy failed");
   }
 
+  const bool keep_change_values = runtime.in_transaction || HasStoreObservers(runtime);
   Change change;
   change.slice = slice.id;
   change.key = key;
-  if (existing != nullptr) {
+  if (has_existing) {
     change.had_old = true;
-    const wy_status old_status = change.old_value.CloneFrom(*existing);
-    if (old_status != WY_OK) {
-      return Fail(app, old_status, "store.set", "old value copy failed");
+    if (keep_change_values) {
+      const wy_status old_status = change.old_value.CloneFrom(existing_it->second);
+      if (old_status != WY_OK) {
+        return Fail(app, old_status, "store.set", "old value copy failed");
+      }
     }
   }
   change.has_new = true;
-  const wy_status new_status = change.new_value.CloneFrom(next);
-  if (new_status != WY_OK) {
-    return Fail(app, new_status, "store.set", "new value copy failed");
+  if (keep_change_values) {
+    const wy_status new_status = change.new_value.CloneFrom(next);
+    if (new_status != WY_OK) {
+      return Fail(app, new_status, "store.set", "new value copy failed");
+    }
   }
 
-  OwnedValue& stored = slice.values[key];
-  stored = std::move(next);
+  if (has_existing) {
+    existing_it->second = std::move(next);
+  } else {
+    slice.values.emplace(key, std::move(next));
+  }
 
   if (runtime.in_transaction) {
     const ChangeKey change_key{change.slice, change.key};
@@ -722,9 +749,7 @@ wy_status RecordSet(wy_app* app, Slice& slice, uint64_t key, const wy_value& val
     return WY_OK;
   }
 
-  std::vector<Change> changes;
-  changes.push_back(std::move(change));
-  return DispatchChanges(app, changes);
+  return DispatchCommittedChanges(app, &change, 1);
 }
 
 wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
@@ -736,17 +761,19 @@ wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
   if (field != nullptr && (field->flags & WY_STORE_FIELD_READ_ONLY) != 0) {
     return Fail(app, WY_ERR_READ_ONLY, "store.remove", "field is read-only");
   }
+  Runtime& runtime = app->runtime;
   Change change;
   change.slice = slice.id;
   change.key = key;
   change.had_old = true;
-  const wy_status old_status = change.old_value.CloneFrom(existing->second);
-  if (old_status != WY_OK) {
-    return Fail(app, old_status, "store.remove", "old value copy failed");
+  if (runtime.in_transaction || HasStoreObservers(runtime)) {
+    const wy_status old_status = change.old_value.CloneFrom(existing->second);
+    if (old_status != WY_OK) {
+      return Fail(app, old_status, "store.remove", "old value copy failed");
+    }
   }
   slice.values.erase(existing);
 
-  Runtime& runtime = app->runtime;
   if (runtime.in_transaction) {
     const ChangeKey change_key{change.slice, change.key};
     const auto found = runtime.transaction_index.find(change_key);
@@ -761,9 +788,7 @@ wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
     return WY_OK;
   }
 
-  std::vector<Change> changes;
-  changes.push_back(std::move(change));
-  return DispatchChanges(app, changes);
+  return DispatchCommittedChanges(app, &change, 1);
 }
 
 void RecordComponentError(wy_app* app, ComponentInstance& instance, wy_status status,
@@ -4402,7 +4427,7 @@ wy_status WY_CALL wy_store_set(wy_store* store, wy_store_slice slice_id, uint64_
                                 "value does not match the field schema");
       }
     }
-    return wenyi::app::RecordSet(app, *slice, key, *value);
+    return wenyi::app::RecordSet(app, *slice, field, key, *value);
   });
 }
 

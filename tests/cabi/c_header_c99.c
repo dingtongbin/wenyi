@@ -157,9 +157,15 @@ int main(void) {
   if (wy_diagnostics_crash_context_json(NULL, NULL) != WY_ERR_INVALID_ARGUMENT) {
     return 1;
   }
+#if defined(_WIN32)
   if (wy_diagnostics_uninstall_crash_handler() != WY_OK) {
     return 1;
   }
+#else
+  if (wy_diagnostics_uninstall_crash_handler() != WY_ERR_UNSUPPORTED) {
+    return 1;
+  }
+#endif
   (void)crash_info;
   if (wy_context_wait_for(NULL, WY_DIAG_WAIT_LAYOUT, 0) != WY_ERR_INVALID_HANDLE) {
     return 1;

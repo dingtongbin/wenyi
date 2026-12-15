@@ -30,13 +30,9 @@ wy_str MakeStr(const char* text) {
   return value;
 }
 
-void SetCrashMinidumpEnv(const char* value) {
 #if defined(_WIN32)
-  _putenv_s("WENYI_CRASH_MINIDUMP", value);
-#else
-  setenv("WENYI_CRASH_MINIDUMP", value, 1);
+void SetCrashMinidumpEnv(const char* value) { _putenv_s("WENYI_CRASH_MINIDUMP", value); }
 #endif
-}
 
 std::string ReadBuffer(wy_buffer* buffer);
 
@@ -712,8 +708,13 @@ void TestDiffBundleStack() {
     return ReadBuffer(buffer);
   }();
   WY_TEST_CHECK(Has(stack, "\"schema\":\"wenyi.stack\""));
+#if defined(_WIN32)
   WY_TEST_CHECK(Has(stack, "\"available\":true"));
   WY_TEST_CHECK(Has(stack, "\"module\":"));
+#else
+  WY_TEST_CHECK(Has(stack, "\"available\":false"));
+  WY_TEST_CHECK(Has(stack, "\"unavailable_reason\":\"native-stack-not-implemented\""));
+#endif
   WY_TEST_CHECK(!Has(stack, "\"pointer\""));
 
   const std::string error_context = [&]() {
@@ -1272,18 +1273,24 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK_EQ(wy_diagnostics_stack_json(16, &stack_buffer), WY_OK);
   const std::string stack = ReadBuffer(stack_buffer);
   WY_TEST_CHECK(Has(stack, "\"schema\":\"wenyi.stack\""));
+#if defined(_WIN32)
   WY_TEST_CHECK(Has(stack, "\"available\":true"));
   WY_TEST_CHECK(Has(stack, "\"module\":"));
   WY_TEST_CHECK(Has(stack, "\"offset\":\"0x"));
   WY_TEST_CHECK(Has(stack, "\"symbolized\":"));
-  WY_TEST_CHECK(!Has(stack, "\"pointer\""));
-  WY_TEST_CHECK(!Has(stack, "C:\\\\"));
-  WY_TEST_CHECK(!Has(stack, "C:/"));
   if (Has(stack, "\"symbolized\":true")) {
     WY_TEST_CHECK(Has(stack, "\"function\":"));
   } else {
     WY_TEST_CHECK(Has(stack, "\"symbols_unavailable_reason\":"));
   }
+#else
+  WY_TEST_CHECK(Has(stack, "\"available\":false"));
+  WY_TEST_CHECK(Has(stack, "\"unavailable_reason\":\"native-stack-not-implemented\""));
+  WY_TEST_CHECK(Has(stack, "\"count\":0"));
+#endif
+  WY_TEST_CHECK(!Has(stack, "\"pointer\""));
+  WY_TEST_CHECK(!Has(stack, "C:\\\\"));
+  WY_TEST_CHECK(!Has(stack, "C:/"));
 
   wy_diag_crash_info info = {};
   info.struct_size = WY_DIAG_CRASH_INFO_MIN_SIZE;
@@ -1297,7 +1304,11 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK(Has(crash, "\"schema\":\"wenyi.crash\""));
   WY_TEST_CHECK(Has(crash, "\"kind\":\"crash\""));
   WY_TEST_CHECK(Has(crash, "\"name\":\"access_violation\""));
+#if defined(_WIN32)
   WY_TEST_CHECK(Has(crash, "\"address\":{\"available\":true,\"module\":\""));
+#else
+  WY_TEST_CHECK(Has(crash, "\"address\":{\"available\":false"));
+#endif
   WY_TEST_CHECK(Has(crash, "\"stack\":{\"schema\":\"wenyi.stack\""));
   WY_TEST_CHECK(Has(crash, "\"raw_pointers\":false"));
   WY_TEST_CHECK(Has(crash, "\"bundle_artifact\":\"crash.json\""));
@@ -1325,6 +1336,7 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler("", 0), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 1),
                    WY_ERR_INVALID_ARGUMENT);
+#if defined(_WIN32)
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0), WY_OK);
   {
     std::ofstream crash_file(crash_dir / "crash.json", std::ios::binary | std::ios::trunc);
@@ -1349,6 +1361,11 @@ void TestSymbolizationAndCrashContext() {
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0), WY_OK);
   SetCrashMinidumpEnv("");
   WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_OK);
+#else
+  WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0),
+                   WY_ERR_UNSUPPORTED);
+  WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_ERR_UNSUPPORTED);
+#endif
   std::filesystem::remove_all(crash_dir, error);
   std::filesystem::remove_all(bundle_dir, error);
 }

@@ -591,7 +591,11 @@ int RunCrashSelftest(const std::string& out_dir) {
       std::filesystem::path(minidump_crash_dir) / "crash.dmp";
   if (!std::filesystem::exists(minidump_json_path) ||
       !std::filesystem::exists(minidump_path)) {
-    std::fprintf(stderr, "wenyi_debug: opt-in minidump artifacts missing\n");
+    const std::string detail = std::filesystem::exists(minidump_json_path)
+                                   ? ReadTextFile(minidump_json_path.generic_string())
+                                   : std::string("<missing crash.json>");
+    std::fprintf(stderr, "wenyi_debug: opt-in minidump artifacts missing: %s\n",
+                 detail.substr(0, 2048).c_str());
     return kExitCommand;
   }
   char minidump_header[4] = {};

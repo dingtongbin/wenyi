@@ -461,6 +461,33 @@ int RunScript(wy_context* ctx, const std::string& script, const std::string& out
 }
 
 #if defined(_WIN32)
+// ASan handles access violations before the user exception filter.  The crash
+// selftest deliberately raises one to verify the installed handler, so disable
+// ASan's SEGV interception in the spawned child while preserving other options.
+struct ScopedCrashChildAsanOptions {
+  bool had_original = false;
+  std::string original;
+
+  ScopedCrashChildAsanOptions() {
+    if (const char* value = std::getenv("ASAN_OPTIONS")) {
+      had_original = true;
+      original = value;
+    }
+    std::string options = original;
+    if (options.find("handle_segv=0") == std::string::npos) {
+      if (!options.empty()) {
+        options.push_back(':');
+      }
+      options += "handle_segv=0";
+    }
+    _putenv_s("ASAN_OPTIONS", options.c_str());
+  }
+
+  ~ScopedCrashChildAsanOptions() {
+    _putenv_s("ASAN_OPTIONS", had_original ? original.c_str() : "");
+  }
+};
+
 int RunCrashChild(const std::string& directory, bool minidump) {
   if (minidump) {
     _putenv_s("WENYI_CRASH_MINIDUMP", "1");
@@ -501,6 +528,7 @@ bool ReadFilePrefix(const std::filesystem::path& path, char* out, size_t count,
 
 int RunCrashSelftest(const std::string& out_dir) {
 #if defined(_WIN32)
+  ScopedCrashChildAsanOptions crash_child_asan_options;
   const std::string root = CommandPath(out_dir.empty() ? TempRoot() : out_dir);
   const std::string crash_dir = root + "/crash";
   const std::string minidump_crash_dir = root + "/crash_minidump";

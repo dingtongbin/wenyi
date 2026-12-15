@@ -117,7 +117,7 @@ jobs:
         if: runner.os == 'Linux'
         with:
           key: package-${{ matrix.os }}
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
         if: runner.os == 'Windows'
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
@@ -166,7 +166,7 @@ jobs:
         if: runner.os == 'macOS'
         with:
           key: cross-platform-${{ matrix.os }}
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
         if: runner.os == 'Windows'
       - name: Configure (Windows)
         if: runner.os == 'Windows'
@@ -258,7 +258,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Add LLVM to PATH
         run: Add-Content $env:GITHUB_PATH "C:\Program Files\LLVM\bin"
       - name: Configure
@@ -285,7 +285,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Configure
         run: >
           cmake -S . -B build/msvc-asan -G "Visual Studio 17 2022" -A x64

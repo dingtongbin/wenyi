@@ -291,7 +291,20 @@ void IncludeSegmentBounds(const GpuSegment& segment, Bounds* bounds) {
 }  // namespace
 
 DrawList::DrawList(GpuState& state, uint32_t width, uint32_t height)
-    : state_(state), width_(width), height_(height) {}
+    : state_(state),
+      width_(width),
+      height_(height),
+      vertices_(state.frame_scratch.vertices),
+      segments_(state.frame_scratch.segments),
+      ops_(state.frame_scratch.ops),
+      uploads_(state.frame_scratch.uploads),
+      op_scissors_(state.frame_scratch.scissors) {
+  vertices_.clear();
+  segments_.clear();
+  ops_.clear();
+  uploads_.clear();
+  op_scissors_.clear();
+}
 
 void DrawList::ReleaseUploads() {
   for (UploadTexture& upload : uploads_) {
@@ -389,7 +402,7 @@ Op& DrawList::EmitDraw(Target* target, PipelineKind pipeline, SDL_GPUTexture* te
                        SDL_GPUTexture* texture1, SDL_GPUTexture* texture2, SDL_GPUTexture* texture3,
                        uint32_t first, uint32_t count, const std::array<uint8_t, 96>& uniform,
                        uint32_t uniform_size, SDL_GPUSampler* sampler0) {
-  Op op;
+  Op& op = ops_.emplace_back();
   op.kind = OpKind::kDraw;
   op.target = target;
   op.pipeline = pipeline;
@@ -403,11 +416,63 @@ Op& DrawList::EmitDraw(Target* target, PipelineKind pipeline, SDL_GPUTexture* te
   op.uniform = uniform;
   op.uniform_size = uniform_size;
   AppendOpScissors(&op, first, count);
-  ops_.push_back(op);
   if (count > 0) {
     ++draw_ops_;
   }
-  return ops_.back();
+  return op;
+}
+
+bool DrawList::FirstPaintCoversDamage(const FrameSnapshot& frame,
+                                      const std::vector<wy_rect>& damage,
+                                      const std::vector<const Target*>& clip_masks, uint32_t width,
+                                      uint32_t height) {
+  if (damage.empty() || frame.commands.empty()) {
+    return false;
+  }
+  const PaintCommand& command = frame.commands.front();
+  if (command.kind != PaintCommandKind::kRect) {
+    return false;
+  }
+  const PaintState& state = command.rect.state;
+  if (command.rect.color.a != 255 || state.opacity < 1.0f || state.blend != WY_BLEND_SRC_OVER ||
+      state.blur > 0.0f || state.shadow_color.a != 0 || std::fabs(state.transform.m[1]) > 1.0e-6f ||
+      std::fabs(state.transform.m[2]) > 1.0e-6f || state.transform.m[0] <= 0.0f ||
+      state.transform.m[3] <= 0.0f) {
+    return false;
+  }
+  for (float radius : command.rect.radius) {
+    if (radius > 0.0f) {
+      return false;
+    }
+  }
+  if (clip_masks.empty() || clip_masks.front() != nullptr) {
+    return false;
+  }
+  const wy_rect& rect = command.rect.rect;
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return false;
+  }
+  const float world_x0 = state.transform.m[0] * rect.x + state.transform.m[4];
+  const float world_y0 = state.transform.m[3] * rect.y + state.transform.m[5];
+  const float world_x1 = state.transform.m[0] * (rect.x + rect.w) + state.transform.m[4];
+  const float world_y1 = state.transform.m[3] * (rect.y + rect.h) + state.transform.m[5];
+  // An antialiased edge can blend with the previous contents when fwidth()
+  // reaches two pixels at a corner. Requiring one extra pixel of coverage on
+  // every side guarantees full fragment coverage for the damaged pixels.
+  const float aa_margin = state.antialias ? 1.0f : 0.0f;
+  for (const wy_rect& area : damage) {
+    const float x0 = std::max(0.0f, std::floor(area.x)) - aa_margin;
+    const float y0 = std::max(0.0f, std::floor(area.y)) - aa_margin;
+    const float x1 = std::min(static_cast<float>(width), std::ceil(area.x + area.w)) + aa_margin;
+    const float y1 = std::min(static_cast<float>(height), std::ceil(area.y + area.h)) + aa_margin;
+    if (x1 <= x0 || y1 <= y0) {
+      continue;
+    }
+    if (world_x0 > x0 || world_y0 > y0 || world_x1 < x1 || world_y1 < y1) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void DrawList::AppendPathQuad(const Bounds& bounds, const Affine2D& transform, const Color& color,

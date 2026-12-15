@@ -367,6 +367,26 @@ struct Op {
   const View3DSet* view3d = nullptr;
 };
 
+// Reusable per-frame frame-compiler storage. The GPU state mutex serializes
+// frame compilation, so clearing these vectors in place keeps their capacity
+// across frames and removes steady-state heap allocations from the encode path.
+struct FrameScratch {
+  std::vector<Vertex> vertices;
+  std::vector<GpuSegment> segments;
+  std::vector<Op> ops;
+  std::vector<UploadTexture> uploads;
+  std::vector<SDL_Rect> scissors;
+  std::vector<const Target*> clip_masks;
+  std::vector<wy_rect> damage_rects;
+  std::vector<wy_rect> region;
+  std::vector<std::vector<wy_rect>> region_stack;
+  std::vector<const Target*> target_stack;
+  std::vector<const Target*> clip_stack;
+  std::vector<wy_rect> mask_region_stack;
+  std::vector<wy_rect> clip_work;
+  std::vector<std::vector<wy_rect>> clip_work_stack;
+};
+
 // Per-frame encoding counters for the fill tiler and clip-mask bounds. They are
 // internal test/evidence counters (not part of the public ABI): the acceptance
 // test reads them through GpuState after a capture and writes the JSON record.
@@ -458,6 +478,9 @@ struct GpuState {
     SDL_GPUSwapchainComposition composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
     SDL_GPUPresentMode present_mode = SDL_GPU_PRESENTMODE_VSYNC;
     int output_mode = 0;
+    // Swapchain format negotiated with the surface parameters. Cached so a
+    // steady-state present does not query the window every frame.
+    SDL_GPUTextureFormat swapchain_format = SDL_GPU_TEXTUREFORMAT_INVALID;
   };
   std::unordered_map<SDL_Window*, SurfaceConfig> surface_configs;
   // Applied SDL device-wide submitted-frame bound (1..3). 0 means the SDL
@@ -574,6 +597,7 @@ struct GpuState {
   wy_color frame_clear = {};
   std::vector<CommandAnalysis> frame_analysis;
   Image cached_image;
+  FrameScratch frame_scratch;
 };
 
 GpuState& State();
@@ -597,6 +621,9 @@ bool Initialize(GpuState& state);
 // working target equal to the swapchain format and uses a direct blit; HDR/P3
 // keeps an RGBA8 working target and builds the final conversion pipeline.
 bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int output_mode);
+// Resolves the cached swapchain format of an attached window and ensures the
+// output pipelines match it. Queries the window only if the cache is cold.
+bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window);
 // Configures the HDR10/BT.2020 PQ conversion pipeline against an offscreen
 // R10G10B10A2 target without requiring an HDR10 swapchain. Used to verify the
 // conversion shader on backends whose composition path is unavailable.

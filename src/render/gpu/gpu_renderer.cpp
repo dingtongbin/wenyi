@@ -114,14 +114,11 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
   // to per-frame targets rather than risk reading a live texture.
   state.transient_pool_enabled = single_transient_slot || wenyi::ResolveMaxFramesInFlight(ctx) <= 2;
   // Capture uses the active target format and swizzles the downloaded bytes
-  // instead of rebuilding pipelines. Re-check the swapchain format on present.
-  if (present_window != nullptr) {
-    const SDL_GPUTextureFormat format =
-        SDL_GetGPUSwapchainTextureFormat(state.device, static_cast<SDL_Window*>(present_window));
-    if (format == SDL_GPU_TEXTUREFORMAT_INVALID ||
-        !gpu::SetOutputFormat(state, format, state.output_mode)) {
-      return false;
-    }
+  // instead of rebuilding pipelines. Present reuses the swapchain format
+  // negotiated by attach_surface and only queries the window as a fallback.
+  if (present_window != nullptr &&
+      !gpu::EnsurePresentOutputFormat(state, static_cast<SDL_Window*>(present_window))) {
+    return false;
   }
   const bool owner_changed = state.owner_serial != ctx->serial;
   if (owner_changed || ctx->content_generation != state.resource_generation) {

@@ -77,11 +77,20 @@ void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& 
     if (pipeline == nullptr) {
       continue;
     }
-    SDL_BindGPUGraphicsPipeline(pass_, pipeline);
-    SDL_GPUBufferBinding binding = {};
-    binding.buffer = vertex_buffer_;
-    binding.offset = 0;
-    SDL_BindGPUVertexBuffers(pass_, 0, &binding, 1);
+    // SDL marks descriptor bindings dirty on every pipeline bind, even for the
+    // same pipeline. Re-binding only on state changes keeps consecutive draws
+    // that share a pipeline and sampler set from rebuilding descriptor sets.
+    if (pipeline != bound_pipeline_) {
+      SDL_BindGPUGraphicsPipeline(pass_, pipeline);
+      bound_pipeline_ = pipeline;
+    }
+    if (vertex_buffer_ != bound_vertex_buffer_) {
+      SDL_GPUBufferBinding binding = {};
+      binding.buffer = vertex_buffer_;
+      binding.offset = 0;
+      SDL_BindGPUVertexBuffers(pass_, 0, &binding, 1);
+      bound_vertex_buffer_ = vertex_buffer_;
+    }
     SDL_GPUTextureSamplerBinding samplers[4] = {};
     SDL_GPUTexture* textures[4] = {op.texture0, op.texture1, op.texture2, op.texture3};
     for (int index = 0; index < 4; ++index) {
@@ -89,17 +98,40 @@ void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& 
       samplers[index].sampler =
           index == 0 && op.sampler0 != nullptr ? op.sampler0 : state_.sampler_linear;
     }
-    SDL_BindGPUFragmentSamplers(pass_, 0, samplers, 4);
+    bool samplers_changed = !samplers_bound_;
+    if (!samplers_changed) {
+      for (int index = 0; index < 4; ++index) {
+        if (sampler_textures_[index] != samplers[index].texture ||
+            sampler_handles_[index] != samplers[index].sampler) {
+          samplers_changed = true;
+          break;
+        }
+      }
+    }
+    if (samplers_changed) {
+      SDL_BindGPUFragmentSamplers(pass_, 0, samplers, 4);
+      for (int index = 0; index < 4; ++index) {
+        sampler_textures_[index] = samplers[index].texture;
+        sampler_handles_[index] = samplers[index].sampler;
+      }
+      samplers_bound_ = true;
+    }
     if ((op.pipeline == PipelineKind::kPath || op.pipeline == PipelineKind::kPathMask) &&
-        segment_buffer_ != nullptr) {
+        segment_buffer_ != nullptr && bound_storage_buffer_ != segment_buffer_) {
       SDL_BindGPUFragmentStorageBuffers(pass_, 0, &segment_buffer_, 1);
+      bound_storage_buffer_ = segment_buffer_;
     }
     const uint32_t target_width = op.target->width != 0 ? op.target->width : width_;
     const uint32_t target_height = op.target->height != 0 ? op.target->height : height_;
     const SDL_Rect full_scissor = {0, 0, static_cast<int>(target_width),
                                    static_cast<int>(target_height)};
     const auto draw = [&](const SDL_Rect& scissor) {
-      SDL_SetGPUScissor(pass_, &scissor);
+      if (!scissor_bound_ || scissor_.x != scissor.x || scissor_.y != scissor.y ||
+          scissor_.w != scissor.w || scissor_.h != scissor.h) {
+        SDL_SetGPUScissor(pass_, &scissor);
+        scissor_ = scissor;
+        scissor_bound_ = true;
+      }
       if (op.uniform_size > 0) {
         SDL_PushGPUFragmentUniformData(command_, 0, op.uniform.data(), op.uniform_size);
       }
@@ -155,15 +187,34 @@ void Executor::BeginPass(Target* target) {
   info.load_op = target->needs_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
   info.store_op = SDL_GPU_STOREOP_STORE;
   pass_ = SDL_BeginGPURenderPass(command_, &info, 1, nullptr);
+  bound_pipeline_ = nullptr;
+  bound_vertex_buffer_ = nullptr;
+  bound_storage_buffer_ = nullptr;
+  samplers_bound_ = false;
+  scissor_bound_ = false;
   if (pass_ != nullptr) {
-    SDL_GPUViewport viewport = {};
-    viewport.x = 0.0f;
-    viewport.y = 0.0f;
-    viewport.w = static_cast<float>(target->width != 0 ? target->width : width_);
-    viewport.h = static_cast<float>(target->height != 0 ? target->height : height_);
-    viewport.min_depth = 0.0f;
-    viewport.max_depth = 1.0f;
-    SDL_SetGPUViewport(pass_, &viewport);
+    const uint32_t viewport_width = target->width != 0 ? target->width : width_;
+    const uint32_t viewport_height = target->height != 0 ? target->height : height_;
+    // SDL_BeginGPURenderPass installs a default viewport and scissor covering
+    // the whole attachment texture. Bounded pooled targets can be smaller than
+    // their backing texture, so only those need an explicit viewport.
+    const bool matches_attachment = target->texture_width == viewport_width &&
+                                    target->texture_height == viewport_height &&
+                                    viewport_width != 0 && viewport_height != 0;
+    if (!matches_attachment) {
+      SDL_GPUViewport viewport = {};
+      viewport.x = 0.0f;
+      viewport.y = 0.0f;
+      viewport.w = static_cast<float>(viewport_width);
+      viewport.h = static_cast<float>(viewport_height);
+      viewport.min_depth = 0.0f;
+      viewport.max_depth = 1.0f;
+      SDL_SetGPUViewport(pass_, &viewport);
+    } else {
+      scissor_ =
+          SDL_Rect{0, 0, static_cast<int>(viewport_width), static_cast<int>(viewport_height)};
+      scissor_bound_ = true;
+    }
   }
   target->needs_clear = false;
   current_target_ = target->texture;

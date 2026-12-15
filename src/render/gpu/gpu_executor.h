@@ -31,6 +31,14 @@ class Executor {
   uint32_t height_ = 0;
   SDL_GPURenderPass* pass_ = nullptr;
   SDL_GPUTexture* current_target_ = nullptr;
+  SDL_GPUGraphicsPipeline* bound_pipeline_ = nullptr;
+  SDL_GPUBuffer* bound_vertex_buffer_ = nullptr;
+  SDL_GPUBuffer* bound_storage_buffer_ = nullptr;
+  SDL_GPUTexture* sampler_textures_[4] = {};
+  SDL_GPUSampler* sampler_handles_[4] = {};
+  SDL_Rect scissor_ = {};
+  bool samplers_bound_ = false;
+  bool scissor_bound_ = false;
 };
 
 }  // namespace wenyi::gpu

@@ -213,6 +213,7 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
     return false;
   }
   bool configured = false;
+  SDL_GPUTextureFormat configured_format = SDL_GPU_TEXTUREFORMAT_INVALID;
   if (!SDL_WindowSupportsGPUPresentMode(state.device, window, sdl_present_mode)) {
     SetError(ctx, WY_ERR_UNSUPPORTED, "window does not support the requested present mode");
   } else if (plan.mode != 0 &&
@@ -222,9 +223,9 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
                                             sdl_present_mode)) {
     SetError(ctx, WY_ERR_UNSUPPORTED, "failed to configure the requested swapchain parameters");
   } else {
-    const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(state.device, window);
-    if (format == SDL_GPU_TEXTUREFORMAT_INVALID ||
-        !gpu::SetOutputFormat(state, format, plan.mode)) {
+    configured_format = SDL_GetGPUSwapchainTextureFormat(state.device, window);
+    if (configured_format == SDL_GPU_TEXTUREFORMAT_INVALID ||
+        !gpu::SetOutputFormat(state, configured_format, plan.mode)) {
       SetError(ctx, WY_ERR_UNSUPPORTED, "failed to configure the output color pipeline");
     } else {
       configured = true;
@@ -238,7 +239,8 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
   }
   state.surface_windows.insert(window);
   state.surface_configs.insert_or_assign(
-      window, gpu::GpuState::SurfaceConfig{plan.composition, sdl_present_mode, plan.mode});
+      window, gpu::GpuState::SurfaceConfig{plan.composition, sdl_present_mode, plan.mode,
+                                           configured_format});
   ++ctx->present_stats.present_configures;
   ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
                                 ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
@@ -269,6 +271,24 @@ void GpuDetachSurface(wy_context* ctx, void* native_window) {
 }
 
 namespace gpu {
+
+bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window) {
+  if (state.device == nullptr || window == nullptr) {
+    return false;
+  }
+  auto config_it = state.surface_configs.find(window);
+  SDL_GPUTextureFormat format = config_it != state.surface_configs.end()
+                                    ? config_it->second.swapchain_format
+                                    : SDL_GPU_TEXTUREFORMAT_INVALID;
+  if (format == SDL_GPU_TEXTUREFORMAT_INVALID) {
+    format = SDL_GetGPUSwapchainTextureFormat(state.device, window);
+    if (config_it != state.surface_configs.end() && format != SDL_GPU_TEXTUREFORMAT_INVALID) {
+      config_it->second.swapchain_format = format;
+    }
+  }
+  return format != SDL_GPU_TEXTUREFORMAT_INVALID &&
+         SetOutputFormat(state, format, state.output_mode);
+}
 
 bool ConfigureHdrConversion(const char* requested_driver) {
   GpuState& state = State();

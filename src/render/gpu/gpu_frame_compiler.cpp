@@ -65,10 +65,19 @@ class FrameCompilerImpl {
         width_(frame.width),
         height_(frame.height),
         draws_(state, frame.width, frame.height),
+        clip_masks_(state.frame_scratch.clip_masks),
+        region_(state.frame_scratch.region),
+        region_stack_(state.frame_scratch.region_stack),
+        target_stack_(state.frame_scratch.target_stack),
         main_override_(main_target),
+        damage_rects_(state.frame_scratch.damage_rects),
         has_damage_(damage != nullptr && !damage->empty()),
         full_clear_(full_clear),
         layer_cache_cold_(state.layer_cache.empty()) {
+    region_.clear();
+    region_stack_.clear();
+    target_stack_.clear();
+    damage_rects_.clear();
     if (has_damage_) {
       damage_rects_ = *damage;
     }
@@ -113,8 +122,13 @@ class FrameCompilerImpl {
       EmitClear(main_);
     } else {
       main_->needs_clear = false;
-      for (const wy_rect& rect : damage_rects_) {
-        EmitClearRect(main_, rect, frame_.clear_color);
+      // A damage-scoped frame only needs the clear under pixels that no earlier
+      // opaque draw replaces. The common root background rect fully covers the
+      // damaged pixels, so clearing them first would add a redundant draw.
+      if (!DrawList::FirstPaintCoversDamage(frame_, damage_rects_, clip_masks_, width_, height_)) {
+        for (const wy_rect& rect : damage_rects_) {
+          EmitClearRect(main_, rect, frame_.clear_color);
+        }
       }
     }
     EnterTarget(main_);
@@ -492,12 +506,19 @@ class FrameCompilerImpl {
   }
 
   bool PrepareClips() {
-    std::vector<const Target*> stack;
-    std::vector<wy_rect> mask_region_stack;
-    std::vector<std::vector<wy_rect>> work_stack;
+    std::vector<const Target*>& stack = state_.frame_scratch.clip_stack;
+    std::vector<wy_rect>& mask_region_stack = state_.frame_scratch.mask_region_stack;
+    std::vector<std::vector<wy_rect>>& work_stack = state_.frame_scratch.clip_work_stack;
+    std::vector<wy_rect>& work = state_.frame_scratch.clip_work;
+    stack.clear();
+    mask_region_stack.clear();
+    work_stack.clear();
+    work.clear();
+    if (has_damage_) {
+      work = damage_rects_;
+    }
     const Target* current = nullptr;
     wy_rect mask_region{0.0f, 0.0f, static_cast<float>(width_), static_cast<float>(height_)};
-    std::vector<wy_rect> work = has_damage_ ? damage_rects_ : std::vector<wy_rect>{};
     // Clip masks are transient targets: their whole content is sampled through
     // target-local UVs, so they are never damage-scissored. Their bounds follow
     // the enclosing target's work region (damage for the retained main target,
@@ -1389,19 +1410,19 @@ class FrameCompilerImpl {
   std::vector<SDL_GPUTexture*> owned_textures_;
   std::vector<std::unique_ptr<Target>> targets_;
   std::vector<std::unique_ptr<View3DSet>> view3d_sets_;
-  std::vector<const Target*> clip_masks_;
+  std::vector<const Target*>& clip_masks_;
   // Region of the destination currently being recorded: the damage rectangles
   // for the retained main target, or the content rectangle of a transient
   // effect target. `region_` backs `DrawList`'s damage scissor pointer, so it
   // must keep a stable address while draws are emitted.
-  std::vector<wy_rect> region_;
-  std::vector<std::vector<wy_rect>> region_stack_;
-  std::vector<const Target*> target_stack_;
+  std::vector<wy_rect>& region_;
+  std::vector<std::vector<wy_rect>>& region_stack_;
+  std::vector<const Target*>& target_stack_;
   const Target* current_target_ = nullptr;
   Target* zero_mask_ = nullptr;
   Target* main_ = nullptr;
   Target* main_override_ = nullptr;
-  std::vector<wy_rect> damage_rects_;
+  std::vector<wy_rect>& damage_rects_;
   bool has_damage_ = false;
   bool full_clear_ = true;
   bool layer_cache_cold_ = true;

@@ -51,6 +51,13 @@ class DrawList {
   void AppendPathQuad(const Bounds& bounds, const Affine2D& transform, const Color& color,
                       Target* target, const Target* clip);
 
+  // True when the first paint command deterministically overwrites every
+  // damaged pixel with an opaque axis-aligned fill, making the damage clear
+  // draw redundant.
+  static bool FirstPaintCoversDamage(const FrameSnapshot& frame, const std::vector<wy_rect>& damage,
+                                     const std::vector<const Target*>& clip_masks, uint32_t width,
+                                     uint32_t height);
+
   bool EmitPathPrimitives(const PaintPath& path, const std::vector<GpuSegment>& source_segments,
                           const Bounds& source_bounds, SDL_GPUTexture* gradient_texture,
                           Target* target, const Target* clip, float opacity);
@@ -86,11 +93,11 @@ class DrawList {
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   const std::vector<wy_rect>* damage_ = nullptr;
-  std::vector<Vertex> vertices_;
-  std::vector<GpuSegment> segments_;
-  std::vector<Op> ops_;
-  std::vector<UploadTexture> uploads_;
-  std::vector<SDL_Rect> op_scissors_;
+  std::vector<Vertex>& vertices_;
+  std::vector<GpuSegment>& segments_;
+  std::vector<Op>& ops_;
+  std::vector<UploadTexture>& uploads_;
+  std::vector<SDL_Rect>& op_scissors_;
   uint32_t draw_ops_ = 0;
   uint32_t atlas_draws_ = 0;
   uint32_t atlas_glyphs_ = 0;

@@ -253,7 +253,7 @@ jobs:
             --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
 
   fuzz-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:
@@ -280,7 +280,7 @@ jobs:
           --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
 
   msvc-asan:
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:

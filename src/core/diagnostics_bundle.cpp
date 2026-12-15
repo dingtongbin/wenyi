@@ -64,10 +64,12 @@ bool IsAppHandle(const wy_app* handle) {
   return handle != nullptr && handle->magic == wenyi::app::kAppMagic && handle->runtime.alive;
 }
 
+#if defined(_WIN32)
 std::string Basename(std::string_view path) {
   const size_t slash = path.find_last_of("\\/");
   return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
 }
+#endif
 
 std::string SanitizePathText(std::string_view text) {
   std::string out(text);
@@ -1322,7 +1324,9 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
       std::lock_guard<std::mutex> lock(crash_state.mutex);
       crash_handler_installed = crash_state.installed;
       crash_directory = crash_state.directory;
+#if defined(_WIN32)
       crash_minidump_requested = crash_state.minidump_enabled;
+#endif
     }
     if (crash_handler_installed && !crash_directory.empty()) {
       const std::filesystem::path crash_path =

@@ -1024,9 +1024,9 @@ if(WY_BUILD_TESTS)
   else()
     target_compile_options(wenyi_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
-  if(MSVC AND NOT FREETYPE_FOUND)
-    # The MSVC ASan configuration uses the bundled stb font path because MSYS2
-    # UCRT import libraries are not link-compatible with MSVC.
+  if(NOT FREETYPE_FOUND)
+    # The bundled stb text fallback uses a separate golden baseline; this also
+    # covers MSVC ASan where MSYS2 UCRT import libraries are not link-compatible.
     set(WY_GOLDEN_BASELINE "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/baseline/golden_640x480_msvc.rgba")
   else()
     set(WY_GOLDEN_BASELINE "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/baseline/golden_640x480.rgba")

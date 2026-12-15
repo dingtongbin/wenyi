@@ -39,6 +39,16 @@ REQUIRED_BACKENDS = {
     "software", "gpu-vulkan-2d", "gpu-vulkan-present", "gpu-vulkan-3d",
     "gpu-d3d12", "gpu-metal",
 }
+LOCAL_ONLY_PREFIXES = ("docs/", "build/", "out/", ".desc/", ".opencode/")
+LOCAL_ONLY_FILES = {"AGENTS.md", "AI_POLICY.md"}
+
+
+def is_local_only_path(entry: str) -> bool:
+    return entry in LOCAL_ONLY_FILES or entry.startswith(LOCAL_ONLY_PREFIXES)
+
+
+def public_checkout() -> bool:
+    return not (ROOT / "docs").is_dir()
 
 
 def fail(errors: list[str], message: str) -> None:
@@ -61,7 +71,8 @@ def header_version() -> tuple[int, int, int]:
     return tuple(version)  # type: ignore[return-value]
 
 
-def check_evidence(errors: list[str], requirement: dict, key: str) -> None:
+def check_evidence(errors: list[str], requirement: dict, key: str,
+                   skip_local_only: bool) -> None:
     evidence = requirement.get(key)
     if not isinstance(evidence, list) or not evidence:
         fail(errors, f"{requirement.get('id')}: missing {key}")
@@ -69,6 +80,8 @@ def check_evidence(errors: list[str], requirement: dict, key: str) -> None:
     for entry in evidence:
         if not isinstance(entry, str) or not entry:
             fail(errors, f"{requirement.get('id')}: invalid {key} entry")
+            continue
+        if skip_local_only and is_local_only_path(entry):
             continue
         path = ROOT / entry
         if not path.exists():
@@ -94,9 +107,13 @@ def main() -> int:
         print(f"acceptance registry is not valid JSON: {error}", file=sys.stderr)
         return 2
 
-    standard_path = ROOT / registry.get("standard_doc", "")
+    standard_doc = registry.get("standard_doc", "")
+    standard_path = ROOT / standard_doc
+    public = public_checkout()
+    skip_local_docs = public and is_local_only_path(standard_doc)
     if not standard_path.is_file():
-        fail(errors, f"missing standard doc: {registry.get('standard_doc')}")
+        if not skip_local_docs:
+            fail(errors, f"missing standard doc: {standard_doc}")
         standard_text = ""
     else:
         standard_text = standard_path.read_text(encoding="utf-8")
@@ -153,8 +170,8 @@ def main() -> int:
             fail(errors, f"duplicate gate id: {gate_id}")
         ids.add(gate_id)
         families.add(gate_id.split("-", 1)[0])
-        if gate_id not in standard_text:
-            fail(errors, f"{gate_id}: not documented in {registry.get('standard_doc')}")
+        if not skip_local_docs and gate_id not in standard_text:
+            fail(errors, f"{gate_id}: not documented in {standard_doc}")
 
         tier = requirement.get("tier")
         if tier not in REQUIRED_TIERS:
@@ -177,7 +194,7 @@ def main() -> int:
                 fail(errors, f"{gate_id}: pass gate needs test or command evidence")
             if test and test not in registered_tests:
                 fail(errors, f"{gate_id}: test {test!r} is not registered in CMakeLists.txt")
-            check_evidence(errors, requirement, "evidence")
+            check_evidence(errors, requirement, "evidence", public)
         elif requirement.get("test") and requirement["test"] not in registered_tests:
             fail(errors, f"{gate_id}: test {requirement['test']!r} is not registered in CMakeLists.txt")
 

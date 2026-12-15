@@ -30,6 +30,14 @@ wy_str MakeStr(const char* text) {
   return value;
 }
 
+void SetCrashMinidumpEnv(const char* value) {
+#if defined(_WIN32)
+  _putenv_s("WENYI_CRASH_MINIDUMP", value);
+#else
+  setenv("WENYI_CRASH_MINIDUMP", value, 1);
+#endif
+}
+
 std::string ReadBuffer(wy_buffer* buffer);
 
 wy_context* MakeContext(uint32_t width = 320, uint32_t height = 200) {
@@ -1337,9 +1345,9 @@ void TestSymbolizationAndCrashContext() {
     DestroyRuntime(&runtime);
   }
   WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_OK);
-  _putenv_s("WENYI_CRASH_MINIDUMP", "1");
+  SetCrashMinidumpEnv("1");
   WY_TEST_CHECK_EQ(wy_diagnostics_install_crash_handler(crash_dir.string().c_str(), 0), WY_OK);
-  _putenv_s("WENYI_CRASH_MINIDUMP", "");
+  SetCrashMinidumpEnv("");
   WY_TEST_CHECK_EQ(wy_diagnostics_uninstall_crash_handler(), WY_OK);
   std::filesystem::remove_all(crash_dir, error);
   std::filesystem::remove_all(bundle_dir, error);

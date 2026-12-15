@@ -21,6 +21,7 @@ jobs:
           key: ${{ matrix.preset }}
       - name: Install dependencies
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
       - name: Configure
@@ -53,6 +54,7 @@ jobs:
           key: dev-fast
       - name: Install dependencies
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build lld pkg-config libfreetype-dev libharfbuzz-dev
       - name: Configure
@@ -79,6 +81,7 @@ jobs:
           key: quality
       - name: Install dependencies
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
           python3 -m pip install clang-format==23.1.5 clang-tidy==23.1.6
@@ -103,7 +106,7 @@ jobs:
           clang-format --dry-run --Werror $FILES
       - name: clang-tidy
         run: |
-          FILES=$(find src -type f -name '*.cpp')
+          FILES=$(python3 -c "import json; print(' '.join(sorted({e['file'] for e in json.load(open('build/ci-fast/compile_commands.json'))})))")
           clang-tidy -p build/ci-fast $FILES
 
   package:
@@ -127,6 +130,7 @@ jobs:
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config libfreetype-dev libharfbuzz-dev
       - name: Configure (Linux)
@@ -208,6 +212,7 @@ jobs:
           key: sanitizers-${{ matrix.preset }}
       - name: Install dependencies
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang pkg-config libfreetype-dev libharfbuzz-dev
       - name: Configure
@@ -235,6 +240,7 @@ jobs:
           key: fuzz
       - name: Install dependencies
         run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang pkg-config libfreetype-dev libharfbuzz-dev
       - name: Configure

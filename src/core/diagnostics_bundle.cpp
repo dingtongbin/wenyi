@@ -27,8 +27,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <dbghelp.h>
+// clang-format off
 #include <windows.h>
+#include <dbghelp.h>
+// clang-format on
 #endif
 
 #include "app/app_runtime_internal.h"

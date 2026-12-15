@@ -5,6 +5,9 @@
 // interactive desktop; a headless CI host returns 77 instead of pretending the
 // adapter was exercised.
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 #include <algorithm>

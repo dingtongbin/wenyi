@@ -983,6 +983,7 @@ void TestExpandedCheckpointRestore() {
   wy_value restored_label = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_store_get(runtime.store, runtime.slice, 2, &restored_label), WY_OK);
   WY_TEST_CHECK(restored_label.kind == WY_VALUE_STR);
+  wy_value_release(&restored_label);
   wy_value text_value = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, runtime.text, WY_PROP_TEXT, &text_value), WY_OK);
   WY_TEST_CHECK(text_value.kind == WY_VALUE_STR);
@@ -994,6 +995,7 @@ void TestExpandedCheckpointRestore() {
   WY_TEST_CHECK_EQ(wy_app_component_get_state(runtime.app, instance, 20, &restored_state), WY_OK);
   WY_TEST_CHECK(restored_state.kind == WY_VALUE_STR);
   WY_TEST_CHECK(std::string(restored_state.str.data, restored_state.str.len) == "state-one");
+  wy_value_release(&restored_state);
   WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS), "\"cache_state\":\"clean\""));
   WY_TEST_CHECK(Has(AppJson(runtime.app, WY_DIAG_RUNTIME_SELECTORS), "\"number\":15"));
   selector_value = wy_value_zero();
@@ -1215,6 +1217,7 @@ void TestExpandedTopologyCheckpointV3() {
   wy_value restored_label = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_store_get(runtime.store, runtime.slice, 2, &restored_label), WY_OK);
   WY_TEST_CHECK(std::string(restored_label.str.data, restored_label.str.len) == "saved-store");
+  wy_value_release(&restored_label);
   WY_TEST_CHECK(ComponentString(runtime.ctx, runtime.text, WY_PROP_TEXT) == "saved-store");
   WY_TEST_CHECK(ComponentString(runtime.ctx, runtime.button, WY_PROP_LABEL) == "Save");
   wy_value restored_checked = wy_value_zero();
@@ -1253,6 +1256,7 @@ void TestExpandedTopologyCheckpointV3() {
   WY_TEST_CHECK_EQ(wy_app_page_get_param(runtime.app, current_page, 1, &page_param), WY_OK);
   WY_TEST_CHECK(page_param.kind == WY_VALUE_STR &&
                 std::string(page_param.str.data, page_param.str.len) == "debug");
+  wy_value_release(&page_param);
   wy_app_window_info main_info = {};
   main_info.struct_size = sizeof(main_info);
   WY_TEST_CHECK_EQ(wy_app_window_get_info(runtime.app, runtime.window, &main_info), WY_OK);

@@ -79,6 +79,7 @@
       "displayName": "wenyi AddressSanitizer",
       "binaryDir": "${sourceDir}/build/asan",
       "cacheVariables": {
+        "WY_BUILD_BENCH": "OFF",
         "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address"
       }
@@ -89,6 +90,7 @@
       "displayName": "wenyi UndefinedBehaviorSanitizer",
       "binaryDir": "${sourceDir}/build/ubsan",
       "cacheVariables": {
+        "WY_BUILD_BENCH": "OFF",
         "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined"
       }
@@ -99,6 +101,7 @@
       "displayName": "wenyi ThreadSanitizer",
       "binaryDir": "${sourceDir}/build/tsan",
       "cacheVariables": {
+        "WY_BUILD_BENCH": "OFF",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
       }

@@ -15,6 +15,9 @@
 #include "wenyi/wenyi_platform.h"
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 #include <shlobj.h>
@@ -97,6 +100,7 @@ struct FakeState {
   FakeWindow window;
   std::deque<FakeEvent> events;
   std::deque<FakeDialogResult> dialogs;
+  std::string event_text;
   std::vector<std::string> event_paths;
   std::vector<const char*> event_path_ptrs;
   std::vector<std::string> dialog_paths;
@@ -280,8 +284,9 @@ int FakePollEvent(void* handle, wy_platform_window* window, wy_platform_event* o
   out->type = event.type;
   out->x = event.x;
   out->y = event.y;
-  out->text = event.text.empty() ? nullptr : event.text.c_str();
-  out->text_len = static_cast<uint32_t>(event.text.size());
+  g_fake.event_text = std::move(event.text);
+  out->text = g_fake.event_text.empty() ? nullptr : g_fake.event_text.c_str();
+  out->text_len = static_cast<uint32_t>(g_fake.event_text.size());
   g_fake.event_paths = std::move(event.paths);
   g_fake.event_path_ptrs.clear();
   for (const std::string& path : g_fake.event_paths) {

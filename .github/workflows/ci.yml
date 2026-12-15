@@ -15,7 +15,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.preset }}
@@ -47,7 +47,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: dev-fast
@@ -73,7 +73,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: quality
@@ -112,7 +112,7 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros
       SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         if: runner.os == 'Linux'
         with:
@@ -161,7 +161,7 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros
       SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         if: runner.os == 'macOS'
         with:
@@ -197,7 +197,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: sanitizers-${{ matrix.preset }}
@@ -224,7 +224,7 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: fuzz
@@ -257,7 +257,7 @@ jobs:
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: mozilla-actions/sccache-action@v0.0.9
       - name: Add LLVM to PATH
         run: Add-Content $env:GITHUB_PATH "C:\Program Files\LLVM\bin"
@@ -284,7 +284,7 @@ jobs:
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: mozilla-actions/sccache-action@v0.0.9
       - name: Configure
         run: >

@@ -774,7 +774,10 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
   options.pixel_scale = pixel_scale;
   options.wrap = text.wrap_width > 0.0f ? text.style.wrap : 0;
   options.ellipsis = text.style.wrap == 0 && text.wrap_width > 0.0f;
-  const TextLayout layout = font->LayoutText(text.text, options);
+  const std::shared_ptr<const TextLayout> layout = font->LayoutTextShared(text.text, options);
+  if (layout == nullptr) {
+    return true;
+  }
 
   // Atlas phases: 4x4 for body text, 2x2 for medium text. Explicit Canvas text
   // keeps horizontal subpixel positioning above 1x; retained layout text snaps
@@ -919,7 +922,7 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
 
   float baseline = text.position.y;
   bool ok = true;
-  for (const TextLine& line : layout.lines) {
+  for (const TextLine& line : layout->lines) {
     // LayoutText emits glyphs in visual order, so advancing the pen by
     // x_advance paints the line left to right. text.position is the local
     // text origin; the node transform is applied by AppendQuadVertices and

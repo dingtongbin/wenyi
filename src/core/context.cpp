@@ -960,6 +960,19 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
       return WY_ERR_INVALID_STATE;
     }
     auto image = std::make_unique<wy_image>();
+    if (ctx->capture_pool == nullptr) {
+      ctx->capture_pool = std::make_shared<wenyi::CaptureBufferPool>();
+    }
+    image->capture_pool = ctx->capture_pool;
+    {
+      std::lock_guard<std::mutex> lock(ctx->capture_pool->mutex);
+      if (!ctx->capture_pool->buffer.empty()) {
+        image->impl.rgba = std::move(ctx->capture_pool->buffer);
+        image->impl.width = 0;
+        image->impl.height = 0;
+        image->impl.stride = 0;
+      }
+    }
     ctx->stats.raster_us = 0;
     ctx->stats.encode_us = 0;
     ctx->stats.submit_us = 0;
@@ -1045,7 +1058,18 @@ const uint8_t* wy_image_data(wy_image* image, uint32_t* width, uint32_t* height,
   return image->impl.rgba.data();
 }
 
-void wy_image_release(wy_image* image) { delete image; }
+void wy_image_release(wy_image* image) {
+  if (image == nullptr) {
+    return;
+  }
+  if (auto pool = image->capture_pool.lock()) {
+    std::lock_guard<std::mutex> lock(pool->mutex);
+    if (pool->buffer.empty()) {
+      pool->buffer = std::move(image->impl.rgba);
+    }
+  }
+  delete image;
+}
 
 wy_status wy_image_save_bmp(const wy_image* image, const char* path) {
   if (image == nullptr || path == nullptr) {

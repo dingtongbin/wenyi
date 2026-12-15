@@ -9,6 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -356,6 +357,9 @@ struct NodeExtras {
   std::vector<CanvasCommand> canvas;
   std::vector<EventHook> event_hooks;
   std::unique_ptr<ComponentData> component;
+  std::string debug_name;
+  std::string a11y_name;
+  std::string a11y_description;
 };
 
 struct Node {
@@ -369,7 +373,6 @@ struct Node {
   wy_style style = {};
   wy_text_style text_style = {};
   std::string text;
-  std::string debug_name;
 
   bool visible = true;
   bool enabled = true;
@@ -382,8 +385,6 @@ struct Node {
   float a11y_value_min = 0.0f;
   float a11y_value_max = 0.0f;
   float a11y_value_now = 0.0f;
-  std::string a11y_name;
-  std::string a11y_description;
 
   wy_lazy_policy lazy_policy = WY_LAZY_NORMAL;
   float lazy_margin = 0.0f;
@@ -407,10 +408,30 @@ struct Node {
     static const NodeExtras kEmpty;
     return extras ? *extras : kEmpty;
   }
+
+  const std::string& DebugName() const { return Extras().debug_name; }
+  std::string& MutableDebugName() { return Extras().debug_name; }
+  const std::string& A11yName() const { return Extras().a11y_name; }
+  std::string& MutableA11yName() { return Extras().a11y_name; }
+  const std::string& A11yDescription() const { return Extras().a11y_description; }
+  std::string& MutableA11yDescription() { return Extras().a11y_description; }
+  void ClearA11yStrings() {
+    if (extras != nullptr) {
+      extras->a11y_name.clear();
+      extras->a11y_description.clear();
+    }
+  }
+  void ClearColdStrings() {
+    if (extras != nullptr) {
+      extras->debug_name.clear();
+      extras->a11y_name.clear();
+      extras->a11y_description.clear();
+    }
+  }
 };
 
 // Keep the empty-node footprint inside the 100k-node / 64 MB acceptance budget.
-static_assert(sizeof(Node) <= 640, "Node grew past the 100k-node memory budget");
+static_assert(sizeof(Node) <= 512, "Node grew past the 100k-node memory budget");
 
 // Platform-neutral accessibility projection of the retained tree. Native
 // bridges consume this snapshot on their own thread instead of walking
@@ -476,6 +497,15 @@ struct TileCache {
   // retained tile stale even when the physical target size is unchanged.
   uint64_t scale_epoch = 0;
   std::vector<CachedTile> entries;
+};
+
+// Bounded recycle slot for capture image buffers. Repeated captures of the same
+// size reuse the pixel allocation instead of allocating and zero-filling a full
+// frame every time; ownership is transferred only when the caller releases the
+// returned image.
+struct CaptureBufferPool {
+  std::mutex mutex;
+  std::vector<uint8_t> buffer;
 };
 
 // Software-backend retained command analysis. `analysis` describes the frame
@@ -680,6 +710,7 @@ struct wy_context {
   uint64_t content_generation = 0;
   wenyi::TileCache tile_cache;
   wenyi::SoftwareFrameState software_frame;
+  std::shared_ptr<wenyi::CaptureBufferPool> capture_pool;
   std::vector<wy_rect> damage_rects;
   wy_node focused = 0;
   std::vector<wenyi::DebugEvent> events;
@@ -746,6 +777,7 @@ struct wy_buffer {
 
 struct wy_image {
   wenyi::Image impl;
+  std::weak_ptr<wenyi::CaptureBufferPool> capture_pool;
 };
 
 namespace wenyi {

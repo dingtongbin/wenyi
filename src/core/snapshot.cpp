@@ -354,8 +354,8 @@ class AutomationIdTable {
 
  private:
   static std::string BaseId(const Node& node) {
-    if (!node.debug_name.empty()) {
-      return node.debug_name;
+    if (!node.DebugName().empty()) {
+      return node.DebugName();
     }
     return "node-" + std::to_string(node.id);
   }
@@ -716,7 +716,7 @@ std::string SnapshotScene(const wy_context* ctx) {
     out.Key("kind");
     out.String(NodeKindName(node->kind));
     out.Key("debug_name");
-    out.String(node->debug_name);
+    out.String(node->DebugName());
     out.Key("text");
     WriteText(out, node->text, secured);
     out.Key("redacted");
@@ -1166,10 +1166,10 @@ void AppendAutomationNode(JsonWriter& out, const wy_context* ctx, const Node& no
   out.Key("name");
   if (CoreTextRedacted(secured)) {
     out.String("[redacted]");
-  } else if (!node.a11y_name.empty()) {
-    out.String(node.a11y_name);
-  } else if (!node.debug_name.empty()) {
-    out.String(node.debug_name);
+  } else if (!node.A11yName().empty()) {
+    out.String(node.A11yName());
+  } else if (!node.DebugName().empty()) {
+    out.String(node.DebugName());
   } else if (!node.text.empty()) {
     out.String(node.text);
   } else {
@@ -1179,7 +1179,7 @@ void AppendAutomationNode(JsonWriter& out, const wy_context* ctx, const Node& no
   if (CoreTextRedacted(secured)) {
     out.String("[redacted]");
   } else {
-    out.String(node.a11y_description);
+    out.String(node.A11yDescription());
   }
   out.Key("bounds");
   AppendRectJson(out, node.layout);
@@ -1333,7 +1333,7 @@ std::string SnapshotFocus(const wy_context* ctx) {
     if (g_core_strict_redaction) {
       out.String("[redacted]");
     } else {
-      out.String(node->a11y_name.empty() ? node->debug_name : node->a11y_name);
+      out.String(node->A11yName().empty() ? node->DebugName() : node->A11yName());
     }
     out.Key("enabled");
     out.Bool(node->enabled);
@@ -1470,7 +1470,7 @@ std::string SnapshotHitTest(const wy_context* ctx, float x, float y) {
     out.Key("role");
     out.String(NodeRole(ctx, *node));
     out.Key("debug_name");
-    out.String(node->debug_name);
+    out.String(node->DebugName());
     out.Key("text");
     WriteText(out, node->text, secured);
     out.Key("layout");
@@ -1603,13 +1603,13 @@ std::string SnapshotA11y(const wy_context* ctx) {
     if (CoreTextRedacted(secured)) {
       out.String("[redacted]");
     } else {
-      out.String(node->a11y_name);
+      out.String(node->A11yName());
     }
     out.Key("description");
     if (CoreTextRedacted(secured)) {
       out.String("[redacted]");
     } else {
-      out.String(node->a11y_description);
+      out.String(node->A11yDescription());
     }
     out.Key("value");
     out.BeginArray();
@@ -2528,10 +2528,10 @@ wy_status wy_context_automation_query_json(wy_context* ctx, const wy_automation_
     }
     if (!name.empty()) {
       std::string node_name;
-      if (!node->a11y_name.empty()) {
-        node_name = node->a11y_name;
-      } else if (!node->debug_name.empty()) {
-        node_name = node->debug_name;
+      if (!node->A11yName().empty()) {
+        node_name = node->A11yName();
+      } else if (!node->DebugName().empty()) {
+        node_name = node->DebugName();
       } else if (!wenyi::NodeIsSecured(ctx, *node) && !node->text.empty()) {
         node_name = node->text;
       } else {

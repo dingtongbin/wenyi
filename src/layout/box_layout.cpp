@@ -104,55 +104,32 @@ bool IsAbsoluteChild(const Node& node) {
   return node.style.display != WY_DISPLAY_NONE && node.style.position == WY_POSITION_ABSOLUTE;
 }
 
-std::vector<Node*> FlowChildren(wy_context* ctx, const Node& parent) {
-  std::vector<Node*> result;
-  result.reserve(parent.children.size());
-  for (wy_node child_id : parent.children) {
-    Node* child = ctx->nodes.Get(child_id);
-    if (child != nullptr && IsFlowChild(*child)) {
-      result.push_back(child);
-    }
-  }
-  return result;
-}
-
-std::vector<Node*> AbsoluteChildren(wy_context* ctx, const Node& parent) {
-  std::vector<Node*> result;
-  result.reserve(parent.children.size());
-  for (wy_node child_id : parent.children) {
-    Node* child = ctx->nodes.Get(child_id);
-    if (child != nullptr && IsAbsoluteChild(*child)) {
-      result.push_back(child);
-    }
-  }
-  return result;
-}
-
 Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float available_h,
                     bool fill_width);
 void ArrangeNode(wy_context* ctx, Node* node, float x, float y, float border_w, float border_h);
 void ShiftSubtree(wy_context* ctx, Node* node, float dx, float dy);
 
 float IntrinsicContentWidth(wy_context* ctx, Node* node, float available_h, bool row) {
-  const std::vector<Node*> children = FlowChildren(ctx, *node);
-  if (children.empty()) {
-    return 0.0f;
-  }
   const float gap = std::max(0.0f, node->style.gap);
   float result = 0.0f;
-  for (size_t i = 0; i < children.size(); ++i) {
-    Node* child = children[i];
+  bool has_child = false;
+  for (wy_node child_id : node->children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child == nullptr || !IsFlowChild(*child)) {
+      continue;
+    }
     const Measure measure = MeasureNode(ctx, child, 0.0f, available_h, false);
     const Edges margin = Margin(child->style);
     const float outer = measure.border_w + margin.horizontal();
     if (row) {
-      result += outer;
-      if (i + 1 < children.size()) {
+      if (has_child) {
         result += gap;
       }
+      result += outer;
     } else {
       result = std::max(result, outer);
     }
+    has_child = true;
   }
   return result;
 }
@@ -163,14 +140,14 @@ wy_align ChildCrossAlign(const Node* parent, const Node* child) {
 }
 
 float IntrinsicContentHeight(wy_context* ctx, Node* node, float available_w, bool row) {
-  const std::vector<Node*> children = FlowChildren(ctx, *node);
-  if (children.empty()) {
-    return 0.0f;
-  }
   const float gap = std::max(0.0f, node->style.gap);
   float result = 0.0f;
-  for (size_t i = 0; i < children.size(); ++i) {
-    Node* child = children[i];
+  bool has_child = false;
+  for (wy_node child_id : node->children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child == nullptr || !IsFlowChild(*child)) {
+      continue;
+    }
     // A non-stretch cross alignment on an auto width uses the intrinsic size.
     const bool child_fill_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
     const Measure measure = MeasureNode(ctx, child, available_w, 0.0f, child_fill_width);
@@ -179,11 +156,12 @@ float IntrinsicContentHeight(wy_context* ctx, Node* node, float available_w, boo
     if (row) {
       result = std::max(result, outer);
     } else {
-      result += outer;
-      if (i + 1 < children.size()) {
+      if (has_child) {
         result += gap;
       }
+      result += outer;
     }
+    has_child = true;
   }
   return result;
 }
@@ -215,7 +193,7 @@ TextMeasure MeasureText(wy_context* ctx, const Node& node, float max_width, int3
   options.pixel_scale = 1.0f;
   options.wrap = wrap;
   options.ellipsis = ellipsis;
-  const TextLayout layout = font->LayoutText(node.text, options);
+  const TextLayoutMetrics layout = font->MeasureText(node.text, options);
   result.width = layout.width;
   result.height = layout.height;
   return result;
@@ -233,19 +211,28 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
   float border_h = 0.0f;
   float content_h = 0.0f;
 
+  const bool has_text = node->kind == WY_NODE_TEXT && !node->text.empty();
   TextMeasure text_measure;
-  if (node->kind == WY_NODE_TEXT && !node->text.empty()) {
-    text_measure = MeasureText(ctx, *node, 0.0f, 0, false);
-  }
+  bool text_measure_ready = false;
+  const auto ensure_text_measure = [&]() {
+    if (!text_measure_ready && has_text) {
+      text_measure = MeasureText(ctx, *node, 0.0f, 0, false);
+      text_measure_ready = true;
+    }
+  };
 
   const bool has_w =
       SpecifiedBorder(node->style.width, node->style, true, available_w, &border_w, &content_w);
   bool width_constrained = has_w;
   if (!has_w) {
-    content_w = node->estimated_width > 0.0f ? node->estimated_width : text_measure.width;
     if (fill_width && available_w > 0.0f) {
       content_w = std::max(0.0f, available_w - extra_w);
       width_constrained = true;
+    } else if (node->estimated_width > 0.0f) {
+      content_w = node->estimated_width;
+    } else {
+      ensure_text_measure();
+      content_w = text_measure.width;
     }
     border_w = content_w + extra_w;
   }
@@ -253,13 +240,17 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
   const bool has_h =
       SpecifiedBorder(node->style.height, node->style, false, available_h, &border_h, &content_h);
   if (!has_h) {
-    float text_height = text_measure.height;
-    if (node->kind == WY_NODE_TEXT && !node->text.empty() && width_constrained &&
-        content_w > 0.0f) {
-      const bool ellipsis = node->text_style.wrap == 0;
-      const TextMeasure fitted =
-          MeasureText(ctx, *node, content_w, node->text_style.wrap, ellipsis);
-      text_height = fitted.height;
+    float text_height = 0.0f;
+    if (has_text) {
+      if (width_constrained && content_w > 0.0f) {
+        const bool ellipsis = node->text_style.wrap == 0;
+        const TextMeasure fitted =
+            MeasureText(ctx, *node, content_w, node->text_style.wrap, ellipsis);
+        text_height = fitted.height;
+      } else {
+        ensure_text_measure();
+        text_height = text_measure.height;
+      }
     }
     content_h = node->estimated_height > 0.0f ? node->estimated_height : text_height;
     border_h = content_h + extra_h;
@@ -334,8 +325,6 @@ float AlignOffset(wy_align align, float available, float used) {
 void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content_y, float content_w,
                      float content_h) {
   const bool row = node->style.display == WY_DISPLAY_ROW;
-  std::vector<Node*> children = FlowChildren(ctx, *node);
-  const size_t count = children.size();
   const float gap = std::max(0.0f, node->style.gap);
 
   struct Item {
@@ -354,12 +343,16 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
   };
 
   std::vector<Item> items;
-  items.reserve(count);
+  items.reserve(node->children.size());
   float total_main = 0.0f;
   float total_grow = 0.0f;
   float total_shrink = 0.0f;
 
-  for (Node* child : children) {
+  for (wy_node child_id : node->children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child == nullptr || !IsFlowChild(*child)) {
+      continue;
+    }
     const bool fill_child_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, fill_child_width);
     Item item;
@@ -396,6 +389,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     items.push_back(item);
   }
 
+  const size_t count = items.size();
   const float content_main = row ? content_w : content_h;
   const float content_cross = row ? content_h : content_w;
   const float available_main = content_main - static_cast<float>(count > 0 ? count - 1 : 0) * gap;
@@ -508,7 +502,11 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     cursor += item.final_main + item.margin_main_end + gap + extra_gap;
   }
 
-  for (Node* child : AbsoluteChildren(ctx, *node)) {
+  for (wy_node child_id : node->children) {
+    Node* child = ctx->nodes.Get(child_id);
+    if (child == nullptr || !IsAbsoluteChild(*child)) {
+      continue;
+    }
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, false);
     const Edges margin = Margin(child->style);
     float child_w = measure.border_w;

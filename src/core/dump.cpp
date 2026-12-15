@@ -139,7 +139,7 @@ void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
   out << "\"id\":" << node->id;
   out << ",\"parent\":" << node->parent;
   out << ",\"kind\":\"" << KindName(node->kind) << "\"";
-  out << ",\"debug_name\":\"" << EscapeJson(node->debug_name) << "\"";
+  out << ",\"debug_name\":\"" << EscapeJson(node->DebugName()) << "\"";
   out << ",\"visible\":" << (node->visible ? "true" : "false");
   out << ",\"enabled\":" << (node->enabled ? "true" : "false");
   out << ",\"focused\":" << (node->focused ? "true" : "false");
@@ -380,8 +380,8 @@ std::string DumpA11y(const wy_context* ctx) {
       first = false;
       out << "{\"node\":" << node.id << ",\"role\":" << static_cast<int32_t>(node.a11y_role)
           << ",\"flags\":" << node.a11y_flags << ",\"input_scope\":" << node.a11y_input_scope
-          << ",\"name\":\"" << EscapeJson(node.a11y_name) << "\",\"description\":\""
-          << EscapeJson(node.a11y_description) << "\",\"value\":[" << node.a11y_value_now << ","
+          << ",\"name\":\"" << EscapeJson(node.A11yName()) << "\",\"description\":\""
+          << EscapeJson(node.A11yDescription()) << "\",\"value\":[" << node.a11y_value_now << ","
           << node.a11y_value_min << "," << node.a11y_value_max << "]"
           << ",\"layout\":[" << node.layout.x << "," << node.layout.y << "," << node.layout.w << ","
           << node.layout.h << "],\"focused\":" << (node.focused ? "true" : "false")

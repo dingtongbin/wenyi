@@ -82,14 +82,11 @@ void RenderDamageRect(wy_context* ctx, const FrameSnapshot& frame,
                          static_cast<float>(damage.y - margin),
                          static_cast<float>(damage.width + margin * 2),
                          static_cast<float>(damage.height + margin * 2)};
-  std::vector<PaintCommand> visible;
-  visible.reserve(frame.commands.size());
   for (size_t index = 0; index < frame.commands.size(); ++index) {
     const CommandInfo& info = infos[index];
     if (!info.control && info.has_bounds && !BoundsIntersect(info.bounds, expanded)) {
       continue;
     }
-    visible.push_back(frame.commands[index]);
     if (!info.control) {
       ++(*rasterized_draws);
       if (frame.commands[index].kind == PaintCommandKind::kText) {
@@ -98,7 +95,7 @@ void RenderDamageRect(wy_context* ctx, const FrameSnapshot& frame,
     }
   }
   std::vector<PaintCommand> translated;
-  TranslateCommandsForTile(visible, damage.x, damage.y, &translated);
+  BuildVisibleTranslatedCommands(frame, infos, expanded, damage.x, damage.y, &translated);
   RenderRange(ctx, translated, 0, translated.size(), surface, {});
   const size_t row_bytes = static_cast<size_t>(damage.width) * 4;
   for (int row = 0; row < damage.height; ++row) {

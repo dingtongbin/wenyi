@@ -2569,7 +2569,7 @@ void AppendCheckpointNodeState(JsonWriter& out, const wy_context* ctx,
   out.Key("enabled");
   out.Bool(node.enabled);
   out.Key("debug_name");
-  out.String(node.debug_name);
+  out.String(node.DebugName());
   out.Key("text");
   if (secured || text_redacted) {
     out.Null();
@@ -2608,13 +2608,13 @@ void AppendCheckpointNodeState(JsonWriter& out, const wy_context* ctx,
   if (secured || text_redacted) {
     out.Null();
   } else {
-    out.String(node.a11y_name);
+    out.String(node.A11yName());
   }
   out.Key("description");
   if (secured || text_redacted) {
     out.Null();
   } else {
-    out.String(node.a11y_description);
+    out.String(node.A11yDescription());
   }
   out.EndObject();
   out.EndObject();
@@ -5203,10 +5203,10 @@ wy_status RestoreCheckpointJson(wy_app* app, const JsonValue& checkpoint, std::s
           info.value_now = node_plan.a11y_now;
           info.input_scope = node_plan.a11y_scope;
           const std::string current_name =
-              node_plan.has_a11y_name ? node_plan.a11y_name : live_node->a11y_name;
+              node_plan.has_a11y_name ? node_plan.a11y_name : live_node->A11yName();
           const std::string current_description = node_plan.has_a11y_description
                                                       ? node_plan.a11y_description
-                                                      : live_node->a11y_description;
+                                                      : live_node->A11yDescription();
           info.name = current_name.c_str();
           info.description = current_description.c_str();
           set_status = wy_node_set_a11y(ctx, node_plan.id, &info);

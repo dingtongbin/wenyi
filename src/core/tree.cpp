@@ -569,7 +569,7 @@ wy_status wy_node_set_debug_name(wy_context* ctx, wy_node id, const char* utf8) 
     return WY_ERR_INVALID_ARGUMENT;
   }
   try {
-    node->debug_name.assign(utf8 == nullptr ? "" : utf8, length);
+    node->MutableDebugName().assign(utf8 == nullptr ? "" : utf8, length);
   } catch (...) {
     wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to copy debug name");
     return WY_ERR_OUT_OF_MEMORY;

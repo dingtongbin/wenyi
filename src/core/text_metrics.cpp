@@ -178,20 +178,20 @@ wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len,
   if (!ValidTextStyle(options)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const wenyi::TextLayout layout = font->LayoutText(text, options);
+  const std::shared_ptr<const wenyi::TextLayout> layout = font->LayoutTextShared(text, options);
   *out = {};
   out->struct_size = sizeof(*out);
   out->byte_offset = static_cast<int32_t>(ClampUtf8Offset(ctx, text, byte_offset));
   out->height = LineHeight(options);
-  if (layout.lines.empty()) {
+  if (layout == nullptr || layout->lines.empty()) {
     out->x = 0.0f;
     out->y = 0.0f;
     out->line_index = 0;
     return WY_OK;
   }
-  const std::vector<LineSpan> spans = BuildLineSpans(layout);
+  const std::vector<LineSpan> spans = BuildLineSpans(*layout);
   const LineSpan& span = LineForOffset(spans, static_cast<size_t>(out->byte_offset));
-  const int32_t line_index = static_cast<int32_t>(span.line - layout.lines.data());
+  const int32_t line_index = static_cast<int32_t>(span.line - layout->lines.data());
   out->line_index = line_index;
   out->x = CaretXForLine(*span.line, static_cast<size_t>(out->byte_offset) - span.start);
   out->y = static_cast<float>(line_index) * out->height;
@@ -220,12 +220,12 @@ wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len,
   if (!ValidTextStyle(options)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const wenyi::TextLayout layout = font->LayoutText(text, options);
-  if (layout.lines.empty()) {
+  const std::shared_ptr<const wenyi::TextLayout> layout = font->LayoutTextShared(text, options);
+  if (layout == nullptr || layout->lines.empty()) {
     *out_byte_offset = 0;
     return WY_OK;
   }
-  const std::vector<LineSpan> spans = BuildLineSpans(layout);
+  const std::vector<LineSpan> spans = BuildLineSpans(*layout);
   const float line_height = LineHeight(options);
   const int32_t requested_line =
       std::clamp(static_cast<int32_t>(std::floor(y / std::max(line_height, 0.001f))), 0,

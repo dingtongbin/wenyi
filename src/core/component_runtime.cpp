@@ -1755,11 +1755,9 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
   node->visible = true;
   node->enabled = true;
   node->focused = false;
-  node->debug_name.clear();
+  node->ClearColdStrings();
   node->a11y_role = WY_A11Y_ROLE_NONE;
   node->a11y_flags = 0;
-  node->a11y_name.clear();
-  node->a11y_description.clear();
   node->a11y_value_now = 0.0f;
   data.style_scope = 0;
   data.tooltip.clear();

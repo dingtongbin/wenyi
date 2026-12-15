@@ -142,10 +142,7 @@ void NodeStore::Destroy(wy_node handle) {
   node->alive = false;
   node->children.clear();
   node->text.clear();
-  node->debug_name.clear();
-  if (node->extras) {
-    node->extras->canvas.clear();
-  }
+  node->extras.reset();
   node->parent = 0;
   node->id = 0;
   node->generation = node->generation == 0xffffffffu ? 1 : node->generation + 1;

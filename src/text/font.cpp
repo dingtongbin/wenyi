@@ -698,11 +698,15 @@ struct Font::Impl {
   stbtt_fontinfo info{};
   bool valid = false;
   bool stb_valid = false;
+  struct GlyphCacheValue {
+    std::shared_ptr<const GlyphBitmap> plain;
+    std::shared_ptr<const GlyphBitmap> contrasted;
+  };
   mutable std::mutex cache_mutex;
-  mutable std::unordered_map<uint64_t, GlyphBitmap> glyph_cache;
+  mutable std::unordered_map<uint64_t, GlyphCacheValue> glyph_cache;
   mutable std::unordered_map<std::string, std::vector<ShapedGlyph>> shape_cache;
   struct LayoutCacheEntry {
-    TextLayout layout;
+    std::shared_ptr<const TextLayout> layout;
     std::list<std::string>::iterator order;
   };
   mutable std::unordered_map<std::string, LayoutCacheEntry> layout_cache;
@@ -864,12 +868,32 @@ const uint8_t* Font::data() const { return impl_ != nullptr ? impl_->data.data()
 
 size_t Font::size() const { return impl_ != nullptr ? impl_->data.size() : 0; }
 
+namespace {
+std::shared_ptr<const GlyphBitmap> ContrastedGlyph(const GlyphBitmap& source) {
+  auto copy = std::make_shared<GlyphBitmap>(source);
+  for (uint8_t& value : copy->pixels) {
+    value = ApplyTextContrast(value);
+  }
+  return std::shared_ptr<const GlyphBitmap>(std::move(copy));
+}
+}  // namespace
+
 GlyphBitmap Font::Rasterize(uint32_t codepoint, float pixel_size, float shift_x, float shift_y,
                             GlyphRasterMode mode) const {
-  GlyphBitmap glyph;
+  const std::shared_ptr<const GlyphBitmap> glyph =
+      RasterizeShared(codepoint, pixel_size, shift_x, shift_y, mode, false);
+  return glyph != nullptr ? *glyph : GlyphBitmap{};
+}
+
+std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, float pixel_size,
+                                                         float shift_x, float shift_y,
+                                                         GlyphRasterMode mode,
+                                                         bool contrast) const {
+  static const std::shared_ptr<const GlyphBitmap> kEmpty = std::make_shared<const GlyphBitmap>();
   if (!valid() || pixel_size <= 0.0f) {
-    return glyph;
+    return kEmpty;
   }
+  GlyphBitmap glyph;
   static_cast<void>(mode);
   const int pixel_size_int = std::max(1, static_cast<int>(std::lround(pixel_size)));
   int phase_x = 0;
@@ -885,17 +909,29 @@ GlyphBitmap Font::Rasterize(uint32_t codepoint, float pixel_size, float shift_x,
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
-      return found->second;
+      if (!contrast) {
+        return found->second.plain;
+      }
+      if (found->second.contrasted == nullptr) {
+        found->second.contrasted = ContrastedGlyph(*found->second.plain);
+      }
+      return found->second.contrasted;
     }
   }
-  auto finish = [&](GlyphBitmap result) {
-    if (cacheable && !result.pixels.empty()) {
+  auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
+    auto plain = std::make_shared<GlyphBitmap>(std::move(result));
+    std::shared_ptr<const GlyphBitmap> stored = plain;
+    std::shared_ptr<const GlyphBitmap> contrasted;
+    if (contrast) {
+      contrasted = ContrastedGlyph(*plain);
+    }
+    if (cacheable && !plain->pixels.empty()) {
       if (impl_->glyph_cache.size() > 4096) {
         impl_->glyph_cache.clear();
       }
-      impl_->glyph_cache.emplace(cache_key, result);
+      impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
     }
-    return result;
+    return contrast ? contrasted : stored;
   };
   uint32_t actual = codepoint;
 #if defined(WY_HAVE_FREETYPE)
@@ -1060,21 +1096,31 @@ GlyphBitmap Font::RasterizeGlyph(uint32_t glyph_index, float pixel_size, float s
 
 GlyphBitmap Font::RasterizeGlyphOnFace(uint32_t face, uint32_t glyph_index, float pixel_size,
                                        float shift_x, float shift_y, GlyphRasterMode mode) const {
+  const std::shared_ptr<const GlyphBitmap> glyph =
+      RasterizeGlyphOnFaceShared(face, glyph_index, pixel_size, shift_x, shift_y, mode, false);
+  return glyph != nullptr ? *glyph : GlyphBitmap{};
+}
+
+std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
+    uint32_t face, uint32_t glyph_index, float pixel_size, float shift_x, float shift_y,
+    GlyphRasterMode mode, bool contrast) const {
+  static const std::shared_ptr<const GlyphBitmap> kEmpty = std::make_shared<const GlyphBitmap>();
   GlyphBitmap glyph;
   if (!valid() || pixel_size <= 0.0f) {
-    return glyph;
+    return kEmpty;
   }
   static_cast<void>(mode);
+  static_cast<void>(contrast);
 #if defined(WY_HAVE_FREETYPE)
   if (!impl_->freetype || glyph_index == 0) {
-    return glyph;
+    return kEmpty;
   }
   FT_Face raster_face = impl_->face;
   if (face > 0) {
     const size_t fallback_index = static_cast<size_t>(face - 1);
     if (fallback_index >= impl_->fallback_faces.size() ||
         impl_->fallback_faces[fallback_index] == nullptr) {
-      return glyph;
+      return kEmpty;
     }
     raster_face = impl_->fallback_faces[fallback_index];
   }
@@ -1093,17 +1139,29 @@ GlyphBitmap Font::RasterizeGlyphOnFace(uint32_t face, uint32_t glyph_index, floa
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
-      return found->second;
+      if (!contrast) {
+        return found->second.plain;
+      }
+      if (found->second.contrasted == nullptr) {
+        found->second.contrasted = ContrastedGlyph(*found->second.plain);
+      }
+      return found->second.contrasted;
     }
   }
-  auto finish = [&](GlyphBitmap result) {
-    if (cacheable && !result.pixels.empty()) {
+  auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
+    auto plain = std::make_shared<GlyphBitmap>(std::move(result));
+    std::shared_ptr<const GlyphBitmap> stored = plain;
+    std::shared_ptr<const GlyphBitmap> contrasted;
+    if (contrast) {
+      contrasted = ContrastedGlyph(*plain);
+    }
+    if (cacheable && !plain->pixels.empty()) {
       if (impl_->glyph_cache.size() > 4096) {
         impl_->glyph_cache.clear();
       }
-      impl_->glyph_cache.emplace(cache_key, result);
+      impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
     }
-    return result;
+    return contrast ? contrasted : stored;
   };
   if (impl_->api->set_pixel_sizes(raster_face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
     return finish(std::move(glyph));
@@ -1149,7 +1207,7 @@ GlyphBitmap Font::RasterizeGlyphOnFace(uint32_t face, uint32_t glyph_index, floa
   (void)glyph_index;
   (void)shift_x;
   (void)shift_y;
-  return glyph;
+  return kEmpty;
 #endif
 }
 
@@ -1394,9 +1452,10 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
   return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(&impl_->info, pixel_size);
 }
 
-TextLayout Font::LayoutText(std::string_view utf8, const TextLayoutOptions& options) const {
+std::shared_ptr<const TextLayout> Font::LayoutTextShared(std::string_view utf8,
+                                                         const TextLayoutOptions& options) const {
   if (impl_ == nullptr || utf8.empty() || options.size <= 0.0f) {
-    return TextLayout{};
+    return nullptr;
   }
   // Long paragraphs are not cached: a layout retains one glyph record per
   // character, so caching multi-kilobyte text would grow without bound.
@@ -1430,7 +1489,8 @@ TextLayout Font::LayoutText(std::string_view utf8, const TextLayoutOptions& opti
       return found->second.layout;
     }
   }
-  TextLayout layout = BuildTextLayout(utf8, options);
+  std::shared_ptr<const TextLayout> layout =
+      std::make_shared<TextLayout>(BuildTextLayout(utf8, options));
   if (cacheable) {
     while (impl_->layout_cache.size() >= kMaxLayoutCacheEntries &&
            !impl_->layout_cache_order.empty()) {
@@ -1442,6 +1502,19 @@ TextLayout Font::LayoutText(std::string_view utf8, const TextLayoutOptions& opti
                                 Impl::LayoutCacheEntry{layout, impl_->layout_cache_order.begin()});
   }
   return layout;
+}
+
+TextLayout Font::LayoutText(std::string_view utf8, const TextLayoutOptions& options) const {
+  const std::shared_ptr<const TextLayout> layout = LayoutTextShared(utf8, options);
+  return layout == nullptr ? TextLayout{} : *layout;
+}
+
+TextLayoutMetrics Font::MeasureText(std::string_view utf8, const TextLayoutOptions& options) const {
+  const std::shared_ptr<const TextLayout> layout = LayoutTextShared(utf8, options);
+  if (layout == nullptr) {
+    return {};
+  }
+  return TextLayoutMetrics{layout->width, layout->height};
 }
 
 TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions& options) const {

@@ -279,13 +279,28 @@ bool TileHasPaint(const std::vector<CommandInfo>& infos, const Tile& tile, int m
   return false;
 }
 
-void TranslateCommandsForTile(const std::vector<PaintCommand>& commands, int origin_x, int origin_y,
-                              std::vector<PaintCommand>* translated) {
-  *translated = commands;
+void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
+                                    const std::vector<CommandInfo>& infos, const wy_rect& expanded,
+                                    int origin_x, int origin_y,
+                                    std::vector<PaintCommand>* translated) {
+  translated->clear();
+  size_t visible_count = 0;
+  for (size_t index = 0; index < frame.commands.size(); ++index) {
+    const CommandInfo& info = infos[index];
+    if (info.control || !info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
+      ++visible_count;
+    }
+  }
+  translated->reserve(visible_count);
   const float dx = -static_cast<float>(origin_x);
   const float dy = -static_cast<float>(origin_y);
-  for (PaintCommand& command : *translated) {
-    TranslateCommand(&command, dx, dy);
+  for (size_t index = 0; index < frame.commands.size(); ++index) {
+    const CommandInfo& info = infos[index];
+    if (!info.control && info.has_bounds && !BoundsIntersect(info.bounds, expanded)) {
+      continue;
+    }
+    translated->push_back(frame.commands[index]);
+    TranslateCommand(&translated->back(), dx, dy);
   }
 }
 
@@ -297,42 +312,52 @@ struct TileJob {
 
 constexpr size_t kMaxRasterWorkers = 32;
 
-void BuildVisibleCommands(const FrameSnapshot& frame, const std::vector<CommandInfo>& infos,
-                          const wy_rect& expanded, std::vector<PaintCommand>* visible) {
-  visible->clear();
-  visible->reserve(frame.commands.size());
-  for (size_t index = 0; index < frame.commands.size(); ++index) {
-    const CommandInfo& info = infos[index];
-    if (info.control || !info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
-      visible->push_back(frame.commands[index]);
-    }
-  }
-}
-
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
-                   const std::vector<CommandInfo>& infos, std::vector<uint8_t>* pixels) {
+                   const std::vector<CommandInfo>& infos, Image* out,
+                   std::vector<uint8_t>* pixels) {
   const int expanded_x = tile.x - margin;
   const int expanded_y = tile.y - margin;
   const int expanded_width = tile.width + margin * 2;
   const int expanded_height = tile.height + margin * 2;
-  std::vector<uint8_t> expanded(static_cast<size_t>(expanded_width) * expanded_height * 4, 0);
-  Surface surface{expanded.data(), expanded_width, expanded_height, expanded_width * 4};
-  Clear(surface, FromWyColor(frame.clear_color));
-  const wy_rect expanded_rect{static_cast<float>(expanded_x), static_cast<float>(expanded_y),
-                              static_cast<float>(expanded_width),
-                              static_cast<float>(expanded_height)};
-  std::vector<PaintCommand> visible;
-  BuildVisibleCommands(frame, infos, expanded_rect, &visible);
-  std::vector<PaintCommand> translated;
-  TranslateCommandsForTile(visible, expanded_x, expanded_y, &translated);
-  RenderRange(ctx, translated, 0, translated.size(), surface, {});
-  pixels->resize(static_cast<size_t>(tile.width) * tile.height * 4);
+  const size_t tile_bytes = static_cast<size_t>(tile.width) * static_cast<size_t>(tile.height) * 4;
+  thread_local std::vector<PaintCommand> translated;
+  if (margin == 0) {
+    // Without an effect margin the tile buffer is the final cache surface;
+    // render directly into it instead of an extra expanded copy.
+    pixels->resize(tile_bytes);
+    Surface surface{pixels->data(), tile.width, tile.height, tile.width * 4};
+    Clear(surface, FromWyColor(frame.clear_color));
+    const wy_rect expanded_rect{static_cast<float>(tile.x), static_cast<float>(tile.y),
+                                static_cast<float>(tile.width), static_cast<float>(tile.height)};
+    BuildVisibleTranslatedCommands(frame, infos, expanded_rect, tile.x, tile.y, &translated);
+    RenderRange(ctx, translated, 0, translated.size(), surface, {});
+  } else {
+    const size_t expanded_bytes =
+        static_cast<size_t>(expanded_width) * static_cast<size_t>(expanded_height) * 4;
+    thread_local std::vector<uint8_t> expanded;
+    expanded.resize(expanded_bytes);
+    Surface surface{expanded.data(), expanded_width, expanded_height, expanded_width * 4};
+    Clear(surface, FromWyColor(frame.clear_color));
+    const wy_rect expanded_rect{static_cast<float>(expanded_x), static_cast<float>(expanded_y),
+                                static_cast<float>(expanded_width),
+                                static_cast<float>(expanded_height)};
+    BuildVisibleTranslatedCommands(frame, infos, expanded_rect, expanded_x, expanded_y,
+                                   &translated);
+    RenderRange(ctx, translated, 0, translated.size(), surface, {});
+    pixels->resize(tile_bytes);
+    for (int row = 0; row < tile.height; ++row) {
+      const uint8_t* source = expanded.data() +
+                              static_cast<size_t>(row + margin) * expanded_width * 4 +
+                              static_cast<size_t>(margin) * 4;
+      std::memcpy(pixels->data() + static_cast<size_t>(row) * tile.width * 4, source,
+                  static_cast<size_t>(tile.width) * 4);
+    }
+  }
+  const size_t row_bytes = static_cast<size_t>(tile.width) * 4;
   for (int row = 0; row < tile.height; ++row) {
-    const uint8_t* source = expanded.data() +
-                            static_cast<size_t>(row + margin) * expanded_width * 4 +
-                            static_cast<size_t>(margin) * 4;
-    std::memcpy(pixels->data() + static_cast<size_t>(row) * tile.width * 4, source,
-                static_cast<size_t>(tile.width) * 4);
+    std::memcpy(out->rgba.data() + static_cast<size_t>(tile.y + row) * out->stride +
+                    static_cast<size_t>(tile.x) * 4,
+                pixels->data() + static_cast<size_t>(row) * row_bytes, row_bytes);
   }
 }
 
@@ -471,7 +496,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   if (buffer_missing) {
     out->rgba.assign(required_bytes, 0);
   }
-  const bool reusable = !dimensions_changed && !buffer_missing;
+  const bool reusable = size_known && !dimensions_changed && !buffer_missing;
   Surface surface{out->rgba.data(), static_cast<int>(out->width), static_cast<int>(out->height),
                   static_cast<int>(out->stride)};
   const uint32_t tiles_x = (out->width + kSoftwareTileSize - 1u) / kSoftwareTileSize;
@@ -645,13 +670,15 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         entry.hash = hash;
         entry.valid = !has_paint;
         entry.empty = !has_paint;
-        entry.rgba.clear();
         if (has_paint) {
           TileJob job;
           job.index = index;
           job.tile = &tiles[index];
+          job.pixels = std::move(entry.rgba);
+          entry.rgba.clear();
           jobs.push_back(std::move(job));
         } else {
+          entry.rgba.clear();
           Surface tile_surface{out->rgba.data() + static_cast<size_t>(tile.y) * out->stride +
                                    static_cast<size_t>(tile.x) * 4,
                                tile.width, tile.height, static_cast<int>(out->stride)};
@@ -667,7 +694,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
           }
           TileJob& job = jobs[work_index];
           try {
-            RenderTileJob(ctx, frame, *job.tile, margin, infos, &job.pixels);
+            RenderTileJob(ctx, frame, *job.tile, margin, infos, out, &job.pixels);
           } catch (...) {
             job.pixels.clear();
           }
@@ -698,12 +725,6 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         CachedTile& entry = tile_cache.entries[job.index];
         if (job.pixels.size() ==
             static_cast<size_t>(tile.width) * static_cast<size_t>(tile.height) * 4) {
-          const size_t row_bytes = static_cast<size_t>(tile.width) * 4;
-          for (int row = 0; row < tile.height; ++row) {
-            std::memcpy(out->rgba.data() + static_cast<size_t>(tile.y + row) * out->stride +
-                            static_cast<size_t>(tile.x) * 4,
-                        job.pixels.data() + static_cast<size_t>(row) * row_bytes, row_bytes);
-          }
           entry.rgba = std::move(job.pixels);
           entry.empty = false;
           entry.valid = true;

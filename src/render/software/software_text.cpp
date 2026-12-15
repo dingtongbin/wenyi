@@ -85,8 +85,34 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   const float physical_size = text.style.size * pixel_scale;
   const Color color = FromWyColor(text.style.color);
 
-  auto draw_glyph = [&](const GlyphBitmap& glyph, float left, float top) {
+  auto draw_glyph = [&](const GlyphBitmap& glyph, float left, float top, int device_left,
+                        int device_top) {
     if (glyph.width == 0 || glyph.height == 0) {
+      return;
+    }
+    if (axis_aligned_text && glyph.channels == 1) {
+      // Axis-aligned text snaps each glyph to physical pixels and maps one
+      // glyph texel to one target pixel; blit directly instead of running the
+      // inverse-transform bilinear sampler for every pixel and channel.
+      const int x0 = std::max(0, device_left);
+      const int y0 = std::max(0, device_top);
+      const int x1 = std::min(surface.width, device_left + glyph.width);
+      const int y1 = std::min(surface.height, device_top + glyph.height);
+      for (int y = y0; y < y1; ++y) {
+        const uint8_t* row =
+            glyph.pixels.data() + static_cast<size_t>(y - device_top) * glyph.width;
+        for (int x = x0; x < x1; ++x) {
+          if (!InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f)) {
+            continue;
+          }
+          const uint8_t coverage = row[x - device_left];
+          if (coverage == 0) {
+            continue;
+          }
+          BlendCoverage(surface, x, y, color, coverage / 255.0f, text.state.opacity,
+                        text.state.blend);
+        }
+      }
       return;
     }
     const float right = left + static_cast<float>(glyph.width) / pixel_scale;
@@ -179,10 +205,13 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   options.pixel_scale = pixel_scale;
   options.wrap = text.wrap_width > 0.0f ? text.style.wrap : 0;
   options.ellipsis = text.style.wrap == 0 && text.wrap_width > 0.0f;
-  const TextLayout layout = font.LayoutText(text.text, options);
+  const std::shared_ptr<const TextLayout> layout = font.LayoutTextShared(text.text, options);
+  if (layout == nullptr) {
+    return;
+  }
 
   float baseline = text.position.y;
-  for (const TextLine& line : layout.lines) {
+  for (const TextLine& line : layout->lines) {
     float pen_x = text.position.x;
     if (text.box_width > 0.0f && text.style.align == 1) {
       pen_x += (text.box_width - line.width) * 0.5f;
@@ -234,23 +263,24 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
         placement_x = raster_origin_x / pixel_scale;
         placement_y = raster_origin_y / pixel_scale;
       }
-      GlyphBitmap glyph =
-          item.by_codepoint ? font.Rasterize(item.glyph, physical_size, shift_x, 0.0f,
-                                             GlyphRasterMode::kGrayscale)
-                            : font.RasterizeGlyphOnFace(item.face, item.glyph, physical_size,
-                                                        shift_x, 0.0f, GlyphRasterMode::kGrayscale);
-      if (glyph.width == 0 || glyph.height == 0) {
+      const bool contrast = physical_size < 48.0f;
+      const std::shared_ptr<const GlyphBitmap> glyph =
+          item.by_codepoint
+              ? font.RasterizeShared(item.glyph, physical_size, shift_x, 0.0f,
+                                     GlyphRasterMode::kGrayscale, contrast)
+              : font.RasterizeGlyphOnFaceShared(item.face, item.glyph, physical_size, shift_x, 0.0f,
+                                                GlyphRasterMode::kGrayscale, contrast);
+      if (glyph == nullptr || glyph->width == 0 || glyph->height == 0) {
         pen_x += item.x_advance + text.style.letter_spacing;
         continue;
       }
-      if (physical_size < 48.0f) {
-        for (uint8_t& value : glyph.pixels) {
-          value = ApplyTextContrast(value);
-        }
-      }
-      const float left = placement_x + static_cast<float>(glyph.x_offset) / pixel_scale;
-      const float top = placement_y + static_cast<float>(glyph.y_offset) / pixel_scale;
-      draw_glyph(glyph, left, top);
+      const float left = placement_x + static_cast<float>(glyph->x_offset) / pixel_scale;
+      const float top = placement_y + static_cast<float>(glyph->y_offset) / pixel_scale;
+      const int device_left =
+          axis_aligned_text ? static_cast<int>(std::lround(raster_origin_x)) + glyph->x_offset : 0;
+      const int device_top =
+          axis_aligned_text ? static_cast<int>(std::lround(raster_origin_y)) + glyph->y_offset : 0;
+      draw_glyph(*glyph, left, top, device_left, device_top);
       pen_x += item.x_advance + text.style.letter_spacing;
     }
     baseline += line_height;

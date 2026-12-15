@@ -650,20 +650,39 @@ void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
     EmitInputSelection(ctx, node, *component, snapshot, state);
   }
 
-  std::vector<const Node*> children;
-  children.reserve(node.children.size());
+  const bool editor_text_child = component != nullptr && component->type_id == WY_TYPE_INPUT;
+  bool needs_sort = false;
   for (wy_node child_id : node.children) {
     const Node* child = ctx->nodes.Get(child_id);
-    if (child != nullptr) {
-      children.push_back(child);
+    if (child != nullptr && child->style.z_index != 0) {
+      needs_sort = true;
+      break;
     }
   }
-  std::stable_sort(children.begin(), children.end(), [](const Node* a, const Node* b) {
-    return a->style.z_index < b->style.z_index;
-  });
-  const bool editor_text_child = component != nullptr && component->type_id == WY_TYPE_INPUT;
-  for (const Node* child : children) {
-    EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
+  if (!needs_sort) {
+    // The common all-zero z-index case keeps child order and avoids allocating
+    // and sorting a temporary pointer vector on every node.
+    for (wy_node child_id : node.children) {
+      const Node* child = ctx->nodes.Get(child_id);
+      if (child != nullptr) {
+        EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
+      }
+    }
+  } else {
+    std::vector<const Node*> children;
+    children.reserve(node.children.size());
+    for (wy_node child_id : node.children) {
+      const Node* child = ctx->nodes.Get(child_id);
+      if (child != nullptr) {
+        children.push_back(child);
+      }
+    }
+    std::stable_sort(children.begin(), children.end(), [](const Node* a, const Node* b) {
+      return a->style.z_index < b->style.z_index;
+    });
+    for (const Node* child : children) {
+      EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
+    }
   }
 
   if (component != nullptr) {

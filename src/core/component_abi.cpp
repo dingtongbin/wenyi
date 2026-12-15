@@ -746,7 +746,7 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       if (status != WY_OK) {
         return status;
       }
-      node->debug_name = std::move(text);
+      node->MutableDebugName() = std::move(text);
       return WY_OK;
     }
     case WY_PROP_STYLE_SCOPE: {
@@ -815,12 +815,12 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         return status;
       }
       if (prop == WY_PROP_A11Y_NAME) {
-        node->a11y_name = std::move(text);
+        node->MutableA11yName() = std::move(text);
         if (data != nullptr) {
           data->flags |= 1u; /* a11y name is explicit */
         }
       } else {
-        node->a11y_description = std::move(text);
+        node->MutableA11yDescription() = std::move(text);
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
@@ -925,7 +925,7 @@ wy_status SetButtonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       lookup.data->text = std::move(text);
       UpdateDisplay(lookup);
       if ((lookup.data->flags & 1u) == 0) {
-        lookup.node->a11y_name = lookup.data->text;
+        lookup.node->MutableA11yName() = lookup.data->text;
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
@@ -950,7 +950,7 @@ wy_status SetTextProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       lookup.data->text = std::move(text);
       AssignNodeText(lookup.ctx, lookup.node, lookup.data->text);
       if ((lookup.data->flags & 1u) == 0) {
-        lookup.node->a11y_name = lookup.data->text;
+        lookup.node->MutableA11yName() = lookup.data->text;
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
@@ -1769,7 +1769,7 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       data->text = std::move(text);
       UpdateDisplay(lookup);
       if ((data->flags & 1u) == 0) {
-        lookup.node->a11y_name = data->text;
+        lookup.node->MutableA11yName() = data->text;
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
@@ -2965,7 +2965,7 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       result = MakeBool(node->focused);
       break;
     case WY_PROP_DEBUG_NAME:
-      result = MakeString(lookup.ctx, node->debug_name);
+      result = MakeString(lookup.ctx, node->DebugName());
       break;
     case WY_PROP_STYLE_SCOPE:
       result = MakeHandle(data == nullptr ? 0 : data->style_scope);
@@ -3006,10 +3006,10 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       result = MakeI64(static_cast<int64_t>(node->a11y_role));
       break;
     case WY_PROP_A11Y_NAME:
-      result = MakeString(lookup.ctx, node->a11y_name);
+      result = MakeString(lookup.ctx, node->A11yName());
       break;
     case WY_PROP_A11Y_DESCRIPTION:
-      result = MakeString(lookup.ctx, node->a11y_description);
+      result = MakeString(lookup.ctx, node->A11yDescription());
       break;
     case WY_PROP_A11Y_FLAGS:
       result = MakeU64(node->a11y_flags);
@@ -4009,9 +4009,9 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     wenyi::DestroyNode(ctx, host);
     return ctx->last_error_status;
   }
-  lookup.node->debug_name = std::move(debug_name);
+  lookup.node->MutableDebugName() = std::move(debug_name);
   if (!a11y_name.empty()) {
-    lookup.node->a11y_name = std::move(a11y_name);
+    lookup.node->MutableA11yName() = std::move(a11y_name);
     lookup.data->flags |= 1u;
   }
 
@@ -5486,8 +5486,8 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       info.struct_size = sizeof(info);
       info.role = lookup.node->a11y_role;
       info.flags = lookup.node->a11y_flags;
-      info.name = lookup.node->a11y_name.c_str();
-      info.description = lookup.node->a11y_description.c_str();
+      info.name = lookup.node->A11yName().c_str();
+      info.description = lookup.node->A11yDescription().c_str();
       info.value_now = lookup.node->a11y_value_now;
       info.input_scope = lookup.node->a11y_input_scope;
       wy_query_item item = make_item(query);
@@ -6079,8 +6079,7 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
   if (info == nullptr) {
     node->a11y_role = WY_A11Y_ROLE_NONE;
     node->a11y_flags = 0;
-    node->a11y_name.clear();
-    node->a11y_description.clear();
+    node->ClearA11yStrings();
     node->a11y_value_min = 0.0f;
     node->a11y_value_max = 0.0f;
     node->a11y_value_now = 0.0f;
@@ -6092,14 +6091,14 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
     node->a11y_flags = info->flags;
     try {
       if (info->name != nullptr) {
-        node->a11y_name.assign(info->name, wenyi::BoundedCStringLength(info->name));
+        node->MutableA11yName().assign(info->name, wenyi::BoundedCStringLength(info->name));
         if (lookup.data != nullptr) {
           lookup.data->flags |= 1u;
         }
       }
       if (info->description != nullptr) {
-        node->a11y_description.assign(info->description,
-                                      wenyi::BoundedCStringLength(info->description));
+        node->MutableA11yDescription().assign(info->description,
+                                              wenyi::BoundedCStringLength(info->description));
       }
     } catch (...) {
       return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "a11y string allocation failed", 1,
@@ -6129,8 +6128,8 @@ wy_status WY_CALL wy_component_get_a11y(wy_context* ctx, wy_component component,
   temp.struct_size = sizeof(wy_a11y_info);
   temp.role = lookup.node->a11y_role;
   temp.flags = lookup.node->a11y_flags;
-  temp.name = lookup.node->a11y_name.c_str();
-  temp.description = lookup.node->a11y_description.c_str();
+  temp.name = lookup.node->A11yName().c_str();
+  temp.description = lookup.node->A11yDescription().c_str();
   temp.value_min = lookup.node->a11y_value_min;
   temp.value_max = lookup.node->a11y_value_max;
   temp.value_now = lookup.node->a11y_value_now;

@@ -62,8 +62,10 @@ struct PixelRect {
 bool BoundsIntersect(const Bounds& bounds, const wy_rect& rect);
 uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
                          const std::vector<CommandInfo>& infos, const Tile& tile, int margin);
-void TranslateCommandsForTile(const std::vector<PaintCommand>& commands, int origin_x, int origin_y,
-                              std::vector<PaintCommand>* translated);
+void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
+                                    const std::vector<CommandInfo>& infos, const wy_rect& expanded,
+                                    int origin_x, int origin_y,
+                                    std::vector<PaintCommand>* translated);
 PixelRect ToPixelRect(const wy_rect& rect, uint32_t width, uint32_t height);
 bool ExactDamageSafe(const std::vector<CommandAnalysis>& previous,
                      const std::vector<CommandAnalysis>& current, const FrameSnapshot& frame);
@@ -95,7 +97,7 @@ int ComputeEffectMargin(const FrameSnapshot& frame);
 void CoalesceDamage(const std::vector<Tile>& tiles, const std::vector<bool>& damaged,
                     uint32_t width, uint32_t height, std::vector<wy_rect>* out);
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
-                   std::vector<uint8_t>* pixels);
+                   const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels);
 void DrawDebugOverlays(wy_context* ctx, const FrameSnapshot& frame, Surface& surface);
 
 void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips);

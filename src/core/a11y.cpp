@@ -44,15 +44,15 @@ bool HasOwnA11yMetadata(const wenyi::Node& node) {
   if (node.a11y_role != WY_A11Y_ROLE_NONE) {
     return true;
   }
-  if (!node.a11y_name.empty() || !node.a11y_description.empty() || node.a11y_flags != 0) {
+  if (!node.A11yName().empty() || !node.A11yDescription().empty() || node.a11y_flags != 0) {
     return true;
   }
   return node.kind == WY_NODE_TEXT && !node.text.empty();
 }
 
 std::string SnapshotName(const wenyi::Node& node) {
-  if (!node.a11y_name.empty()) {
-    return node.a11y_name;
+  if (!node.A11yName().empty()) {
+    return node.A11yName();
   }
   const bool text_like = node.kind == WY_NODE_TEXT || node.a11y_role == WY_A11Y_ROLE_LABEL;
   return text_like ? node.text : std::string();
@@ -85,8 +85,8 @@ wy_status wy_node_set_a11y(wy_context* ctx, wy_node node_id, const wy_a11y_info*
     return WY_ERR_INVALID_ARGUMENT;
   }
   try {
-    node->a11y_name.assign(name, name_size);
-    node->a11y_description.assign(description, description_size);
+    node->MutableA11yName().assign(name, name_size);
+    node->MutableA11yDescription().assign(description, description_size);
   } catch (...) {
     wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to copy accessibility metadata");
     return WY_ERR_OUT_OF_MEMORY;
@@ -192,7 +192,7 @@ void EmitIncludedNode(const wy_context& ctx, const Node& node, wy_node included_
   entry.role = node.a11y_role;
   entry.flags = node.a11y_flags;
   entry.name = SnapshotName(node);
-  entry.description = node.a11y_description;
+  entry.description = node.A11yDescription();
   entry.value_now = node.a11y_value_now;
   entry.value_min = node.a11y_value_min;
   entry.value_max = node.a11y_value_max;

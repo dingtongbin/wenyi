@@ -111,6 +111,11 @@ struct TextLayout {
   bool harfbuzz = false;
 };
 
+struct TextLayoutMetrics {
+  float width = 0.0f;
+  float height = 0.0f;
+};
+
 // True when ICU (bidi + line/character breaking) was loaded at runtime.
 bool IcuTextAvailable();
 // "major.minor.milli.micro" of the loaded ICU, or "" when unavailable.
@@ -144,6 +149,10 @@ class Font {
   size_t size() const;
   GlyphBitmap Rasterize(uint32_t codepoint, float pixel_size, float shift_x = 0.0f,
                         float shift_y = 0.0f, GlyphRasterMode mode = GlyphRasterMode::kAuto) const;
+  std::shared_ptr<const GlyphBitmap> RasterizeShared(uint32_t codepoint, float pixel_size,
+                                                     float shift_x = 0.0f, float shift_y = 0.0f,
+                                                     GlyphRasterMode mode = GlyphRasterMode::kAuto,
+                                                     bool contrast = false) const;
   GlyphBitmap RasterizeGlyph(uint32_t glyph, float pixel_size, float shift_x = 0.0f,
                              float shift_y = 0.0f,
                              GlyphRasterMode mode = GlyphRasterMode::kAuto) const;
@@ -153,6 +162,9 @@ class Font {
   GlyphBitmap RasterizeGlyphOnFace(uint32_t face, uint32_t glyph, float pixel_size,
                                    float shift_x = 0.0f, float shift_y = 0.0f,
                                    GlyphRasterMode mode = GlyphRasterMode::kAuto) const;
+  std::shared_ptr<const GlyphBitmap> RasterizeGlyphOnFaceShared(
+      uint32_t face, uint32_t glyph, float pixel_size, float shift_x = 0.0f, float shift_y = 0.0f,
+      GlyphRasterMode mode = GlyphRasterMode::kAuto, bool contrast = false) const;
   // Returns the vector outline for a shaped glyph id or, when `by_codepoint` is
   // true, for a Unicode codepoint through the face-coverage fallback chain.
   // Coordinates are physical pixels relative to the pen/baseline origin.
@@ -165,6 +177,11 @@ class Font {
   // per-face HarfBuzz shaping. Safe to call when ICU or HarfBuzz are absent;
   // the result then degrades to logical order and codepoint metrics.
   TextLayout LayoutText(std::string_view utf8, const TextLayoutOptions& options) const;
+  // Shared cached layout for hot render/measure callers that only read lines
+  // and metrics; avoids copying every TextLine/TextGlyph vector per draw.
+  std::shared_ptr<const TextLayout> LayoutTextShared(std::string_view utf8,
+                                                     const TextLayoutOptions& options) const;
+  TextLayoutMetrics MeasureText(std::string_view utf8, const TextLayoutOptions& options) const;
 
  private:
   Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_paths);

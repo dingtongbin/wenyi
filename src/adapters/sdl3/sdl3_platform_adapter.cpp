@@ -452,14 +452,18 @@ void SDLCALL SdlFileDialogCallback(void* userdata, const char* const* filelist, 
 PlatformSystemTheme QuerySystemTheme() {
   PlatformSystemTheme theme;
   switch (SDL_GetSystemTheme()) {
-    case SDL_SYSTEM_THEME_LIGHT:
-      theme.color_scheme = WY_COLOR_SCHEME_LIGHT;
-      break;
     case SDL_SYSTEM_THEME_DARK:
       theme.color_scheme = WY_COLOR_SCHEME_DARK;
       break;
+    case SDL_SYSTEM_THEME_LIGHT:
+    case SDL_SYSTEM_THEME_UNKNOWN:
     default:
-      theme.color_scheme = WY_COLOR_SCHEME_UNKNOWN;
+      // SDL3 reports UNKNOWN when the desktop exposes no color-scheme
+      // preference (for example WSLg or an X11 session without the settings
+      // portal). This adapter still owns a theme route, and the public
+      // contract reserves UNKNOWN for adapters without one; use the
+      // browser-like light default until the OS reports a preference.
+      theme.color_scheme = WY_COLOR_SCHEME_LIGHT;
       break;
   }
 #if defined(_WIN32)
@@ -612,6 +616,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     present_modes_.clear();
     high_dpi_windows_.clear();
     applied_surface_vsync_.clear();
+    minimized_states_.clear();
     for (auto& entry : cursors_) {
       if (entry.second != nullptr) {
         SDL_DestroyCursor(entry.second);
@@ -672,6 +677,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     present_modes_.insert_or_assign(window, desc.present_mode);
     high_dpi_windows_.insert_or_assign(window, desc.high_dpi);
     applied_surface_vsync_.erase(window);
+    minimized_states_.insert_or_assign(window, WindowMinimizedState{});
     windows_.push_back(window);
     return window;
   }
@@ -690,6 +696,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     present_modes_.erase(sdl_window);
     applied_surface_vsync_.erase(sdl_window);
     high_dpi_windows_.erase(sdl_window);
+    minimized_states_.erase(sdl_window);
     for (auto it = windows_.begin(); it != windows_.end(); ++it) {
       if (*it == sdl_window) {
         windows_.erase(it);
@@ -914,19 +921,30 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (window == nullptr) {
       return false;
     }
-    return (SDL_GetWindowFlags(static_cast<SDL_Window*>(window)) & SDL_WINDOW_MINIMIZED) != 0;
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+    const auto state = minimized_states_.find(sdl_window);
+    if (state != minimized_states_.end() && state->second.overridden) {
+      return state->second.minimized;
+    }
+    return (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_MINIMIZED) != 0;
   }
 
   void minimize_window(void* window) override {
-    if (window != nullptr) {
-      SDL_MinimizeWindow(static_cast<SDL_Window*>(window));
+    if (window == nullptr) {
+      return;
     }
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+    SDL_MinimizeWindow(sdl_window);
+    RecordMinimizeRequest(sdl_window, true);
   }
 
   void restore_window(void* window) override {
-    if (window != nullptr) {
-      SDL_RestoreWindow(static_cast<SDL_Window*>(window));
+    if (window == nullptr) {
+      return;
     }
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+    SDL_RestoreWindow(sdl_window);
+    RecordMinimizeRequest(sdl_window, false);
   }
 
   void show_window(void* window, bool show) override {
@@ -941,9 +959,15 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   void maximize_window(void* window) override {
-    if (window != nullptr) {
-      SDL_MaximizeWindow(static_cast<SDL_Window*>(window));
+    if (window == nullptr) {
+      return;
     }
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+    SDL_MaximizeWindow(sdl_window);
+    // Maximizing a minimized window restores it on the native platforms;
+    // keep the adapter snapshot coherent even when SDL's asynchronous flag
+    // update has not arrived yet.
+    RecordMinimizeRequest(sdl_window, false);
   }
 
   void set_fullscreen(void* window, bool fullscreen) override {
@@ -1364,6 +1388,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       }
       *out = std::move(it->event);
       EventQueue().erase(it);
+      ObserveMinimizeEvent(*out);
       return true;
     }
     return false;
@@ -1505,11 +1530,63 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
  private:
+  struct WindowMinimizedState {
+    // Some SDL backends (X11 without an EWMH window manager, or Wayland)
+    // cannot reflect minimize/restore synchronously in SDL_WINDOW_MINIMIZED.
+    // Keep the adapter-level result when it diverges from the native flag.
+    bool overridden = false;
+    bool minimized = false;
+    uint64_t state_changed_ns = 0;
+  };
+
+  void RecordMinimizeRequest(SDL_Window* window, bool minimized) {
+    auto& state = minimized_states_[window];
+    state.state_changed_ns = SDL_GetTicksNS();
+    const bool native = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+    state.minimized = minimized;
+    state.overridden = native != minimized;
+  }
+
+  void ObserveMinimizeEvent(const PlatformEvent& event) {
+    bool minimized = false;
+    switch (event.type) {
+      case PlatformEventType::kWindowMinimized:
+        minimized = true;
+        break;
+      case PlatformEventType::kWindowRestored:
+      case PlatformEventType::kWindowMaximized:
+        minimized = false;
+        break;
+      default:
+        return;
+    }
+    if (event.window_id == 0) {
+      return;
+    }
+    SDL_Window* window = SDL_GetWindowFromID(static_cast<SDL_WindowID>(event.window_id));
+    if (window == nullptr) {
+      return;
+    }
+    auto state = minimized_states_.find(window);
+    if (state == minimized_states_.end()) {
+      return;
+    }
+    if (event.timestamp_ns != 0 && state->second.state_changed_ns != 0 &&
+        event.timestamp_ns <= state->second.state_changed_ns) {
+      // Events queued before a programmatic request describe the old state.
+      return;
+    }
+    const bool native = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+    state->second.minimized = minimized;
+    state->second.overridden = native != minimized;
+  }
+
   bool initialized_ = false;
   std::unordered_map<SDL_Window*, int32_t> present_modes_;
   std::unordered_map<SDL_Window*, bool> high_dpi_windows_;
   std::unordered_map<SDL_Window*, int> applied_surface_vsync_;
   std::unordered_map<SDL_Window*, WindowChromeState> chrome_;
+  std::unordered_map<SDL_Window*, WindowMinimizedState> minimized_states_;
   std::vector<SDL_Window*> windows_;
   std::unordered_map<int32_t, SDL_Cursor*> cursors_;
   std::shared_ptr<SdlDialogQueue> dialog_queue_ = std::make_shared<SdlDialogQueue>();

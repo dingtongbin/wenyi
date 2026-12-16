@@ -38,6 +38,24 @@ std::vector<std::string> SystemFontFallbackCandidates() {
   for (const char* candidate : candidates) {
     paths.push_back(std::string(windows_dir) + candidate);
   }
+#elif defined(__linux__)
+  // Standard distro paths for full-script fallback coverage. The text
+  // provider filters missing files and keeps the surviving candidates in order.
+  const char* candidates[] = {
+      "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",  // Simplified Chinese
+      "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",       // Simplified Chinese
+      "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",  // Simplified Chinese
+      "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",            // Chinese fallback
+      "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",         // Korean
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",         // Arabic/Hebrew/Cyrillic/Latin
+      "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",  // Latin UI fallback
+      "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",      // symbols
+      "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"  // emoji fallback (color not wired)
+  };
+  paths.reserve(sizeof(candidates) / sizeof(candidates[0]));
+  for (const char* candidate : candidates) {
+    paths.emplace_back(candidate);
+  }
 #endif
   return paths;
 }

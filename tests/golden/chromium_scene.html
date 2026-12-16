@@ -2,7 +2,17 @@
 <html>
 <head>
 <meta charset="utf-8">
+<!-- Deterministic offline reference scene for wenyi's software golden.
+     The font is the bundled OFL Inter face, which is byte-identical to the
+     embedded wenyi default font, so Windows and Linux Chrome references use the
+     same glyphs. The SVG text y coordinate is the baseline and matches
+     wy_canvas_draw_text at {64, 98}. Capture with
+     tools/capture_chromium_reference.py using the pinned headless flags. -->
 <style>
+  @font-face {
+    font-family: 'WenyiInter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+  }
   html, body { margin: 0; padding: 0; width: 640px; height: 480px; overflow: hidden;
                background: #080c18; }
   #stage { position: relative; width: 640px; height: 480px; }
@@ -14,8 +24,6 @@
   #rounded { position: absolute; left: 360px; top: 210px; width: 200px; height: 180px;
              border-radius: 32px; background: #10b981; }
   #curve { position: absolute; left: 0; top: 0; width: 640px; height: 480px; }
-  #title { position: absolute; left: 64px; top: 72px; color: #ffffff;
-           font: 30px/36px Arial, sans-serif; }
 </style>
 </head>
 <body>
@@ -26,8 +34,8 @@
   <svg id="curve" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
     <path d="M 60 420 C 180 360, 300 470, 420 410" fill="none" stroke="#ffffff"
           stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="64" y="98" font-family="WenyiInter" font-size="30" fill="#ffffff">golden raster</text>
   </svg>
-  <div id="title">golden raster</div>
 </div>
 </body>
 </html>

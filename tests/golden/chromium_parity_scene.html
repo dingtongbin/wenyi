@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Deterministic self-drawn parity scene. Feature regions are listed in
+     tests/golden/chromium_regions.json and must stay in sync with
+     tests/golden/chromium_parity_scene.cpp. The font is the bundled OFL Inter
+     face, byte-identical to wenyi's embedded default font. Capture with
+     tools/capture_chromium_reference.py using the pinned headless flags. -->
+<style>
+  @font-face {
+    font-family: 'WenyiInter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 640px; height: 480px; overflow: hidden;
+               background: #080c18; }
+  #stage { position: relative; width: 640px; height: 480px; }
+
+  #layout { position: absolute; left: 16px; top: 24px; width: 138px; height: 100px;
+            display: flex; gap: 8px; padding: 8px;
+            border: 2px solid #e5e7eb; background: #111827; }
+  #layout .cell { flex: 1 1 0; border-radius: 8px; }
+  #layout .cell:nth-child(1) { background: #ef4444; }
+  #layout .cell:nth-child(2) { background: #22c55e; }
+  #layout .cell:nth-child(3) { background: #3b82f6; }
+
+  #rounded { position: absolute; left: 196px; top: 60px; width: 92px; height: 88px;
+             border-radius: 24px; background: #0ea5e9; border: 6px solid #f8fafc;
+             box-shadow: 0 6px 12px rgba(0, 0, 0, 0.55); }
+
+  #opacity-base { position: absolute; left: 196px; top: 248px; width: 92px; height: 80px;
+                  border-radius: 12px; background: #ef4444; }
+  #opacity-over { position: absolute; left: 218px; top: 270px; width: 92px; height: 80px;
+                  border-radius: 12px; background: #3b82f6; opacity: 0.5; }
+
+  .blend { position: absolute; left: 344px; width: 108px; height: 36px; }
+  #blend-multiply-base { top: 232px; background: #c084fc; }
+  #blend-multiply-over { top: 232px; background: #4ade80; mix-blend-mode: multiply; }
+  #blend-screen-base { top: 278px; background: #f97316; }
+  #blend-screen-over { top: 278px; background: #38bdf8; mix-blend-mode: screen; }
+  #blend-overlay-base { top: 324px; background: #64748b; }
+  #blend-overlay-over { top: 324px; background: #f43f5e; mix-blend-mode: overlay; }
+
+  #image { position: absolute; left: 506px; top: 240px; width: 96px; height: 96px;
+           image-rendering: pixelated; }
+  #vector { position: absolute; left: 0; top: 0; width: 640px; height: 480px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="layout">
+    <div class="cell"></div>
+    <div class="cell"></div>
+    <div class="cell"></div>
+  </div>
+  <div id="rounded"></div>
+  <div id="opacity-base"></div>
+  <div id="opacity-over"></div>
+  <div id="blend-multiply-base" class="blend"></div>
+  <div id="blend-multiply-over" class="blend"></div>
+  <div id="blend-screen-base" class="blend"></div>
+  <div id="blend-screen-over" class="blend"></div>
+  <div id="blend-overlay-base" class="blend"></div>
+  <div id="blend-overlay-over" class="blend"></div>
+  <img id="image" alt=""
+       src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAK0lEQVR42mN47+LyX+lo3P9fZ0T/Wzd9+88AY8AkGEAEiAMSBEkywBgwCQBszykZujZTaQAAAABJRU5ErkJggg==">
+  <svg id="vector" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="parity-gradient" gradientUnits="userSpaceOnUse"
+                      x1="346" y1="52" x2="450" y2="156">
+        <stop offset="0" stop-color="#facc15"/>
+        <stop offset="0.5" stop-color="#ef4444"/>
+        <stop offset="1" stop-color="#3b82f6"/>
+      </linearGradient>
+      <clipPath id="parity-clip">
+        <circle cx="554" cy="104" r="52"/>
+      </clipPath>
+    </defs>
+    <rect x="346" y="52" width="104" height="104" rx="20" fill="url(#parity-gradient)"/>
+    <g clip-path="url(#parity-clip)">
+      <rect x="492" y="44" width="124" height="70" fill="#f97316"/>
+      <rect x="492" y="114" width="124" height="60" fill="#3b82f6"/>
+    </g>
+    <g transform="translate(86 288) rotate(18) translate(-86 -288)">
+      <rect x="41" y="253" width="90" height="70" rx="16" fill="#e879f9"/>
+      <rect x="61" y="279" width="50" height="18" rx="9" fill="#111827"/>
+    </g>
+    <text x="24" y="428" font-family="WenyiInter" font-size="28" fill="#ffffff">Parity scene</text>
+    <text x="360" y="428" font-family="WenyiInter" font-size="20" fill="#ffffff">Chrome reference</text>
+  </svg>
+</div>
+</body>
+</html>

@@ -239,11 +239,17 @@
       "status": "pass",
       "release": false,
       "test": "wenyi_golden",
-      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium_reference\"",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium\"",
       "evidence": [
         "tests/golden/test_golden.cpp",
         "tests/golden/baseline/golden_640x480.rgba",
-        "tests/golden/reference/chromium_640x480.png"
+        "tests/golden/reference/chromium_640x480.png",
+        "tests/golden/reference/chromium_640x480.json",
+        "tests/golden/chromium_parity_scene.html",
+        "tests/golden/chromium_parity_scene.cpp",
+        "tests/golden/chromium_regions.json",
+        "tests/golden/reference/chromium_parity_640x480.png",
+        "tests/golden/reference/chromium_parity_640x480.json"
       ]
     },
     {
@@ -973,12 +979,22 @@
       "status": "pass",
       "release": true,
       "test": "wenyi_golden",
-      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium_reference\"",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium\"",
       "evidence": [
         "tests/golden/test_golden.cpp",
         "tests/golden/baseline/golden_640x480.rgba",
         "tests/golden/reference/chromium_640x480.png",
-        "tools/check_chromium_reference.py"
+        "tests/golden/reference/chromium_640x480.json",
+        "tests/golden/chromium_parity_scene.html",
+        "tests/golden/chromium_parity_scene.cpp",
+        "tests/golden/chromium_regions.json",
+        "tests/golden/reference/chromium_parity_640x480.png",
+        "tests/golden/reference/chromium_parity_640x480.json",
+        "tools/check_chromium_reference.py",
+        "tools/capture_chromium_reference.py",
+        "tools/check_chromium_parity_scene.py",
+        "tools/compare_visual_parity.py",
+        "tools/visual_parity.py"
       ]
     },
     {

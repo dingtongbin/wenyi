@@ -1035,6 +1035,14 @@ if(WY_BUILD_TESTS)
   else()
     target_compile_options(wenyi_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
+
+  add_executable(wenyi_chromium_parity_scene tests/golden/chromium_parity_scene.cpp)
+  target_link_libraries(wenyi_chromium_parity_scene PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_chromium_parity_scene PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_chromium_parity_scene PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
   if(NOT FREETYPE_FOUND)
     # The bundled stb text fallback uses a separate golden baseline; this also
     # covers MSVC ASan where MSYS2 UCRT import libraries are not link-compatible.
@@ -1224,7 +1232,22 @@ if(WY_BUILD_TESTS)
       set_tests_properties(wenyi_windows_package PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
     add_test(NAME wenyi_chromium_reference
-      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_chromium_reference.py")
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_chromium_reference.py"
+              --baseline "${WY_GOLDEN_BASELINE}")
+    if(FREETYPE_FOUND)
+      set(WY_CHROMIUM_PARITY_TEXT_BACKEND "freetype")
+    else()
+      set(WY_CHROMIUM_PARITY_TEXT_BACKEND "stb-fallback")
+    endif()
+    add_test(NAME wenyi_chromium_parity
+      COMMAND ${Python3_EXECUTABLE}
+              "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_chromium_parity_scene.py"
+              --exe "$<TARGET_FILE:wenyi_chromium_parity_scene>"
+              --reference "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/reference/chromium_parity_640x480.png"
+              --scene "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/chromium_parity_scene.html"
+              --regions "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/chromium_regions.json"
+              --text-backend "${WY_CHROMIUM_PARITY_TEXT_BACKEND}"
+              --work-dir "${CMAKE_BINARY_DIR}/chromium-parity")
   endif()
 
   if(WY_ENABLE_API_FREEZE)

@@ -692,6 +692,264 @@ bool ReadFontFile(const std::string& path, std::vector<uint8_t>* out) {
   return true;
 }
 
+uint16_t ReadBigEndian16(const uint8_t* data) {
+  return static_cast<uint16_t>((static_cast<uint16_t>(data[0]) << 8) | data[1]);
+}
+
+uint32_t ReadBigEndian32(const uint8_t* data) {
+  return (static_cast<uint32_t>(data[0]) << 24) | (static_cast<uint32_t>(data[1]) << 16) |
+         (static_cast<uint32_t>(data[2]) << 8) | static_cast<uint32_t>(data[3]);
+}
+
+// stb_truetype takes no buffer length and assumes the SFNT table directory and
+// tables it reads are structurally valid. Validate the directory, required
+// table extents, cmap encodings, and TrueType loca/glyf ranges before handing
+// untrusted bytes to it.
+bool ValidateSfntForStbtt(const std::vector<uint8_t>& font_data, int* out_offset) {
+  if (out_offset == nullptr || font_data.empty()) {
+    return false;
+  }
+  const uint8_t* data = font_data.data();
+  const size_t size = font_data.size();
+  const auto in_range = [size](uint64_t offset, uint64_t length) {
+    return offset <= size && length <= size - offset;
+  };
+  if (!in_range(0, 12)) {
+    return false;
+  }
+  uint32_t tag = ReadBigEndian32(data);
+  uint64_t font_offset = 0;
+  if (tag == 0x74746366u) {  // ttcf
+    if (!in_range(0, 16)) {
+      return false;
+    }
+    const uint32_t version = ReadBigEndian32(data + 4);
+    if (version != 0x00010000u && version != 0x00020000u) {
+      return false;
+    }
+    const uint32_t count = ReadBigEndian32(data + 8);
+    if (count == 0 || uint64_t(count) * 4 > size - 12) {
+      return false;
+    }
+    font_offset = ReadBigEndian32(data + 12);
+    if (!in_range(font_offset, 12)) {
+      return false;
+    }
+    tag = ReadBigEndian32(data + font_offset);
+  }
+  if (tag != 0x00010000u && tag != 0x31000000u && tag != 0x74727565u && tag != 0x4F54544Fu &&
+      tag != 0x74797031u) {
+    return false;
+  }
+  if (!in_range(font_offset, 12)) {
+    return false;
+  }
+  const uint16_t num_tables = ReadBigEndian16(data + font_offset + 4);
+  if (num_tables == 0) {
+    return false;
+  }
+  const uint64_t directory_end = font_offset + 12 + uint64_t(num_tables) * 16;
+  if (directory_end > size) {
+    return false;
+  }
+  struct TableRef {
+    bool found = false;
+    uint32_t offset = 0;
+    uint32_t length = 0;
+  };
+  TableRef cmap;
+  TableRef head;
+  TableRef hhea;
+  TableRef hmtx;
+  TableRef loca;
+  TableRef glyf;
+  TableRef maxp;
+  TableRef cff;
+  for (uint16_t index = 0; index < num_tables; ++index) {
+    const uint8_t* record = data + font_offset + 12 + static_cast<size_t>(index) * 16;
+    const uint32_t table_tag = ReadBigEndian32(record);
+    const uint32_t table_offset = ReadBigEndian32(record + 8);
+    const uint32_t table_length = ReadBigEndian32(record + 12);
+    if (!in_range(table_offset, table_length)) {
+      return false;
+    }
+    TableRef* target = nullptr;
+    switch (table_tag) {
+      case 0x636D6170u:
+        target = &cmap;
+        break;
+      case 0x68656164u:
+        target = &head;
+        break;
+      case 0x68686561u:
+        target = &hhea;
+        break;
+      case 0x686D7478u:
+        target = &hmtx;
+        break;
+      case 0x6C6F6361u:
+        target = &loca;
+        break;
+      case 0x676C7966u:
+        target = &glyf;
+        break;
+      case 0x6D617870u:
+        target = &maxp;
+        break;
+      case 0x43464620u:
+        target = &cff;
+        break;
+      default:
+        break;
+    }
+    if (target != nullptr && !target->found) {
+      target->found = true;
+      target->offset = table_offset;
+      target->length = table_length;
+    }
+  }
+  if (!cmap.found || !head.found || !hhea.found || !hmtx.found) {
+    return false;
+  }
+  if (head.length < 54 || hhea.length < 36 || cmap.length < 4) {
+    return false;
+  }
+  const uint16_t cmap_records = ReadBigEndian16(data + cmap.offset + 2);
+  if (uint64_t(4) + uint64_t(cmap_records) * 8 > cmap.length) {
+    return false;
+  }
+  bool supported_cmap = false;
+  for (uint32_t index = 0; index < cmap_records; ++index) {
+    const uint8_t* record = data + cmap.offset + 4 + static_cast<size_t>(index) * 8;
+    const uint16_t platform = ReadBigEndian16(record);
+    const uint16_t encoding = ReadBigEndian16(record + 2);
+    const bool supported =
+        platform == 0 || (platform == 3 && (encoding == 0 || encoding == 1 || encoding == 10));
+    if (!supported) {
+      continue;
+    }
+    const uint32_t sub_offset = ReadBigEndian32(record + 4);
+    if (sub_offset >= cmap.length || cmap.length - sub_offset < 2) {
+      return false;
+    }
+    const uint8_t* subtable = data + cmap.offset + sub_offset;
+    const uint16_t format = ReadBigEndian16(subtable);
+    uint32_t sub_length = 0;
+    switch (format) {
+      case 0:
+        if (cmap.length - sub_offset < 6) {
+          return false;
+        }
+        sub_length = ReadBigEndian16(subtable + 2);
+        if (sub_length < 6) {
+          return false;
+        }
+        break;
+      case 4: {
+        if (cmap.length - sub_offset < 14) {
+          return false;
+        }
+        sub_length = ReadBigEndian16(subtable + 2);
+        const uint16_t seg_count_x2 = ReadBigEndian16(subtable + 6);
+        if (sub_length < 14 || seg_count_x2 == 0 || (seg_count_x2 & 1u) != 0) {
+          return false;
+        }
+        const uint32_t seg_count = seg_count_x2 / 2;
+        if (uint64_t(16) + uint64_t(seg_count) * 8 > sub_length) {
+          return false;
+        }
+        break;
+      }
+      case 6: {
+        if (cmap.length - sub_offset < 10) {
+          return false;
+        }
+        sub_length = ReadBigEndian16(subtable + 2);
+        const uint32_t entry_count = ReadBigEndian16(subtable + 8);
+        if (sub_length < 10 || uint64_t(10) + uint64_t(entry_count) * 2 > sub_length) {
+          return false;
+        }
+        break;
+      }
+      case 12: {
+        if (cmap.length - sub_offset < 16) {
+          return false;
+        }
+        sub_length = ReadBigEndian32(subtable + 4);
+        const uint32_t group_count = ReadBigEndian32(subtable + 12);
+        if (sub_length < 16 || uint64_t(16) + uint64_t(group_count) * 12 > sub_length) {
+          return false;
+        }
+        break;
+      }
+      case 2:
+        return false;
+      default:
+        continue;
+    }
+    if (sub_length > cmap.length - sub_offset) {
+      return false;
+    }
+    supported_cmap = true;
+  }
+  if (!supported_cmap) {
+    return false;
+  }
+  if (!maxp.found || maxp.length < 6) {
+    return false;
+  }
+  const uint16_t glyph_count = ReadBigEndian16(data + maxp.offset + 4);
+  if (glyph_count == 0) {
+    return false;
+  }
+  const uint16_t metric_count = ReadBigEndian16(data + hhea.offset + 34);
+  if (metric_count == 0 || metric_count > glyph_count) {
+    return false;
+  }
+  const uint64_t hmtx_required =
+      uint64_t(metric_count) * 4 + uint64_t(glyph_count - metric_count) * 2;
+  if (hmtx_required > hmtx.length) {
+    return false;
+  }
+  if (glyf.found) {
+    if (!loca.found) {
+      return false;
+    }
+    const uint16_t loca_format = ReadBigEndian16(data + head.offset + 50);
+    if (loca_format > 1) {
+      return false;
+    }
+    const uint64_t entry_size = loca_format == 0 ? 2 : 4;
+    if (uint64_t(glyph_count + 1) * entry_size > loca.length) {
+      return false;
+    }
+    uint32_t previous = 0;
+    for (uint32_t index = 0; index <= glyph_count; ++index) {
+      const uint32_t value =
+          loca_format == 0 ? static_cast<uint32_t>(ReadBigEndian16(
+                                 data + loca.offset + static_cast<size_t>(index) * 2)) *
+                                 2
+                           : ReadBigEndian32(data + loca.offset + static_cast<size_t>(index) * 4);
+      if (value < previous || value > glyf.length) {
+        return false;
+      }
+      previous = value;
+    }
+  } else if (cff.found) {
+    if (cff.length < 4) {
+      return false;
+    }
+    const uint8_t* cff_header = data + cff.offset;
+    if (cff_header[0] != 1 || cff_header[2] < 4 || cff_header[2] > cff.length) {
+      return false;
+    }
+  } else {
+    return false;
+  }
+  *out_offset = static_cast<int>(font_offset);
+  return true;
+}
+
 }  // namespace
 
 constexpr size_t kMaxLayoutCacheEntries = 1024;
@@ -947,11 +1205,6 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
   static std::atomic<uint64_t> next_font_serial{1};
   impl_->serial = next_font_serial.fetch_add(1, std::memory_order_relaxed);
   impl_->data = std::move(data);
-  if (!impl_->data.empty()) {
-    const int stb_offset = stbtt_GetFontOffsetForIndex(impl_->data.data(), 0);
-    impl_->stb_valid =
-        stb_offset >= 0 && stbtt_InitFont(&impl_->info, impl_->data.data(), stb_offset) != 0;
-  }
 #if defined(WY_HAVE_FREETYPE)
   impl_->api = LoadFreeType();
   if (impl_->api != nullptr && !impl_->data.empty() && impl_->api->init(&impl_->library) == 0 &&
@@ -975,11 +1228,14 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
   }
 #endif
   if (!impl_->valid && !impl_->data.empty()) {
+    int stb_offset = 0;
+    impl_->stb_valid = ValidateSfntForStbtt(impl_->data, &stb_offset) &&
+                       stbtt_InitFont(&impl_->info, impl_->data.data(), stb_offset) != 0;
     impl_->valid = impl_->stb_valid;
   }
 #if defined(WY_HAVE_HARFBUZZ)
   impl_->hb = LoadHarfBuzz();
-  if (impl_->hb != nullptr && !impl_->data.empty()) {
+  if (impl_->valid && impl_->hb != nullptr && !impl_->data.empty()) {
     impl_->hb_blob = impl_->hb->blob_create(reinterpret_cast<const char*>(impl_->data.data()),
                                             static_cast<unsigned int>(impl_->data.size()),
                                             HB_MEMORY_MODE_READONLY, nullptr, nullptr);

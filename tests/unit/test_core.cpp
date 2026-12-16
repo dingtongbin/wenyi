@@ -2873,6 +2873,13 @@ void TestFontResources() {
   const char invalid[] = "not a font";
   WY_TEST_CHECK_EQ(wy_font_load(ctx, invalid, sizeof(invalid) - 1), 0u);
   WY_TEST_CHECK_EQ(wy_font_load(ctx, nullptr, 0), 0u);
+  // A truncated SFNT header with an oversized table count must be rejected
+  // before the stb_truetype fallback walks past the buffer.
+  const uint8_t truncated_sfnt[] = {0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                                    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x14, 0x96,
+                                    0x16, 0x17, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00,
+                                    0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
+  WY_TEST_CHECK_EQ(wy_font_load(ctx, truncated_sfnt, sizeof(truncated_sfnt)), 0u);
   wy_text_style style = {};
   wy_text_style_init(&style);
   style.font = default_font;

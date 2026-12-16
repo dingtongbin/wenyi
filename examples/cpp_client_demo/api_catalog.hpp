@@ -140,11 +140,11 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
-     "Select any C ABI export, client type or UI component to read its bilingual summary, "
-     "signature list and, where appropriate, a live native demo.",
+     "Select any C ABI export, client type or UI component to read its summary, signature list "
+     "and, where appropriate, a live native demo.",
      "本演示只使用 wenyi::client 值类型与 wenyi::ui 组件构建。左侧是由分类 Button 条目组成的原生 "
      "ScrollView，右侧是原生 ScrollView。选择任意 C ABI 导出、客户端类型或 UI "
-     "组件，即可查看中英双语说明、签名列表，以及在适用时提供的原生实时演示。",
+     "组件，即可查看说明、签名列表，以及在适用时提供的原生实时演示。",
      "Application::create -> create_window -> run\nwenyi::client thin C ABI wrapper\nwenyi::ui "
      "composable retained components\nNo raw nodes, no SDL/Win32, no custom drawing",
      false},

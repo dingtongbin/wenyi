@@ -6,14 +6,16 @@ Official demo for the public wenyi API surface:
   123-function application runtime tier and optional diagnostics wrapper;
 - `wenyi::ui` — composable retained UI plus runtime-backed `State<T>`/`bind_*`.
 
-The demo is a complete API browser, not a component gallery. The left sidebar
-is a compact category navigator built from native `ScrollView` + `Button`
-components. The Overview page shows every category with its count, English and
-Chinese titles/usage and descriptions; opening a category page renders every
-entry in that category inline, with the public signature list and a live native
-demo where the API is demonstrable. APIs that cannot be demonstrated as controls
-(Canvas, most runtime/diagnostics calls, low-level client types) get an inline
-API-only introduction. Two additive C ABI capability probes have live native
+The demo is a complete API browser, not a component gallery. A top navigation
+bar provides the project GitHub link and an English/Chinese language switch
+(English by default). The left sidebar is a compact category navigator built
+from native `ScrollView` + `Button` components. Pages show one language at a
+time: the Overview page lists every category with its count and summary, and
+opening a category page renders every entry inline with the selected-language
+summary, public signature list and a live native demo where the API is
+demonstrable. APIs that cannot be demonstrated as controls (Canvas, most
+runtime/diagnostics calls, low-level client types) get an inline API-only
+introduction. Two additive C ABI capability probes have live native
 `Text`/`Button` demos (`wy_app_supports`, `wy_diagnostics_schema_version`); all
 other runtime and diagnostics entries are marked API-only honestly.
 
@@ -21,7 +23,7 @@ The catalog is static and generated from the public headers by
 `tools/generate_demo_api_catalog.py`. It currently contains 537 entries across
 33 category records (Overview plus 32 category pages): 374 C ABI exports
 (200 app = 152 core + 48 component, 123 app runtime, 51 diagnostics), 137 public
-C++ client/UI types (118 classes/structs + 19 enums), 971 public methods
+C++ client/UI types (118 classes/structs + 19 enums), 972 public methods
 (owner/name) and 25 public free functions. Forty entries have live demo
 branches: the original 38 UI demos plus the two additive C ABI probes. The
 five C++ client runtime categories cover App Runtime (15), App Components (13),
@@ -57,16 +59,20 @@ headless captures use `1.0`/`1.5`). `--renderer auto|gpu|software` selects the
 renderer for a headless run; an interactive run still defaults to the GPU.
 `--category <name-or-entry-id>` opens a category page; an ASCII entry id is the
 portable key when the Windows command-line code page cannot carry the category
-name's middle dot.
+name's middle dot. `--language en|zh` selects the initial page language
+(default `en`).
 
 The catalog is validated by `wenyi_demo_api_coverage`; headless capture and
 scroll probes are available as CTest targets.
 
 ## Interactions
 
+- Use the top navigation bar's language button to switch the whole page
+  between English and Chinese (all visible page text follows the selection).
+- Activate the top navigation bar's GitHub icon to open the project page.
 - Activate a sidebar category to open that category page.
-- The Overview page lists every category with counts and bilingual descriptions;
-  activate a category there to open it.
+- The Overview page lists every category with counts and summaries; activate a
+  category there to open it.
 - A category page renders every entry in that category inline. Demo entries each
   own independent state, so interacting with one does not change another.
 - Demo pages use the normal component behavior: buttons activate, inputs accept

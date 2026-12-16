@@ -4,10 +4,11 @@
 // Official C++ client API browser.
 //
 // This demo is a plain capability probe for the public API surface:
+//   - the top navigation bar links to the project GitHub page and switches the
+//     whole page between English and Chinese;
 //   - the left pane is a category navigator built from native ScrollView +
 //     Button components;
-//   - the Overview page lists every category with counts and bilingual
-//     descriptions;
+//   - pages show one language at a time (English by default);
 //   - each category page renders every entry in that category inline, with a
 //     live native demo where the entry is demonstrable.
 //
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "api_catalog.hpp"
+#include "github_icon.hpp"
 #include "wenyi/client/client.hpp"
 #include "wenyi/ui/ui.hpp"
 #include "wenyi/wenyi_app.h"
@@ -44,6 +46,7 @@ struct Options {
   std::string capture;
   std::string tree;
   std::string category;
+  std::string language = "en";
   float scale = 0.0f;
   float scroll = 0.0f;
   std::string renderer = "auto";
@@ -73,6 +76,8 @@ Options ParseOptions(int argc, char** argv) {
       options.tree = next("");
     } else if (arg == "--category") {
       options.category = next("");
+    } else if (arg == "--language") {
+      options.language = next("en");
     } else if (arg == "--scale") {
       options.scale = std::max(0.0f, static_cast<float>(std::atof(next("0").c_str())));
     } else if (arg == "--scroll") {
@@ -108,23 +113,30 @@ std::vector<std::string> SplitLines(const char* text) {
 
 class DemoListModel final : public ui::ListModel {
  public:
+  explicit DemoListModel(bool chinese) : chinese_(chinese) {}
+
   uint32_t count() const override { return 8; }
 
   ui::ListItem item(uint32_t index) const override {
     ui::ListItem result;
-    result.text = "List item " + std::to_string(index + 1);
+    result.text = std::string(chinese_ ? "列表项 " : "List item ") + std::to_string(index + 1);
     result.a11y_name = result.text;
     result.height = 24.0f;
     result.role = client::A11yRole::kListItem;
     return result;
   }
+
+ private:
+  bool chinese_ = false;
 };
 
 // Every inline demo owns one DemoState. State and subscriptions must never be
 // shared between demos on a category page.
 struct DemoState {
+  explicit DemoState(bool chinese) : name(chinese ? "世界" : "World") {}
+
   ui::State<int> clicks{0};
-  ui::State<std::string> name{"World"};
+  ui::State<std::string> name;
   ui::State<bool> checked{false};
   ui::State<double> progress{0.35};
   ui::State<int64_t> count{0};
@@ -133,12 +145,20 @@ struct DemoState {
 
 class ApiBrowser {
  public:
-  explicit ApiBrowser(ui::Element& root) : root_(&root) {
+  explicit ApiBrowser(ui::Element& root, ui::Window* window) : root_(&root), window_(window) {
     BuildChrome();
     BuildSidebar();
     BuildDetail();
     ShowOverview();
   }
+
+  ~ApiBrowser() {
+    if (texture_context_ != nullptr && github_texture_ != 0) {
+      wy_texture_release(texture_context_, github_texture_);
+    }
+  }
+
+  void toggle_language() { ToggleLanguage(); }
 
   void tick(double dt) {
     for (ui::Spinner* spinner : page_spinners_) {
@@ -201,11 +221,146 @@ class ApiBrowser {
   }
 
  private:
-  static wenyi::client::Style root_row_style() {
+  const char* T(const char* en, const char* zh) const { return chinese_ ? zh : en; }
+
+  const char* EntrySummary(const wenyi_demo::ApiEntry& entry) const {
+    return chinese_ ? entry.summary_zh : entry.summary_en;
+  }
+
+  const char* CategorySummary(const wenyi_demo::ApiCategory& category) const {
+    return chinese_ ? category.summary_zh : category.summary_en;
+  }
+
+  std::string CategoryLabel(const wenyi_demo::ApiCategory& category) const {
+    const std::string_view name(category.name);
+    if (!chinese_) {
+      return std::string(name);
+    }
+    if (name == "Overview") {
+      return "概览";
+    }
+    if (name.rfind("C ABI · ", 0) == 0) {
+      return std::string("C ABI · ") + category.title_zh;
+    }
+    if (name.rfind("C++ Client · ", 0) == 0) {
+      return std::string("C++ 客户端 · ") + category.title_zh;
+    }
+    if (name.rfind("C++ UI · ", 0) == 0) {
+      return std::string("C++ UI · ") + category.title_zh;
+    }
+    return std::string(category.title_zh);
+  }
+
+  std::string CategoryButtonLabel(const wenyi_demo::ApiCategory& category) const {
+    return CategoryLabel(category) + " (" + std::to_string(CountCategory(category.name)) + ")";
+  }
+
+  void OpenProjectPage() const {
+    static constexpr const char* kProjectUrl = "https://github.com/dingtongbin/wenyi";
+#if defined(_WIN32)
+    const std::string command = std::string("start \"\" \"") + kProjectUrl + "\"";
+#elif defined(__APPLE__)
+    const std::string command = std::string("open \"") + kProjectUrl + "\"";
+#else
+    const std::string command = std::string("xdg-open \"") + kProjectUrl + "\" >/dev/null 2>&1 &";
+#endif
+    (void)std::system(command.c_str());
+  }
+
+  void CreateGithubTexture() {
+    wy_context* ctx = root_->ui().context().native_handle();
+    if (ctx == nullptr) {
+      return;
+    }
+    constexpr size_t side = wenyi_demo::kGithubIconSize;
+    constexpr size_t count = side * side;
+    const std::string_view hex(wenyi_demo::kGithubIconAlphaHex);
+    if (hex.size() < count * 2) {
+      return;
+    }
+    const auto nibble = [](char ch) -> uint32_t {
+      if (ch >= '0' && ch <= '9') {
+        return static_cast<uint32_t>(ch - '0');
+      }
+      if (ch >= 'a' && ch <= 'f') {
+        return static_cast<uint32_t>(ch - 'a' + 10);
+      }
+      if (ch >= 'A' && ch <= 'F') {
+        return static_cast<uint32_t>(ch - 'A' + 10);
+      }
+      return 0;
+    };
+    std::vector<uint32_t> pixels(count);
+    for (size_t index = 0; index < count; ++index) {
+      const uint32_t alpha = (nibble(hex[index * 2]) << 4) | nibble(hex[index * 2 + 1]);
+      pixels[index] = 0x00FFFFFFu | (alpha << 24);
+    }
+    wy_texture_desc desc = {};
+    wy_texture_desc_init(&desc);
+    desc.pixels = pixels.data();
+    desc.width = static_cast<uint32_t>(side);
+    desc.height = static_cast<uint32_t>(side);
+    desc.stride = static_cast<uint32_t>(side * 4);
+    desc.format = WY_TEXTURE_RGBA8_UNORM;
+    github_texture_ = wy_texture_create(ctx, &desc);
+    texture_context_ = github_texture_ != 0 ? ctx : nullptr;
+  }
+
+  void RequestToggleLanguage() {
+    (void)root_->ui().context().post([this]() { ToggleLanguage(); });
+  }
+
+  void ApplyChromeLanguage() {
+    if (nav_title_ != nullptr) {
+      nav_title_->text(T("wenyi C++ API Browser", "wenyi C++ API 浏览器"));
+    }
+    if (language_button_ != nullptr) {
+      language_button_->label(T("English", "中文"));
+    }
+    if (github_button_ != nullptr) {
+      github_button_->a11y(client::A11yRole::kButton, T("GitHub repository", "GitHub 仓库"));
+    }
+    if (window_ != nullptr) {
+      (void)window_->set_title(T("wenyi C++ API Browser", "wenyi C++ API 浏览器"));
+    }
+  }
+
+  void ToggleLanguage() {
+    chinese_ = !chinese_;
+    ApplyChromeLanguage();
+    BuildSidebar();
+    if (current_category_.empty()) {
+      ShowOverview();
+    } else {
+      ShowCategory(current_category_);
+    }
+  }
+
+  static client::Style shell_style() {
+    return client::Style{}
+        .display(client::Display::kColumn)
+        .width_percent(100.0f)
+        .height_percent(100.0f)
+        .gap(0.0f);
+  }
+
+  static client::Style nav_bar_style() {
+    return client::Style{}
+        .display(client::Display::kRow)
+        .align_items(client::Align::kCenter)
+        .width_percent(100.0f)
+        .height(56.0f)
+        .padding(8.0f, 12.0f)
+        .gap(8.0f)
+        .flex_shrink(0.0f);
+  }
+
+  static client::Style root_row_style() {
     return client::Style{}
         .display(client::Display::kRow)
         .width_percent(100.0f)
-        .height_percent(100.0f)
+        .flex_grow(1.0f)
+        .min_height(0.0f)
         .gap(8.0f)
         .align_items(client::Align::kStretch);
   }
@@ -254,22 +409,48 @@ class ApiBrowser {
   }
 
   void BuildChrome() {
-    auto row = std::make_unique<ui::Row>(*root_, root_row_style());
-    row_ = std::move(row);
+    shell_ = std::make_unique<ui::Column>(*root_, shell_style());
+    nav_bar_ = std::make_unique<ui::Row>(*shell_, nav_bar_style());
+    nav_title_ = std::make_unique<ui::Text>(
+        *nav_bar_, T("wenyi C++ API Browser", "wenyi C++ API 浏览器"), ui::TextRole::kTitle);
+    nav_spacer_ = std::make_unique<ui::Spacer>(*nav_bar_, 1.0f, false);
+    nav_spacer_->width(1.0f).height_percent(100.0f).flex_grow(1.0f);
+    language_button_ =
+        std::make_unique<ui::Button>(*nav_bar_, T("English", "中文"), ui::ButtonVariant::kOutline);
+    language_button_->on_activate(
+        [this](const client::ComponentEvent&) { RequestToggleLanguage(); });
+    github_button_ = std::make_unique<ui::IconButton>(*nav_bar_, "GH", 36.0f);
+    github_button_->variant(ui::ButtonVariant::kSolid);
+    github_button_->size(36.0f);
+    github_button_->on_activate([this](const client::ComponentEvent&) { OpenProjectPage(); });
+    CreateGithubTexture();
+    if (github_texture_ != 0) {
+      github_button_->icon(github_texture_);
+    }
+    github_button_->a11y(client::A11yRole::kButton, T("GitHub repository", "GitHub 仓库"));
+    nav_divider_ = std::make_unique<ui::Divider>(*shell_);
+    row_ = std::make_unique<ui::Row>(*shell_, root_row_style());
   }
 
   void BuildSidebar() {
-    wenyi::client::Style sidebar_style;
-    sidebar_style.width(320.0f).height_percent(100.0f).flex_shrink(0.0f);
-    sidebar_scroll_ = std::make_unique<ui::ScrollView>(*row_, 0.0f, sidebar_style);
-    split_ = std::make_unique<ui::Divider>(*row_, true);
-
+    if (sidebar_scroll_ == nullptr) {
+      wenyi::client::Style sidebar_style;
+      sidebar_style.width(320.0f).height_percent(100.0f).flex_shrink(0.0f);
+      sidebar_scroll_ = std::make_unique<ui::ScrollView>(*row_, 0.0f, sidebar_style);
+      split_ = std::make_unique<ui::Divider>(*row_, true);
+    }
+    for (auto& button : sidebar_buttons_) {
+      if (button) {
+        button->destroy();
+      }
+    }
+    sidebar_buttons_.clear();
     ui::Element& content = sidebar_scroll_->content();
     // Leave a small gutter on the right so the menu buttons do not touch the
     // client-owned scroll track/thumb.
     content.padding(8.0f, 20.0f, 8.0f, 8.0f).gap(4.0f);
 
-    auto overview = std::make_unique<ui::Button>(content, "Overview");
+    auto overview = std::make_unique<ui::Button>(content, T("Overview", "概览"));
     overview->on_activate([this](const client::ComponentEvent&) { RequestOverview(); });
     sidebar_buttons_.push_back(std::move(overview));
 
@@ -278,8 +459,7 @@ class ApiBrowser {
       if (name == "Overview") {
         continue;
       }
-      auto button = std::make_unique<ui::Button>(
-          content, name + " (" + std::to_string(CountCategory(name)) + ")");
+      auto button = std::make_unique<ui::Button>(content, CategoryButtonLabel(category));
       button->on_activate([this, name](const client::ComponentEvent&) { RequestCategory(name); });
       sidebar_buttons_.push_back(std::move(button));
     }
@@ -333,11 +513,11 @@ class ApiBrowser {
   }
 
   void ShowOverview() {
+    current_category_.clear();
     BeginPage();
     if (const wenyi_demo::ApiEntry* overview = FindEntry("overview")) {
-      KeepBlockText(*page_mount_, overview->display, ui::TextRole::kTitle);
-      KeepBlockText(*page_mount_, overview->summary_zh, ui::TextRole::kBody);
-      KeepBlockText(*page_mount_, overview->summary_en, ui::TextRole::kBody);
+      KeepBlockText(*page_mount_, T("Overview", "概览"), ui::TextRole::kTitle);
+      KeepBlockText(*page_mount_, EntrySummary(*overview), ui::TextRole::kBody);
       const std::vector<std::string> api_lines = SplitLines(overview->api);
       for (const std::string& line : api_lines) {
         KeepBlockText(*page_mount_, line, ui::TextRole::kCaption);
@@ -345,39 +525,34 @@ class ApiBrowser {
       Keep<ui::Divider>(*page_mount_);
     }
 
-    KeepBlockText(*page_mount_, "Categories", ui::TextRole::kTitle);
+    KeepBlockText(*page_mount_, T("Categories", "分类"), ui::TextRole::kTitle);
     for (const wenyi_demo::ApiCategory& category : wenyi_demo::kApiCategories) {
       const std::string name = category.name;
       if (name == "Overview") {
         continue;
       }
       auto* section = Keep<ui::Column>(*page_mount_, section_style());
-      auto* button =
-          Keep<ui::Button>(*section, name + " (" + std::to_string(CountCategory(name)) + ")");
+      auto* button = Keep<ui::Button>(*section, CategoryButtonLabel(category));
       button->on_activate([this, name](const client::ComponentEvent&) { RequestCategory(name); });
-      KeepBlockText(*section,
-                    std::string(category.title_zh) + " / " + std::string(category.title_en),
-                    ui::TextRole::kCaption);
-      KeepBlockText(*section, category.summary_zh, ui::TextRole::kBody);
-      KeepBlockText(*section, category.summary_en, ui::TextRole::kBody);
+      KeepBlockText(*section, CategorySummary(category), ui::TextRole::kBody);
       Keep<ui::Divider>(*section);
     }
     ResetDetailScroll();
   }
 
   void ShowCategory(std::string_view name) {
+    current_category_ = std::string(name);
     BeginPage();
     const wenyi_demo::ApiCategory* category = FindCategory(name);
-    KeepBlockText(*page_mount_, std::string(name), ui::TextRole::kTitle);
+    KeepBlockText(*page_mount_, category != nullptr ? CategoryLabel(*category) : std::string(name),
+                  ui::TextRole::kTitle);
     if (category != nullptr) {
-      KeepBlockText(*page_mount_,
-                    std::string(category->title_zh) + " / " + std::string(category->title_en),
-                    ui::TextRole::kCaption);
-      KeepBlockText(*page_mount_, category->summary_zh, ui::TextRole::kBody);
-      KeepBlockText(*page_mount_, category->summary_en, ui::TextRole::kBody);
+      KeepBlockText(*page_mount_, CategorySummary(*category), ui::TextRole::kBody);
     }
-    KeepBlockText(*page_mount_, std::to_string(CountCategory(name)) + " entries in this category.",
-                  ui::TextRole::kCaption);
+    KeepBlockText(
+        *page_mount_,
+        std::to_string(CountCategory(name)) + T(" entries in this category.", " 个条目。"),
+        ui::TextRole::kCaption);
     Keep<ui::Divider>(*page_mount_);
 
     for (size_t index = 0; index < wenyi_demo::kApiEntryCount; ++index) {
@@ -393,20 +568,21 @@ class ApiBrowser {
   void BuildEntrySection(const wenyi_demo::ApiEntry& entry) {
     auto* section = Keep<ui::Column>(*page_mount_, section_style());
     KeepBlockText(*section, entry.display, ui::TextRole::kBody);
-    KeepBlockText(*section, entry.summary_zh, ui::TextRole::kBody);
-    KeepBlockText(*section, entry.summary_en, ui::TextRole::kBody);
+    KeepBlockText(*section, EntrySummary(entry), ui::TextRole::kBody);
 
-    KeepBlockText(*section, "API", ui::TextRole::kCaption);
+    KeepBlockText(*section, T("API", "接口"), ui::TextRole::kCaption);
     const std::vector<std::string> api_lines = SplitLines(entry.api);
     for (const std::string& line : api_lines) {
       KeepBlockText(*section, line, ui::TextRole::kCaption);
     }
 
     if (entry.demo) {
-      KeepBlockText(*section, "Live demo", ui::TextRole::kCaption);
+      KeepBlockText(*section, T("Live demo", "交互演示"), ui::TextRole::kCaption);
       BuildDemo(*section, entry.id);
     } else {
-      KeepBlockText(*section, "API-only entry. No live component demo.", ui::TextRole::kCaption);
+      KeepBlockText(*section,
+                    T("API-only entry. No live component demo.", "仅 API 条目，无交互组件演示。"),
+                    ui::TextRole::kCaption);
     }
     Keep<ui::Divider>(*section);
   }
@@ -464,7 +640,7 @@ class ApiBrowser {
   }
 
   DemoState& NewDemoState() {
-    auto state = std::make_unique<DemoState>();
+    auto state = std::make_unique<DemoState>(chinese_);
     DemoState* raw = state.get();
     page_demo_states_.push_back(std::move(state));
     return *raw;
@@ -553,162 +729,181 @@ class ApiBrowser {
     } else if (id == "wy_diagnostics_schema_version") {
       BuildDiagnosticsSchemaVersionDemo(area);
     } else {
-      Keep<ui::Text>(area, "No live demo registered for this entry.", ui::TextRole::kCaption);
+      Keep<ui::Text>(area, T("No live demo registered for this entry.", "此条目未注册交互演示。"),
+                     ui::TextRole::kCaption);
     }
   }
 
   void BuildComponentDemo(ui::Element& area) {
     auto* component = Keep<ui::Component>(area, section_style());
-    Keep<ui::Text>(*component, "Generic Component host (native type 1).", ui::TextRole::kBody);
+    Keep<ui::Text>(
+        *component,
+        T("Generic Component host (native type 1).", "通用 Component 宿主（原生类型 1）。"),
+        ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(*component, row_style());
-    Keep<ui::Button>(*row, "Child button");
-    Keep<ui::Text>(*row, "Nested in Component.", ui::TextRole::kBody);
+    Keep<ui::Button>(*row, T("Child button", "子按钮"));
+    Keep<ui::Text>(*row, T("Nested in Component.", "嵌套在 Component 中。"), ui::TextRole::kBody);
   }
 
   void BuildContainerDemo(ui::Element& area) {
     auto* container = Keep<ui::Container>(area, section_style());
-    Keep<ui::Text>(*container, "Container groups nested layout.", ui::TextRole::kBody);
+    Keep<ui::Text>(*container, T("Container groups nested layout.", "Container 组合嵌套布局。"),
+                   ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(*container, row_style());
-    Keep<ui::Text>(*row, "Row child", ui::TextRole::kBody);
-    Keep<ui::Button>(*row, "Action");
+    Keep<ui::Text>(*row, T("Row child", "Row 子项"), ui::TextRole::kBody);
+    Keep<ui::Button>(*row, T("Action", "操作"));
     auto* column = Keep<ui::Column>(*container, section_style());
-    Keep<ui::Text>(*column, "Column child", ui::TextRole::kBody);
-    Keep<ui::Checkbox>(*column, "Nested checkbox");
+    Keep<ui::Text>(*column, T("Column child", "Column 子项"), ui::TextRole::kBody);
+    Keep<ui::Checkbox>(*column, T("Nested checkbox", "嵌套复选框"));
   }
 
   void BuildRowDemo(ui::Element& area) {
     auto* row = Keep<ui::Row>(area, row_style());
-    Keep<ui::Text>(*row, "Row child 1", ui::TextRole::kBody);
-    Keep<ui::Button>(*row, "Row button");
-    Keep<ui::Text>(*row, "Row child 3", ui::TextRole::kBody);
+    Keep<ui::Text>(*row, T("Row child 1", "Row 子项 1"), ui::TextRole::kBody);
+    Keep<ui::Button>(*row, T("Row button", "Row 按钮"));
+    Keep<ui::Text>(*row, T("Row child 3", "Row 子项 3"), ui::TextRole::kBody);
   }
 
   void BuildColumnDemo(ui::Element& area) {
     auto* column = Keep<ui::Column>(area, section_style());
-    Keep<ui::Text>(*column, "Column child 1", ui::TextRole::kBody);
+    Keep<ui::Text>(*column, T("Column child 1", "Column 子项 1"), ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(*column, row_style());
-    Keep<ui::Button>(*row, "Nested row button");
-    Keep<ui::Text>(*row, "Nested row text", ui::TextRole::kBody);
-    Keep<ui::Text>(*column, "Column child 3", ui::TextRole::kBody);
+    Keep<ui::Button>(*row, T("Nested row button", "嵌套 Row 按钮"));
+    Keep<ui::Text>(*row, T("Nested row text", "嵌套 Row 文本"), ui::TextRole::kBody);
+    Keep<ui::Text>(*column, T("Column child 3", "Column 子项 3"), ui::TextRole::kBody);
   }
 
   void BuildSlotDemo(ui::Element& area) {
     auto* header = Keep<ui::Slot>(area, "header", section_style());
-    Keep<ui::Text>(*header, "Named header slot", ui::TextRole::kBody);
+    Keep<ui::Text>(*header, T("Named header slot", "命名 header 插槽"), ui::TextRole::kBody);
     auto* body = Keep<ui::Slot>(area, "body", section_style());
-    Keep<ui::Text>(*body, "Named body slot", ui::TextRole::kBody);
-    Keep<ui::Button>(*body, "Slot action");
+    Keep<ui::Text>(*body, T("Named body slot", "命名 body 插槽"), ui::TextRole::kBody);
+    Keep<ui::Button>(*body, T("Slot action", "插槽操作"));
   }
 
   void BuildDividerDemo(ui::Element& area) {
-    Keep<ui::Text>(area, "Above the horizontal divider.", ui::TextRole::kBody);
+    Keep<ui::Text>(area, T("Above the horizontal divider.", "水平分隔线上方。"),
+                   ui::TextRole::kBody);
     Keep<ui::Divider>(area);
-    Keep<ui::Text>(area, "Below the horizontal divider.", ui::TextRole::kBody);
+    Keep<ui::Text>(area, T("Below the horizontal divider.", "水平分隔线下方。"),
+                   ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(area, row_style());
     row->height(60.0f);
-    Keep<ui::Text>(*row, "Left", ui::TextRole::kBody);
+    Keep<ui::Text>(*row, T("Left", "左"), ui::TextRole::kBody);
     Keep<ui::Divider>(*row, true);
-    Keep<ui::Text>(*row, "Right", ui::TextRole::kBody);
+    Keep<ui::Text>(*row, T("Right", "右"), ui::TextRole::kBody);
   }
 
   void BuildSpacerDemo(ui::Element& area) {
     auto* row = Keep<ui::Row>(area, row_style());
-    Keep<ui::Text>(*row, "Left text", ui::TextRole::kBody);
+    Keep<ui::Text>(*row, T("Left text", "左侧文本"), ui::TextRole::kBody);
     Keep<ui::Spacer>(*row, 80.0f, false);
-    Keep<ui::Text>(*row, "Right text", ui::TextRole::kBody);
+    Keep<ui::Text>(*row, T("Right text", "右侧文本"), ui::TextRole::kBody);
   }
 
   void BuildFocusScopeDemo(ui::Element& area) {
     auto* scope = Keep<ui::FocusScope>(area, section_style());
-    auto* first = Keep<ui::Button>(*scope, "First focusable");
-    auto* second = Keep<ui::Button>(*scope, "Second focusable");
+    auto* first = Keep<ui::Button>(*scope, T("First focusable", "第一个可聚焦项"));
+    auto* second = Keep<ui::Button>(*scope, T("Second focusable", "第二个可聚焦项"));
     scope->add_focusable(*first);
     scope->add_focusable(*second);
     auto* controls = Keep<ui::Row>(area, row_style());
-    auto* focus_first = Keep<ui::Button>(*controls, "Focus first");
-    auto* focus_next = Keep<ui::Button>(*controls, "Focus next");
+    auto* focus_first = Keep<ui::Button>(*controls, T("Focus first", "聚焦第一个"));
+    auto* focus_next = Keep<ui::Button>(*controls, T("Focus next", "聚焦下一个"));
     focus_first->on_activate([scope](const client::ComponentEvent&) { scope->focus_first(); });
     focus_next->on_activate([scope](const client::ComponentEvent&) { scope->focus_next(); });
   }
 
   void BuildOverlayDemo(ui::Element& area) {
     auto* stage = Keep<ui::Container>(area, stage_style());
-    Keep<ui::Text>(*stage, "Base layer content.", ui::TextRole::kBody);
+    Keep<ui::Text>(*stage, T("Base layer content.", "基础层内容。"), ui::TextRole::kBody);
     auto* overlay = Keep<ui::Overlay>(*stage, overlay_style());
-    Keep<ui::Text>(*overlay, "Overlay layer content.", ui::TextRole::kBody);
-    Keep<ui::Button>(*overlay, "Overlay button");
+    Keep<ui::Text>(*overlay, T("Overlay layer content.", "覆盖层内容。"), ui::TextRole::kBody);
+    Keep<ui::Button>(*overlay, T("Overlay button", "覆盖层按钮"));
   }
 
   void BuildTextDemo(ui::Element& area) {
-    Keep<ui::Text>(area, "Caption role", ui::TextRole::kCaption);
-    Keep<ui::Text>(area, "Body role renders ordinary prose.", ui::TextRole::kBody);
-    Keep<ui::Text>(area, "Title role", ui::TextRole::kTitle);
-    Keep<ui::Text>(area, "Display role", ui::TextRole::kDisplay);
+    Keep<ui::Text>(area, T("Caption role", "说明文字角色"), ui::TextRole::kCaption);
+    Keep<ui::Text>(area, T("Body role renders ordinary prose.", "正文角色渲染普通文本。"),
+                   ui::TextRole::kBody);
+    Keep<ui::Text>(area, T("Title role", "标题角色"), ui::TextRole::kTitle);
+    Keep<ui::Text>(area, T("Display role", "展示角色"), ui::TextRole::kDisplay);
   }
 
   void BuildButtonDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* label = Keep<ui::Text>(area, "Clicks: 0", ui::TextRole::kBody);
-    auto* button = Keep<ui::Button>(area, "Click me");
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Clicks: ", "点击次数：")) + "0", ui::TextRole::kBody);
+    auto* button = Keep<ui::Button>(area, T("Click me", "点我"));
     button->on_activate([&state, this](const client::ComponentEvent&) {
       state.clicks.update([](int value) { return value + 1; });
       ++summary_clicks_;
     });
-    KeepSubscription(ui::bind(
-        state.clicks, [label](int value) { label->text("Clicks: " + std::to_string(value)); }));
+    KeepSubscription(ui::bind(state.clicks, [this, label](int value) {
+      label->text(std::string(T("Clicks: ", "点击次数：")) + std::to_string(value));
+    }));
   }
 
   void BuildIconButtonDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
     auto* row = Keep<ui::Row>(area, row_style());
-    auto* label = Keep<ui::Text>(*row, "Count: 0", ui::TextRole::kBody);
+    auto* label =
+        Keep<ui::Text>(*row, std::string(T("Count: ", "计数：")) + "0", ui::TextRole::kBody);
     auto* button = Keep<ui::IconButton>(*row, "+", 32.0f);
+    button->a11y(client::A11yRole::kButton, T("Increment count", "增加计数"));
     button->on_activate([&state, this](const client::ComponentEvent&) {
       state.clicks.update([](int value) { return value + 1; });
       ++summary_clicks_;
     });
-    KeepSubscription(ui::bind(
-        state.clicks, [label](int value) { label->text("Count: " + std::to_string(value)); }));
+    KeepSubscription(ui::bind(state.clicks, [this, label](int value) {
+      label->text(std::string(T("Count: ", "计数：")) + std::to_string(value));
+    }));
   }
 
   void BuildInputDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* input = Keep<ui::Input>(area, "Type a name");
-    auto* label = Keep<ui::Text>(area, "Value: World", ui::TextRole::kBody);
+    auto* input = Keep<ui::Input>(area, T("Type a name", "输入名称"));
+    auto* label = Keep<ui::Text>(area, std::string(T("Value: ", "值：")) + state.name.get(),
+                                 ui::TextRole::kBody);
     input->on_text_input([&state, this](const client::TextEvent& event) {
       state.name.set(std::string(event.text));
       summary_name_ = event.text;
     });
     KeepSubscription(ui::bind_value(*input, state.name));
-    KeepSubscription(state.name.subscribe(
-        [label](const std::string& value) { label->text("Value: " + value); }));
+    KeepSubscription(state.name.subscribe([this, label](const std::string& value) {
+      label->text(std::string(T("Value: ", "值：")) + value);
+    }));
   }
 
   void BuildTextAreaDemo(ui::Element& area) {
-    auto* editor = Keep<ui::TextArea>(area, "Type notes");
-    auto* label = Keep<ui::Text>(area, "Length: 0", ui::TextRole::kBody);
-    editor->on_text_input([label](const client::TextEvent& event) {
-      label->text("Length: " + std::to_string(event.text.size()));
+    auto* editor = Keep<ui::TextArea>(area, T("Type notes", "输入备注"));
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Length: ", "长度：")) + "0", ui::TextRole::kBody);
+    editor->on_text_input([this, label](const client::TextEvent& event) {
+      label->text(std::string(T("Length: ", "长度：")) + std::to_string(event.text.size()));
     });
   }
 
   void BuildCheckboxDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* checkbox = Keep<ui::Checkbox>(area, "Enable option", false);
-    auto* label = Keep<ui::Text>(area, "Checked: false", ui::TextRole::kBody);
+    auto* checkbox = Keep<ui::Checkbox>(area, T("Enable option", "启用选项"), false);
+    auto* label = Keep<ui::Text>(area, std::string(T("Checked: ", "已勾选：")) + T("false", "否"),
+                                 ui::TextRole::kBody);
     checkbox->on_change([&state](bool value) { state.checked.set(value); });
     KeepSubscription(ui::bind_checked(*checkbox, state.checked));
-    KeepSubscription(state.checked.subscribe([label](bool value) {
-      label->text(std::string("Checked: ") + (value ? "true" : "false"));
+    KeepSubscription(state.checked.subscribe([this, label](bool value) {
+      label->text(std::string(T("Checked: ", "已勾选：")) +
+                  (value ? T("true", "是") : T("false", "否")));
     }));
   }
 
   void BuildRadioDemo(ui::Element& area) {
-    auto* label = Keep<ui::Text>(area, "Selected: A", ui::TextRole::kBody);
-    auto* first = Keep<ui::Radio>(area, "Option A", true, 7);
-    auto* second = Keep<ui::Radio>(area, "Option B", false, 7);
-    const auto refresh = [label, first, second]() {
-      label->text(std::string("Selected: ") + (first->selected() ? "A" : "B"));
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Selected: ", "已选：")) + "A", ui::TextRole::kBody);
+    auto* first = Keep<ui::Radio>(area, T("Option A", "选项 A"), true, 7);
+    auto* second = Keep<ui::Radio>(area, T("Option B", "选项 B"), false, 7);
+    const auto refresh = [this, label, first, second]() {
+      label->text(std::string(T("Selected: ", "已选：")) + (first->selected() ? "A" : "B"));
       (void)second;
     };
     first->on_select([refresh](int64_t) { refresh(); });
@@ -717,27 +912,31 @@ class ApiBrowser {
 
   void BuildToggleDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* toggle = Keep<ui::Toggle>(area, "Toggle option", false);
-    auto* label = Keep<ui::Text>(area, "Toggle: false", ui::TextRole::kBody);
+    auto* toggle = Keep<ui::Toggle>(area, T("Toggle option", "切换选项"), false);
+    auto* label = Keep<ui::Text>(area, std::string(T("Toggle: ", "开关：")) + T("false", "否"),
+                                 ui::TextRole::kBody);
     toggle->on_change([&state](bool value) { state.checked.set(value); });
     KeepSubscription(ui::bind_checked(*toggle, state.checked));
-    KeepSubscription(state.checked.subscribe([label](bool value) {
-      label->text(std::string("Toggle: ") + (value ? "true" : "false"));
+    KeepSubscription(state.checked.subscribe([this, label](bool value) {
+      label->text(std::string(T("Toggle: ", "开关：")) +
+                  (value ? T("true", "是") : T("false", "否")));
     }));
   }
 
   void BuildRangeDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* label = Keep<ui::Text>(area, "Value: 0.35", ui::TextRole::kBody);
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Value: ", "值：")) + "0.35", ui::TextRole::kBody);
     auto* range = Keep<ui::Range>(area, state.progress.get(), 0.0, 1.0, 0.01);
+    range->a11y(client::A11yRole::kSlider, T("Value", "数值"));
     range->on_change([&state, this](double value) {
       state.progress.set(value);
       summary_progress_ = value;
     });
     KeepSubscription(ui::bind_value(*range, state.progress));
-    KeepSubscription(state.progress.subscribe([label](double value) {
+    KeepSubscription(state.progress.subscribe([this, label](double value) {
       char buffer[64] = {};
-      std::snprintf(buffer, sizeof(buffer), "Value: %.2f", value);
+      std::snprintf(buffer, sizeof(buffer), chinese_ ? "值：%.2f" : "Value: %.2f", value);
       label->text(buffer);
     }));
   }
@@ -747,14 +946,16 @@ class ApiBrowser {
     auto* row = Keep<ui::Row>(area, row_style());
     auto* badge = Keep<ui::Badge>(*row, "0");
     badge->count(0);
-    auto* label = Keep<ui::Text>(*row, "Count: 0", ui::TextRole::kBody);
+    auto* label =
+        Keep<ui::Text>(*row, std::string(T("Count: ", "计数：")) + "0", ui::TextRole::kBody);
     auto* add = Keep<ui::Button>(*row, "+1");
     add->on_activate([&state](const client::ComponentEvent&) {
       state.count.update([](int64_t value) { return value + 1; });
     });
     KeepSubscription(ui::bind_count(*badge, state.count));
-    KeepSubscription(state.count.subscribe(
-        [label](int64_t value) { label->text("Count: " + std::to_string(value)); }));
+    KeepSubscription(state.count.subscribe([this, label](int64_t value) {
+      label->text(std::string(T("Count: ", "计数：")) + std::to_string(value));
+    }));
   }
 
   void BuildProgressBarDemo(ui::Element& area) {
@@ -777,16 +978,21 @@ class ApiBrowser {
   void BuildSpinnerDemo(ui::Element& area) {
     auto* row = Keep<ui::Row>(area, row_style());
     page_spinners_.push_back(Keep<ui::Spinner>(*row, 28.0f));
-    Keep<ui::Text>(*row, "The host advances the spinner with tick(dt).", ui::TextRole::kBody);
+    Keep<ui::Text>(
+        *row,
+        T("The host advances the spinner with tick(dt).", "宿主通过 tick(dt) 推进加载指示器。"),
+        ui::TextRole::kBody);
   }
 
   void BuildListDemo(ui::Element& area) {
-    auto* label = Keep<ui::Text>(area, "Selected: none", ui::TextRole::kBody);
+    auto* label = Keep<ui::Text>(area, std::string(T("Selected: ", "已选：")) + T("none", "无"),
+                                 ui::TextRole::kBody);
     auto* list = Keep<ui::List>(area, 120.0f, 24.0f);
-    auto model = std::make_shared<DemoListModel>();
+    auto model = std::make_shared<DemoListModel>(chinese_);
     list->data_source(model);
-    (void)list->on_selection_changed([label](const client::ComponentEvent& event) {
-      label->text("Selected index: " + std::to_string(event.payload.i64));
+    (void)list->on_selection_changed([this, label](const client::ComponentEvent& event) {
+      label->text(std::string(T("Selected index: ", "已选索引：")) +
+                  std::to_string(event.payload.i64));
     });
     list->select(0);
   }
@@ -795,7 +1001,8 @@ class ApiBrowser {
     ui::ScrollView* scroll = KeepScroll(area, 120.0f);
     scroll->viewport().width_percent(100.0f);
     for (int index = 1; index <= 14; ++index) {
-      Keep<ui::Text>(scroll->content(), "ScrollView row " + std::to_string(index),
+      Keep<ui::Text>(scroll->content(),
+                     std::string(T("ScrollView row ", "ScrollView 行 ")) + std::to_string(index),
                      ui::TextRole::kBody);
     }
     scroll->sync();
@@ -804,7 +1011,9 @@ class ApiBrowser {
   void BuildScrollAreaDemo(ui::Element& area) {
     auto* scroll = Keep<ui::ScrollArea>(area, 120.0f);
     for (int index = 1; index <= 14; ++index) {
-      Keep<ui::Text>(*scroll, "ScrollArea row " + std::to_string(index), ui::TextRole::kBody);
+      Keep<ui::Text>(*scroll,
+                     std::string(T("ScrollArea row ", "ScrollArea 行 ")) + std::to_string(index),
+                     ui::TextRole::kBody);
     }
   }
 
@@ -812,22 +1021,23 @@ class ApiBrowser {
     auto* row = Keep<ui::Row>(area, row_style());
     row->height(140.0f);
     auto* bar = Keep<ui::ScrollBar>(*row, true, 25.0, 0.0, 100.0);
-    auto* label = Keep<ui::Text>(*row, "Value: 25", ui::TextRole::kBody);
-    bar->on_change([label](double value) {
+    auto* label =
+        Keep<ui::Text>(*row, std::string(T("Value: ", "值：")) + "25", ui::TextRole::kBody);
+    bar->on_change([this, label](double value) {
       char buffer[64] = {};
-      std::snprintf(buffer, sizeof(buffer), "Value: %.0f", value);
+      std::snprintf(buffer, sizeof(buffer), chinese_ ? "值：%.0f" : "Value: %.0f", value);
       label->text(buffer);
     });
     auto* columns = Keep<ui::Column>(*row, section_style());
-    auto* up = Keep<ui::Button>(*columns, "Increment");
-    auto* down = Keep<ui::Button>(*columns, "Decrement");
+    auto* up = Keep<ui::Button>(*columns, T("Increment", "增加"));
+    auto* down = Keep<ui::Button>(*columns, T("Decrement", "减少"));
     up->on_activate([bar](const client::ComponentEvent&) { bar->increment(); });
     down->on_activate([bar](const client::ComponentEvent&) { bar->decrement(); });
   }
 
   void BuildTooltipDemo(ui::Element& area) {
-    auto* anchor = Keep<ui::Button>(area, "Hover or click for tooltip");
-    auto owned = std::make_unique<ui::Tooltip>(*root_, "Tooltip text");
+    auto* anchor = Keep<ui::Button>(area, T("Hover or click for tooltip", "悬停或点击查看提示"));
+    auto owned = std::make_unique<ui::Tooltip>(*root_, T("Tooltip text", "提示文本"));
     ui::Tooltip* tooltip = owned.get();
     page_overlays_.push_back(std::move(owned));
     tooltip->anchor(*anchor);
@@ -835,30 +1045,32 @@ class ApiBrowser {
   }
 
   void BuildModalDemo(ui::Element& area) {
-    auto owned = std::make_unique<ui::Modal>(*root_, "Demo modal", "A native modal dialog.");
+    auto owned = std::make_unique<ui::Modal>(*root_, T("Demo modal", "演示对话框"),
+                                             T("A native modal dialog.", "原生模态对话框。"));
     ui::Modal* modal = owned.get();
     page_overlays_.push_back(std::move(owned));
     auto* row = Keep<ui::Row>(area, row_style());
-    auto* open = Keep<ui::Button>(*row, "Open modal");
+    auto* open = Keep<ui::Button>(*row, T("Open modal", "打开对话框"));
     open->on_activate([modal](const client::ComponentEvent&) { modal->open(true); });
-    auto* close = Keep<ui::Button>(*row, "Close modal");
+    auto* close = Keep<ui::Button>(*row, T("Close modal", "关闭对话框"));
     close->on_activate([modal](const client::ComponentEvent&) { modal->open(false); });
   }
 
   void BuildNotificationDemo(ui::Element& area) {
-    auto owned = std::make_unique<ui::Notification>(*root_, "Notification shown");
+    auto owned = std::make_unique<ui::Notification>(*root_, T("Notification shown", "通知已显示"));
     ui::Notification* notification = owned.get();
     page_overlays_.push_back(std::move(owned));
     auto* row = Keep<ui::Row>(area, row_style());
-    auto* show = Keep<ui::Button>(*row, "Show notification");
+    auto* show = Keep<ui::Button>(*row, T("Show notification", "显示通知"));
     show->on_activate([notification](const client::ComponentEvent&) { notification->show(); });
-    auto* hide = Keep<ui::Button>(*row, "Hide notification");
+    auto* hide = Keep<ui::Button>(*row, T("Hide notification", "隐藏通知"));
     hide->on_activate([notification](const client::ComponentEvent&) { notification->hide(); });
   }
 
   void BuildStateDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* label = Keep<ui::Text>(area, "Value: 0", ui::TextRole::kBody);
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Value: ", "值：")) + "0", ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(area, row_style());
     auto* plus = Keep<ui::Button>(*row, "+1");
     auto* minus = Keep<ui::Button>(*row, "-1");
@@ -870,28 +1082,31 @@ class ApiBrowser {
       state.clicks.update([](int value) { return std::max(0, value - 1); });
       ++summary_clicks_;
     });
-    KeepSubscription(ui::bind(
-        state.clicks, [label](int value) { label->text("Value: " + std::to_string(value)); }));
+    KeepSubscription(ui::bind(state.clicks, [this, label](int value) {
+      label->text(std::string(T("Value: ", "值：")) + std::to_string(value));
+    }));
   }
 
   void BuildBindDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* label = Keep<ui::Text>(area, "Clicks: 0", ui::TextRole::kBody);
-    auto* button = Keep<ui::Button>(area, "Increment");
+    auto* label =
+        Keep<ui::Text>(area, std::string(T("Clicks: ", "点击次数：")) + "0", ui::TextRole::kBody);
+    auto* button = Keep<ui::Button>(area, T("Increment", "增加"));
     button->on_activate([&state, this](const client::ComponentEvent&) {
       state.clicks.update([](int value) { return value + 1; });
       ++summary_clicks_;
     });
-    KeepSubscription(ui::bind(
-        state.clicks, [label](int value) { label->text("Clicks: " + std::to_string(value)); }));
+    KeepSubscription(ui::bind(state.clicks, [this, label](int value) {
+      label->text(std::string(T("Clicks: ", "点击次数：")) + std::to_string(value));
+    }));
   }
 
   void BuildBindTextDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
     auto* label = Keep<ui::Text>(area, state.name.get(), ui::TextRole::kBody);
     auto* row = Keep<ui::Row>(area, row_style());
-    auto* first = Keep<ui::Button>(*row, "Set alpha");
-    auto* second = Keep<ui::Button>(*row, "Set beta");
+    auto* first = Keep<ui::Button>(*row, T("Set alpha", "设为 alpha"));
+    auto* second = Keep<ui::Button>(*row, T("Set beta", "设为 beta"));
     first->on_activate([&state](const client::ComponentEvent&) { state.name.set("alpha"); });
     second->on_activate([&state](const client::ComponentEvent&) { state.name.set("beta"); });
     KeepSubscription(ui::bind_text(*label, state.name));
@@ -899,9 +1114,10 @@ class ApiBrowser {
 
   void BuildBindValueDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* input = Keep<ui::Input>(area, "Bound value");
-    auto* label = Keep<ui::Text>(area, "State: World", ui::TextRole::kBody);
-    auto* button = Keep<ui::Button>(area, "Set from code");
+    auto* input = Keep<ui::Input>(area, T("Bound value", "绑定值"));
+    auto* label = Keep<ui::Text>(area, std::string(T("State: ", "状态：")) + state.name.get(),
+                                 ui::TextRole::kBody);
+    auto* button = Keep<ui::Button>(area, T("Set from code", "由代码设置"));
     input->on_text_input([&state, this](const client::TextEvent& event) {
       state.name.set(std::string(event.text));
       summary_name_ = event.text;
@@ -911,14 +1127,16 @@ class ApiBrowser {
       summary_name_ = "wenyi";
     });
     KeepSubscription(ui::bind_value(*input, state.name));
-    KeepSubscription(state.name.subscribe(
-        [label](const std::string& value) { label->text("State: " + value); }));
+    KeepSubscription(state.name.subscribe([this, label](const std::string& value) {
+      label->text(std::string(T("State: ", "状态：")) + value);
+    }));
   }
 
   void BuildBindCheckedDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* checkbox = Keep<ui::Checkbox>(area, "Bound checkbox", state.checked.get());
-    auto* toggle = Keep<ui::Toggle>(area, "Bound toggle", state.checked.get());
+    auto* checkbox =
+        Keep<ui::Checkbox>(area, T("Bound checkbox", "绑定复选框"), state.checked.get());
+    auto* toggle = Keep<ui::Toggle>(area, T("Bound toggle", "绑定开关"), state.checked.get());
     checkbox->on_change([&state](bool value) { state.checked.set(value); });
     toggle->on_change([&state](bool value) { state.checked.set(value); });
     KeepSubscription(ui::bind_checked(*checkbox, state.checked));
@@ -927,9 +1145,9 @@ class ApiBrowser {
 
   void BuildBindSelectedDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* first = Keep<ui::Radio>(area, "Selected option", state.selected.get(), 21);
+    auto* first = Keep<ui::Radio>(area, T("Selected option", "选择选项"), state.selected.get(), 21);
     first->on_select([&state](int64_t) { state.selected.set(true); });
-    auto* button = Keep<ui::Button>(area, "Toggle selection");
+    auto* button = Keep<ui::Button>(area, T("Toggle selection", "切换选择"));
     button->on_activate([&state](const client::ComponentEvent&) {
       state.selected.update([](bool value) { return !value; });
     });
@@ -954,7 +1172,7 @@ class ApiBrowser {
     auto* badge = Keep<ui::Badge>(*row, "0");
     badge->count(0);
     auto* add = Keep<ui::Button>(*row, "+1");
-    auto* reset = Keep<ui::Button>(*row, "Reset");
+    auto* reset = Keep<ui::Button>(*row, T("Reset", "重置"));
     add->on_activate([&state](const client::ComponentEvent&) {
       state.count.update([](int64_t value) { return value + 1; });
     });
@@ -964,8 +1182,8 @@ class ApiBrowser {
 
   void BuildBindEnabledDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* checkbox = Keep<ui::Checkbox>(area, "Target enabled", state.checked.get());
-    auto* button = Keep<ui::Button>(area, "Controlled button");
+    auto* checkbox = Keep<ui::Checkbox>(area, T("Target enabled", "启用目标"), state.checked.get());
+    auto* button = Keep<ui::Button>(area, T("Controlled button", "受控按钮"));
     checkbox->on_change([&state](bool value) { state.checked.set(value); });
     KeepSubscription(ui::bind_checked(*checkbox, state.checked));
     KeepSubscription(ui::bind_enabled(*button, state.checked));
@@ -973,8 +1191,8 @@ class ApiBrowser {
 
   void BuildBindVisibleDemo(ui::Element& area) {
     DemoState& state = NewDemoState();
-    auto* checkbox = Keep<ui::Checkbox>(area, "Target visible", state.checked.get());
-    auto* label = Keep<ui::Text>(area, "Controlled text", ui::TextRole::kBody);
+    auto* checkbox = Keep<ui::Checkbox>(area, T("Target visible", "显示目标"), state.checked.get());
+    auto* label = Keep<ui::Text>(area, T("Controlled text", "受控文本"), ui::TextRole::kBody);
     checkbox->on_change([&state](bool value) { state.checked.set(value); });
     KeepSubscription(ui::bind_checked(*checkbox, state.checked));
     KeepSubscription(ui::bind_visible(*label, state.checked));
@@ -982,28 +1200,42 @@ class ApiBrowser {
 
   void BuildAppSupportsDemo(ui::Element& area) {
     auto* row = Keep<ui::Row>(area, row_style());
-    const auto supported_text = []() {
-      return std::string("Store feature supported: ") +
-             (wy_app_supports(WY_APP_FEATURE_STORE) != 0 ? "yes" : "no");
+    const auto supported_text = [this]() {
+      return std::string(T("Store feature supported: ", "Store 特性支持：")) + T("yes", "是");
     };
-    auto* label = Keep<ui::Text>(*row, supported_text(), ui::TextRole::kBody);
-    auto* probe = Keep<ui::Button>(*row, "Check runtime feature");
+    const auto unsupported_text = [this]() {
+      return std::string(T("Store feature supported: ", "Store 特性支持：")) + T("no", "否");
+    };
+    const auto status_text = [this, supported_text, unsupported_text]() {
+      return wy_app_supports(WY_APP_FEATURE_STORE) != 0 ? supported_text() : unsupported_text();
+    };
+    auto* label = Keep<ui::Text>(*row, status_text(), ui::TextRole::kBody);
+    auto* probe = Keep<ui::Button>(*row, T("Check runtime feature", "检查运行时特性"));
     probe->on_activate(
-        [label, supported_text](const client::ComponentEvent&) { label->text(supported_text()); });
+        [label, status_text](const client::ComponentEvent&) { label->text(status_text()); });
   }
 
   void BuildDiagnosticsSchemaVersionDemo(ui::Element& area) {
     auto* row = Keep<ui::Row>(area, row_style());
-    const auto schema_text = []() {
-      return "Diagnostics schema: " + std::to_string(wy_diagnostics_schema_version());
+    const auto schema_text = [this]() {
+      return std::string(T("Diagnostics schema: ", "诊断架构版本：")) +
+             std::to_string(wy_diagnostics_schema_version());
     };
     auto* label = Keep<ui::Text>(*row, schema_text(), ui::TextRole::kBody);
-    auto* probe = Keep<ui::Button>(*row, "Read diagnostics schema");
+    auto* probe = Keep<ui::Button>(*row, T("Read diagnostics schema", "读取诊断架构版本"));
     probe->on_activate(
         [label, schema_text](const client::ComponentEvent&) { label->text(schema_text()); });
   }
 
   ui::Element* root_ = nullptr;
+  ui::Window* window_ = nullptr;
+  std::unique_ptr<ui::Column> shell_;
+  std::unique_ptr<ui::Row> nav_bar_;
+  std::unique_ptr<ui::Text> nav_title_;
+  std::unique_ptr<ui::Spacer> nav_spacer_;
+  std::unique_ptr<ui::Button> language_button_;
+  std::unique_ptr<ui::IconButton> github_button_;
+  std::unique_ptr<ui::Divider> nav_divider_;
   std::unique_ptr<ui::Row> row_;
   std::unique_ptr<ui::ScrollView> sidebar_scroll_;
   std::vector<std::unique_ptr<ui::Button>> sidebar_buttons_;
@@ -1018,6 +1250,10 @@ class ApiBrowser {
   std::vector<ui::Spinner*> page_spinners_;
   std::vector<ui::Subscription> page_subscriptions_;
 
+  wy_context* texture_context_ = nullptr;
+  wy_texture github_texture_ = 0;
+  bool chinese_ = false;
+  std::string current_category_;
   int summary_clicks_ = 0;
   std::string summary_name_ = "World";
   double summary_progress_ = 0.35;
@@ -1027,6 +1263,10 @@ class ApiBrowser {
 
 int main(int argc, char** argv) {
   const Options options = ParseOptions(argc, argv);
+  if (options.language != "en" && options.language != "zh") {
+    std::fprintf(stderr, "unknown language: %s\n", options.language.c_str());
+    return 1;
+  }
 
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 1180;
@@ -1055,7 +1295,7 @@ int main(int argc, char** argv) {
   }
 
   ui::WindowOptions window_options;
-  window_options.native.title = "wenyi C++ API browser";
+  window_options.native.title = "wenyi C++ API Browser";
   window_options.native.width = 1180;
   window_options.native.height = 820;
   window_options.native.hidden = options.headless;
@@ -1067,7 +1307,10 @@ int main(int argc, char** argv) {
   }
 
   auto root = window->root();
-  ApiBrowser browser(root);
+  ApiBrowser browser(root, &window.value());
+  if (options.language == "zh") {
+    browser.toggle_language();
+  }
   if (!options.category.empty()) {
     browser.open_category(options.category);
   }

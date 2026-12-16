@@ -302,6 +302,7 @@ void RefreshInputMetrics(Lookup& lookup) {
 }
 
 void UpdateChoiceVisuals(Lookup& lookup);
+void UpdateActionVisuals(Lookup& lookup);
 
 // Recomputes the IME candidate area and caret rectangle from the live layout.
 // Declared here for the earlier property setters; defined below.
@@ -1172,6 +1173,25 @@ wy_node CreateVisualChild(wy_context* ctx, wy_node parent, wy_node_kind kind,
   return id;
 }
 
+wy_node CreateIconChild(Lookup& lookup) {
+  // The texture icon occupies the centered inner half of the button content
+  // box and uses WY_FIT_CONTAIN. It stays display:none until a texture handle
+  // actually supplies paint content.
+  wy_style style = {};
+  wy_style_init(&style);
+  style.display = WY_DISPLAY_NONE;
+  style.position = WY_POSITION_RELATIVE;
+  style.flex_shrink = 0.0f;
+  SetBoxLength(&style.width, WY_LENGTH_PERCENT, 50.0f);
+  SetBoxLength(&style.height, WY_LENGTH_PERCENT, 50.0f);
+  const wy_node id = CreateVisualChild(lookup.ctx, lookup.id, WY_NODE_IMAGE, style);
+  Node* icon = wenyi::FindNode(lookup.ctx, id);
+  if (icon != nullptr) {
+    icon->image_fit = WY_FIT_CONTAIN;
+  }
+  return id;
+}
+
 void PushCheckMark(Node* canvas) {
   if (canvas == nullptr) {
     return;
@@ -1630,6 +1650,42 @@ void UpdateChoiceVisuals(Lookup& lookup) {
   }
 }
 
+// Synchronizes the internal texture image of IconButton with WY_PROP_ICON.
+// Font handles remain accepted by the property contract but have no glyph
+// payload on IconButton, so only texture resources produce native paint.
+void UpdateActionVisuals(Lookup& lookup) {
+  ComponentData* data = lookup.data;
+  if (data == nullptr || data->type_id != WY_TYPE_ICON_BUTTON || data->icon_node == 0) {
+    return;
+  }
+  Node* icon = wenyi::FindNode(lookup.ctx, data->icon_node);
+  if (icon == nullptr) {
+    return;
+  }
+  const bool has_texture =
+      data->icon_handle != 0 && lookup.ctx->textures.Get(data->icon_handle) != nullptr;
+  bool layout_changed = false;
+  bool paint_changed = false;
+  const int32_t display = has_texture ? WY_DISPLAY_BLOCK : WY_DISPLAY_NONE;
+  if (icon->style.display != display) {
+    icon->style.display = display;
+    wenyi::RefreshPaintFlags(*icon);
+    layout_changed = true;
+  }
+  const uint64_t texture = has_texture ? data->icon_handle : 0;
+  if (icon->texture != texture) {
+    icon->texture = texture;
+    icon->image_src = wy_rect{};
+    icon->image_fit = WY_FIT_CONTAIN;
+    paint_changed = true;
+  }
+  if (layout_changed) {
+    wenyi::MarkDirty(lookup.ctx, data->icon_node);
+  } else if (paint_changed) {
+    wenyi::MarkPaintDirty(lookup.ctx, data->icon_node);
+  }
+}
+
 void UpdateOverlayVisuals(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (data == nullptr) {
@@ -1801,6 +1857,7 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "icon handle is invalid", 34, operation);
       }
       data->icon_handle = value.handle;
+      UpdateActionVisuals(lookup);
       return WY_OK;
     }
     case WY_PROP_SIZE: {
@@ -4207,6 +4264,10 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     case WY_TYPE_BADGE:
       internal_ok = create_text_child(&lookup.data->text_node, 11.0f,
                                       wy_color{0x20, 0x20, 0x20, 255}, WY_A11Y_ROLE_LABEL);
+      break;
+    case WY_TYPE_ICON_BUTTON:
+      lookup.data->icon_node = CreateIconChild(lookup);
+      internal_ok = lookup.data->icon_node != 0;
       break;
     case WY_TYPE_TOOLTIP:
       internal_ok = create_text_child(&lookup.data->text_node, 12.0f, wy_color{235, 235, 235, 255},

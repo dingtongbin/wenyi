@@ -553,6 +553,125 @@ void TestFeedbackAndUtility() {
   wy_context_destroy(ctx);
 }
 
+void TestIconButtonNativeIcon() {
+  wy_context* ctx = MakeContext(200, 120);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component icon = CreateType(ctx, WY_TYPE_ICON_BUTTON, root);
+  WY_TEST_CHECK(icon != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_rect host_rect = wy_node_get_layout(ctx, icon);
+  WY_TEST_CHECK(std::fabs(host_rect.w - 36.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(host_rect.h - 36.0f) < 0.01f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 48.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  host_rect = wy_node_get_layout(ctx, icon);
+  WY_TEST_CHECK(std::fabs(host_rect.w - 48.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(host_rect.h - 48.0f) < 0.01f);
+
+  const wenyi::Node* host = wenyi::FindNode(ctx, icon);
+  WY_TEST_CHECK(host != nullptr && host->children.size() == 1);
+  const wy_node icon_node = host != nullptr && !host->children.empty() ? host->children[0] : 0;
+  wenyi::Node* image = wenyi::FindNode(ctx, icon_node);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    WY_TEST_CHECK_EQ(image->kind, WY_NODE_IMAGE);
+    WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_NONE);
+    WY_TEST_CHECK((image->a11y_flags & WY_A11Y_HIDDEN) != 0);
+    WY_TEST_CHECK_EQ(image->a11y_role, WY_A11Y_ROLE_NONE);
+  }
+  wy_a11y_info host_a11y = {};
+  host_a11y.struct_size = sizeof(host_a11y);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, icon, &host_a11y), WY_OK);
+  WY_TEST_CHECK_EQ(host_a11y.role, WY_A11Y_ROLE_BUTTON);
+  WY_TEST_CHECK((host_a11y.flags & WY_A11Y_FOCUSABLE) != 0);
+
+  const wy_font font = wy_font_default(ctx);
+  WY_TEST_CHECK(font != 0);
+  const uint8_t pixels[2 * 1 * 4] = {255, 255, 0, 255, 0, 255, 255, 255};
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = pixels;
+  texture_desc.width = 2;
+  texture_desc.height = 1;
+  texture_desc.stride = 8;
+  texture_desc.format = WY_TEXTURE_RGBA8_UNORM;
+  wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  if (texture != 0 && texture == font) {
+    wy_texture_release(ctx, texture);
+    texture = wy_texture_create(ctx, &texture_desc);
+  }
+  WY_TEST_CHECK(texture != 0 && texture != font);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, texture), WY_OK);
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, texture);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  image = wenyi::FindNode(ctx, icon_node);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_BLOCK);
+    WY_TEST_CHECK_EQ(image->texture, texture);
+    WY_TEST_CHECK_EQ(image->image_fit, WY_FIT_CONTAIN);
+  }
+  const wy_rect image_rect = wy_node_get_layout(ctx, icon_node);
+  const float content = host_rect.w - 2.0f;
+  WY_TEST_CHECK(std::fabs(image_rect.w - content * 0.5f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(image_rect.h - content * 0.5f) < 0.01f);
+  WY_TEST_CHECK(std::fabs((image_rect.x - host_rect.x) - (host_rect.w - image_rect.w) * 0.5f) <
+                0.01f);
+  WY_TEST_CHECK(std::fabs((image_rect.y - host_rect.y) - (host_rect.h - image_rect.h) * 0.5f) <
+                0.01f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, 0xdeadbeefu),
+                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, texture);
+  image = wenyi::FindNode(ctx, icon_node);
+  WY_TEST_CHECK(image != nullptr && image->texture == texture);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 64.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  host_rect = wy_node_get_layout(ctx, icon);
+  const wy_rect resized_icon = wy_node_get_layout(ctx, icon_node);
+  WY_TEST_CHECK(std::fabs(host_rect.w - 64.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(host_rect.h - 64.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(resized_icon.w - (64.0f - 2.0f) * 0.5f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(resized_icon.h - (64.0f - 2.0f) * 0.5f) < 0.01f);
+
+  WY_TEST_CHECK_EQ(wy_component_reset(ctx, icon, WY_PROP_ICON), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, 0u);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  image = wenyi::FindNode(ctx, icon_node);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_NONE);
+    WY_TEST_CHECK_EQ(image->texture, 0u);
+  }
+
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, font);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  image = wenyi::FindNode(ctx, icon_node);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_NONE);
+    WY_TEST_CHECK_EQ(image->texture, 0u);
+  }
+
+  if (texture != 0) {
+    wy_texture_release(ctx, texture);
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestOverlaysAndFocus() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1292,6 +1411,7 @@ int main() {
   TestScrollAndList();
   TestListProvider();
   TestFeedbackAndUtility();
+  TestIconButtonNativeIcon();
   TestOverlaysAndFocus();
   TestAnimation();
   TestTypedComponentEvents();

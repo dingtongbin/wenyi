@@ -841,6 +841,17 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         SetRadius(style.border_radius,
                   data.border_radius > 0.0 ? static_cast<float>(data.border_radius) : 4.0f);
       }
+      if (data.type_id == WY_TYPE_ICON_BUTTON) {
+        // WY_PROP_SIZE supplies the intrinsic square icon-button extent when
+        // the caller left width/height auto. Explicit layout styles still win.
+        const float extent = static_cast<float>(data.size > 0.0 ? data.size : 36.0);
+        if (style.width.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.width, WY_LENGTH_PX, extent);
+        }
+        if (style.height.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.height, WY_LENGTH_PX, extent);
+        }
+      }
       break;
     case WY_TYPE_CHECKBOX:
     case WY_TYPE_RADIO:

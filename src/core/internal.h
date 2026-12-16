@@ -206,6 +206,7 @@ struct ComponentData {
   std::optional<wy_style> state_styles[8]; /* index == WY_STYLE_STATE_* */
   uint32_t applied_style_state = 0;
   wy_node text_node = 0; /* Button/Input/TextArea/Badge painted text child */
+  wy_node icon_node = 0; /* IconButton internal texture image child */
   std::string text;      /* authoritative clear text for text-like types */
   std::string placeholder;
   std::string composition_text;

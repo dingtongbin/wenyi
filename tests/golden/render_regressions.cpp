@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
 
 namespace {
 
@@ -264,6 +265,193 @@ bool TestRotatedConicGradient() {
   return ok;
 }
 
+bool NearColor(const uint8_t* pixel, wy_color color) {
+  return std::abs(static_cast<int>(pixel[0]) - static_cast<int>(color.r)) <= 3 &&
+         std::abs(static_cast<int>(pixel[1]) - static_cast<int>(color.g)) <= 3 &&
+         std::abs(static_cast<int>(pixel[2]) - static_cast<int>(color.b)) <= 3;
+}
+
+bool TestIconButtonNativeTexture() {
+  wy_context* ctx = CreateContext(96, 64, wy_color{0, 0, 0, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  const uint8_t texels[4 * 2 * 4] = {
+      255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
+      255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
+  };
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = texels;
+  texture_desc.width = 4;
+  texture_desc.height = 2;
+  texture_desc.stride = 16;
+  texture_desc.format = WY_TEXTURE_RGBA8_UNORM;
+  // Resource stores allocate handle values independently per kind, so the
+  // first texture handle can equal the default font handle. Burn one texture
+  // generation so the font-handle assertion below names a font-only handle.
+  const wy_texture scratch_texture = wy_texture_create(ctx, &texture_desc);
+  wy_texture_release(ctx, scratch_texture);
+  const wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  bool ok = Check(texture != 0, "icon texture created");
+
+  wy_style base = {};
+  wy_style_init(&base);
+  base.position = WY_POSITION_ABSOLUTE;
+  base.left.kind = WY_LENGTH_PX;
+  base.left.value = 16.0f;
+  base.top.kind = WY_LENGTH_PX;
+  base.top.value = 12.0f;
+  base.width.kind = WY_LENGTH_PX;
+  base.width.value = 40.0f;
+  base.height.kind = WY_LENGTH_PX;
+  base.height.value = 40.0f;
+  for (int index = 0; index < 4; ++index) {
+    base.border_radius[index] = 20.0f;
+    base.border_width[index] = 1.0f;
+  }
+  base.border_color = wy_color{16, 32, 48, 255};
+  base.background = wy_color{32, 64, 96, 255};
+
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_ICON_BUTTON;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &base;
+  wy_component icon = 0;
+  ok = Check(wy_component_create(ctx, &desc, &icon) == WY_OK && icon != 0, "icon button created") &&
+       ok;
+
+  wy_style hover = base;
+  hover.background = wy_color{48, 80, 112, 255};
+  wy_style pressed = base;
+  pressed.background = wy_color{64, 96, 128, 255};
+  wy_style focus = base;
+  focus.background = wy_color{80, 112, 144, 255};
+  focus.border_color = wy_color{255, 208, 0, 255};
+  wy_style disabled = base;
+  disabled.background = wy_color{16, 32, 48, 255};
+  ok = Check(
+           wy_component_set_state_style(ctx, icon, WY_STYLE_STATE_HOVER, &hover) == WY_OK &&
+               wy_component_set_state_style(ctx, icon, WY_STYLE_STATE_PRESSED, &pressed) == WY_OK &&
+               wy_component_set_state_style(ctx, icon, WY_STYLE_STATE_FOCUS, &focus) == WY_OK &&
+               wy_component_set_state_style(ctx, icon, WY_STYLE_STATE_DISABLED, &disabled) == WY_OK,
+           "icon button state styles set") &&
+       ok;
+  ok = Check(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 40.0) == WY_OK &&
+                 wy_component_set_handle(ctx, icon, WY_PROP_ICON, texture) == WY_OK,
+             "icon button size and texture set") &&
+       ok;
+
+  Raster raster;
+  ok = Check(Capture(ctx, &raster), "icon initial capture") && ok;
+  if (!ok) {
+    wy_texture_release(ctx, texture);
+    wy_context_destroy(ctx);
+    return false;
+  }
+  // Button layout: (16,12) 40x40 with 1px border; inner icon child is 50% of
+  // the 38px content box = 19x19 centered at (36,32). WY_FIT_CONTAIN reduces
+  // the 2:1 texture to 19x9.5, leaving host background above and below it.
+  ok = Check(NearColor(Pixel(raster, 36, 32), wy_color{255, 0, 0, 255}),
+             "native texture icon paints centered in icon button") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 36, 39), base.background),
+             "contained texture letterboxes inside icon box") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 49, 32), base.background),
+             "icon button base background surrounds native icon") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 15, 11), wy_color{0, 0, 0, 255}),
+             "native icon paints inside the button bounds only") &&
+       ok;
+
+  // Invalid icon handles keep the previous valid texture and do not change
+  // the rendered frame.
+  wy_value icon_value = wy_value_zero();
+  ok = Check(wy_component_set_handle(ctx, icon, WY_PROP_ICON, 0xdeadbeefu) == WY_ERR_INVALID_HANDLE,
+             "invalid icon handle rejected") &&
+       ok;
+  ok = Check(wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
+                 icon_value.handle == texture,
+             "invalid icon handle leaves prior handle") &&
+       ok;
+
+  // Hover, pressed, focus and disabled state styles repaint the control while
+  // keeping the native texture visible.
+  ok = Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 36.0f, 32.0f, 0) == WY_OK,
+             "icon pointer hover injection") &&
+       ok;
+  ok = Check(Capture(ctx, &raster), "icon hover capture") && ok;
+  ok = Check(NearColor(Pixel(raster, 49, 32), hover.background),
+             "icon button hover style paints around native icon") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 36, 32), wy_color{255, 0, 0, 255}),
+             "native icon remains visible while hovered") &&
+       ok;
+
+  ok = Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 36.0f, 32.0f, 1) == WY_OK,
+             "icon pointer down injection") &&
+       ok;
+  ok = Check(Capture(ctx, &raster), "icon pressed capture") && ok;
+  ok = Check(NearColor(Pixel(raster, 49, 32), pressed.background),
+             "icon button pressed style paints around native icon") &&
+       ok;
+  ok = Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 36.0f, 32.0f, 1) == WY_OK &&
+                 wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 88.0f, 56.0f, 0) == WY_OK,
+             "icon pointer release and leave") &&
+       ok;
+  ok = Check(wy_component_invoke(ctx, icon, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK &&
+                 Capture(ctx, &raster),
+             "icon focus capture") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 49, 32), focus.background),
+             "icon button focus style paints around native icon") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 36, 32), wy_color{255, 0, 0, 255}),
+             "native icon remains visible while focused") &&
+       ok;
+  ok = Check(wy_component_set_bool(ctx, icon, WY_PROP_ENABLED, 0) == WY_OK,
+             "icon disabled property") &&
+       ok;
+  ok = Check(Capture(ctx, &raster), "icon disabled capture") && ok;
+  ok = Check(NearColor(Pixel(raster, 49, 32), disabled.background),
+             "icon button disabled style paints around native icon") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 36, 32), wy_color{255, 0, 0, 255}),
+             "native icon remains visible while disabled") &&
+       ok;
+  ok = Check(wy_component_set_bool(ctx, icon, WY_PROP_ENABLED, 1) == WY_OK,
+             "icon re-enabled property") &&
+       ok;
+
+  // Reset clears the native texture image; a font handle is still accepted by
+  // the frozen property contract but cannot paint a glyph without a text
+  // carrier, so the internal texture image stays hidden for it.
+  ok = Check(wy_component_reset(ctx, icon, WY_PROP_ICON) == WY_OK &&
+                 wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
+                 icon_value.handle == 0,
+             "icon reset clears handle") &&
+       ok;
+  ok = Check(Capture(ctx, &raster), "icon reset capture") && ok;
+  ok = Check(NearColor(Pixel(raster, 36, 32), focus.background),
+             "icon reset removes native texture paint") &&
+       ok;
+  const wy_font font = wy_font_default(ctx);
+  ok = Check(font != 0 && wy_component_set_handle(ctx, icon, WY_PROP_ICON, font) == WY_OK &&
+                 wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
+                 icon_value.handle == font,
+             "font icon handle remains accepted") &&
+       ok;
+  ok = Check(Capture(ctx, &raster), "font icon capture") && ok;
+  ok = Check(NearColor(Pixel(raster, 36, 32), focus.background),
+             "font icon handle does not paint texture image") &&
+       ok;
+
+  wy_texture_release(ctx, texture);
+  wy_context_destroy(ctx);
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -272,10 +460,11 @@ int main() {
   ok = Check(TestRoundedBoxBorder(), "rounded box border") && ok;
   ok = Check(TestPositionedCanvasGradient(), "positioned canvas gradient") && ok;
   ok = Check(TestRotatedConicGradient(), "rotated conic gradient") && ok;
+  ok = Check(TestIconButtonNativeTexture(), "icon button native texture") && ok;
   if (ok) {
     std::printf(
-        "render regressions: elliptical corners, rounded borders, positioned/rotated gradients "
-        "ok\n");
+        "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "
+        "native icon textures ok\n");
     return 0;
   }
   return 1;

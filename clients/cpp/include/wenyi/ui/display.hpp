@@ -3,9 +3,10 @@
 #pragma once
 
 // Display wrappers over native Badge (16), ProgressBar (14), Spinner (15) and
-// IconButton (3). Badge/Progress/Spinner painting is core-owned. IconButton has
-// no intrinsic glyph painting in current core, so this wrapper adds a client
-// Text child for the glyph while using the native activation event.
+// IconButton (3). Badge/Progress/Spinner painting is core-owned. IconButton
+// paints WY_PROP_ICON texture handles natively in core; the client Text child
+// remains the fallback for string glyphs because the frozen IconButton type
+// contract has no glyph/text property for font-handle icons.
 
 #include <cstdint>
 #include <memory>
@@ -203,7 +204,9 @@ class IconButton : public Element {
     glyph_ = value;
     if (glyph_text_) {
       glyph_text_->text(glyph_);
+      glyph_text_->display(client::Display::kBlock);
     }
+    component().set_handle(WY_PROP_ICON, 0);
     a11y(client::A11yRole::kButton, glyph_);
     return *this;
   }
@@ -211,7 +214,12 @@ class IconButton : public Element {
   const std::string& glyph() const { return glyph_; }
 
   IconButton& icon(uint64_t texture_handle) {
-    component().set_handle(WY_PROP_ICON, texture_handle);
+    const client::Result<void> result = component().set_handle(WY_PROP_ICON, texture_handle);
+    if (result.ok() && glyph_text_) {
+      // Core paints texture icons natively; hide the client fallback text so
+      // it neither double-paints nor consumes layout space.
+      glyph_text_->display(texture_handle != 0 ? client::Display::kNone : client::Display::kBlock);
+    }
     return *this;
   }
 

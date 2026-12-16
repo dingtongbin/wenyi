@@ -3548,6 +3548,208 @@ void TestVariantSizeStateContract() {
   Check(window->ui().ok(), "variant ui ok");
 }
 
+void TestIconButtonNativeIcon() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 220;
+  app_options.height = 160;
+  app_options.headless = true;
+  app_options.renderer = WY_RENDERER_SOFTWARE;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "icon button native application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 220;
+  window_options.native.height = 160;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "icon button native window");
+  if (!window.ok()) {
+    return;
+  }
+  wy_context* ctx = window->context().native_handle();
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f)
+      .height_percent(100.0f)
+      .align_items(wenyi::client::Align::kCenter)
+      .justify_content(wenyi::client::Justify::kCenter);
+
+  wenyi::ui::IconButton icon(page, "+", 40.0f);
+  Check(icon.glyph() == "+", "icon button client glyph retained");
+  int activations = 0;
+  CheckOk(icon.on_activate([&activations](const wenyi::client::ComponentEvent&) { ++activations; }),
+          "icon button activation subscription");
+  CheckOk(icon.activate(), "icon button glyph fallback activate");
+  Check(activations == 1, "icon button glyph fallback activation delivered");
+
+  const uint8_t texels[4 * 2 * 4] = {
+      0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255,
+      0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255,
+  };
+  wy_texture_desc texture_desc = {};
+  wy_texture_desc_init(&texture_desc);
+  texture_desc.pixels = texels;
+  texture_desc.width = 4;
+  texture_desc.height = 2;
+  texture_desc.stride = 16;
+  texture_desc.format = WY_TEXTURE_RGBA8_UNORM;
+  const wy_texture texture = wy_texture_create(ctx, &texture_desc);
+  Check(texture != 0, "icon button native texture created");
+  if (texture == 0) {
+    return;
+  }
+
+  icon.icon(texture);
+  const auto icon_handle = icon.component().get_handle(WY_PROP_ICON);
+  CheckOk(icon_handle, "icon button native icon handle getter");
+  if (icon_handle.ok()) {
+    Check(icon_handle.value() == texture, "icon button native icon handle stored");
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "icon button native icon commit");
+
+  auto layout = icon.layout();
+  CheckOk(layout, "icon button native icon layout");
+  auto tree_has_hidden_text = [](const std::string& json) {
+    const std::string needle = "\"kind\":\"text\"";
+    size_t position = json.find(needle);
+    while (position != std::string::npos) {
+      const size_t next = json.find("\"kind\":", position + needle.size());
+      const std::string_view chunk(json.data() + position,
+                                   (next == std::string::npos ? json.size() : next) - position);
+      if (chunk.find("\"display\":3") != std::string_view::npos) {
+        return true;
+      }
+      position = next;
+    }
+    return false;
+  };
+  auto dump = window->dump_tree();
+  CheckOk(dump, "icon button native icon tree dump");
+  if (dump.ok()) {
+    Check(dump.value().find("\"kind\":\"image\"") != std::string::npos,
+          "icon button tree contains native image node");
+    Check(dump.value().find("\"text\":\"+\"") != std::string::npos,
+          "icon button tree keeps client glyph text fallback");
+    Check(tree_has_hidden_text(dump.value()),
+          "icon button hides client glyph text while native icon paints");
+  }
+
+  auto pixel_capture = [&](bool* ok_out) -> std::vector<uint8_t> {
+    *ok_out = false;
+    wy_image* image = nullptr;
+    if (wy_context_capture(ctx, &image) != WY_OK || image == nullptr) {
+      return {};
+    }
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    std::vector<uint8_t> copy;
+    if (pixels != nullptr && width == 220 && height == 160 && stride >= width * 4) {
+      copy.assign(pixels, pixels + static_cast<size_t>(stride) * height);
+      *ok_out = true;
+    }
+    wy_image_release(image);
+    return copy;
+  };
+
+  bool capture_ok = false;
+  std::vector<uint8_t> pixels = pixel_capture(&capture_ok);
+  Check(capture_ok, "icon button native icon capture");
+  if (capture_ok && layout.ok()) {
+    const int cx = static_cast<int>(std::lround(layout.value().x + layout.value().w * 0.5f));
+    const int cy = static_cast<int>(std::lround(layout.value().y + layout.value().h * 0.5f));
+    auto pixel = [&](int x, int y) {
+      return pixels.data() + static_cast<size_t>(y) * 220u * 4u + static_cast<size_t>(x) * 4u;
+    };
+    const uint8_t* center = pixel(cx, cy);
+    Check(center[1] > 200 && center[0] < 40 && center[2] < 40,
+          "client icon texture paints natively");
+    const uint8_t* face = pixel(cx + 13, cy);
+    Check(face[0] > 220 && face[1] > 220 && face[2] > 220,
+          "client icon button face surrounds native texture");
+  }
+
+  CheckOk(icon.activate(), "icon button native icon activate");
+  Check(activations == 2, "icon button native icon activation delivered");
+
+  wy_a11y_info a11y = {};
+  a11y.struct_size = sizeof(a11y);
+  Check(wy_component_get_a11y(ctx, icon.handle(), &a11y) == WY_OK,
+        "icon button a11y metadata query");
+  Check(a11y.role == WY_A11Y_ROLE_BUTTON && a11y.name != nullptr && std::string(a11y.name) == "+",
+        "icon button keeps accessible name with native texture");
+
+  icon.variant(wenyi::ui::ButtonVariant::kSolid).size(wenyi::ui::ControlSize::kLarge);
+  Check(icon.variant() == wenyi::ui::ButtonVariant::kSolid &&
+            icon.control_size() == wenyi::ui::ControlSize::kLarge && icon.diameter() > 40.0f,
+        "icon button variant and size after native icon");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "icon button variant commit");
+  layout = icon.layout();
+  pixels = pixel_capture(&capture_ok);
+  Check(capture_ok && layout.ok(), "icon button variant capture");
+  if (capture_ok && layout.ok()) {
+    const int cx = static_cast<int>(std::lround(layout.value().x + layout.value().w * 0.5f));
+    const int cy = static_cast<int>(std::lround(layout.value().y + layout.value().h * 0.5f));
+    auto pixel = [&](int x, int y) {
+      return pixels.data() + static_cast<size_t>(y) * 220u * 4u + static_cast<size_t>(x) * 4u;
+    };
+    const uint8_t* center = pixel(cx, cy);
+    Check(center[1] > 200 && center[0] < 40 && center[2] < 40,
+          "native texture icon survives variant and size change");
+    const uint8_t* face = pixel(cx + 14, cy);
+    Check(face[0] < 80 && face[1] < 80 && face[2] < 80,
+          "solid variant paints native icon button background");
+  }
+
+  icon.glyph("*");
+  Check(icon.glyph() == "*", "icon button glyph setter after native icon");
+  const auto cleared_handle = icon.component().get_handle(WY_PROP_ICON);
+  CheckOk(cleared_handle, "icon button glyph clears native handle getter");
+  if (cleared_handle.ok()) {
+    Check(cleared_handle.value() == 0, "icon button glyph clears native icon handle");
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "icon button glyph fallback commit");
+  layout = icon.layout();
+  pixels = pixel_capture(&capture_ok);
+  Check(capture_ok && layout.ok(), "icon button glyph fallback capture");
+  if (capture_ok && layout.ok()) {
+    const int cx = static_cast<int>(std::lround(layout.value().x + layout.value().w * 0.5f));
+    const int cy = static_cast<int>(std::lround(layout.value().y + layout.value().h * 0.5f));
+    const uint8_t* center =
+        pixels.data() + static_cast<size_t>(cy) * 220u * 4u + static_cast<size_t>(cx) * 4u;
+    Check(!(center[1] > 200 && center[0] < 40 && center[2] < 40),
+          "glyph fallback clears native texture paint");
+  }
+  auto fallback_dump = window->dump_tree();
+  CheckOk(fallback_dump, "icon button glyph fallback tree dump");
+  if (fallback_dump.ok()) {
+    Check(fallback_dump.value().find("\"text\":\"*\"") != std::string::npos,
+          "icon button glyph fallback updates client text");
+    Check(!tree_has_hidden_text(fallback_dump.value()),
+          "icon button shows client glyph text when no native icon is active");
+  }
+
+  icon.icon(0xdeadbeefu);
+  const auto invalid_handle = icon.component().get_handle(WY_PROP_ICON);
+  CheckOk(invalid_handle, "icon button invalid native handle getter");
+  if (invalid_handle.ok()) {
+    Check(invalid_handle.value() == 0, "invalid native icon handle preserves glyph fallback");
+  }
+  icon.icon(texture);
+  icon.icon(0);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "icon button icon clear commit");
+  const auto zero_handle = icon.component().get_handle(WY_PROP_ICON);
+  CheckOk(zero_handle, "icon button zero native handle getter");
+  if (zero_handle.ok()) {
+    Check(zero_handle.value() == 0, "icon button zero handle restores glyph fallback");
+  }
+
+  wy_texture_release(ctx, texture);
+}
+
 }  // namespace
 
 int main() {
@@ -3570,6 +3772,7 @@ int main() {
   TestReactiveRuntimeBacking();
   TestDiagnosticsWrapper();
   TestVariantSizeStateContract();
+  TestIconButtonNativeIcon();
 
   if (failures != 0) {
     std::fprintf(stderr, "%d client checks failed\n", failures);

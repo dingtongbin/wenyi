@@ -227,6 +227,14 @@ void SyncTextStyle(Lookup& lookup) {
       continue;
     }
     text_node->text_style = lookup.node->text_style;
+    if (lookup.type == WY_TYPE_BUTTON) {
+      if (text_node->text_style.size <= 0.0f) {
+        text_node->text_style.size = 16.0f;
+      }
+      if (text_node->text_style.line_height <= 0.0f) {
+        text_node->text_style.line_height = text_node->text_style.size;
+      }
+    }
     wenyi::MarkDirty(lookup.ctx, text_node->id);
   }
   if (lookup.type == WY_TYPE_INPUT || lookup.type == WY_TYPE_TEXT_AREA) {
@@ -3983,6 +3991,8 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   if (desc->text_style != nullptr) {
     lookup.node->text_style = *desc->text_style;
     lookup.node->text_style.struct_size = sizeof(wy_text_style);
+  } else if (desc->type_id == WY_TYPE_BUTTON) {
+    lookup.node->text_style.align = 1;
   }
   if (desc->style != nullptr) {
     lookup.data->has_explicit_style = true;
@@ -4027,6 +4037,11 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
 
   /* Type defaults are applied before descriptor props so props win. */
   switch (desc->type_id) {
+    case WY_TYPE_BUTTON:
+      if (desc->style == nullptr) {
+        lookup.data->border_radius = 4.0;
+      }
+      break;
     case WY_TYPE_ICON_BUTTON:
       lookup.data->size = 36.0;
       break;
@@ -4138,6 +4153,9 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       }
       if (color.a != 0) {
         text->text_style.color = color;
+      }
+      if (desc->type_id == WY_TYPE_BUTTON && text->text_style.line_height <= 0.0f) {
+        text->text_style.line_height = text->text_style.size;
       }
       text->a11y_role = role;
       text->a11y_flags = 0;

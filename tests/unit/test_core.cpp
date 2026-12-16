@@ -2856,6 +2856,44 @@ void TestChoiceIndicatorVisuals() {
   wy_context_destroy(ctx);
 }
 
+void TestDefaultButtonVisualDefaults() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 160;
+  config.height = 80;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_component button = 0;
+  WY_TEST_CHECK_EQ(wy_button_create(ctx, wy_context_root(ctx), "OK", &button), WY_OK);
+  WY_TEST_CHECK(button != 0);
+  if (button != 0) {
+    const wenyi::Node* host = wenyi::FindNode(ctx, button);
+    WY_TEST_CHECK(host != nullptr);
+    if (host != nullptr) {
+      for (float radius : host->style.border_radius) {
+        WY_TEST_CHECK(std::fabs(radius - 4.0f) < 1e-4f);
+      }
+    }
+    const wenyi::ComponentData* data = wenyi::DataFor(ctx, button);
+    const wenyi::Node* text = data != nullptr ? wenyi::FindNode(ctx, data->text_node) : nullptr;
+    WY_TEST_CHECK(text != nullptr);
+    if (text != nullptr) {
+      WY_TEST_CHECK(text->text_style.align == 1);
+      WY_TEST_CHECK(std::fabs(text->text_style.line_height - text->text_style.size) < 1e-4f);
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, button, WY_PROP_TEXT_SIZE, 20), WY_OK);
+    if (text != nullptr) {
+      WY_TEST_CHECK(std::fabs(text->text_style.size - 20.0f) < 1e-4f);
+      WY_TEST_CHECK(std::fabs(text->text_style.line_height - 20.0f) < 1e-4f);
+    }
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestFontResources() {
   wy_config config = {};
   wy_config_init(&config);
@@ -3387,6 +3425,7 @@ int main() {
   TestDebugEventsAndFlags();
   TestDebugArtifacts();
   TestTextIntrinsicLayout();
+  TestDefaultButtonVisualDefaults();
   TestFontResources();
   TestTextInputCaretAndSelection();
   TestListInitialMaterialization();

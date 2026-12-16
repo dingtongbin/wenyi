@@ -191,6 +191,9 @@ class IconButton : public Element {
     component().set_f64(WY_PROP_SIZE, size);
     a11y(client::A11yRole::kButton, glyph_);
     glyph_text_ = std::make_unique<Text>(*this, glyph_, TextRole::kBody);
+    client::TextStyle glyph_style = detail::label_style(detail::kText);
+    glyph_style.line_height(detail::font_size(TextRole::kBody)).align(client::TextAlign::kCenter);
+    glyph_text_->text_style(glyph_style);
     glyph_text_->color(detail::kText).align(client::TextAlign::kCenter);
     apply_visual();
   }

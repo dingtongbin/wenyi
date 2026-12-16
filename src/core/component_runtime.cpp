@@ -809,6 +809,12 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       }
       default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
       default_border(wy_color{0x76, 0x76, 0x76, 0xFF});
+      if (data.type_id == WY_TYPE_BUTTON && !data.has_explicit_style && !data.border_set &&
+          style.border_radius[0] == 0.0f && style.border_radius[1] == 0.0f &&
+          style.border_radius[2] == 0.0f && style.border_radius[3] == 0.0f) {
+        SetRadius(style.border_radius,
+                  data.border_radius > 0.0 ? static_cast<float>(data.border_radius) : 4.0f);
+      }
       break;
     case WY_TYPE_CHECKBOX:
     case WY_TYPE_RADIO:

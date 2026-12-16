@@ -302,8 +302,12 @@ void TestCompositionAndReactive() {
   if (button_style.ok()) {
     Check(button_style.value().wy().background.r == wenyi::ui::detail::kPrimary.r,
           "button uses the base primary background");
-    Check(button_style.value().wy().border_radius[0] == wenyi::ui::detail::kRadiusMedium,
-          "button uses the base radius");
+    const wy_style& rounded = button_style.value().wy();
+    Check(rounded.border_radius[0] == wenyi::ui::detail::kButtonRadius &&
+              rounded.border_radius[1] == wenyi::ui::detail::kButtonRadius &&
+              rounded.border_radius[2] == wenyi::ui::detail::kButtonRadius &&
+              rounded.border_radius[3] == wenyi::ui::detail::kButtonRadius,
+          "button uses the base rounded corners on all four corners");
   }
 
   wenyi::ui::Input input(card_b, "Native input");
@@ -1291,6 +1295,16 @@ void TestDefaultStyleContract() {
           "default button border is 1px");
     grayscale_raw(style.background, "default button face is grayscale");
     grayscale_raw(style.border_color, "default button border is grayscale");
+  }
+  const auto default_label = default_button.component().get_text_style();
+  CheckOk(default_label, "default button label style");
+  if (default_label.ok()) {
+    const wy_text_style& label_style = default_label.value().wy();
+    Check(label_style.align == 1, "default button label is horizontally centered");
+    Check(std::fabs(label_style.line_height -
+                    (wenyi::ui::detail::text_size(wenyi::ui::ControlSize::kMedium) +
+                     wenyi::ui::detail::kButtonLabelHeightPad)) < 1e-4f,
+          "default button label line box is vertically centered");
   }
   wy_style hover = {};
   wy_style_init(&hover);

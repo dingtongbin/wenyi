@@ -51,6 +51,7 @@ inline constexpr float kRadiusSmall = 2.0f;
 inline constexpr float kRadiusMedium = 2.0f;
 inline constexpr float kRadiusLarge = 4.0f;
 inline constexpr float kRadiusXLarge = 4.0f;
+inline constexpr float kButtonRadius = 4.0f;
 inline constexpr float kRadiusPill = 999.0f;
 
 inline constexpr std::array<float, 8> kSpaceScale{4.0f,  8.0f,  12.0f, 16.0f,
@@ -143,10 +144,13 @@ inline client::TextStyle label_style(client::Color color = kText) {
   return text_style(TextRole::kBody, color).wrap(false);
 }
 
+inline constexpr float kButtonLabelHeightPad = 2.0f;
+
 inline client::TextStyle button_label_style(ButtonVariant variant, ControlSize size) {
+  const float label_size = text_size(size);
   client::TextStyle style;
-  style.size(text_size(size))
-      .line_height(control_height(size) * 0.75f)
+  style.size(label_size)
+      .line_height(label_size + kButtonLabelHeightPad)
       .align(client::TextAlign::kCenter)
       .wrap(false)
       .color(variant == ButtonVariant::kSolid ? kOnPrimary : kText);
@@ -170,7 +174,7 @@ inline client::Style button_base(ButtonVariant variant, ControlSize size) {
   style.height(height)
       .min_width(size == ControlSize::kSmall ? 60.0f : 72.0f)
       .padding(0.0f, horizontal)
-      .radius(kRadiusMedium)
+      .radius(kButtonRadius)
       .display(client::Display::kRow)
       .align_items(client::Align::kCenter)
       .justify_content(client::Justify::kCenter)

@@ -220,6 +220,36 @@ FT_Int32 CoverageLoadFlags(bool lcd, bool small_text) {
   return FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL;
 }
 
+// Sets the active pixel size only when it differs from the face's current
+// size. Raster loops and shaping repeatedly query the same size on one face;
+// FreeType size requests recompute scaled metrics and are not free.
+bool EnsurePixelSize(const FreeTypeApi* api, FT_Face face, int pixel_size) {
+  if (api == nullptr || face == nullptr || api->set_pixel_sizes == nullptr) {
+    return false;
+  }
+  if (FT_IS_SCALABLE(face) && face->size != nullptr && pixel_size >= 0 && pixel_size <= 65535 &&
+      face->size->metrics.x_ppem == static_cast<FT_UShort>(pixel_size) &&
+      face->size->metrics.y_ppem == static_cast<FT_UShort>(pixel_size)) {
+    return true;
+  }
+  return api->set_pixel_sizes(face, 0, static_cast<FT_UInt>(pixel_size)) == 0;
+}
+
+void CopyFreeTypeBitmap(const FT_Bitmap& bitmap, GlyphBitmap* glyph) {
+  const size_t row_bytes =
+      static_cast<size_t>(glyph->width) * static_cast<size_t>(std::max(1, glyph->channels));
+  glyph->pixels.resize(row_bytes * static_cast<size_t>(glyph->height));
+  if (bitmap.pitch == static_cast<int>(row_bytes)) {
+    std::memcpy(glyph->pixels.data(), bitmap.buffer, row_bytes * glyph->height);
+    return;
+  }
+  for (int y = 0; y < glyph->height; ++y) {
+    const unsigned char* row =
+        bitmap.buffer + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(bitmap.pitch);
+    std::memcpy(glyph->pixels.data() + static_cast<size_t>(y) * row_bytes, row, row_bytes);
+  }
+}
+
 #endif
 
 // Quarter-pixel shifts are cached; arbitrary shifts fall back to a direct
@@ -344,6 +374,7 @@ struct IcuApi {
   using BidiGetLevels = const uint8_t* (*)(const void*, int32_t*);
   using BidiGetParaLevel = uint8_t (*)(const void*);
   using BreakOpen = void* (*)(int32_t, const char*, const uint16_t*, int32_t, int32_t*);
+  using BreakSetText = void (*)(void*, const uint16_t*, int32_t, int32_t*);
   using BreakFirst = int32_t (*)(void*);
   using BreakNext = int32_t (*)(void*);
   using BreakClose = void (*)(void*);
@@ -355,6 +386,7 @@ struct IcuApi {
   BidiGetLevels bidi_get_levels = nullptr;
   BidiGetParaLevel bidi_get_para_level = nullptr;
   BreakOpen break_open = nullptr;
+  BreakSetText break_set_text = nullptr;
   BreakFirst break_first = nullptr;
   BreakNext break_next = nullptr;
   BreakClose break_close = nullptr;
@@ -368,6 +400,31 @@ constexpr int32_t kIcuBreakLine = 2;
 
 const char* g_icu_library_name = "";
 char g_icu_version[16] = {};
+
+// Distributions that build ICU with symbol renaming export every C entry point
+// as `name_NN` rather than `name`; the plain symbol probe first preserves the
+// existing binding and the version suffix probe enables the full bidi and line
+// breaking pipeline on those builds.
+template <typename T>
+T IcuSymbol(void* module, const char* name) {
+  void* symbol = platform::LoadSymbol(module, name);
+  if (symbol == nullptr) {
+    static constexpr const char* kSymbolVersions[] = {
+        "80", "79", "78", "77", "76", "75", "74", "73", "72", "71", "70",
+        "69", "68", "67", "66", "65", "64", "63", "62", "61", "60",
+    };
+    for (const char* version : kSymbolVersions) {
+      std::string versioned(name);
+      versioned.push_back('_');
+      versioned += version;
+      symbol = platform::LoadSymbol(module, versioned.c_str());
+      if (symbol != nullptr) {
+        break;
+      }
+    }
+  }
+  return reinterpret_cast<T>(symbol);
+}
 
 const IcuApi* LoadIcu() {
   static IcuApi api;
@@ -396,16 +453,17 @@ const IcuApi* LoadIcu() {
     }
   }
   if (module != nullptr) {
-    api.bidi_open = HbSymbol<IcuApi::BidiOpen>(module, "ubidi_open");
-    api.bidi_close = HbSymbol<IcuApi::BidiClose>(module, "ubidi_close");
-    api.bidi_set_para = HbSymbol<IcuApi::BidiSetPara>(module, "ubidi_setPara");
-    api.bidi_get_levels = HbSymbol<IcuApi::BidiGetLevels>(module, "ubidi_getLevels");
-    api.bidi_get_para_level = HbSymbol<IcuApi::BidiGetParaLevel>(module, "ubidi_getParaLevel");
-    api.break_open = HbSymbol<IcuApi::BreakOpen>(module, "ubrk_open");
-    api.break_first = HbSymbol<IcuApi::BreakFirst>(module, "ubrk_first");
-    api.break_next = HbSymbol<IcuApi::BreakNext>(module, "ubrk_next");
-    api.break_close = HbSymbol<IcuApi::BreakClose>(module, "ubrk_close");
-    api.get_version = HbSymbol<IcuApi::GetVersion>(module, "u_getVersion");
+    api.bidi_open = IcuSymbol<IcuApi::BidiOpen>(module, "ubidi_open");
+    api.bidi_close = IcuSymbol<IcuApi::BidiClose>(module, "ubidi_close");
+    api.bidi_set_para = IcuSymbol<IcuApi::BidiSetPara>(module, "ubidi_setPara");
+    api.bidi_get_levels = IcuSymbol<IcuApi::BidiGetLevels>(module, "ubidi_getLevels");
+    api.bidi_get_para_level = IcuSymbol<IcuApi::BidiGetParaLevel>(module, "ubidi_getParaLevel");
+    api.break_open = IcuSymbol<IcuApi::BreakOpen>(module, "ubrk_open");
+    api.break_set_text = IcuSymbol<IcuApi::BreakSetText>(module, "ubrk_setText");
+    api.break_first = IcuSymbol<IcuApi::BreakFirst>(module, "ubrk_first");
+    api.break_next = IcuSymbol<IcuApi::BreakNext>(module, "ubrk_next");
+    api.break_close = IcuSymbol<IcuApi::BreakClose>(module, "ubrk_close");
+    api.get_version = IcuSymbol<IcuApi::GetVersion>(module, "u_getVersion");
     available = api.bidi_open != nullptr && api.bidi_close != nullptr &&
                 api.bidi_set_para != nullptr && api.bidi_get_levels != nullptr &&
                 api.bidi_get_para_level != nullptr && api.break_open != nullptr &&
@@ -500,13 +558,72 @@ std::vector<Utf8Codepoint> DecodeUtf8Codepoints(std::string_view text) {
   return result;
 }
 
+// Decodes one UTF-8 sequence starting at `index` using the same replacement
+// rules as DecodeUtf8Codepoints. Used for rare per-glyph cluster checks without
+// allocating a full codepoint vector for every shaped segment.
+uint32_t DecodeUtf8CodepointAt(std::string_view text, size_t index) {
+  if (index >= text.size()) {
+    return 0xffffffffu;
+  }
+  const unsigned char first = static_cast<unsigned char>(text[index]);
+  if (first < 0x80u) {
+    return first;
+  }
+  size_t length = 0;
+  uint32_t value = 0;
+  if ((first & 0xe0u) == 0xc0u) {
+    length = 2;
+    value = first & 0x1fu;
+  } else if ((first & 0xf0u) == 0xe0u) {
+    length = 3;
+    value = first & 0x0fu;
+  } else if ((first & 0xf8u) == 0xf0u) {
+    length = 4;
+    value = first & 0x07u;
+  } else {
+    return 0xfffd;
+  }
+  if (index + length > text.size()) {
+    return 0xfffd;
+  }
+  for (size_t offset = 1; offset < length; ++offset) {
+    const unsigned char next = static_cast<unsigned char>(text[index + offset]);
+    if ((next & 0xc0u) != 0x80u) {
+      return 0xfffd;
+    }
+    value = (value << 6) | (next & 0x3fu);
+  }
+  return value;
+}
+
+bool IsAsciiText(std::string_view text) {
+  for (const char ch : text) {
+    if (static_cast<unsigned char>(ch) >= 0x80u) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // UTF-16 view of UTF-8 text plus a byte-offset map for every code unit, so
 // ICU indices can be translated back to the original UTF-8 byte offsets.
 struct Utf16Text {
   std::vector<uint16_t> units;
   std::vector<size_t> byte_of_unit;
   std::vector<size_t> unit_of_codepoint;
+  // When true, every UTF-16 unit maps to the byte at the same index.
+  bool ascii = false;
 };
+
+Utf16Text BuildAsciiUtf16(std::string_view text) {
+  Utf16Text utf16;
+  utf16.ascii = true;
+  utf16.units.resize(text.size());
+  for (size_t index = 0; index < text.size(); ++index) {
+    utf16.units[index] = static_cast<uint16_t>(static_cast<unsigned char>(text[index]));
+  }
+  return utf16;
+}
 
 Utf16Text BuildUtf16(const std::vector<Utf8Codepoint>& codepoints, size_t text_size) {
   Utf16Text text;
@@ -592,43 +709,105 @@ std::vector<size_t> CodepointBoundaries(const std::vector<Utf8Codepoint>& codepo
   return boundaries;
 }
 
+std::vector<size_t> CodepointBoundariesForText(const Utf16Text& utf16,
+                                               const std::vector<Utf8Codepoint>& codepoints,
+                                               size_t text_size) {
+  if (utf16.ascii) {
+    std::vector<size_t> boundaries;
+    boundaries.reserve(text_size + 1);
+    for (size_t index = 0; index <= text_size; ++index) {
+      boundaries.push_back(index);
+    }
+    return boundaries;
+  }
+  return CodepointBoundaries(codepoints, text_size);
+}
+
+struct ThreadBreakIterator {
+  void* iterator = nullptr;
+  void (*destroy)(void*) = nullptr;
+  ~ThreadBreakIterator() {
+    if (iterator != nullptr && destroy != nullptr) {
+      destroy(iterator);
+    }
+  }
+};
+
+// An ICU break iterator keeps its rule data across `ubrk_setText` calls;
+// reopening one per wrapped paragraph dominates line breaking for short runs.
+// Iterators are mutable, so each thread keeps one instance per break type.
 std::vector<size_t> BreakOpportunities(const IcuApi* icu, const Utf16Text& utf16,
                                        const std::vector<Utf8Codepoint>& codepoints,
                                        size_t text_size, bool characters) {
   if (icu == nullptr || utf16.units.empty()) {
-    return CodepointBoundaries(codepoints, text_size);
+    return CodepointBoundariesForText(utf16, codepoints, text_size);
+  }
+  const int32_t unit_count = static_cast<int32_t>(utf16.units.size());
+  const int32_t break_type = characters ? kIcuBreakCharacter : kIcuBreakLine;
+  auto collect = [&](void* iterator) {
+    std::vector<size_t> boundaries;
+    boundaries.push_back(0);
+    for (int32_t position = icu->break_first(iterator); position >= 0;
+         position = icu->break_next(iterator)) {
+      size_t byte = text_size;
+      if (position >= 0) {
+        const size_t unit = static_cast<size_t>(position);
+        if (utf16.ascii) {
+          byte = unit < text_size ? unit : text_size;
+        } else {
+          byte = unit < utf16.byte_of_unit.size() ? utf16.byte_of_unit[unit] : text_size;
+        }
+      }
+      if (byte > text_size) {
+        byte = text_size;
+      }
+      if (byte > boundaries.back()) {
+        boundaries.push_back(byte);
+      }
+    }
+    if (boundaries.empty() || boundaries.back() != text_size) {
+      boundaries.push_back(text_size);
+    }
+    return boundaries;
+  };
+  if (icu->break_set_text == nullptr) {
+    int32_t status = kIcuSuccess;
+    void* iterator = icu->break_open(break_type, nullptr, utf16.units.data(), unit_count, &status);
+    if (iterator == nullptr || status > kIcuSuccess) {
+      if (iterator != nullptr) {
+        icu->break_close(iterator);
+      }
+      return CodepointBoundariesForText(utf16, codepoints, text_size);
+    }
+    std::vector<size_t> boundaries = collect(iterator);
+    icu->break_close(iterator);
+    return boundaries;
+  }
+  thread_local ThreadBreakIterator line_iterator;
+  thread_local ThreadBreakIterator character_iterator;
+  ThreadBreakIterator& slot = characters ? character_iterator : line_iterator;
+  if (slot.iterator == nullptr) {
+    int32_t status = kIcuSuccess;
+    void* iterator = icu->break_open(break_type, nullptr, utf16.units.data(), unit_count, &status);
+    if (iterator == nullptr || status > kIcuSuccess) {
+      if (iterator != nullptr) {
+        icu->break_close(iterator);
+      }
+      return CodepointBoundariesForText(utf16, codepoints, text_size);
+    }
+    slot.iterator = iterator;
+    slot.destroy = icu->break_close;
+    return collect(slot.iterator);
   }
   int32_t status = kIcuSuccess;
-  void* iterator =
-      icu->break_open(characters ? kIcuBreakCharacter : kIcuBreakLine, nullptr, utf16.units.data(),
-                      static_cast<int32_t>(utf16.units.size()), &status);
-  if (iterator == nullptr || status > kIcuSuccess) {
-    if (iterator != nullptr) {
-      icu->break_close(iterator);
-    }
-    return CodepointBoundaries(codepoints, text_size);
+  icu->break_set_text(slot.iterator, utf16.units.data(), unit_count, &status);
+  if (status > kIcuSuccess) {
+    icu->break_close(slot.iterator);
+    slot.iterator = nullptr;
+    slot.destroy = nullptr;
+    return CodepointBoundariesForText(utf16, codepoints, text_size);
   }
-  std::vector<size_t> boundaries;
-  boundaries.push_back(0);
-  for (int32_t position = icu->break_first(iterator); position >= 0;
-       position = icu->break_next(iterator)) {
-    size_t byte = text_size;
-    if (position >= 0) {
-      const size_t unit = static_cast<size_t>(position);
-      byte = unit < utf16.byte_of_unit.size() ? utf16.byte_of_unit[unit] : text_size;
-    }
-    if (byte > text_size) {
-      byte = text_size;
-    }
-    if (byte > boundaries.back()) {
-      boundaries.push_back(byte);
-    }
-  }
-  icu->break_close(iterator);
-  if (boundaries.empty() || boundaries.back() != text_size) {
-    boundaries.push_back(text_size);
-  }
-  return boundaries;
+  return collect(slot.iterator);
 }
 
 std::string_view TrimTrailingSpaces(std::string_view text) {
@@ -651,6 +830,9 @@ std::string_view TrimTrailingSpaces(std::string_view text) {
 
 struct ShapedPiece {
   std::vector<TextGlyph> glyphs;
+  // One flag per glyph when requested: nonzero when a HarfBuzz glyph starts a
+  // cluster that is unsafe to break before (HB_GLYPH_FLAG_UNSAFE_TO_BREAK).
+  std::vector<uint8_t> break_unsafe;
   uint8_t para_level = 0;
   bool rtl = false;
 };
@@ -1142,6 +1324,96 @@ void StoreThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_
   }
 }
 
+struct ThreadGlyphSlot {
+  uint64_t font_serial = 0;
+  uint64_t key = 0;
+  bool contrast = false;
+  std::shared_ptr<const GlyphBitmap> bitmap;
+};
+
+// Per-thread front cache for the shared glyph cache. Software text draws the
+// same glyph/size/shift keys from every command and tile that touches a run, so
+// a small set-associative lookup avoids locking the shared cache mutex and
+// probing the node-based map on each draw. Glyph bitmaps are immutable; entries
+// remain valid even after the owning Font is destroyed because the cached
+// shared_ptr keeps the bitmap alive. Two ways per set keep a page that uses
+// several font sizes and subpixel phases from evicting its own hot glyphs.
+struct ThreadGlyphCache {
+  static constexpr size_t kSets = 1024;
+  static constexpr size_t kWays = 2;
+  std::array<ThreadGlyphSlot, kSets * kWays> slots;
+  std::array<uint8_t, kSets> next_victim{};
+};
+
+ThreadGlyphCache* ThreadGlyphCacheForThread() {
+  thread_local std::unique_ptr<ThreadGlyphCache> cache;
+  if (cache == nullptr) {
+    try {
+      cache = std::make_unique<ThreadGlyphCache>();
+    } catch (...) {
+      return nullptr;
+    }
+  }
+  return cache.get();
+}
+
+size_t ThreadGlyphSetIndex(uint64_t serial, uint64_t key) {
+  uint64_t mixed = key ^ (serial * 0x9e3779b97f4a7c15ull);
+  mixed ^= mixed >> 33;
+  mixed *= 0xff51afd7ed558ccdull;
+  mixed ^= mixed >> 33;
+  return static_cast<size_t>(mixed) & (ThreadGlyphCache::kSets - 1);
+}
+
+std::shared_ptr<const GlyphBitmap> FindThreadGlyph(ThreadGlyphCache* cache, uint64_t serial,
+                                                   uint64_t key, bool contrast) {
+  if (cache == nullptr) {
+    return nullptr;
+  }
+  const size_t base = ThreadGlyphSetIndex(serial, key) * ThreadGlyphCache::kWays;
+  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
+    const ThreadGlyphSlot& slot = cache->slots[base + way];
+    if (slot.font_serial == serial && slot.key == key && slot.contrast == contrast &&
+        slot.bitmap != nullptr) {
+      return slot.bitmap;
+    }
+  }
+  return nullptr;
+}
+
+void StoreThreadGlyph(ThreadGlyphCache* cache, uint64_t serial, uint64_t key, bool contrast,
+                      const std::shared_ptr<const GlyphBitmap>& result) {
+  if (cache == nullptr || result == nullptr) {
+    return;
+  }
+  const size_t set = ThreadGlyphSetIndex(serial, key);
+  const size_t base = set * ThreadGlyphCache::kWays;
+  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
+    ThreadGlyphSlot& slot = cache->slots[base + way];
+    if (slot.font_serial == serial && slot.key == key && slot.contrast == contrast) {
+      slot.bitmap = result;
+      return;
+    }
+  }
+  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
+    ThreadGlyphSlot& slot = cache->slots[base + way];
+    if (slot.bitmap == nullptr) {
+      slot.font_serial = serial;
+      slot.key = key;
+      slot.contrast = contrast;
+      slot.bitmap = result;
+      return;
+    }
+  }
+  const size_t way = static_cast<size_t>(cache->next_victim[set] & (ThreadGlyphCache::kWays - 1));
+  cache->next_victim[set] = static_cast<uint8_t>(way + 1);
+  ThreadGlyphSlot& slot = cache->slots[base + way];
+  slot.font_serial = serial;
+  slot.key = key;
+  slot.contrast = contrast;
+  slot.bitmap = result;
+}
+
 struct Font::Impl {
   uint64_t serial = 0;
   std::vector<uint8_t> data;
@@ -1366,18 +1638,30 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
   if (mode == GlyphRasterMode::kGrayscale) {
     cache_key |= uint64_t{1} << 62;
   }
+  ThreadGlyphCache* thread_cache = cacheable ? ThreadGlyphCacheForThread() : nullptr;
+  if (cacheable) {
+    const std::shared_ptr<const GlyphBitmap> cached =
+        FindThreadGlyph(thread_cache, impl_->serial, cache_key, contrast);
+    if (cached != nullptr) {
+      return cached;
+    }
+  }
   std::unique_lock<std::mutex> cache_lock(impl_->cache_mutex, std::defer_lock);
   if (cacheable) {
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
+      std::shared_ptr<const GlyphBitmap> result;
       if (!contrast) {
-        return found->second.plain;
+        result = found->second.plain;
+      } else {
+        if (found->second.contrasted == nullptr) {
+          found->second.contrasted = ContrastedGlyph(*found->second.plain);
+        }
+        result = found->second.contrasted;
       }
-      if (found->second.contrasted == nullptr) {
-        found->second.contrasted = ContrastedGlyph(*found->second.plain);
-      }
-      return found->second.contrasted;
+      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, result);
+      return result;
     }
   }
   auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
@@ -1387,29 +1671,31 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
     if (contrast) {
       contrasted = ContrastedGlyph(*plain);
     }
-    if (cacheable && !plain->pixels.empty()) {
+    const std::shared_ptr<const GlyphBitmap>& selected = contrast ? contrasted : stored;
+    if (cacheable) {
       if (impl_->glyph_cache.size() > 4096) {
         impl_->glyph_cache.clear();
       }
       impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
+      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, selected);
     }
-    return contrast ? contrasted : stored;
+    return selected;
   };
   uint32_t actual = codepoint;
 #if defined(WY_HAVE_FREETYPE)
   if (impl_->freetype) {
-    if (impl_->api->set_pixel_sizes(impl_->face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
+    if (!EnsurePixelSize(impl_->api, impl_->face, pixel_size_int)) {
       return finish(std::move(glyph));
     }
     FT_Face raster_face = impl_->face;
     FT_UInt glyph_index = impl_->api->get_char_index(impl_->face, actual);
     if (glyph_index == 0 && impl_->fallback_freetype) {
       for (FT_Face fallback : impl_->fallback_faces) {
-        if (impl_->api->set_pixel_sizes(fallback, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
-          continue;
-        }
         const FT_UInt candidate = impl_->api->get_char_index(fallback, actual);
         if (candidate != 0) {
+          if (!EnsurePixelSize(impl_->api, fallback, pixel_size_int)) {
+            continue;
+          }
           raster_face = fallback;
           glyph_index = candidate;
           break;
@@ -1452,13 +1738,7 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
     if (glyph.width == 0 || glyph.height == 0 || bitmap.buffer == nullptr) {
       return finish(std::move(glyph));
     }
-    glyph.pixels.resize(static_cast<size_t>(glyph.width) * glyph.height *
-                        static_cast<size_t>(glyph.channels));
-    for (int y = 0; y < glyph.height; ++y) {
-      const unsigned char* row = bitmap.buffer + static_cast<int>(y) * bitmap.pitch;
-      std::copy(row, row + glyph.width * glyph.channels,
-                glyph.pixels.begin() + static_cast<size_t>(y) * glyph.width * glyph.channels);
-    }
+    CopyFreeTypeBitmap(bitmap, &glyph);
     return finish(std::move(glyph));
   }
 #endif
@@ -1529,7 +1809,7 @@ float Font::Kerning(uint32_t left, uint32_t right, float pixel_size) const {
 #if defined(WY_HAVE_FREETYPE)
   if (impl_->freetype && impl_->api->get_kerning != nullptr) {
     const int pixel_size_int = std::max(1, static_cast<int>(std::lround(pixel_size)));
-    if (impl_->api->set_pixel_sizes(impl_->face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
+    if (!EnsurePixelSize(impl_->api, impl_->face, pixel_size_int)) {
       return 0.0f;
     }
     const FT_UInt left_index = impl_->api->get_char_index(impl_->face, left);
@@ -1596,18 +1876,30 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
   if (mode == GlyphRasterMode::kGrayscale) {
     cache_key |= uint64_t{1} << 62;
   }
+  ThreadGlyphCache* thread_cache = cacheable ? ThreadGlyphCacheForThread() : nullptr;
+  if (cacheable) {
+    const std::shared_ptr<const GlyphBitmap> cached =
+        FindThreadGlyph(thread_cache, impl_->serial, cache_key, contrast);
+    if (cached != nullptr) {
+      return cached;
+    }
+  }
   std::unique_lock<std::mutex> cache_lock(impl_->cache_mutex, std::defer_lock);
   if (cacheable) {
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
+      std::shared_ptr<const GlyphBitmap> result;
       if (!contrast) {
-        return found->second.plain;
+        result = found->second.plain;
+      } else {
+        if (found->second.contrasted == nullptr) {
+          found->second.contrasted = ContrastedGlyph(*found->second.plain);
+        }
+        result = found->second.contrasted;
       }
-      if (found->second.contrasted == nullptr) {
-        found->second.contrasted = ContrastedGlyph(*found->second.plain);
-      }
-      return found->second.contrasted;
+      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, result);
+      return result;
     }
   }
   auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
@@ -1617,15 +1909,17 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
     if (contrast) {
       contrasted = ContrastedGlyph(*plain);
     }
-    if (cacheable && !plain->pixels.empty()) {
+    const std::shared_ptr<const GlyphBitmap>& selected = contrast ? contrasted : stored;
+    if (cacheable) {
       if (impl_->glyph_cache.size() > 4096) {
         impl_->glyph_cache.clear();
       }
       impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
+      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, selected);
     }
-    return contrast ? contrasted : stored;
+    return selected;
   };
-  if (impl_->api->set_pixel_sizes(raster_face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
+  if (!EnsurePixelSize(impl_->api, raster_face, pixel_size_int)) {
     return finish(std::move(glyph));
   }
 #if defined(_WIN32)
@@ -1656,13 +1950,7 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
   if (glyph.width == 0 || glyph.height == 0 || bitmap.buffer == nullptr) {
     return finish(std::move(glyph));
   }
-  glyph.pixels.resize(static_cast<size_t>(glyph.width) * glyph.height *
-                      static_cast<size_t>(glyph.channels));
-  for (int y = 0; y < glyph.height; ++y) {
-    const unsigned char* row = bitmap.buffer + static_cast<int>(y) * bitmap.pitch;
-    std::copy(row, row + glyph.width * glyph.channels,
-              glyph.pixels.begin() + static_cast<size_t>(y) * glyph.width * glyph.channels);
-  }
+  CopyFreeTypeBitmap(bitmap, &glyph);
   return finish(std::move(glyph));
 #else
   (void)face;
@@ -1711,8 +1999,7 @@ GlyphOutline Font::OutlineGlyph(uint32_t face, uint32_t glyph, bool by_codepoint
       }
       glyph_index = static_cast<FT_UInt>(glyph);
     }
-    if (glyph_index == 0 ||
-        impl_->api->set_pixel_sizes(raster_face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0 ||
+    if (glyph_index == 0 || !EnsurePixelSize(impl_->api, raster_face, pixel_size_int) ||
         impl_->api->load_glyph(raster_face, glyph_index, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING) !=
             0) {
       return outline;
@@ -1864,18 +2151,18 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
 #if defined(WY_HAVE_FREETYPE)
   if (impl_->freetype) {
     const int pixel_size_int = std::max(1, static_cast<int>(std::lround(pixel_size)));
-    if (impl_->api->set_pixel_sizes(impl_->face, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
+    if (!EnsurePixelSize(impl_->api, impl_->face, pixel_size_int)) {
       return 0.0f;
     }
     FT_Face raster_face = impl_->face;
     FT_UInt glyph_index = impl_->api->get_char_index(raster_face, actual);
     if (glyph_index == 0 && impl_->fallback_freetype) {
       for (FT_Face fallback : impl_->fallback_faces) {
-        if (impl_->api->set_pixel_sizes(fallback, 0, static_cast<FT_UInt>(pixel_size_int)) != 0) {
-          continue;
-        }
         const FT_UInt candidate = impl_->api->get_char_index(fallback, actual);
         if (candidate != 0) {
+          if (!EnsurePixelSize(impl_->api, fallback, pixel_size_int)) {
+            continue;
+          }
           raster_face = fallback;
           glyph_index = candidate;
           break;
@@ -2030,10 +2317,23 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
   const bool constrained = options.max_width > 0.0f;
 
   std::unordered_map<uint32_t, int32_t> coverage_cache;
+  // ASCII coverage is looked up for every byte while shaping and grouping.
+  // A stack array avoids allocating map nodes for the common case; -2 marks
+  // an unknown entry and -1 means no face covers the codepoint.
+  std::array<int32_t, 128> ascii_face{};
+  ascii_face.fill(-2);
   auto face_for = [&](uint32_t codepoint) -> int32_t {
-    const auto cached = coverage_cache.find(codepoint);
-    if (cached != coverage_cache.end()) {
-      return cached->second;
+    int32_t* ascii_entry = nullptr;
+    if (codepoint < static_cast<uint32_t>(ascii_face.size())) {
+      ascii_entry = &ascii_face[codepoint];
+      if (*ascii_entry != -2) {
+        return *ascii_entry;
+      }
+    } else {
+      const auto cached = coverage_cache.find(codepoint);
+      if (cached != coverage_cache.end()) {
+        return cached->second;
+      }
     }
     int32_t face = -1;
 #if defined(WY_HAVE_FREETYPE)
@@ -2057,7 +2357,11 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
       face = 0;
     }
 #endif
-    coverage_cache.emplace(codepoint, face);
+    if (ascii_entry != nullptr) {
+      *ascii_entry = face;
+    } else {
+      coverage_cache.emplace(codepoint, face);
+    }
     return face;
   };
 
@@ -2069,10 +2373,11 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
           impl_->fallback_faces[static_cast<size_t>(face - 1)] != nullptr) {
         raster_face = impl_->fallback_faces[static_cast<size_t>(face - 1)];
       }
-      if (impl_->api->set_pixel_sizes(raster_face, 0, static_cast<FT_UInt>(shape_pixel_size)) !=
-          0) {
+      if (!EnsurePixelSize(impl_->api, raster_face, shape_pixel_size)) {
         raster_face = impl_->face;
-        impl_->api->set_pixel_sizes(raster_face, 0, static_cast<FT_UInt>(shape_pixel_size));
+        if (!EnsurePixelSize(impl_->api, raster_face, shape_pixel_size)) {
+          return 0.0f;
+        }
       }
       FT_UInt glyph = impl_->api->get_char_index(raster_face, codepoint);
       if (glyph == 0) {
@@ -2162,7 +2467,8 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
   };
 
   auto shape_segment = [&](std::string_view segment, size_t byte_base, uint8_t level, int32_t face,
-                           std::vector<TextGlyph>* out) {
+                           std::vector<TextGlyph>* out, bool collect_break_flags,
+                           std::vector<uint8_t>* break_unsafe) {
 #if defined(WY_HAVE_HARFBUZZ)
     void* raw_font = face >= 0 ? hb_font_for(face) : nullptr;
     hb_font_t* shaped_font = static_cast<hb_font_t*>(raw_font);
@@ -2188,19 +2494,13 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
         const hb_glyph_info_t* infos = impl_->hb->buffer_infos(buffer, &count);
         const hb_glyph_position_t* positions = impl_->hb->buffer_positions(buffer, &count);
         if (infos != nullptr && positions != nullptr && count > 0) {
-          const std::vector<Utf8Codepoint> segment_codepoints = DecodeUtf8Codepoints(segment);
-          auto cluster_codepoint = [&](uint32_t cluster) -> uint32_t {
-            for (const Utf8Codepoint& codepoint : segment_codepoints) {
-              if (codepoint.begin == cluster) {
-                return codepoint.value;
-              }
-            }
-            return 0xffffffffu;
-          };
           out->reserve(out->size() + count);
+          if (collect_break_flags) {
+            break_unsafe->reserve(out->size() + count);
+          }
           for (unsigned int index = 0; index < count; ++index) {
             if (infos[index].codepoint == 0 &&
-                IsDefaultIgnorable(cluster_codepoint(infos[index].cluster))) {
+                IsDefaultIgnorable(DecodeUtf8CodepointAt(segment, infos[index].cluster))) {
               continue;
             }
             TextGlyph glyph;
@@ -2214,6 +2514,11 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
             glyph.x_offset = static_cast<float>(positions[index].x_offset) / 64.0f / scale;
             glyph.y_offset = static_cast<float>(positions[index].y_offset) / 64.0f / scale;
             out->push_back(glyph);
+            if (collect_break_flags) {
+              const bool unsafe = (hb_glyph_info_get_glyph_flags(&infos[index]) &
+                                   HB_GLYPH_FLAG_UNSAFE_TO_BREAK) != 0;
+              break_unsafe->push_back(unsafe ? uint8_t{1} : uint8_t{0});
+            }
           }
         }
         impl_->hb->buffer_destroy(buffer);
@@ -2243,12 +2548,34 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
       glyph.rtl = rtl;
       glyph.x_advance = advance_for(codepoint.value, selected);
       out->push_back(glyph);
+      if (collect_break_flags) {
+        // Fallback shaping has no HarfBuzz break-safety information.
+        break_unsafe->push_back(1);
+      }
     }
   };
 
-  auto shape_piece = [&](std::string_view piece, bool explicit_level,
-                         uint8_t para_level) -> ShapedPiece {
+  auto shape_piece = [&](std::string_view piece, bool explicit_level, uint8_t para_level,
+                         bool collect_break_flags) -> ShapedPiece {
     ShapedPiece shaped;
+    // ASCII in an LTR paragraph has no explicit bidi controls or RTL/AL
+    // characters; ICU assigns paragraph and character level 0. Shape face runs
+    // directly and skip UTF-16 conversion, bidi analysis, and run allocation.
+    if ((!explicit_level || para_level == 0) && IsAsciiText(piece)) {
+      size_t group_begin = 0;
+      while (group_begin < piece.size()) {
+        const int32_t face = face_for(static_cast<unsigned char>(piece[group_begin]));
+        size_t group_end = group_begin + 1;
+        while (group_end < piece.size() &&
+               face_for(static_cast<unsigned char>(piece[group_end])) == face) {
+          ++group_end;
+        }
+        shape_segment(piece.substr(group_begin, group_end - group_begin), group_begin, 0, face,
+                      &shaped.glyphs, collect_break_flags, &shaped.break_unsafe);
+        group_begin = group_end;
+      }
+      return shaped;
+    }
     const std::vector<Utf8Codepoint> codepoints = DecodeUtf8Codepoints(piece);
     if (codepoints.empty()) {
       return shaped;
@@ -2326,7 +2653,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
         const size_t byte_begin = codepoints[group.begin].begin;
         const size_t byte_end = codepoints[group.end - 1].end;
         shape_segment(piece.substr(byte_begin, byte_end - byte_begin), byte_begin, run.level,
-                      group.face, &shaped.glyphs);
+                      group.face, &shaped.glyphs, collect_break_flags, &shaped.break_unsafe);
       }
     }
     return shaped;
@@ -2346,7 +2673,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     line.rtl = (para_level & 1) != 0;
     line.truncated = true;
     constexpr std::string_view kEllipsis = "\xe2\x80\xa6";
-    const ShapedPiece ellipsis = shape_piece(kEllipsis, true, para_level);
+    const ShapedPiece ellipsis = shape_piece(kEllipsis, true, para_level, false);
     const float ellipsis_width = measure_glyphs(ellipsis.glyphs);
     if (ellipsis_width > max_width + kTextEpsilon) {
       return line;
@@ -2394,7 +2721,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     }
     std::string text(TrimTrailingSpaces(piece.substr(0, best)));
     text.append(kEllipsis);
-    ShapedPiece shaped = shape_piece(text, true, para_level);
+    ShapedPiece shaped = shape_piece(text, true, para_level, false);
     line.text = std::move(text);
     line.glyphs = std::move(shaped.glyphs);
     line.width = measure_glyphs(line.glyphs);
@@ -2410,7 +2737,8 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     if (paragraph.empty()) {
       result.lines.push_back(TextLine{});
     } else {
-      const ShapedPiece metrics = shape_piece(paragraph, false, 0);
+      const bool wrapping = constrained && wrap_mode != 0;
+      const ShapedPiece metrics = shape_piece(paragraph, false, 0, wrapping);
       const float natural_width = measure_glyphs(metrics.glyphs);
       if (!constrained || wrap_mode == 0) {
         TextLine line;
@@ -2423,22 +2751,51 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
         }
         result.lines.push_back(std::move(line));
       } else {
-        std::vector<std::pair<size_t, float>> clusters;
-        clusters.reserve(metrics.glyphs.size());
-        for (const TextGlyph& glyph : metrics.glyphs) {
-          clusters.emplace_back(glyph.cluster, glyph.x_advance + options.letter_spacing);
+        // A one-glyph-per-byte HarfBuzz paragraph with no unsafe break flag at
+        // the chosen line boundaries can be sliced directly instead of shaping
+        // every line again. HarfBuzz's unsafe-to-break flag guarantees that
+        // shaping the pieces separately produces the exact same glyphs.
+        bool reusable_paragraph = metrics.para_level == 0 && !metrics.rtl &&
+                                  metrics.break_unsafe.size() == metrics.glyphs.size() &&
+                                  metrics.glyphs.size() == paragraph.size();
+        if (reusable_paragraph) {
+          for (size_t index = 0; index < metrics.glyphs.size(); ++index) {
+            const TextGlyph& glyph = metrics.glyphs[index];
+            if (glyph.cluster != index || glyph.by_codepoint || glyph.face != 0 || glyph.rtl) {
+              reusable_paragraph = false;
+              break;
+            }
+          }
         }
-        std::sort(clusters.begin(), clusters.end(),
-                  [](const std::pair<size_t, float>& a, const std::pair<size_t, float>& b) {
-                    return a.first < b.first;
-                  });
-        std::vector<float> prefix(clusters.size() + 1, 0.0f);
-        for (size_t index = 0; index < clusters.size(); ++index) {
-          prefix[index + 1] = prefix[index] + clusters[index].second;
+        std::vector<std::pair<size_t, float>> clusters;
+        std::vector<float> prefix;
+        if (reusable_paragraph) {
+          prefix.resize(metrics.glyphs.size() + 1, 0.0f);
+          for (size_t index = 0; index < metrics.glyphs.size(); ++index) {
+            prefix[index + 1] =
+                prefix[index] + metrics.glyphs[index].x_advance + options.letter_spacing;
+          }
+        } else {
+          clusters.reserve(metrics.glyphs.size());
+          for (const TextGlyph& glyph : metrics.glyphs) {
+            clusters.emplace_back(glyph.cluster, glyph.x_advance + options.letter_spacing);
+          }
+          std::sort(clusters.begin(), clusters.end(),
+                    [](const std::pair<size_t, float>& a, const std::pair<size_t, float>& b) {
+                      return a.first < b.first;
+                    });
+          prefix.assign(clusters.size() + 1, 0.0f);
+          for (size_t index = 0; index < clusters.size(); ++index) {
+            prefix[index + 1] = prefix[index] + clusters[index].second;
+          }
         }
         auto width_range = [&](size_t begin, size_t end) {
           if (end <= begin) {
             return 0.0f;
+          }
+          if (reusable_paragraph) {
+            const size_t last = prefix.size() - 1;
+            return prefix[std::min(end, last)] - prefix[std::min(begin, last)];
           }
           const auto low = std::lower_bound(clusters.begin(), clusters.end(), begin,
                                             [](const std::pair<size_t, float>& entry,
@@ -2449,12 +2806,29 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
           return prefix[static_cast<size_t>(high - clusters.begin())] -
                  prefix[static_cast<size_t>(low - clusters.begin())];
         };
-        const std::vector<Utf8Codepoint> codepoints = DecodeUtf8Codepoints(paragraph);
-        const Utf16Text utf16 = BuildUtf16(codepoints, paragraph.size());
+        Utf16Text utf16;
+        std::vector<Utf8Codepoint> codepoints;
+        if (IsAsciiText(paragraph)) {
+          utf16 = BuildAsciiUtf16(paragraph);
+        } else {
+          codepoints = DecodeUtf8Codepoints(paragraph);
+          utf16 = BuildUtf16(codepoints, paragraph.size());
+        }
         const std::vector<size_t> opportunities =
             BreakOpportunities(icu, utf16, codepoints, paragraph.size(), wrap_mode >= 2);
-        const std::vector<size_t> character_boundaries =
-            BreakOpportunities(icu, utf16, codepoints, paragraph.size(), true);
+        std::vector<size_t> character_boundaries;
+        bool character_boundaries_loaded = false;
+        const auto character_boundary_list = [&]() -> const std::vector<size_t>& {
+          if (wrap_mode >= 2) {
+            return opportunities;
+          }
+          if (!character_boundaries_loaded) {
+            character_boundaries =
+                BreakOpportunities(icu, utf16, codepoints, paragraph.size(), true);
+            character_boundaries_loaded = true;
+          }
+          return character_boundaries;
+        };
         size_t line_start = 0;
         size_t opportunity_index = 0;
         while (line_start < paragraph.size()) {
@@ -2475,9 +2849,10 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
             }
           }
           if (best == line_start) {
-            const auto boundary = std::upper_bound(character_boundaries.begin(),
-                                                   character_boundaries.end(), line_start);
-            if (boundary != character_boundaries.end()) {
+            const std::vector<size_t>& boundaries = character_boundary_list();
+            const auto boundary =
+                std::upper_bound(boundaries.begin(), boundaries.end(), line_start);
+            if (boundary != boundaries.end()) {
               best = *boundary;
             }
             if (best <= line_start) {
@@ -2485,11 +2860,24 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
             }
           }
           const std::string_view segment = paragraph.substr(line_start, best - line_start);
-          ShapedPiece shaped = shape_piece(segment, true, metrics.para_level);
           TextLine line;
           line.text.assign(segment);
-          line.rtl = shaped.rtl;
-          line.glyphs = std::move(shaped.glyphs);
+          const bool safe_left =
+              line_start == 0 || (reusable_paragraph && metrics.break_unsafe[line_start] == 0);
+          const bool safe_right =
+              best >= paragraph.size() || (reusable_paragraph && metrics.break_unsafe[best] == 0);
+          if (reusable_paragraph && safe_left && safe_right) {
+            line.rtl = false;
+            line.glyphs.assign(metrics.glyphs.begin() + static_cast<ptrdiff_t>(line_start),
+                               metrics.glyphs.begin() + static_cast<ptrdiff_t>(best));
+            for (TextGlyph& glyph : line.glyphs) {
+              glyph.cluster -= static_cast<uint32_t>(line_start);
+            }
+          } else {
+            ShapedPiece shaped = shape_piece(segment, true, metrics.para_level, false);
+            line.rtl = shaped.rtl;
+            line.glyphs = std::move(shaped.glyphs);
+          }
           line.width = measure_glyphs(line.glyphs);
           result.lines.push_back(std::move(line));
           line_start = best;

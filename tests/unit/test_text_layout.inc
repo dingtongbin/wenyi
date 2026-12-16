@@ -440,6 +440,57 @@ void TestTextCaretMetrics() {
   wy_context_destroy(ctx);
 }
 
+void TestTextWrappedLineGlyphParity() {
+  const wenyi::Font& font = wenyi::Font::Embedded();
+  WY_TEST_CHECK(font.valid());
+  // Wrapping may reuse paragraph-shaped glyphs only across line breaks that
+  // HarfBuzz marks safe. Every resulting line must still match shaping that
+  // line in isolation, including kerning pairs at unsafe break boundaries.
+  const char word_text[] = "AVATAR Toffee waffle AV To Va Wa off issue ffi";
+  const char character_text[] = "AVAVToToVaVa";
+  const float limits[] = {60.0f, 90.0f, 130.0f};
+  for (int wrap_mode = 1; wrap_mode <= 2; ++wrap_mode) {
+    for (float limit : limits) {
+      for (const char* source : {word_text, character_text}) {
+        wenyi::TextLayoutOptions options;
+        options.size = 22.0f;
+        options.max_width = limit;
+        options.wrap = wrap_mode;
+        const wenyi::TextLayout wrapped = font.LayoutText(source, options);
+        WY_TEST_CHECK(wrapped.lines.size() >= 2);
+        for (const wenyi::TextLine& line : wrapped.lines) {
+          wenyi::TextLayoutOptions single_options;
+          single_options.size = options.size;
+          const wenyi::TextLayout single = font.LayoutText(line.text, single_options);
+          WY_TEST_CHECK_EQ(single.lines.size(), size_t{1});
+          if (single.lines.size() != 1) {
+            continue;
+          }
+          const wenyi::TextLine& expected = single.lines[0];
+          WY_TEST_CHECK_EQ(line.glyphs.size(), expected.glyphs.size());
+          if (line.glyphs.size() != expected.glyphs.size()) {
+            continue;
+          }
+          WY_TEST_CHECK(std::fabs(line.width - expected.width) < 1e-4f);
+          for (size_t index = 0; index < line.glyphs.size(); ++index) {
+            const wenyi::TextGlyph& got = line.glyphs[index];
+            const wenyi::TextGlyph& want = expected.glyphs[index];
+            WY_TEST_CHECK_EQ(got.glyph, want.glyph);
+            WY_TEST_CHECK_EQ(got.cluster, want.cluster);
+            WY_TEST_CHECK_EQ(got.face, want.face);
+            WY_TEST_CHECK(got.by_codepoint == want.by_codepoint);
+            WY_TEST_CHECK(got.rtl == want.rtl);
+            WY_TEST_CHECK(std::fabs(got.x_advance - want.x_advance) < 1e-4f);
+            WY_TEST_CHECK(std::fabs(got.y_advance - want.y_advance) < 1e-4f);
+            WY_TEST_CHECK(std::fabs(got.x_offset - want.x_offset) < 1e-4f);
+            WY_TEST_CHECK(std::fabs(got.y_offset - want.y_offset) < 1e-4f);
+          }
+        }
+      }
+    }
+  }
+}
+
 void RunTextLayoutTests() {
   TestTextCaretMetrics();
   TestTextIcuAndBidiOrder();
@@ -449,4 +500,5 @@ void RunTextLayoutTests() {
   TestTextMissingFontFallback();
   TestTextNodeBidiAndWrapRendering();
   TestTextNodeWrappedLayoutAndEllipsis();
+  TestTextWrappedLineGlyphParity();
 }

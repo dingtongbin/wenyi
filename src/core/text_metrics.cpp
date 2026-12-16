@@ -105,21 +105,25 @@ std::vector<Boundary> CaretBoundaries(const wenyi::TextLine& line) {
   return boundaries;
 }
 
+float CaretXFromBoundaries(const std::vector<Boundary>& boundaries, size_t clamped) {
+  if (boundaries.empty()) {
+    return 0.0f;
+  }
+  const auto upper = std::upper_bound(
+      boundaries.begin(), boundaries.end(), clamped,
+      [](size_t value, const Boundary& boundary) { return value < boundary.offset; });
+  if (upper == boundaries.begin()) {
+    return boundaries.front().x;
+  }
+  return (upper - 1)->x;
+}
+
 float CaretXForLine(const wenyi::TextLine& line, size_t offset) {
   if (line.glyphs.empty()) {
     return 0.0f;
   }
   const std::vector<Boundary> boundaries = CaretBoundaries(line);
-  const size_t clamped = std::min(offset, line.text.size());
-  float best = boundaries.front().x;
-  for (const Boundary& boundary : boundaries) {
-    if (boundary.offset <= clamped) {
-      best = boundary.x;
-    } else {
-      break;
-    }
-  }
-  return best;
+  return CaretXFromBoundaries(boundaries, std::min(offset, line.text.size()));
 }
 
 struct LineSpan {
@@ -232,11 +236,16 @@ wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len,
                  static_cast<int32_t>(spans.size() - 1));
   const LineSpan& span = spans[static_cast<size_t>(requested_line)];
 
+  // Caret boundaries do not change while scanning candidate UTF-8 offsets in
+  // the line; build them once instead of sorting per candidate.
+  const std::vector<Boundary> boundaries =
+      span.line->glyphs.empty() ? std::vector<Boundary>{} : CaretBoundaries(*span.line);
   size_t best_offset = 0;
   float best_distance = std::numeric_limits<float>::infinity();
   size_t offset = 0;
   while (true) {
-    const float caret_x = CaretXForLine(*span.line, offset);
+    const float caret_x =
+        CaretXFromBoundaries(boundaries, std::min(offset, span.line->text.size()));
     const float distance = std::fabs(caret_x - x);
     if (distance < best_distance) {
       best_distance = distance;

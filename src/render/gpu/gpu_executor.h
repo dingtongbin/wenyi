@@ -15,10 +15,12 @@ class Executor {
            SDL_GPUBuffer* segment_buffer, GpuState& state, uint32_t width, uint32_t height);
   ~Executor();
 
-  void Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& scissors);
+  // Returns false when an op cannot be executed (for example a lazily created
+  // pipeline failed to compile) so the caller can cancel the frame instead of
+  // silently dropping draws.
+  bool Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& scissors);
 
  private:
-  SDL_GPUGraphicsPipeline* PipelineFor(PipelineKind kind) const;
   bool BindOpState(const Op& op, bool use_vertex_buffer);
   void ApplyScissor(const SDL_Rect& scissor);
   void BeginPass(Target* target);

@@ -31,12 +31,15 @@ Executor::Executor(SDL_GPUDevice* device, SDL_GPUCommandBuffer* command,
 
 Executor::~Executor() { EndPass(); }
 
-void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& scissors) {
+bool Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& scissors) {
   for (size_t index = 0; index < ops.size();) {
     const Op& op = ops[index];
     if (op.kind == OpKind::kView3DPass) {
       EndPass();
-      ExecuteView3DPass(command_, state_, op);
+      if (!ExecuteView3DPass(command_, state_, op)) {
+        EndPass();
+        return false;
+      }
       ++index;
       continue;
     }
@@ -84,8 +87,8 @@ void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& 
         continue;
       }
       if (!BindOpState(op, false)) {
-        ++index;
-        continue;
+        EndPass();
+        return false;
       }
       // Consecutive rounded-rect draws sharing target, clip texture and damage
       // scissor list are issued as instanced batches from one vertex uniform
@@ -158,8 +161,8 @@ void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& 
       continue;
     }
     if (!BindOpState(op, true)) {
-      ++index;
-      continue;
+      EndPass();
+      return false;
     }
     const uint32_t target_width = op.target->width != 0 ? op.target->width : width_;
     const uint32_t target_height = op.target->height != 0 ? op.target->height : height_;
@@ -185,10 +188,11 @@ void Executor::Execute(const std::vector<Op>& ops, const std::vector<SDL_Rect>& 
     ++index;
   }
   EndPass();
+  return true;
 }
 
 bool Executor::BindOpState(const Op& op, bool use_vertex_buffer) {
-  SDL_GPUGraphicsPipeline* pipeline = PipelineFor(op.pipeline);
+  SDL_GPUGraphicsPipeline* pipeline = EnsurePipeline(state_, op.pipeline);
   if (pipeline == nullptr) {
     return false;
   }
@@ -298,34 +302,6 @@ void Executor::ApplyScissor(const SDL_Rect& scissor) {
     scissor_ = scissor;
     scissor_bound_ = true;
   }
-}
-
-SDL_GPUGraphicsPipeline* Executor::PipelineFor(PipelineKind kind) const {
-  switch (kind) {
-    case PipelineKind::kQuad:
-      return state_.quad_pipeline;
-    case PipelineKind::kGlyph:
-      return state_.glyph_pipeline;
-    case PipelineKind::kRect:
-      return state_.rect_pipeline;
-    case PipelineKind::kRectUnclipped:
-      return state_.rect_unclipped_pipeline;
-    case PipelineKind::kPath:
-      return state_.path_pipeline;
-    case PipelineKind::kPathMask:
-      return state_.path_mask_pipeline;
-    case PipelineKind::kLayer:
-      return state_.layer_pipeline;
-    case PipelineKind::kRecolor:
-      return state_.recolor_pipeline;
-    case PipelineKind::kBlur:
-      return state_.blur_pipeline;
-    case PipelineKind::kComposite:
-      return state_.composite_pipeline;
-    case PipelineKind::kClear:
-      return state_.clear_pipeline;
-  }
-  return nullptr;
 }
 
 void Executor::BeginPass(Target* target) {

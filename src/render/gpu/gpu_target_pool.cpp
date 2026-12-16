@@ -23,22 +23,50 @@ uint32_t PoolExtent(uint32_t value, bool mask) {
   return std::max<uint32_t>(rounded, kPoolBucket);
 }
 
+// Bound the total pooled transient target bytes across every ring slot, not per
+// slot. Three rotating slots must share one budget so the pool cannot grow to
+// three times the limit.
 constexpr uint64_t kTransientPoolBudgetBytes = 96ull * 1024ull * 1024ull;
 
 uint64_t PoolBytes(const std::vector<TransientTexture>& pool) {
   uint64_t bytes = 0;
   for (const TransientTexture& entry : pool) {
-    bytes += static_cast<uint64_t>(entry.width) * entry.height * (entry.mask ? 1ull : 4ull);
+    if (entry.texture != nullptr) {
+      bytes += static_cast<uint64_t>(entry.width) * entry.height * (entry.mask ? 1ull : 4ull);
+    }
+  }
+  return bytes;
+}
+
+uint64_t TotalTransientPoolBytes(const GpuState& state) {
+  uint64_t bytes = 0;
+  for (const auto& pool : state.transient_pools) {
+    bytes += PoolBytes(pool);
   }
   return bytes;
 }
 
 }  // namespace
 
-std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width,
-                                           uint32_t frame_height, bool mask, SDL_FColor clear_color,
-                                           const wy_rect* bounds,
-                                           std::vector<SDL_GPUTexture*>* owned_textures) {
+void ReleaseTransientPools(GpuState& state) {
+  for (auto& pool : state.transient_pools) {
+    for (TransientTexture& entry : pool) {
+      if (entry.texture != nullptr) {
+        SDL_ReleaseGPUTexture(state.device, entry.texture);
+        entry.texture = nullptr;
+      }
+    }
+    pool.clear();
+  }
+}
+
+bool CreateEffectTarget(GpuState& state, uint32_t frame_width, uint32_t frame_height, bool mask,
+                        SDL_FColor clear_color, const wy_rect* bounds, Target* target,
+                        std::vector<SDL_GPUTexture*>* owned_textures) {
+  if (target == nullptr) {
+    return false;
+  }
+  *target = Target{};
   int32_t x = 0;
   int32_t y = 0;
   uint32_t target_width = frame_width;
@@ -58,7 +86,7 @@ std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width
     }
   }
   if (!FullFrameTransientFits(target_width, target_height, mask ? 1 : 4)) {
-    return nullptr;
+    return false;
   }
   const SDL_GPUTextureFormat format = mask ? SDL_GPU_TEXTUREFORMAT_R8_UNORM : state.target_format;
   const uint32_t texture_width = PoolExtent(target_width, mask);
@@ -92,7 +120,7 @@ std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width
       const uint64_t texture_bytes =
           static_cast<uint64_t>(texture_width) * texture_height * (mask ? 1ull : 4ull);
       if (pool.size() < pool_limit &&
-          PoolBytes(pool) + texture_bytes <= kTransientPoolBudgetBytes) {
+          TotalTransientPoolBytes(state) + texture_bytes <= kTransientPoolBudgetBytes) {
         pool.emplace_back();
         slot = &pool.back();
       }
@@ -102,19 +130,29 @@ std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width
           slot->height != texture_height || slot->format != format || slot->mask != mask) {
         if (slot->texture != nullptr) {
           SDL_ReleaseGPUTexture(state.device, slot->texture);
+          slot->texture = nullptr;
         }
         slot->texture =
             CreateTexture(state, texture_width, texture_height, format,
                           SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
         created = slot->texture != nullptr;
-        slot->width = texture_width;
-        slot->height = texture_height;
-        slot->format = format;
-        slot->mask = mask;
+        if (slot->texture != nullptr) {
+          slot->width = texture_width;
+          slot->height = texture_height;
+          slot->format = format;
+          slot->mask = mask;
+        } else {
+          slot->width = 0;
+          slot->height = 0;
+          slot->format = SDL_GPU_TEXTUREFORMAT_INVALID;
+          slot->mask = false;
+        }
       }
-      slot->used = true;
-      texture = slot->texture;
-      pooled = texture != nullptr;
+      if (slot->texture != nullptr) {
+        slot->used = true;
+        texture = slot->texture;
+        pooled = true;
+      }
     }
   }
   if (texture == nullptr) {
@@ -123,14 +161,13 @@ std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width
     created = texture != nullptr;
   }
   if (texture == nullptr) {
-    return nullptr;
+    return false;
   }
   if (created) {
     ++state.transient_target_allocations;
   } else {
     ++state.transient_target_reuses;
   }
-  auto target = std::make_unique<Target>();
   target->x = x;
   target->y = y;
   target->width = target_width;
@@ -144,7 +181,7 @@ std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width
   if (!pooled && owned_textures != nullptr) {
     owned_textures->push_back(texture);
   }
-  return target;
+  return true;
 }
 
 }  // namespace wenyi::gpu

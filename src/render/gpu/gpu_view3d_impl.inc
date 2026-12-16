@@ -216,28 +216,52 @@ void ReleaseTextureLocal(GpuState& state, SDL_GPUTexture** texture) {
   }
 }
 
+bool EnsureView3DShadersInternal(GpuState& state) {
+  const bool dxil = state.driver == GpuDriver::kD3D12;
+  if (state.view3d_vertex_shader == nullptr) {
+    state.view3d_vertex_shader = CreateView3DShader(
+        state, dxil ? gpu_shaders::kGpu3dVertexDxil : gpu_shaders::kGpu3dVertex,
+        dxil ? gpu_shaders::kGpu3dVertexDxil_size : gpu_shaders::kGpu3dVertex_size,
+        SDL_GPU_SHADERSTAGE_VERTEX, 0);
+  }
+  if (state.view3d_fragment_shader == nullptr) {
+    state.view3d_fragment_shader = CreateView3DShader(
+        state, dxil ? gpu_shaders::kGpu3dFragmentDxil : gpu_shaders::kGpu3dFragment,
+        dxil ? gpu_shaders::kGpu3dFragmentDxil_size : gpu_shaders::kGpu3dFragment_size,
+        SDL_GPU_SHADERSTAGE_FRAGMENT, 4);
+  }
+  return state.view3d_vertex_shader != nullptr && state.view3d_fragment_shader != nullptr;
+}
+
+SDL_GPUGraphicsPipeline* EnsureView3DPipelineInternal(GpuState& state, SDL_GPUSampleCount samples,
+                                                      bool cull_backfaces) {
+  SDL_GPUGraphicsPipeline** slot = nullptr;
+  if (samples == SDL_GPU_SAMPLECOUNT_4) {
+    slot = cull_backfaces ? &state.view3d_cull_msaa_pipeline : &state.view3d_nocull_msaa_pipeline;
+  } else {
+    slot = cull_backfaces ? &state.view3d_cull_pipeline : &state.view3d_nocull_pipeline;
+  }
+  if (*slot != nullptr) {
+    return *slot;
+  }
+  if (!EnsureView3DShadersInternal(state)) {
+    return nullptr;
+  }
+  *slot = CreateView3DPipeline(state, samples, cull_backfaces);
+  return *slot;
+}
+
 }  // namespace
 
 bool InitializeView3D(GpuState& state) {
-  const bool dxil = state.driver == GpuDriver::kD3D12;
-  state.view3d_vertex_shader =
-      CreateView3DShader(state, dxil ? gpu_shaders::kGpu3dVertexDxil : gpu_shaders::kGpu3dVertex,
-                         dxil ? gpu_shaders::kGpu3dVertexDxil_size : gpu_shaders::kGpu3dVertex_size,
-                         SDL_GPU_SHADERSTAGE_VERTEX, 0);
-  state.view3d_fragment_shader = CreateView3DShader(
-      state, dxil ? gpu_shaders::kGpu3dFragmentDxil : gpu_shaders::kGpu3dFragment,
-      dxil ? gpu_shaders::kGpu3dFragmentDxil_size : gpu_shaders::kGpu3dFragment_size,
-      SDL_GPU_SHADERSTAGE_FRAGMENT, 4);
-  if (state.view3d_vertex_shader == nullptr || state.view3d_fragment_shader == nullptr) {
+  if (!EnsureView3DShadersInternal(state)) {
     ReleaseView3D(state);
     return false;
   }
-  state.view3d_cull_pipeline = CreateView3DPipeline(state, SDL_GPU_SAMPLECOUNT_1, true);
-  state.view3d_nocull_pipeline = CreateView3DPipeline(state, SDL_GPU_SAMPLECOUNT_1, false);
-  state.view3d_cull_msaa_pipeline = CreateView3DPipeline(state, SDL_GPU_SAMPLECOUNT_4, true);
-  state.view3d_nocull_msaa_pipeline = CreateView3DPipeline(state, SDL_GPU_SAMPLECOUNT_4, false);
-  if (state.view3d_cull_pipeline == nullptr || state.view3d_nocull_pipeline == nullptr ||
-      state.view3d_cull_msaa_pipeline == nullptr || state.view3d_nocull_msaa_pipeline == nullptr) {
+  if (EnsureView3DPipelineInternal(state, SDL_GPU_SAMPLECOUNT_1, true) == nullptr ||
+      EnsureView3DPipelineInternal(state, SDL_GPU_SAMPLECOUNT_1, false) == nullptr ||
+      EnsureView3DPipelineInternal(state, SDL_GPU_SAMPLECOUNT_4, true) == nullptr ||
+      EnsureView3DPipelineInternal(state, SDL_GPU_SAMPLECOUNT_4, false) == nullptr) {
     ReleaseView3D(state);
     return false;
   }
@@ -415,6 +439,16 @@ bool ExecuteView3DPass(SDL_GPUCommandBuffer* command, GpuState& state, const Op&
       target->depth_texture == nullptr || target->id_texture == nullptr) {
     return false;
   }
+  if (!EnsureView3DShadersInternal(state)) {
+    return false;
+  }
+  const bool msaa = target->pass_sample_count > 1;
+  const SDL_GPUSampleCount samples = msaa ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1;
+  for (const View3DDraw& draw : set->draws) {
+    if (EnsureView3DPipelineInternal(state, samples, draw.cull_backfaces) == nullptr) {
+      return false;
+    }
+  }
   if (set->vertex_transfer != nullptr && set->vertex_buffer != nullptr && set->vertex_bytes != 0) {
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
     SDL_GPUTransferBufferLocation source = {};
@@ -471,14 +505,12 @@ bool ExecuteView3DPass(SDL_GPUCommandBuffer* command, GpuState& state, const Op&
   binding.buffer = set->vertex_buffer;
   binding.offset = 0;
   SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-  const bool msaa = target->pass_sample_count > 1;
   for (const View3DDraw& draw : set->draws) {
     SDL_GPUGraphicsPipeline* pipeline =
-        msaa ? (draw.cull_backfaces ? state.view3d_cull_msaa_pipeline
-                                    : state.view3d_nocull_msaa_pipeline)
-             : (draw.cull_backfaces ? state.view3d_cull_pipeline : state.view3d_nocull_pipeline);
+        EnsureView3DPipelineInternal(state, samples, draw.cull_backfaces);
     if (pipeline == nullptr) {
-      continue;
+      SDL_EndGPURenderPass(pass);
+      return false;
     }
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
     SDL_GPUTextureSamplerBinding samplers[4] = {};
@@ -516,7 +548,7 @@ bool RenderView3DDiagnosticGpu(wy_context* ctx, const PaintView3D& view, View3DT
 
   GpuState& state = State();
   std::lock_guard<std::mutex> lock(state.mutex);
-  if (!PrepareDevice(state, ctx->gpu_driver.c_str())) {
+  if (!PrepareDevice(state, ctx->gpu_driver.c_str()) || !EnsureStaticGpuResources(state)) {
     return false;
   }
 

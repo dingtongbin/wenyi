@@ -45,11 +45,6 @@ float ClipVCoordinate(float world_y, const Target* clip_target) {
 constexpr int kMaxCurveDepth = 16;
 constexpr int kMaxCurveSegments = 4096;
 
-struct Contour {
-  std::vector<std::pair<float, float>> points;
-  bool closed = false;
-};
-
 float DistanceToSegment(float x, float y, float ax, float ay, float bx, float by) {
   const float dx = bx - ax;
   const float dy = by - ay;
@@ -255,39 +250,52 @@ bool EncodeStrokeGeometry(const wenyi::StrokeGeometry& geometry, float half,
 }
 
 void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
-                 std::vector<Contour>* contours, Bounds* bounds) {
-  if (contours == nullptr || bounds == nullptr) {
+                 std::vector<PathPoint>* points, std::vector<PathContourRange>* contours,
+                 Bounds* bounds) {
+  if (points == nullptr || contours == nullptr || bounds == nullptr) {
     return;
   }
+  points->clear();
   contours->clear();
-  Contour* current = nullptr;
-  auto begin_contour = [&](float x, float y) {
-    contours->push_back(Contour{});
-    current = &contours->back();
-    current->points.emplace_back(x, y);
+  uint32_t current_begin = 0;
+  uint32_t current_length = 0;
+  bool current_active = false;
+  bool current_closed = false;
+  const auto begin_contour = [&](float x, float y) {
+    current_begin = static_cast<uint32_t>(points->size());
+    current_length = 0;
+    current_closed = false;
+    current_active = true;
+    points->push_back(PathPoint{x, y});
+    current_length = 1;
     bounds->Include(x, y);
   };
-  auto add_point = [&](float x, float y) {
-    if (current == nullptr) {
+  const auto add_point = [&](float x, float y) {
+    if (!current_active) {
       begin_contour(x, y);
       return;
     }
-    current->points.emplace_back(x, y);
+    points->push_back(PathPoint{x, y});
+    ++current_length;
     bounds->Include(x, y);
   };
-  auto close_contour = [&](bool fill_contour) {
-    if (current == nullptr) {
+  const auto close_contour = [&](bool fill_contour) {
+    if (!current_active) {
       return;
     }
-    if (fill_contour && current->points.size() > 2 && !current->closed) {
-      const auto first = current->points.front();
-      const auto last = current->points.back();
-      if (first.first != last.first || first.second != last.second) {
-        current->points.push_back(first);
+    if (fill_contour && current_length > 2 && !current_closed) {
+      const PathPoint first = (*points)[current_begin];
+      const PathPoint last = points->back();
+      if (first.x != last.x || first.y != last.y) {
+        points->push_back(first);
+        ++current_length;
       }
-      current->closed = true;
+      current_closed = true;
     }
-    current = nullptr;
+    contours->push_back(PathContourRange{current_begin, current_length, current_closed});
+    current_active = false;
+    current_length = 0;
+    current_closed = false;
   };
   for (const PathVerb& verb : verbs) {
     switch (verb.kind) {
@@ -299,22 +307,20 @@ void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
         add_point(verb.values[0], verb.values[1]);
         break;
       case PathVerbKind::kQuadTo: {
-        if (current == nullptr) {
+        if (!current_active) {
           begin_contour(verb.values[0], verb.values[1]);
         }
-        const float x0 = current->points.back().first;
-        const float y0 = current->points.back().second;
-        AppendQuadratic(x0, y0, verb.values[0], verb.values[1], verb.values[2], verb.values[3],
-                        tolerance, add_point);
+        const PathPoint last = points->back();
+        AppendQuadratic(last.x, last.y, verb.values[0], verb.values[1], verb.values[2],
+                        verb.values[3], tolerance, add_point);
         break;
       }
       case PathVerbKind::kCubicTo: {
-        if (current == nullptr) {
+        if (!current_active) {
           begin_contour(verb.values[0], verb.values[1]);
         }
-        const float x0 = current->points.back().first;
-        const float y0 = current->points.back().second;
-        AppendCubic(x0, y0, verb.values[0], verb.values[1], verb.values[2], verb.values[3],
+        const PathPoint last = points->back();
+        AppendCubic(last.x, last.y, verb.values[0], verb.values[1], verb.values[2], verb.values[3],
                     verb.values[4], verb.values[5], tolerance, add_point);
         break;
       }
@@ -367,36 +373,28 @@ void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
     }
   }
   close_contour(fill);
-  for (const Contour& contour : *contours) {
-    for (const auto& point : contour.points) {
-      bounds->Include(point.first, point.second);
-    }
+  for (const PathPoint& point : *points) {
+    bounds->Include(point.x, point.y);
   }
 }
 
-std::vector<Contour> BuildContours(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
-                                   Bounds* bounds) {
-  std::vector<Contour> contours;
-  FlattenPath(verbs, fill, tolerance, &contours, bounds);
-  return contours;
-}
-
-void AppendContourSegments(const Contour& contour, std::vector<GpuSegment>* segments,
-                           Bounds* bounds, uint32_t start_flags, uint32_t end_flags) {
-  if (contour.points.size() < 2) {
+void AppendContourSegments(const std::vector<PathPoint>& points, const PathContourRange& contour,
+                           std::vector<GpuSegment>* segments, Bounds* bounds, uint32_t start_flags,
+                           uint32_t end_flags) {
+  if (contour.length < 2) {
     return;
   }
-  for (size_t index = 1; index < contour.points.size(); ++index) {
+  for (uint32_t index = 1; index < contour.length; ++index) {
     uint32_t flags = 0;
     if (index == 1) {
       flags |= start_flags;
     }
-    if (index + 1 == contour.points.size()) {
+    if (index + 1 == contour.length) {
       flags |= end_flags;
     }
-    AppendSegment(segments, bounds, contour.points[index - 1].first,
-                  contour.points[index - 1].second, contour.points[index].first,
-                  contour.points[index].second, flags);
+    const PathPoint& previous = points[contour.begin + index - 1];
+    const PathPoint& current = points[contour.begin + index];
+    AppendSegment(segments, bounds, previous.x, previous.y, current.x, current.y, flags);
   }
 }
 
@@ -420,32 +418,42 @@ float MaxTransformScale(const Affine2D& transform) {
   return std::sqrt(std::max(0.0f, mean + spread));
 }
 
-bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path,
-                       float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds) {
-  if (segments == nullptr || bounds == nullptr) {
+bool BuildPathGeometryWithScratch(const std::vector<PathVerb>& verbs, const PaintPath& path,
+                                  float device_scale, std::vector<GpuSegment>* segments,
+                                  Bounds* bounds, std::vector<PathPoint>* points,
+                                  std::vector<PathContourRange>* contours) {
+  if (segments == nullptr || bounds == nullptr || points == nullptr || contours == nullptr) {
     return false;
   }
   const float scale = std::max(device_scale, 1.0e-4f);
   const float tolerance = std::max(kMaxCurveDeviationPixels / scale, 1.0e-5f);
   const bool fill = !path.stroke;
-  std::vector<Contour> contours = BuildContours(verbs, fill, tolerance, bounds);
+  FlattenPath(verbs, fill, tolerance, points, contours, bounds);
   if (path.stroke) {
     std::vector<wenyi::Segment> flatten;
-    for (const Contour& contour : contours) {
-      for (size_t index = 1; index < contour.points.size(); ++index) {
-        flatten.push_back(
-            wenyi::Segment{contour.points[index - 1].first, contour.points[index - 1].second,
-                           contour.points[index].first, contour.points[index].second});
+    for (const PathContourRange& contour : *contours) {
+      for (uint32_t index = 1; index < contour.length; ++index) {
+        const PathPoint& previous = (*points)[contour.begin + index - 1];
+        const PathPoint& current = (*points)[contour.begin + index];
+        flatten.push_back(wenyi::Segment{previous.x, previous.y, current.x, current.y});
       }
     }
     const float half = std::max(0.25f, path.stroke_width * 0.5f);
     const wenyi::StrokeGeometry geometry = wenyi::BuildStrokeGeometry(path, flatten);
     return EncodeStrokeGeometry(geometry, half, segments, bounds);
   }
-  for (const Contour& contour : contours) {
-    AppendContourSegments(contour, segments, bounds, 0, 0);
+  for (const PathContourRange& contour : *contours) {
+    AppendContourSegments(*points, contour, segments, bounds, 0, 0);
   }
   return !segments->empty();
+}
+
+bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path,
+                       float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds) {
+  std::vector<PathPoint> points;
+  std::vector<PathContourRange> contours;
+  return BuildPathGeometryWithScratch(verbs, path, device_scale, segments, bounds, &points,
+                                      &contours);
 }
 
 bool ResolvePathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
@@ -469,7 +477,9 @@ bool ResolvePathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
   }
   scratch->clear();
   *bounds = Bounds{};
-  if (!BuildPathGeometry(verbs, path, device_scale, scratch, bounds)) {
+  if (!BuildPathGeometryWithScratch(verbs, path, device_scale, scratch, bounds,
+                                    &state.frame_scratch.path_flatten_points,
+                                    &state.frame_scratch.path_flatten_contours)) {
     ++state.path_geometry_cache_misses;
     return false;
   }

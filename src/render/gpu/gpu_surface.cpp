@@ -258,10 +258,18 @@ void GpuDetachSurface(wy_context* ctx, void* native_window) {
   SDL_Window* window = static_cast<SDL_Window*>(native_window);
   auto it = state.surface_windows.find(window);
   if (it != state.surface_windows.end()) {
-    SDL_ReleaseWindowFromGPUDevice(state.device, window);
+    if (state.device != nullptr) {
+      SDL_ReleaseWindowFromGPUDevice(state.device, window);
+    }
     state.surface_windows.erase(it);
   }
   state.surface_configs.erase(window);
+  if (state.device != nullptr && state.surface_windows.empty()) {
+    // No presented window remains; reclaim every rebuildable GPU cache. The
+    // process-wide device and its pipelines/static resources stay ready for a
+    // later window or headless context.
+    gpu::ClearTextureCaches(state);
+  }
   if (ctx != nullptr) {
     // The negotiated output state belongs to the surface, not the context.
     // Without an attached surface the context reports plain SDR again.
@@ -566,10 +574,10 @@ bool CaptureHdrOutput(std::vector<uint16_t>* rgb, uint32_t* width, uint32_t* hei
   GpuState& state = State();
   std::lock_guard<std::mutex> lock(state.mutex);
   *format = state.swapchain_format;
-  if (state.output_mode != 1 || state.output_pipeline == nullptr ||
-      state.output_vertex_buffer == nullptr || state.frame_target.texture == nullptr ||
+  if (state.output_mode != 1 || state.frame_target.texture == nullptr ||
       state.swapchain_format != SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM || state.frame_width <= 0 ||
-      state.frame_height <= 0) {
+      state.frame_height <= 0 || state.output_vertex_buffer == nullptr ||
+      EnsureOutputPipeline(state) == nullptr) {
     return false;
   }
   const uint32_t target_width = static_cast<uint32_t>(state.frame_width);
@@ -716,7 +724,8 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
         SDL_EndGPUCopyPass(copy);
         return true;
       }
-      if (state.blit_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
+      SDL_GPUGraphicsPipeline* blit_pipeline = gpu::EnsureBlitPipeline(state);
+      if (blit_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
         return false;
       }
       SDL_GPUColorTargetInfo target = {};
@@ -728,7 +737,7 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
       if (pass == nullptr) {
         return false;
       }
-      SDL_BindGPUGraphicsPipeline(pass, state.blit_pipeline);
+      SDL_BindGPUGraphicsPipeline(pass, blit_pipeline);
       SDL_GPUBufferBinding binding = {};
       binding.buffer = state.output_vertex_buffer;
       binding.offset = 0;
@@ -763,7 +772,8 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
     return gpu::ComposeScaledFullFrame(state, command, swapchain, swapchain_width, swapchain_height,
                                        source_width, source_height);
   }
-  if (state.output_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
+  SDL_GPUGraphicsPipeline* output_pipeline = gpu::EnsureOutputPipeline(state);
+  if (output_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
     return false;
   }
   SDL_GPUColorTargetInfo target = {};
@@ -775,7 +785,7 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
   if (pass == nullptr) {
     return false;
   }
-  SDL_BindGPUGraphicsPipeline(pass, state.output_pipeline);
+  SDL_BindGPUGraphicsPipeline(pass, output_pipeline);
   SDL_GPUBufferBinding binding = {};
   binding.buffer = state.output_vertex_buffer;
   binding.offset = 0;

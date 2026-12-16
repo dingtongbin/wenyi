@@ -75,7 +75,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
   const bool presenting = present_window != nullptr;
   GpuState& state = gpu::State();
   std::lock_guard<std::mutex> lock(state.mutex);
-  if (!gpu::PrepareDevice(state, ctx->gpu_driver.c_str())) {
+  if (!gpu::PrepareDevice(state, ctx->gpu_driver.c_str()) ||
+      !gpu::EnsureStaticGpuResources(state)) {
     return false;
   }
   // Per-frame tiling/clip-bounds counters. They describe this render only; a
@@ -167,7 +168,12 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       state.frame_target.texture_width = frame.width;
       state.frame_target.texture_height = frame.height;
       state.frame_target.needs_clear = true;
+      // A resize invalidates the retained tile grid and makes old layer-cache
+      // and transient-target sizes dead weight. Rebuildable caches are released
+      // eagerly here instead of waiting for later pressure eviction.
       gpu::ReleaseTileCache(state);
+      gpu::ReleaseLayerCache(state);
+      gpu::ReleaseTransientPools(state);
       state.frame_width = static_cast<int>(frame.width);
       state.frame_height = static_cast<int>(frame.height);
       state.frame_valid = false;
@@ -324,7 +330,10 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
                             static_cast<uint32_t>(segment_bytes), texture_uploads);
     Executor executor(state.device, command, vertex_buffer, segment_buffer, state, frame.width,
                       frame.height);
-    executor.Execute(compiler.ops(), compiler.scissors());
+    if (!executor.Execute(compiler.ops(), compiler.scissors())) {
+      cleanup();
+      return false;
+    }
     // Capture compares the tile composition with the retained frame target.
     bool tile_cache_updated = false;
     if (out != nullptr) {

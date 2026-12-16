@@ -82,6 +82,17 @@ struct PathSegmentBox {
   bool valid = false;
 };
 
+struct PathPoint {
+  float x = 0.0f;
+  float y = 0.0f;
+};
+
+struct PathContourRange {
+  uint32_t begin = 0;
+  uint32_t length = 0;
+  bool closed = false;
+};
+
 struct BackdropEvent {
   float y = 0.0f;
   int delta = 0;
@@ -133,6 +144,17 @@ struct GlyphAtlasEntry {
   float advance = 0.0f;
 };
 
+// A sub-rectangle of an atlas page that must be uploaded before rendering.
+// Bytes are tightly packed R8 rows of `width` x `height`.
+struct GlyphAtlasUpload {
+  SDL_GPUTexture* texture = nullptr;
+  uint32_t x = 0;
+  uint32_t y = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  std::vector<uint8_t> pixels;
+};
+
 // Direct-mapped front cache for the glyph atlas entry hash map. Steady text
 // reuses the same glyph set every frame, so a small fixed table turns the
 // per-glyph unordered_map lookup into an array probe without changing the
@@ -156,7 +178,9 @@ struct GlyphAtlasPage {
   bool used = false;
 };
 
-constexpr uint32_t kGlyphAtlasPageSize = 2048;
+// Start with 1 MB pages instead of 4 MB so a sparse text frame only allocates
+// the coverage it uses; four pages still bound the persistent atlas at 4 MB.
+constexpr uint32_t kGlyphAtlasPageSize = 1024;
 constexpr uint32_t kMaxGlyphAtlasPages = 4;
 
 enum class PipelineKind : uint8_t {
@@ -473,11 +497,21 @@ struct FrameScratch {
   std::vector<wy_rect> clip_work;
   std::vector<std::vector<wy_rect>> clip_work_stack;
   std::vector<PathVerb> clip_verbs;
+  std::vector<PathPoint> path_flatten_points;
+  std::vector<PathContourRange> path_flatten_contours;
   std::vector<GpuSegment> path_segments;
   std::vector<PathSegmentBox> path_segment_boxes;
   std::vector<GpuSegment> path_tile_segments;
   std::vector<FillTileJob> fill_tile_jobs;
   std::vector<BackdropEvent> backdrop_events;
+  // Reused glyph atlas upload staging so a text frame does not allocate a
+  // vector per text command.
+  std::vector<GlyphAtlasUpload> glyph_uploads;
+  // Reused effect-target objects and unpooled texture lists. The compiler
+  // resets the target objects before reuse and releases unpooled textures at
+  // the end of each frame; keeping the vectors avoids per-frame heap churn.
+  std::vector<std::unique_ptr<Target>> effect_targets;
+  std::vector<SDL_GPUTexture*> owned_textures;
 };
 
 // Per-frame encoding counters for the fill tiler and clip-mask bounds. They are
@@ -548,6 +582,11 @@ struct GpuState {
   SDL_GPUGraphicsPipeline* blit_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* tile_pipeline = nullptr;
   SDL_GPUBuffer* output_vertex_buffer = nullptr;
+  // One-shot uploads for the persistent white texel and output vertex buffer.
+  // The copy is submitted asynchronously; keeping the transfer buffers until
+  // device destroy avoids a blocking GPU-idle wait during initialization.
+  SDL_GPUTransferBuffer* white_transfer = nullptr;
+  SDL_GPUTransferBuffer* output_vertex_transfer = nullptr;
   SDL_GPUSampler* sampler_linear = nullptr;
   SDL_GPUSampler* sampler_nearest = nullptr;
   SDL_GPUTexture* white = nullptr;
@@ -709,10 +748,14 @@ struct GpuState {
 
 GpuState& State();
 void ClearTextureCaches(GpuState& state);
+// Releases pooled transient effect targets while keeping the rest of the device
+// state intact.
+void ReleaseTransientPools(GpuState& state);
 void Destroy(GpuState& state);
-// Ensures the device and pipelines exist for the requested backend. A null or
-// empty request selects the Vulkan/SPIR-V default. An unknown request name is
-// a hard failure rather than a silent fallback.
+// Ensures the device exists for the requested backend. A null or empty request
+// selects the Vulkan/SPIR-V default. An unknown request name is a hard failure
+// rather than a silent fallback. Shaders, pipelines, and feature resources are
+// created lazily on first use under GpuState::mutex.
 GpuDriver NormalizeDriver(const char* requested, bool* known);
 SDL_GPUShader* CreateShader(GpuState& state, const unsigned char* code,
                             unsigned long long code_size, SDL_GPUShaderStage stage,
@@ -721,12 +764,22 @@ SDL_GPUShader* CreateShader(GpuState& state, const unsigned char* code,
 SDL_GPUGraphicsPipeline* CreatePipeline(GpuState& state, SDL_GPUShader* vertex,
                                         SDL_GPUShader* fragment, SDL_GPUTextureFormat format,
                                         bool blend, bool vertex_input = true);
-bool CreatePipelines(GpuState& state, SDL_GPUTextureFormat format);
+// Lazily creates only the shader/pipeline/static resource a feature needs.
+// Every entry point assumes the caller holds GpuState::mutex. A creation failure
+// leaves the corresponding pointer null and returns false so the frame fails
+// explicitly instead of silently dropping draws.
+bool EnsureGpuSamplers(GpuState& state);
+bool EnsureStaticGpuResources(GpuState& state);
+SDL_GPUGraphicsPipeline* EnsurePipeline(GpuState& state, PipelineKind kind);
+SDL_GPUGraphicsPipeline* EnsureOutputPipeline(GpuState& state);
+SDL_GPUGraphicsPipeline* EnsureBlitPipeline(GpuState& state);
+SDL_GPUGraphicsPipeline* EnsureTilePipeline(GpuState& state);
 bool PrepareDevice(GpuState& state, const char* requested_driver);
 bool Initialize(GpuState& state);
 // Selects the swapchain format and output conversion mode. SDR keeps the
 // working target equal to the swapchain format and uses a direct blit; HDR/P3
-// keeps an RGBA8 working target and builds the final conversion pipeline.
+// keeps an RGBA8 working target and uses the final conversion pass. Pipelines
+// bound to the previous target format are released and recreated lazily.
 bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int output_mode);
 // Resolves the cached swapchain format of an attached window and ensures the
 // output pipelines match it. Queries the window only if the cache is cold.
@@ -735,8 +788,6 @@ bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window);
 // R10G10B10A2 target without requiring an HDR10 swapchain. Used to verify the
 // conversion shader on backends whose composition path is unavailable.
 bool ConfigureHdrConversion(const char* requested_driver);
-// Uploads the persistent fullscreen triangle used by the color-conversion pass.
-bool UploadOutputVertices(GpuState& state);
 // Prepares this frame's persistent stream slot. Returns a mapped upload buffer,
 // growing the GPU/transfer buffers only when the frame outgrows capacity.
 bool PrepareStreamBuffer(GpuState& state, StreamBuffer* stream, SDL_GPUBufferUsageFlags usage,
@@ -752,13 +803,12 @@ void RecordFrameUploads(SDL_GPUCommandBuffer* command, SDL_GPUTransferBuffer* ve
 bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* command,
                    SDL_GPUTexture* swapchain, uint32_t swapchain_width, uint32_t swapchain_height,
                    uint32_t* tile_blits = nullptr);
-// Creates a bounded effect target, reusing the current frame's transient pool by
+// Fills a bounded effect target, reusing the current frame's transient pool by
 // exact or best-fit allocation extent. `owned_textures` receives unpooled
 // textures so the compiler releases them after submission.
-std::unique_ptr<Target> CreateEffectTarget(GpuState& state, uint32_t frame_width,
-                                           uint32_t frame_height, bool mask, SDL_FColor clear_color,
-                                           const wy_rect* bounds,
-                                           std::vector<SDL_GPUTexture*>* owned_textures);
+bool CreateEffectTarget(GpuState& state, uint32_t frame_width, uint32_t frame_height, bool mask,
+                        SDL_FColor clear_color, const wy_rect* bounds, Target* target,
+                        std::vector<SDL_GPUTexture*>* owned_textures);
 // Converts a downloaded frame-target buffer in the active target format to
 // straight RGBA8: channel swizzle for BGRA targets plus alpha unpremultiplication.
 void NormalizeReadback(GpuState& state, std::vector<uint8_t>& rgba);

@@ -1131,7 +1131,8 @@ int main(int argc, char** argv) {
         metric.software_coverage, metric.gpu_strong, metric.software_strong, metric.gpu_fringe,
         metric.software_fringe);
     Check(metric.atlas_pages >= 1 && metric.atlas_pages <= 4, "atlas page count bounded");
-    Check(metric.atlas_bytes == static_cast<uint64_t>(metric.atlas_pages) * 2048ull * 2048ull,
+    Check(wenyi::gpu::kGlyphAtlasPageSize == 1024u, "atlas page is 1 MB");
+    Check(metric.atlas_bytes == static_cast<uint64_t>(metric.atlas_pages) * 1024ull * 1024ull,
           "atlas bytes match page count");
     Check(metric.glyphs > 0, "atlas emits glyphs");
     Check(metric.atlas_draws >= 1 && metric.atlas_draws <= 3,

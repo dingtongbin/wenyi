@@ -6,8 +6,6 @@
 #include <cmath>
 #include <cstring>
 
-#include "gpu2d_shaders.h"
-#include "gpu2d_shaders_dxil.h"
 #include "gpu_glyph_atlas.h"
 #include "gpu_tile.h"
 #include "gpu_view3d.h"
@@ -46,10 +44,7 @@ void ClearTextureCaches(GpuState& state) {
   state.image_textures.clear();
   state.glyph_textures.clear();
   state.gradient_textures.clear();
-  for (auto& pool : state.transient_pools) {
-    for (auto& entry : pool) ReleaseTexture(state.device, &entry.texture);
-    pool.clear();
-  }
+  ReleaseTransientPools(state);
   state.path_geometry_cache.clear();
   state.tile_command_ranges.clear();
   state.tile_range_cache_valid = false;
@@ -69,6 +64,14 @@ void Destroy(GpuState& state) {
   }
   ClearTextureCaches(state);
   ReleaseTexture(state.device, &state.white);
+  if (state.white_transfer != nullptr) {
+    SDL_ReleaseGPUTransferBuffer(state.device, state.white_transfer);
+    state.white_transfer = nullptr;
+  }
+  if (state.output_vertex_transfer != nullptr) {
+    SDL_ReleaseGPUTransferBuffer(state.device, state.output_vertex_transfer);
+    state.output_vertex_transfer = nullptr;
+  }
   ReleaseTexture(state.device, &state.frame_target.texture);
   if (state.sampler_linear != nullptr) {
     SDL_ReleaseGPUSampler(state.device, state.sampler_linear);
@@ -152,6 +155,15 @@ void Destroy(GpuState& state) {
   state.surface_windows.clear();
   state.surface_configs.clear();
   state.allowed_frames_in_flight = 0;
+  state.target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  state.swapchain_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  state.output_mode = 0;
+  state.output_hdr = false;
+  state.frame_width = 0;
+  state.frame_height = 0;
+  state.frame_valid = false;
+  state.frame_analysis.clear();
+  state.cached_image.rgba.clear();
   ReleaseView3D(state);
   SDL_DestroyGPUDevice(state.device);
   state.device = nullptr;
@@ -161,61 +173,151 @@ void Destroy(GpuState& state) {
   state.shader_format = SDL_GPU_SHADERFORMAT_INVALID;
 }
 
-SDL_GPUTexture* CreateTexture(GpuState& state, uint32_t width, uint32_t height,
-                              SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) {
-  SDL_GPUTextureCreateInfo info = {};
-  info.type = SDL_GPU_TEXTURETYPE_2D;
-  info.format = format;
-  info.usage = usage;
-  info.width = width;
-  info.height = height;
-  info.layer_count_or_depth = 1;
-  info.num_levels = 1;
-  info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-  return SDL_CreateGPUTexture(state.device, &info);
-}
-
-bool UploadWhite(GpuState& state) {
-  const uint8_t white_pixel[4] = {255, 255, 255, 255};
-  state.white = CreateTexture(state, 1, 1, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                              SDL_GPU_TEXTUREUSAGE_SAMPLER);
+bool EnsureStaticGpuResources(GpuState& state) {
+  if (state.device == nullptr || !EnsureGpuSamplers(state)) {
+    return false;
+  }
+  const bool need_white_upload = state.white_transfer == nullptr;
+  const bool need_output_upload = state.output_vertex_transfer == nullptr;
+  if (!need_white_upload && !need_output_upload) {
+    return true;
+  }
+  bool created_white = false;
+  bool created_output_buffer = false;
+  SDL_GPUTransferBuffer* white_transfer = nullptr;
+  SDL_GPUTransferBuffer* output_transfer = nullptr;
+  SDL_GPUCommandBuffer* command = nullptr;
+  const auto cleanup = [&]() {
+    if (command != nullptr) {
+      SDL_CancelGPUCommandBuffer(command);
+      command = nullptr;
+    }
+    if (white_transfer != nullptr) {
+      SDL_ReleaseGPUTransferBuffer(state.device, white_transfer);
+      white_transfer = nullptr;
+    }
+    if (output_transfer != nullptr) {
+      SDL_ReleaseGPUTransferBuffer(state.device, output_transfer);
+      output_transfer = nullptr;
+    }
+    if (created_white && state.white != nullptr) {
+      SDL_ReleaseGPUTexture(state.device, state.white);
+      state.white = nullptr;
+    }
+    if (created_output_buffer && state.output_vertex_buffer != nullptr) {
+      SDL_ReleaseGPUBuffer(state.device, state.output_vertex_buffer);
+      state.output_vertex_buffer = nullptr;
+    }
+  };
   if (state.white == nullptr) {
-    return false;
+    state.white = CreateTexture(state, 1, 1, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (state.white == nullptr) {
+      cleanup();
+      return false;
+    }
+    created_white = true;
   }
-  SDL_GPUTransferBufferCreateInfo transfer_info = {};
-  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  transfer_info.size = 4;
-  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(state.device, &transfer_info);
-  if (transfer == nullptr) {
-    return false;
+  const Vertex output_vertices[3] = {
+      {-1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f},
+      {3.0f, 1.0f, 2.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.5f, 0.5f},
+      {-1.0f, -3.0f, 0.0f, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 2.0f, 0.5f, 0.5f},
+  };
+  if (state.output_vertex_buffer == nullptr) {
+    SDL_GPUBufferCreateInfo buffer_info = {};
+    buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    buffer_info.size = sizeof(output_vertices);
+    state.output_vertex_buffer = SDL_CreateGPUBuffer(state.device, &buffer_info);
+    if (state.output_vertex_buffer == nullptr) {
+      cleanup();
+      return false;
+    }
+    created_output_buffer = true;
   }
-  void* mapped = SDL_MapGPUTransferBuffer(state.device, transfer, false);
-  if (mapped == nullptr) {
-    SDL_ReleaseGPUTransferBuffer(state.device, transfer);
-    return false;
+  if (need_white_upload) {
+    SDL_GPUTransferBufferCreateInfo transfer_info = {};
+    transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    transfer_info.size = 4;
+    white_transfer = SDL_CreateGPUTransferBuffer(state.device, &transfer_info);
+    if (white_transfer == nullptr) {
+      cleanup();
+      return false;
+    }
+    void* mapped = SDL_MapGPUTransferBuffer(state.device, white_transfer, false);
+    if (mapped == nullptr) {
+      cleanup();
+      return false;
+    }
+    const uint8_t white_pixel[4] = {255, 255, 255, 255};
+    std::memcpy(mapped, white_pixel, 4);
+    SDL_UnmapGPUTransferBuffer(state.device, white_transfer);
   }
-  std::memcpy(mapped, white_pixel, 4);
-  SDL_UnmapGPUTransferBuffer(state.device, transfer);
-  SDL_GPUCommandBuffer* command = SDL_AcquireGPUCommandBuffer(state.device);
+  if (need_output_upload) {
+    SDL_GPUTransferBufferCreateInfo transfer_info = {};
+    transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    transfer_info.size = sizeof(output_vertices);
+    output_transfer = SDL_CreateGPUTransferBuffer(state.device, &transfer_info);
+    if (output_transfer == nullptr) {
+      cleanup();
+      return false;
+    }
+    void* mapped = SDL_MapGPUTransferBuffer(state.device, output_transfer, false);
+    if (mapped == nullptr) {
+      cleanup();
+      return false;
+    }
+    std::memcpy(mapped, output_vertices, sizeof(output_vertices));
+    SDL_UnmapGPUTransferBuffer(state.device, output_transfer);
+  }
+  command = SDL_AcquireGPUCommandBuffer(state.device);
   if (command == nullptr) {
-    SDL_ReleaseGPUTransferBuffer(state.device, transfer);
+    cleanup();
     return false;
   }
   SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
-  SDL_GPUTextureTransferInfo source = {};
-  source.transfer_buffer = transfer;
-  source.pixels_per_row = 1;
-  source.rows_per_layer = 1;
-  SDL_GPUTextureRegion destination = {};
-  destination.texture = state.white;
-  destination.w = 1;
-  destination.h = 1;
-  destination.d = 1;
-  SDL_UploadToGPUTexture(copy, &source, &destination, false);
+  if (copy == nullptr) {
+    cleanup();
+    return false;
+  }
+  if (need_white_upload) {
+    SDL_GPUTextureTransferInfo source = {};
+    source.transfer_buffer = white_transfer;
+    source.pixels_per_row = 1;
+    source.rows_per_layer = 1;
+    SDL_GPUTextureRegion destination = {};
+    destination.texture = state.white;
+    destination.w = 1;
+    destination.h = 1;
+    destination.d = 1;
+    SDL_UploadToGPUTexture(copy, &source, &destination, false);
+  }
+  if (need_output_upload) {
+    SDL_GPUTransferBufferLocation source = {};
+    source.transfer_buffer = output_transfer;
+    source.offset = 0;
+    SDL_GPUBufferRegion destination = {};
+    destination.buffer = state.output_vertex_buffer;
+    destination.size = sizeof(output_vertices);
+    SDL_UploadToGPUBuffer(copy, &source, &destination, false);
+  }
   SDL_EndGPUCopyPass(copy);
-  SDL_SubmitGPUCommandBuffer(command);
-  SDL_WaitForGPUIdle(state.device);
-  SDL_ReleaseGPUTransferBuffer(state.device, transfer);
+  const bool submitted = SDL_SubmitGPUCommandBuffer(command);
+  command = nullptr;
+  if (!submitted) {
+    cleanup();
+    return false;
+  }
+  // Submission order makes the copy visible to the next frame command buffer.
+  // The tiny transfer buffers stay alive until device destroy so no GPU-idle
+  // wait is needed during startup or the first frame.
+  if (need_white_upload) {
+    state.white_transfer = white_transfer;
+    white_transfer = nullptr;
+  }
+  if (need_output_upload) {
+    state.output_vertex_transfer = output_transfer;
+    output_transfer = nullptr;
+  }
   return true;
 }
 
@@ -235,106 +337,8 @@ bool InitializeWithDriver(GpuState& state, GpuDriver driver) {
   if (state.device == nullptr) {
     return false;
   }
-  const bool dxil = driver == GpuDriver::kD3D12;
-  const SDL_GPUShaderFormat format = state.shader_format;
-  auto make_shader = [&](const unsigned char* spirv, unsigned long long spirv_size,
-                         const unsigned char* dxil_code, unsigned long long dxil_size,
-                         SDL_GPUShaderStage stage, uint32_t samplers, uint32_t storage_buffers,
-                         uint32_t uniform_buffers) {
-    return CreateShader(state, dxil ? dxil_code : spirv, dxil ? dxil_size : spirv_size, stage,
-                        samplers, storage_buffers, uniform_buffers, format);
-  };
-  state.vertex_shader = make_shader(
-      gpu_shaders::kGpu2dVertex, gpu_shaders::kGpu2dVertex_size, gpu_shaders::kGpu2dVertexDxil,
-      gpu_shaders::kGpu2dVertexDxil_size, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
-  state.rect_vertex_shader =
-      make_shader(gpu_shaders::kGpu2dRectVertex, gpu_shaders::kGpu2dRectVertex_size,
-                  gpu_shaders::kGpu2dRectVertexDxil, gpu_shaders::kGpu2dRectVertexDxil_size,
-                  SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 1);
-  state.quad_shader = make_shader(gpu_shaders::kGpu2dQuad, gpu_shaders::kGpu2dQuad_size,
-                                  gpu_shaders::kGpu2dQuadDxil, gpu_shaders::kGpu2dQuadDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
-  state.glyph_shader = make_shader(gpu_shaders::kGpu2dGlyph, gpu_shaders::kGpu2dGlyph_size,
-                                   gpu_shaders::kGpu2dGlyphDxil, gpu_shaders::kGpu2dGlyphDxil_size,
-                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
-  state.rect_shader = make_shader(gpu_shaders::kGpu2dRect, gpu_shaders::kGpu2dRect_size,
-                                  gpu_shaders::kGpu2dRectDxil, gpu_shaders::kGpu2dRectDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
-  state.rect_unclipped_shader =
-      make_shader(gpu_shaders::kGpu2dRectUnclipped, gpu_shaders::kGpu2dRectUnclipped_size,
-                  gpu_shaders::kGpu2dRectUnclippedDxil, gpu_shaders::kGpu2dRectUnclippedDxil_size,
-                  SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0);
-  state.path_shader = make_shader(gpu_shaders::kGpu2dPath, gpu_shaders::kGpu2dPath_size,
-                                  gpu_shaders::kGpu2dPathDxil, gpu_shaders::kGpu2dPathDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1, 1);
-  state.layer_shader = make_shader(gpu_shaders::kGpu2dLayer, gpu_shaders::kGpu2dLayer_size,
-                                   gpu_shaders::kGpu2dLayerDxil, gpu_shaders::kGpu2dLayerDxil_size,
-                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
-  state.recolor_shader = make_shader(
-      gpu_shaders::kGpu2dRecolor, gpu_shaders::kGpu2dRecolor_size, gpu_shaders::kGpu2dRecolorDxil,
-      gpu_shaders::kGpu2dRecolorDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
-  state.blur_shader = make_shader(gpu_shaders::kGpu2dBlur, gpu_shaders::kGpu2dBlur_size,
-                                  gpu_shaders::kGpu2dBlurDxil, gpu_shaders::kGpu2dBlurDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
-  state.composite_shader =
-      make_shader(gpu_shaders::kGpu2dComposite, gpu_shaders::kGpu2dComposite_size,
-                  gpu_shaders::kGpu2dCompositeDxil, gpu_shaders::kGpu2dCompositeDxil_size,
-                  SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
-  state.output_shader = make_shader(
-      gpu_shaders::kGpu2dOutput, gpu_shaders::kGpu2dOutput_size, gpu_shaders::kGpu2dOutputDxil,
-      gpu_shaders::kGpu2dOutputDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 1);
-  state.blit_shader = make_shader(gpu_shaders::kGpu2dBlit, gpu_shaders::kGpu2dBlit_size,
-                                  gpu_shaders::kGpu2dBlitDxil, gpu_shaders::kGpu2dBlitDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
-  state.tile_shader = make_shader(gpu_shaders::kGpu2dTile, gpu_shaders::kGpu2dTile_size,
-                                  gpu_shaders::kGpu2dTileDxil, gpu_shaders::kGpu2dTileDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 1);
-  if (state.vertex_shader == nullptr || state.rect_vertex_shader == nullptr ||
-      state.quad_shader == nullptr || state.glyph_shader == nullptr ||
-      state.rect_shader == nullptr || state.rect_shader == nullptr ||
-      state.rect_unclipped_shader == nullptr || state.path_shader == nullptr ||
-      state.layer_shader == nullptr || state.recolor_shader == nullptr ||
-      state.blur_shader == nullptr || state.composite_shader == nullptr ||
-      state.output_shader == nullptr || state.blit_shader == nullptr ||
-      state.tile_shader == nullptr) {
-    Destroy(state);
-    return false;
-  }
-
-  SDL_GPUSamplerCreateInfo sampler_info = {};
-  sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
-  sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
-  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-  sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-  sampler_info.min_lod = 0.0f;
-  sampler_info.max_lod = 0.0f;
-  state.sampler_linear = SDL_CreateGPUSampler(state.device, &sampler_info);
-  sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
-  sampler_info.mag_filter = SDL_GPU_FILTER_NEAREST;
-  state.sampler_nearest = SDL_CreateGPUSampler(state.device, &sampler_info);
-  if (state.sampler_linear == nullptr || state.sampler_nearest == nullptr) {
-    Destroy(state);
-    return false;
-  }
-
-  if (!CreatePipelines(state, state.target_format)) {
-    Destroy(state);
-    return false;
-  }
-  if (!UploadWhite(state)) {
-    Destroy(state);
-    return false;
-  }
-  if (!UploadOutputVertices(state)) {
-    Destroy(state);
-    return false;
-  }
-  if (!InitializeView3D(state)) {
-    Destroy(state);
-    return false;
-  }
+  // Shaders, pipelines, samplers, and View3D resources are created on first
+  // use so an idle context does not compile or allocate features it never draws.
   state.available = true;
   return true;
 }

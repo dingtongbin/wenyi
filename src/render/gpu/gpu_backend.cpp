@@ -49,8 +49,27 @@ bool GpuBackendAvailableFor(const char* requested_driver) {
 
 namespace {
 
+std::mutex g_gpu_backend_lifecycle_mutex;
+int g_active_gpu_backends = 0;
+
 class GpuRenderBackend final : public RenderBackend {
  public:
+  GpuRenderBackend() {
+    std::lock_guard<std::mutex> lock(g_gpu_backend_lifecycle_mutex);
+    ++g_active_gpu_backends;
+  }
+  ~GpuRenderBackend() override {
+    // The GPU device is process-wide, so releasing it belongs to the lifetime
+    // of the last context that owns a GPU backend. Serializing creation and
+    // release under one lifecycle lock prevents a new context from observing a
+    // device that is being torn down.
+    std::lock_guard<std::mutex> lock(g_gpu_backend_lifecycle_mutex);
+    --g_active_gpu_backends;
+    if (g_active_gpu_backends == 0) {
+      ShutdownGpu();
+    }
+  }
+
   RenderBackendKind kind() const override { return RenderBackendKind::kGpu; }
   bool available() const override { return GpuAvailable(); }
   bool available_for(const char* config) const override { return GpuBackendAvailableFor(config); }

@@ -1013,10 +1013,12 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
       }
       glyph_path.verbs.push_back(verb);
     }
-    std::vector<GpuSegment> segments;
+    std::vector<GpuSegment>& segments = state_.frame_scratch.path_segments;
+    segments.clear();
     Bounds bounds;
-    if (!BuildPathGeometry(glyph_path.verbs, glyph_path, MaxTransformScale(transform), &segments,
-                           &bounds)) {
+    if (!BuildPathGeometryWithScratch(glyph_path.verbs, glyph_path, MaxTransformScale(transform),
+                                      &segments, &bounds, &state_.frame_scratch.path_flatten_points,
+                                      &state_.frame_scratch.path_flatten_contours)) {
       return false;
     }
     flush_atlas();
@@ -1029,7 +1031,7 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
 
   float baseline = text.position.y;
   bool ok = true;
-  std::vector<GlyphAtlasUpload> atlas_uploads;
+  std::vector<GlyphAtlasUpload>& atlas_uploads = state_.frame_scratch.glyph_uploads;
   for (const TextLine& line : layout->lines) {
     // LayoutText emits glyphs in visual order, so advancing the pen by
     // x_advance paints the line left to right. text.position is the local
@@ -1120,6 +1122,7 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
                   break;
                 }
               }
+              atlas_uploads.clear();
               if (!ok) {
                 break;
               }

@@ -10,17 +10,6 @@
 
 namespace wenyi::gpu {
 
-// A sub-rectangle of an atlas page that must be uploaded before rendering.
-// Bytes are tightly packed R8 rows of `width` x `height`.
-struct GlyphAtlasUpload {
-  SDL_GPUTexture* texture = nullptr;
-  uint32_t x = 0;
-  uint32_t y = 0;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  std::vector<uint8_t> pixels;
-};
-
 // Returns the atlas entry for `key`, packing `bitmap` into a new shelf cell
 // when the key is not cached. The key must cover the font resource, face,
 // glyph/codepoint, pixel size and subpixel phase. `apply_contrast` gamma-corrects

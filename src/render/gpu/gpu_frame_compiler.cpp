@@ -65,6 +65,8 @@ class FrameCompilerImpl {
         width_(frame.width),
         height_(frame.height),
         draws_(state, frame.width, frame.height),
+        owned_textures_(state.frame_scratch.owned_textures),
+        target_pool_(state.frame_scratch.effect_targets),
         clip_masks_(state.frame_scratch.clip_masks),
         region_(state.frame_scratch.region),
         region_stack_(state.frame_scratch.region_stack),
@@ -78,6 +80,8 @@ class FrameCompilerImpl {
     region_stack_.clear();
     target_stack_.clear();
     damage_rects_.clear();
+    owned_textures_.clear();
+    target_pool_used_ = 0;
     if (has_damage_) {
       damage_rects_ = *damage;
     }
@@ -93,6 +97,7 @@ class FrameCompilerImpl {
         SDL_ReleaseGPUTexture(state_.device, texture);
       }
     }
+    owned_textures_.clear();
   }
 
   bool Compile() {
@@ -132,8 +137,7 @@ class FrameCompilerImpl {
       }
     }
     EnterTarget(main_);
-    std::vector<const Target*> stack;
-    if (!CompileRange(0, frame_.commands.size(), main_, stack, has_damage_)) {
+    if (!CompileRange(0, frame_.commands.size(), main_, has_damage_)) {
       return false;
     }
     LeaveTarget();
@@ -158,13 +162,27 @@ class FrameCompilerImpl {
 
  private:
   Target* NewTarget(bool mask, SDL_FColor clear_color, const wy_rect* bounds = nullptr) {
-    auto target =
-        CreateEffectTarget(state_, width_, height_, mask, clear_color, bounds, &owned_textures_);
-    if (target == nullptr) {
-      return nullptr;
+    Target* result = nullptr;
+    if (target_pool_used_ < target_pool_.size()) {
+      result = target_pool_[target_pool_used_].get();
+      if (result == nullptr) {
+        target_pool_[target_pool_used_] = std::make_unique<Target>();
+        result = target_pool_[target_pool_used_].get();
+      }
+      if (!CreateEffectTarget(state_, width_, height_, mask, clear_color, bounds, result,
+                              &owned_textures_)) {
+        return nullptr;
+      }
+    } else {
+      auto target = std::make_unique<Target>();
+      if (!CreateEffectTarget(state_, width_, height_, mask, clear_color, bounds, target.get(),
+                              &owned_textures_)) {
+        return nullptr;
+      }
+      result = target.get();
+      target_pool_.push_back(std::move(target));
     }
-    Target* result = target.get();
-    targets_.push_back(std::move(target));
+    ++target_pool_used_;
     return result;
   }
 
@@ -756,9 +774,7 @@ class FrameCompilerImpl {
     state_.layer_cache.insert_or_assign(key, entry);
   }
 
-  bool CompileRange(size_t begin, size_t end, Target* target, std::vector<const Target*>& stack,
-                    bool cull_static) {
-    (void)stack;
+  bool CompileRange(size_t begin, size_t end, Target* target, bool cull_static) {
     for (size_t index = begin; index < end; ++index) {
       const PaintCommand& command = frame_.commands[index];
       if (index >= clip_masks_.size()) {
@@ -844,7 +860,7 @@ class FrameCompilerImpl {
               static_cast<uint64_t>(width_) * height_;
           EnterTarget(layer);
           ClearRegion(layer, wy_color{0, 0, 0, 0});
-          if (!CompileRange(index + 1, match, layer, stack, has_damage_)) {
+          if (!CompileRange(index + 1, match, layer, has_damage_)) {
             return false;
           }
           LeaveTarget();
@@ -1069,7 +1085,7 @@ class FrameCompilerImpl {
       return false;
     }
     Target* view_target = holder.get();
-    targets_.push_back(std::move(holder));
+    view3d_targets_.push_back(std::move(holder));
     owned_textures_.push_back(view_target->texture);
     owned_textures_.push_back(view_target->depth_texture);
     owned_textures_.push_back(view_target->id_texture);
@@ -1395,8 +1411,10 @@ class FrameCompilerImpl {
   uint32_t width_ = 0;
   uint32_t height_ = 0;
   DrawList draws_;
-  std::vector<SDL_GPUTexture*> owned_textures_;
-  std::vector<std::unique_ptr<Target>> targets_;
+  std::vector<SDL_GPUTexture*>& owned_textures_;
+  std::vector<std::unique_ptr<Target>>& target_pool_;
+  size_t target_pool_used_ = 0;
+  std::vector<std::unique_ptr<Target>> view3d_targets_;
   std::vector<std::unique_ptr<View3DSet>> view3d_sets_;
   std::vector<const Target*>& clip_masks_;
   // Region of the destination currently being recorded: the damage rectangles

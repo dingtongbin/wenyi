@@ -566,8 +566,11 @@ bool ComposeTileQuads(GpuState& state, SDL_GPUCommandBuffer* command, SDL_GPUTex
     *tile_draws = 0;
   }
   if (command == nullptr || destination == nullptr || source_width == 0 || source_height == 0 ||
-      destination_width == 0 || destination_height == 0 || state.tile_pipeline == nullptr ||
-      state.output_vertex_buffer == nullptr) {
+      destination_width == 0 || destination_height == 0 || state.output_vertex_buffer == nullptr) {
+    return false;
+  }
+  SDL_GPUGraphicsPipeline* tile_pipeline = EnsureTilePipeline(state);
+  if (tile_pipeline == nullptr) {
     return false;
   }
   if (use_tiles && !PrepareTileCompositionPlan(state, destination_width, destination_height,
@@ -582,7 +585,7 @@ bool ComposeTileQuads(GpuState& state, SDL_GPUCommandBuffer* command, SDL_GPUTex
   if (pass == nullptr) {
     return false;
   }
-  SDL_BindGPUGraphicsPipeline(pass, state.tile_pipeline);
+  SDL_BindGPUGraphicsPipeline(pass, tile_pipeline);
   SDL_GPUBufferBinding binding = {};
   binding.buffer = state.output_vertex_buffer;
   SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);

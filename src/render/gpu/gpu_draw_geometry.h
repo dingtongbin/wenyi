@@ -48,6 +48,13 @@ float MaxTransformScale(const Affine2D& transform);
 bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path,
                        float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds);
 
+// Same build step using caller-owned flattening scratch so repeated builds do
+// not allocate contour storage. Both scratch vectors may be reused across calls.
+bool BuildPathGeometryWithScratch(const std::vector<PathVerb>& verbs, const PaintPath& path,
+                                  float device_scale, std::vector<GpuSegment>* segments,
+                                  Bounds* bounds, std::vector<PathPoint>* points,
+                                  std::vector<PathContourRange>* contours);
+
 // Hash-keyed retained geometry. `cacheable` is true only for a command whose
 // content hash matched the previous frame, so animated paths are never inserted.
 // The cached entry also records `device_scale`; a transform/scale change

@@ -2625,13 +2625,11 @@ wy_status NavigateInternal(wy_app* app, NavigationStack& navigation, wy_app_wind
   if (navigation.index < navigation.pages.size()) {
     current = FindPage(runtime, navigation.pages[navigation.index]);
   }
-  const wy_status guard_status = CanLeavePage(app, current);
-  if (guard_status != WY_OK) {
-    return guard_status;
-  }
 
+  // Copy parameters before any user callback can run. Route matching passes
+  // transient parameter storage, and a reentrant navigation attempt from a
+  // leave guard must not invalidate the values this navigation still needs.
   Page page;
-  page.id = runtime.next_page++;
   page.route = route.id;
   page.window = window;
   page.scene_context = PageSceneContext(app, window);
@@ -2639,6 +2637,12 @@ wy_status NavigateInternal(wy_app* app, NavigationStack& navigation, wy_app_wind
   if (param_status != WY_OK) {
     return Fail(app, param_status, "router.navigate", "parameter copy failed");
   }
+
+  const wy_status guard_status = CanLeavePage(app, current);
+  if (guard_status != WY_OK) {
+    return guard_status;
+  }
+  page.id = runtime.next_page++;
   const uint64_t page_id = page.id;
   runtime.pages.emplace(page_id, std::move(page));
   {

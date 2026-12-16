@@ -564,6 +564,9 @@ struct PageProbe {
   int leaves = 0;
   int disposes = 0;
   wy_status can_leave = WY_OK;
+  wy_app* app = nullptr;
+  wy_status reentrant_status = WY_OK;
+  int reentrant_attempts = 0;
   wy_app_window last_window = 0;
   wy_context* last_scene = nullptr;
   wy_app_page last_page = 0;
@@ -613,6 +616,20 @@ wy_status WY_CALL ProbePageLeave(void* user, const wy_app_page_context* context)
 wy_status WY_CALL ProbePageCanLeave(void* user, const wy_app_page_context* context) {
   (void)context;
   return user == nullptr ? WY_OK : static_cast<PageProbe*>(user)->can_leave;
+}
+
+wy_status WY_CALL ProbePageCanLeaveReenter(void* user, const wy_app_page_context* context) {
+  (void)context;
+  PageProbe* probe = static_cast<PageProbe*>(user);
+  if (probe == nullptr) {
+    return WY_OK;
+  }
+  if (probe->app != nullptr && probe->reentrant_attempts == 0) {
+    ++probe->reentrant_attempts;
+    probe->reentrant_status = wy_app_router_navigate_path(
+        probe->app, wy_str{10, WY_STR_STATIC, "/users/999"}, nullptr, 0);
+  }
+  return probe->can_leave;
 }
 
 wy_status WY_CALL ProbePageDispose(void* user, const wy_app_page_context* context) {
@@ -687,6 +704,7 @@ void TestPageCacheDeepLinkAndRestore() {
   FillPageOps(&plain_ops, &plain);
   FillPageOps(&retain_ops, &retain);
   FillPageOps(&users_ops, &users);
+  users_ops.can_leave = ProbePageCanLeaveReenter;
   FillPageOps(&me_ops, &me);
   FillPageOps(&modal_ops, &modal);
 
@@ -715,6 +733,17 @@ void TestPageCacheDeepLinkAndRestore() {
   WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
   WY_TEST_CHECK_EQ(route, users_route);
   WY_TEST_CHECK_EQ(ReadPageParam(app, page, 1), 42);
+
+  // A leave guard that reenters pattern navigation must not replace the
+  // parameters of the outer navigation.
+  users.app = app;
+  WY_TEST_CHECK_EQ(
+      wy_app_router_navigate_path(app, wy_str{9, WY_STR_STATIC, "/users/7"}, nullptr, 0), WY_OK);
+  WY_TEST_CHECK_EQ(users.reentrant_attempts, 1);
+  WY_TEST_CHECK_EQ(users.reentrant_status, WY_ERR_REENTRANT);
+  WY_TEST_CHECK_EQ(wy_app_router_current(app, &page, &route), WY_OK);
+  WY_TEST_CHECK_EQ(route, users_route);
+  WY_TEST_CHECK_EQ(ReadPageParam(app, page, 1), 7);
 
   const wy_status me_status =
       wy_app_router_navigate_path(app, wy_str{9, WY_STR_STATIC, "/users/me"}, nullptr, 0);

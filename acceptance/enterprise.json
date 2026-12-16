@@ -233,13 +233,13 @@
     },
     {
       "id": "RENDER-001",
-      "title": "Software renderer is deterministic and covered by a golden loop",
+      "title": "Software renderer is deterministic and covered by golden, regression and offline Chrome parity loops",
       "tier": "G1",
       "owner": "renderer",
       "status": "pass",
       "release": false,
       "test": "wenyi_golden",
-      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium\"",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium|wenyi_render_regressions\"",
       "evidence": [
         "tests/golden/test_golden.cpp",
         "tests/golden/baseline/golden_640x480.rgba",
@@ -249,7 +249,13 @@
         "tests/golden/chromium_parity_scene.cpp",
         "tests/golden/chromium_regions.json",
         "tests/golden/reference/chromium_parity_640x480.png",
-        "tests/golden/reference/chromium_parity_640x480.json"
+        "tests/golden/reference/chromium_parity_640x480.json",
+        "tests/golden/chromium_capabilities_scene.html",
+        "tests/golden/chromium_capabilities_scene.cpp",
+        "tests/golden/render_regressions.cpp",
+        "tools/check_chromium_capabilities_scene.py",
+        "tests/golden/reference/chromium_capabilities_640x480.png",
+        "tests/golden/reference/chromium_capabilities_640x480.json"
       ]
     },
     {

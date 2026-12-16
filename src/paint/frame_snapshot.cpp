@@ -60,6 +60,74 @@ void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float
   command.rect.state = state;
 }
 
+void AppendRoundedRectContour(std::vector<PathVerb>& verbs, const wy_rect& rect, const float rx[4],
+                              const float ry[4]) {
+  const float x0 = rect.x;
+  const float y0 = rect.y;
+  const float x1 = rect.x + rect.w;
+  const float y1 = rect.y + rect.h;
+  float cx[4];
+  float cy[4];
+  for (int index = 0; index < 4; ++index) {
+    cx[index] = std::clamp(rx[index], 0.0f, rect.w * 0.5f);
+    cy[index] = std::clamp(ry[index], 0.0f, rect.h * 0.5f);
+  }
+  auto move = [&](float x, float y) {
+    PathVerb verb;
+    verb.kind = PathVerbKind::kMoveTo;
+    verb.values[0] = x;
+    verb.values[1] = y;
+    verbs.push_back(verb);
+  };
+  auto line = [&](float x, float y) {
+    PathVerb verb;
+    verb.kind = PathVerbKind::kLineTo;
+    verb.values[0] = x;
+    verb.values[1] = y;
+    verbs.push_back(verb);
+  };
+  auto cubic = [&](float c1x, float c1y, float c2x, float c2y, float x, float y) {
+    PathVerb verb;
+    verb.kind = PathVerbKind::kCubicTo;
+    verb.values[0] = c1x;
+    verb.values[1] = c1y;
+    verb.values[2] = c2x;
+    verb.values[3] = c2y;
+    verb.values[4] = x;
+    verb.values[5] = y;
+    verbs.push_back(verb);
+  };
+  constexpr float kKappa = 0.5522847498f;
+  move(x0 + cx[0], y0);
+  line(x1 - cx[1], y0);
+  if (cx[1] > 0.0f && cy[1] > 0.0f) {
+    cubic(x1 - cx[1] + cx[1] * kKappa, y0, x1, y0 + cy[1] - cy[1] * kKappa, x1, y0 + cy[1]);
+  } else {
+    line(x1, y0);
+  }
+  line(x1, y1 - cy[2]);
+  if (cx[2] > 0.0f && cy[2] > 0.0f) {
+    cubic(x1, y1 - cy[2] + cy[2] * kKappa, x1 - cx[2] + cx[2] * kKappa, y1, x1 - cx[2], y1);
+  } else {
+    line(x1, y1);
+  }
+  line(x0 + cx[3], y1);
+  if (cx[3] > 0.0f && cy[3] > 0.0f) {
+    cubic(x0 + cx[3] - cx[3] * kKappa, y1, x0, y1 - cy[3] + cy[3] * kKappa, x0, y1 - cy[3]);
+  } else {
+    line(x0, y1);
+  }
+  line(x0, y0 + cy[0]);
+  if (cx[0] > 0.0f && cy[0] > 0.0f) {
+    cubic(x0, y0 + cy[0] - cy[0] * kKappa, x0 + cx[0] - cx[0] * kKappa, y0, x0 + cx[0], y0);
+  } else {
+    line(x0, y0);
+  }
+  PathVerb close;
+  close.kind = PathVerbKind::kClose;
+  verbs.push_back(close);
+}
+
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   const wy_color color = style.border_color;
@@ -71,6 +139,33 @@ void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& sta
   const float right = style.border_width[1];
   const float bottom = style.border_width[2];
   const float left = style.border_width[3];
+  bool rounded = false;
+  for (float radius : style.border_radius) {
+    rounded = rounded || radius > 0.0f;
+  }
+  const wy_rect inner_rect{rect.x + left, rect.y + top, rect.w - left - right,
+                           rect.h - top - bottom};
+  if (rounded && top > 0.0f && right > 0.0f && bottom > 0.0f && left > 0.0f &&
+      inner_rect.w > 0.0f && inner_rect.h > 0.0f) {
+    const float outer_rx[4] = {style.border_radius[0], style.border_radius[1],
+                               style.border_radius[2], style.border_radius[3]};
+    const float horizontal[4] = {left, right, right, left};
+    const float vertical[4] = {top, top, bottom, bottom};
+    float inner_rx[4];
+    float inner_ry[4];
+    for (int index = 0; index < 4; ++index) {
+      inner_rx[index] = std::max(0.0f, outer_rx[index] - horizontal[index]);
+      inner_ry[index] = std::max(0.0f, outer_rx[index] - vertical[index]);
+    }
+    PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+    paint.path.state = state;
+    paint.path.color = color;
+    paint.path.fill_rule = WY_FILL_EVENODD;
+    paint.path.shape = PaintShapeKind::kNone;
+    AppendRoundedRectContour(paint.path.verbs, rect, outer_rx, outer_rx);
+    AppendRoundedRectContour(paint.path.verbs, inner_rect, inner_rx, inner_ry);
+    return;
+  }
   if (top > 0.0f) {
     EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
   }
@@ -202,7 +297,8 @@ void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& nod
           path_radius[1] = command.radius_y;
           path_transform = AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform);
         } else {
-          path_shape = PaintShapeKind::kRoundedRect;
+          path_shape = command.radius == command.radius_y ? PaintShapeKind::kRoundedRect
+                                                          : PaintShapeKind::kNone;
           path_rect = command.rect;
           path_radius[0] = command.radius;
           path_radius[1] = command.radius;
@@ -237,8 +333,10 @@ void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& nod
           paint.path.use_gradient = true;
           paint.path.gradient.type = command.gradient_type;
           paint.path.gradient.spread = command.gradient_spread;
-          paint.path.gradient.start = command.gradient_start;
-          paint.path.gradient.end = command.gradient_end;
+          paint.path.gradient.start =
+              wy_point{command.gradient_start.x + offset_x, command.gradient_start.y + offset_y};
+          paint.path.gradient.end =
+              wy_point{command.gradient_end.x + offset_x, command.gradient_end.y + offset_y};
           paint.path.gradient.radius = command.gradient_radius;
           paint.path.gradient.angle = command.gradient_angle;
           paint.path.gradient.stops = command.gradient_stops;

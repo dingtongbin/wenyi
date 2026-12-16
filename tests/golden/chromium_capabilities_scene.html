@@ -1,0 +1,174 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Deterministic self-drawn capability parity scene. Feature regions are
+     listed in tests/golden/chromium_regions.json under
+     "chromium_capabilities_scene" and must stay in sync with
+     tests/golden/chromium_capabilities_scene.cpp. The font is the bundled OFL
+     Inter face, byte-identical to wenyi's embedded default font. Capture with
+     tools/capture_chromium_reference.py using the pinned headless flags. -->
+<style>
+  @font-face {
+    font-family: 'WenyiInter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 640px; height: 480px; overflow: hidden;
+               background: #080c18; }
+  #stage { position: relative; width: 640px; height: 480px; }
+  #vector { position: absolute; left: 0; top: 0; width: 640px; height: 480px; }
+  .box { position: absolute; }
+
+  #conic { position: absolute; left: 186px; top: 28px; width: 112px; height: 112px;
+           border-radius: 50%; transform: rotate(25deg);
+           background: conic-gradient(in srgb from 30deg,
+               #22d3ee 0deg, #3b82f6 120deg, #e879f9 240deg, #22d3ee 360deg); }
+
+  #asym-box { left: 568px; top: 86px; width: 46px; height: 42px;
+              background: #34d399; border-radius: 22px 4px 16px 2px; }
+
+  #border-box { left: 28px; top: 176px; width: 92px; height: 56px;
+                border: 6px solid #f8fafc; border-radius: 24px 6px 18px 10px;
+                background: #0ea5e9; }
+  #content-box { left: 28px; top: 244px; width: 52px; height: 28px;
+                 box-sizing: content-box; padding: 6px 10px;
+                 border: 3px solid #eab308; border-radius: 8px;
+                 background: #1e293b; }
+
+  #op-group { left: 496px; top: 180px; width: 116px; height: 108px; opacity: 0.65; }
+  #op-a { left: 0; top: 0; width: 72px; height: 72px;
+          background: #ef4444; border-radius: 16px; }
+  #op-b { left: 24px; top: 20px; width: 72px; height: 72px;
+          background: #3b82f6; border-radius: 16px; opacity: 0.6; }
+
+  #blur-group { left: 28px; top: 328px; width: 64px; height: 64px; filter: blur(3px); }
+  #blur-a { left: 6px; top: 10px; width: 26px; height: 30px;
+            background: #fb923c; border-radius: 8px; }
+  #blur-b { left: 24px; top: 22px; width: 28px; height: 26px;
+            background: #38bdf8; border-radius: 8px; }
+
+  #shadow-box { left: 96px; top: 334px; width: 48px; height: 52px;
+                background: #22d3ee; border-radius: 12px;
+                box-shadow: 0 4px 8px rgba(0, 0, 0, 0.55); }
+
+  #z-low { left: 340px; top: 330px; width: 96px; height: 72px;
+           background: #22c55e; border-radius: 10px; z-index: 0; }
+  #z-mid { left: 360px; top: 350px; width: 96px; height: 72px;
+           background: #eab308; border-radius: 12px; z-index: 10; }
+  #z-high { left: 380px; top: 370px; width: 76px; height: 64px;
+            background: #ef4444; border-radius: 14px; z-index: 20; }
+
+  .cap-text { position: absolute; margin: 0; padding: 0;
+              font-family: 'WenyiInter'; white-space: normal; }
+  #text-center { left: 496px; top: 382px; width: 96px; font-size: 15px;
+                 line-height: 19.0909px; text-align: center; color: #e2e8f0; }
+  #text-right { left: 496px; top: 422px; width: 88px; font-size: 14px;
+                line-height: 17.8182px; text-align: right; color: #ddd6fe; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="vector" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="cap-radial" gradientUnits="userSpaceOnUse"
+                      cx="86" cy="84" r="64">
+        <stop offset="0" stop-color="#fde68a"/>
+        <stop offset="0.45" stop-color="#f97316"/>
+        <stop offset="1" stop-color="#7c3aed"/>
+      </radialGradient>
+      <linearGradient id="cap-blend-gradient" gradientUnits="userSpaceOnUse"
+                      x1="184" y1="332" x2="300" y2="400">
+        <stop offset="0" stop-color="#facc15"/>
+        <stop offset="0.5" stop-color="#fb7185"/>
+        <stop offset="1" stop-color="#3b82f6"/>
+      </linearGradient>
+      <clipPath id="cap-clip-outer">
+        <ellipse cx="242" cy="236" rx="66" ry="58"/>
+      </clipPath>
+      <clipPath id="cap-clip-inner">
+        <rect x="196" y="190" width="92" height="92" rx="26"/>
+      </clipPath>
+    </defs>
+
+    <!-- T1 radial gradient -->
+    <circle cx="86" cy="84" r="56" fill="url(#cap-radial)"/>
+
+    <!-- T3 stroke caps, joins and dashes -->
+    <g fill="none">
+      <line x1="336" y1="36" x2="366" y2="36" stroke="#facc15" stroke-width="10"
+            stroke-linecap="butt"/>
+      <line x1="382" y1="36" x2="412" y2="36" stroke="#22d3ee" stroke-width="10"
+            stroke-linecap="round"/>
+      <line x1="428" y1="36" x2="458" y2="36" stroke="#f472b6" stroke-width="10"
+            stroke-linecap="square"/>
+      <path d="M 338 98 L 352 68 L 366 98" stroke="#4ade80" stroke-width="9"
+            stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="4"/>
+      <path d="M 386 98 L 400 68 L 414 98" stroke="#60a5fa" stroke-width="9"
+            stroke-linejoin="round" stroke-linecap="butt"/>
+      <path d="M 434 98 L 448 68 L 462 98" stroke="#fbbf24" stroke-width="9"
+            stroke-linejoin="bevel" stroke-linecap="butt"/>
+      <path d="M 348 138 L 378 118 L 408 138 L 438 118" stroke="#fb7185"
+            stroke-width="4" stroke-linecap="round" stroke-linejoin="round"
+            stroke-dasharray="9 6" stroke-dashoffset="3"/>
+    </g>
+
+    <!-- T4 ellipse, circle and elliptical rounded rect -->
+    <ellipse cx="516" cy="54" rx="28" ry="18" fill="#fb923c"/>
+    <circle cx="580" cy="52" r="16" fill="#38bdf8"/>
+    <rect x="492" y="84" width="68" height="46" rx="32" ry="14" fill="#a78bfa"/>
+
+    <!-- T6 nested transformed clips -->
+    <g clip-path="url(#cap-clip-outer)">
+      <g transform="rotate(-18 242 236)">
+        <g clip-path="url(#cap-clip-inner)">
+          <rect x="160" y="168" width="164" height="50" fill="#f97316"/>
+          <rect x="160" y="218" width="164" height="44" fill="#3b82f6"/>
+          <rect x="160" y="262" width="164" height="44" fill="#22c55e"/>
+          <circle cx="242" cy="236" r="18" fill="#facc15"/>
+        </g>
+      </g>
+    </g>
+
+    <!-- T7 linear filtering and rotated image draw -->
+    <image x="336" y="172" width="48" height="48" preserveAspectRatio="none"
+           image-rendering="auto"
+           href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAK0lEQVR42mN47+LyX+lo3P9fZ0T/Wzd9+88AY8AkGEAEiAMSBEkywBgwCQBszykZujZTaQAAAABJRU5ErkJggg=="/>
+    <image x="392" y="212" width="64" height="56" preserveAspectRatio="none"
+           image-rendering="auto" transform="rotate(18 424 240)"
+           href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAK0lEQVR42mN47+LyX+lo3P9fZ0T/Wzd9+88AY8AkGEAEiAMSBEkywBgwCQBszykZujZTaQAAAABJRU5ErkJggg=="/>
+
+    <!-- T10 blended gradient drawn through a positioned canvas node -->
+    <rect x="184" y="332" width="116" height="68" rx="14" fill="url(#cap-blend-gradient)"/>
+    <rect x="216" y="356" width="60" height="42" rx="10" fill="#f472b6"
+          style="mix-blend-mode:multiply"/>
+    <rect x="184" y="402" width="116" height="46" rx="10" fill="#1d4ed8"/>
+    <rect x="220" y="406" width="72" height="36" rx="12" fill="#22d3ee" opacity="0.75"
+          style="mix-blend-mode:screen"/>
+
+    <!-- T12 rotated text -->
+    <text x="498" y="360" transform="rotate(-15 540 360)" font-family="WenyiInter"
+          font-size="22" fill="#e2e8f0">Rotate</text>
+  </svg>
+
+  <div id="conic"></div>
+  <div id="asym-box" class="box"></div>
+  <div id="border-box" class="box"></div>
+  <div id="content-box" class="box"></div>
+  <div id="op-group" class="box">
+    <div id="op-a" class="box"></div>
+    <div id="op-b" class="box"></div>
+  </div>
+  <div id="blur-group" class="box">
+    <div id="blur-a" class="box"></div>
+    <div id="blur-b" class="box"></div>
+  </div>
+  <div id="shadow-box" class="box"></div>
+  <div id="z-high" class="box"></div>
+  <div id="z-mid" class="box"></div>
+  <div id="z-low" class="box"></div>
+  <div id="text-center" class="cap-text">alpha-beta-gamma</div>
+  <div id="text-right" class="cap-text">one-two-three-four</div>
+</div>
+</body>
+</html>

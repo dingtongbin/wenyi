@@ -488,7 +488,14 @@ void wy_canvas_fill_gradient(wy_canvas* canvas, const wy_gradient* gradient, wy_
     const float det = canvas->state.transform.m[0] * canvas->state.transform.m[3] -
                       canvas->state.transform.m[1] * canvas->state.transform.m[2];
     command->gradient_radius = gradient->radius * std::sqrt(std::fabs(det));
-    command->gradient_angle = gradient->angle;
+    const float local_cos = std::cos(gradient->angle);
+    const float local_sin = std::sin(gradient->angle);
+    const float global_x =
+        canvas->state.transform.m[0] * local_cos + canvas->state.transform.m[2] * local_sin;
+    const float global_y =
+        canvas->state.transform.m[1] * local_cos + canvas->state.transform.m[3] * local_sin;
+    command->gradient_angle =
+        (global_x == 0.0f && global_y == 0.0f) ? gradient->angle : std::atan2(global_y, global_x);
     try {
       command->gradient_stops.assign(gradient->stops, gradient->stops + gradient->stop_count);
     } catch (...) {

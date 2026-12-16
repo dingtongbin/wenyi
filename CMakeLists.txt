@@ -1040,12 +1040,30 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
 
+  add_executable(wenyi_render_regressions tests/golden/render_regressions.cpp)
+  target_link_libraries(wenyi_render_regressions PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_render_regressions PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_render_regressions PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_render_regressions COMMAND wenyi_render_regressions)
+
   add_executable(wenyi_chromium_parity_scene tests/golden/chromium_parity_scene.cpp)
   target_link_libraries(wenyi_chromium_parity_scene PRIVATE wenyi::wenyi)
   if(MSVC)
     target_compile_options(wenyi_chromium_parity_scene PRIVATE /W4 /permissive-)
   else()
     target_compile_options(wenyi_chromium_parity_scene PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+
+  add_executable(wenyi_chromium_capabilities_scene
+    tests/golden/chromium_capabilities_scene.cpp)
+  target_link_libraries(wenyi_chromium_capabilities_scene PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_chromium_capabilities_scene PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_chromium_capabilities_scene PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   if(NOT FREETYPE_FOUND)
     # The bundled stb text fallback uses a separate golden baseline; this also
@@ -1252,6 +1270,15 @@ if(WY_BUILD_TESTS)
               --regions "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/chromium_regions.json"
               --text-backend "${WY_CHROMIUM_PARITY_TEXT_BACKEND}"
               --work-dir "${CMAKE_BINARY_DIR}/chromium-parity")
+    add_test(NAME wenyi_chromium_capabilities
+      COMMAND ${Python3_EXECUTABLE}
+              "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_chromium_capabilities_scene.py"
+              --exe "$<TARGET_FILE:wenyi_chromium_capabilities_scene>"
+              --reference "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/reference/chromium_capabilities_640x480.png"
+              --scene "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/chromium_capabilities_scene.html"
+              --regions "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/chromium_regions.json"
+              --text-backend "${WY_CHROMIUM_PARITY_TEXT_BACKEND}"
+              --work-dir "${CMAKE_BINARY_DIR}/chromium-capabilities")
   endif()
 
   if(WY_ENABLE_API_FREEZE)

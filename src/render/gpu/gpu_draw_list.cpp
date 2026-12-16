@@ -34,25 +34,6 @@ constexpr size_t kMinFillTileSegments = 24;
 // untiled draw for the whole path, which is still correct.
 constexpr size_t kMaxBackdropCrossingsPerTile = 512;
 
-struct FillTileJob {
-  wy_rect quad;
-  std::vector<GpuSegment> segments;
-  bool has_backdrop = false;
-};
-
-struct SegmentBox {
-  float min_x = 0.0f;
-  float min_y = 0.0f;
-  float max_x = 0.0f;
-  float max_y = 0.0f;
-  bool valid = false;
-};
-
-struct BackdropEvent {
-  float y = 0.0f;
-  int delta = 0;
-};
-
 void IncludeSegmentBounds(const GpuSegment& segment, Bounds* bounds);
 
 float AAWorldPad(float scale) { return std::max(kTilePad, kTilePad / std::max(scale, 1.0e-4f)); }
@@ -67,16 +48,17 @@ bool SegmentBounds(const GpuSegment& segment, Bounds* bounds) {
   return bounds->valid();
 }
 
-std::vector<SegmentBox> BuildSegmentBoxes(const std::vector<GpuSegment>& segments) {
-  std::vector<SegmentBox> boxes(segments.size());
+void BuildSegmentBoxes(const std::vector<GpuSegment>& segments,
+                       std::vector<PathSegmentBox>* boxes) {
+  boxes->resize(segments.size());
   for (size_t index = 0; index < segments.size(); ++index) {
     Bounds bounds;
-    if (!SegmentBounds(segments[index], &bounds)) {
-      continue;
+    PathSegmentBox box;
+    if (SegmentBounds(segments[index], &bounds)) {
+      box = PathSegmentBox{bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y, true};
     }
-    boxes[index] = SegmentBox{bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y, true};
+    (*boxes)[index] = box;
   }
-  return boxes;
 }
 
 void AppendBackdropCrossings(const std::vector<BackdropEvent>& events, float top, float bottom,
@@ -150,21 +132,23 @@ void AppendBackdropCrossings(const std::vector<BackdropEvent>& events, float top
 // because the encoded value is the same signed/parity sum the untiled shader
 // computes over the full path.
 bool BuildFillTiles(const std::vector<GpuSegment>& segments, const Bounds& padded, float search_pad,
-                    std::vector<FillTileJob>* jobs, uint64_t* tile_segments,
+                    std::vector<PathSegmentBox>* boxes_scratch, std::vector<FillTileJob>* jobs,
+                    std::vector<BackdropEvent>* events, size_t* job_count, uint64_t* tile_segments,
                     uint64_t* backdrop_segments) {
-  if (jobs == nullptr || !padded.valid()) {
+  if (jobs == nullptr || boxes_scratch == nullptr || events == nullptr || job_count == nullptr ||
+      !padded.valid()) {
     return false;
   }
-  jobs->clear();
+  *job_count = 0;
   *tile_segments = 0;
   *backdrop_segments = 0;
   const int column_begin = static_cast<int>(std::floor(padded.min_x / kFillTileSize));
   const int column_end = static_cast<int>(std::floor(padded.max_x / kFillTileSize));
   const int row_begin = static_cast<int>(std::floor(padded.min_y / kFillTileSize));
   const int row_end = static_cast<int>(std::floor(padded.max_y / kFillTileSize));
-  const std::vector<SegmentBox> boxes = BuildSegmentBoxes(segments);
-  std::vector<BackdropEvent> events;
-  events.reserve(32);
+  BuildSegmentBoxes(segments, boxes_scratch);
+  const std::vector<PathSegmentBox>& boxes = *boxes_scratch;
+  size_t used = 0;
   for (int row = row_begin; row <= row_end; ++row) {
     for (int column = column_begin; column <= column_end; ++column) {
       const float tile_x0 = static_cast<float>(column) * kFillTileSize;
@@ -192,11 +176,16 @@ bool BuildFillTiles(const std::vector<GpuSegment>& segments, const Bounds& padde
                            guard_y1 - guard_y0 + search_pad * 2.0f};
       const float right_edge = guard_x1;
       const float tile_bottom = guard_y1;
-      FillTileJob job;
+      if (used >= jobs->size()) {
+        jobs->emplace_back();
+      }
+      FillTileJob& job = (*jobs)[used];
       job.quad = tile;
-      events.clear();
+      job.has_backdrop = false;
+      job.segments.clear();
+      events->clear();
       for (size_t segment_index = 0; segment_index < segments.size(); ++segment_index) {
-        const SegmentBox& primitive = boxes[segment_index];
+        const PathSegmentBox& primitive = boxes[segment_index];
         if (!primitive.valid) {
           continue;
         }
@@ -218,18 +207,21 @@ bool BuildFillTiles(const std::vector<GpuSegment>& segments, const Bounds& padde
           const float lo = std::min(segment.a[1], segment.b[1]);
           const float hi = std::max(segment.a[1], segment.b[1]);
           const int delta = segment.b[1] > segment.a[1] ? 1 : -1;
-          events.push_back(BackdropEvent{lo, delta});
-          events.push_back(BackdropEvent{hi, -delta});
+          events->push_back(BackdropEvent{lo, delta});
+          events->push_back(BackdropEvent{hi, -delta});
           job.has_backdrop = true;
         }
       }
       if (job.has_backdrop) {
-        std::sort(events.begin(), events.end(),
+        std::sort(events->begin(), events->end(),
                   [](const BackdropEvent& a, const BackdropEvent& b) { return a.y < b.y; });
         const size_t before = job.segments.size();
-        AppendBackdropCrossings(events, guard_y0, tile_bottom, right_edge, &job.segments);
+        AppendBackdropCrossings(*events, guard_y0, tile_bottom, right_edge, &job.segments);
         const size_t backdrop = job.segments.size() - before;
         if (backdrop > kMaxBackdropCrossingsPerTile) {
+          // Roll back the partial job output; the caller falls back to the
+          // untiled path when this returns false.
+          job.segments.clear();
           return false;
         }
         *backdrop_segments += backdrop;
@@ -238,9 +230,10 @@ bool BuildFillTiles(const std::vector<GpuSegment>& segments, const Bounds& padde
         continue;
       }
       *tile_segments += job.segments.size();
-      jobs->push_back(std::move(job));
+      ++used;
     }
   }
+  *job_count = used;
   return true;
 }
 
@@ -727,8 +720,9 @@ bool DrawList::EmitPathStream(const std::vector<GpuSegment>& segments, const Bou
     const int column_end = static_cast<int>(std::floor(padded.max_x / kTileSize));
     const int row_begin = static_cast<int>(std::floor(padded.min_y / kTileSize));
     const int row_end = static_cast<int>(std::floor(padded.max_y / kTileSize));
-    const std::vector<SegmentBox> stroke_boxes = BuildSegmentBoxes(segments);
-    std::vector<GpuSegment> tile_segments;
+    std::vector<PathSegmentBox>& stroke_boxes = state_.frame_scratch.path_segment_boxes;
+    BuildSegmentBoxes(segments, &stroke_boxes);
+    std::vector<GpuSegment>& tile_segments = state_.frame_scratch.path_tile_segments;
     for (int row = row_begin; row <= row_end; ++row) {
       for (int column = column_begin; column <= column_end; ++column) {
         const float tile_x0 = static_cast<float>(column) * kTileSize;
@@ -745,7 +739,7 @@ bool DrawList::EmitPathStream(const std::vector<GpuSegment>& segments, const Bou
                              guard.h + aa_pad * 2.0f};
         tile_segments.clear();
         for (size_t segment_index = 0; segment_index < segments.size(); ++segment_index) {
-          const SegmentBox& primitive = stroke_boxes[segment_index];
+          const PathSegmentBox& primitive = stroke_boxes[segment_index];
           if (!primitive.valid) {
             continue;
           }
@@ -774,13 +768,16 @@ bool DrawList::EmitPathStream(const std::vector<GpuSegment>& segments, const Bou
       pipeline == PipelineKind::kPath || pipeline == PipelineKind::kPathMask;
   if (!stroke && state_.path_fill_tiling_enabled && tiled_fill_kind &&
       segments.size() >= kMinFillTileSegments && fill_spans_tiles) {
-    std::vector<FillTileJob> jobs;
+    std::vector<FillTileJob>& jobs = state_.frame_scratch.fill_tile_jobs;
+    size_t job_count = 0;
     uint64_t tile_segments = 0;
     uint64_t backdrop_segments = 0;
-    if (BuildFillTiles(segments, padded, aa_pad, &jobs, &tile_segments, &backdrop_segments) &&
-        !jobs.empty() && segments_.size() + tile_segments <= kMaxGpuPathSegments) {
+    if (BuildFillTiles(segments, padded, aa_pad, &state_.frame_scratch.path_segment_boxes, &jobs,
+                       &state_.frame_scratch.backdrop_events, &job_count, &tile_segments,
+                       &backdrop_segments) &&
+        job_count > 0 && segments_.size() + tile_segments <= kMaxGpuPathSegments) {
       FillTilingStats& stats = state_.frame_fill_tiling;
-      const uint32_t tile_draws = static_cast<uint32_t>(jobs.size());
+      const uint32_t tile_draws = static_cast<uint32_t>(job_count);
       if (pipeline == PipelineKind::kPathMask) {
         stats.mask_commands_tiled += 1;
         stats.mask_tile_draws += tile_draws;
@@ -792,7 +789,8 @@ bool DrawList::EmitPathStream(const std::vector<GpuSegment>& segments, const Bou
         stats.fill_tile_segments += tile_segments;
         stats.fill_backdrop_segments += backdrop_segments;
       }
-      for (const FillTileJob& job : jobs) {
+      for (size_t job_index = 0; job_index < job_count; ++job_index) {
+        const FillTileJob& job = jobs[job_index];
         if (!emit(job.segments, 0, job.segments.size(), expand_tile(job.quad, aa_pad), job.quad,
                   true)) {
           return false;
@@ -987,6 +985,7 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
 
   float baseline = text.position.y;
   bool ok = true;
+  std::vector<GlyphAtlasUpload> atlas_uploads;
   for (const TextLine& line : layout->lines) {
     // LayoutText emits glyphs in visual order, so advancing the pen by
     // x_advance paints the line left to right. text.position is the local
@@ -1068,7 +1067,7 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
                   : font->RasterizeGlyphOnFace(glyph.face, glyph.glyph, physical_size, shift_x,
                                                0.0f, GlyphRasterMode::kGrayscale);
           if (bitmap.width != 0 && bitmap.height != 0) {
-            std::vector<GlyphAtlasUpload> atlas_uploads;
+            atlas_uploads.clear();
             if (AcquireGlyphAtlasEntry(state_, key, bitmap, apply_contrast, &entry,
                                        &atlas_uploads)) {
               for (const GlyphAtlasUpload& upload : atlas_uploads) {

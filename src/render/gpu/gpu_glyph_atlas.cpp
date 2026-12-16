@@ -50,15 +50,37 @@ uint8_t GlyphCoverageByte(uint8_t value, bool apply_contrast) {
   return apply_contrast ? ApplyTextContrast(value) : value;
 }
 
+namespace {
+
+GlyphAtlasLookupSlot& LookupSlot(GpuState& state, uint64_t key) {
+  return state.glyph_lookup_cache[key & (GpuState::kGlyphLookupCacheSize - 1)];
+}
+
+void StoreLookupSlot(GpuState& state, uint64_t key, const GlyphAtlasEntry& entry) {
+  GlyphAtlasLookupSlot& slot = LookupSlot(state, key);
+  slot.key = key;
+  slot.entry = entry;
+  slot.valid = true;
+}
+
+}  // namespace
+
 bool LookupGlyphAtlasEntry(GpuState& state, uint64_t key, GlyphAtlasEntry* entry) {
   if (entry == nullptr) {
     return false;
+  }
+  const GlyphAtlasLookupSlot& slot = LookupSlot(state, key);
+  if (slot.valid && slot.key == key) {
+    *entry = slot.entry;
+    ++state.glyph_atlas_early_hits;
+    return true;
   }
   const auto cached = state.glyph_atlas_entries.find(key);
   if (cached == state.glyph_atlas_entries.end() || cached->second.texture == nullptr) {
     return false;
   }
   *entry = cached->second;
+  StoreLookupSlot(state, key, cached->second);
   ++state.glyph_atlas_early_hits;
   return true;
 }
@@ -76,6 +98,7 @@ bool AcquireGlyphAtlasEntry(GpuState& state, uint64_t key, const GlyphBitmap& bi
   const auto cached = state.glyph_atlas_entries.find(key);
   if (cached != state.glyph_atlas_entries.end() && cached->second.texture != nullptr) {
     *entry = cached->second;
+    StoreLookupSlot(state, key, cached->second);
     return true;
   }
 
@@ -144,6 +167,7 @@ bool AcquireGlyphAtlasEntry(GpuState& state, uint64_t key, const GlyphBitmap& bi
   placed_entry.y_offset = bitmap.y_offset;
   placed_entry.advance = bitmap.advance;
   state.glyph_atlas_entries[key] = placed_entry;
+  StoreLookupSlot(state, key, placed_entry);
   ++state.glyph_atlas_uploads;
   uploads->push_back(std::move(upload));
   *entry = placed_entry;
@@ -158,6 +182,9 @@ void ReleaseGlyphAtlas(GpuState& state) {
     page = GlyphAtlasPage{};
   }
   state.glyph_atlas_entries.clear();
+  for (GlyphAtlasLookupSlot& slot : state.glyph_lookup_cache) {
+    slot = GlyphAtlasLookupSlot{};
+  }
   state.glyph_atlas_page_count = 0;
 }
 

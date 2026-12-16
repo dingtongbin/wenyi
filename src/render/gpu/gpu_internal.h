@@ -48,6 +48,28 @@ struct GpuSegment {
   float b[4];
 };
 
+// Scratch records for the path fragment tiler and stroke binner. They live in
+// FrameScratch so steady-state path frames reuse their vector capacities instead
+// of allocating per command and per tile.
+struct PathSegmentBox {
+  float min_x = 0.0f;
+  float min_y = 0.0f;
+  float max_x = 0.0f;
+  float max_y = 0.0f;
+  bool valid = false;
+};
+
+struct BackdropEvent {
+  float y = 0.0f;
+  int delta = 0;
+};
+
+struct FillTileJob {
+  wy_rect quad = {};
+  std::vector<GpuSegment> segments;
+  bool has_backdrop = false;
+};
+
 // Retained path geometry keyed by the command content hash. Segments are
 // emitted in path-local coordinates, so an unchanged command can reuse its
 // flattened contour/stroke primitive stream across frames regardless of where
@@ -86,6 +108,16 @@ struct GlyphAtlasEntry {
   int x_offset = 0;
   int y_offset = 0;
   float advance = 0.0f;
+};
+
+// Direct-mapped front cache for the glyph atlas entry hash map. Steady text
+// reuses the same glyph set every frame, so a small fixed table turns the
+// per-glyph unordered_map lookup into an array probe without changing the
+// authoritative entry map or the early-hit counters.
+struct GlyphAtlasLookupSlot {
+  uint64_t key = 0;
+  GlyphAtlasEntry entry;
+  bool valid = false;
 };
 
 // One R8 glyph-atlas page. Pages are append-only for the lifetime of the GPU
@@ -260,6 +292,33 @@ struct TileCommandRangeCacheEntry {
   bool control = false;
 };
 
+// Reusable work records for the tile content-hash grid. Keeping them in
+// GpuState avoids allocating several vectors on every scaled present.
+struct TileCommandRef {
+  uint64_t index = 0;
+  uint64_t hash = 0;
+};
+
+struct TileRangeCacheWork {
+  uint64_t index = 0;
+  uint64_t hash = 0;
+  uint32_t x0 = 0;
+  uint32_t y0 = 0;
+  uint32_t x1 = 0;
+  uint32_t y1 = 0;
+  bool touches = false;
+};
+
+struct DirtyTile {
+  uint32_t index = 0;
+  uint64_t content_hash = 0;
+};
+
+struct TileHashGrid {
+  std::vector<uint32_t> starts;
+  std::vector<TileCommandRef> refs;
+};
+
 // Cross-frame layer-key memo. The full layer key hashes every command in the
 // subtree with a whole-device-pixel translation removed; when the layer range,
 // placement, effect properties, frame scale and every per-command analysis hash
@@ -385,6 +444,12 @@ struct FrameScratch {
   std::vector<wy_rect> mask_region_stack;
   std::vector<wy_rect> clip_work;
   std::vector<std::vector<wy_rect>> clip_work_stack;
+  std::vector<PathVerb> clip_verbs;
+  std::vector<GpuSegment> path_segments;
+  std::vector<PathSegmentBox> path_segment_boxes;
+  std::vector<GpuSegment> path_tile_segments;
+  std::vector<FillTileJob> fill_tile_jobs;
+  std::vector<BackdropEvent> backdrop_events;
 };
 
 // Per-frame encoding counters for the fill tiler and clip-mask bounds. They are
@@ -495,6 +560,7 @@ struct GpuState {
   std::unordered_map<uint64_t, SDL_GPUTexture*> glyph_textures;
   std::array<GlyphAtlasPage, kMaxGlyphAtlasPages> glyph_atlas_pages;
   std::unordered_map<uint64_t, GlyphAtlasEntry> glyph_atlas_entries;
+  static constexpr size_t kGlyphLookupCacheSize = 256;
   uint64_t glyph_atlas_uploads = 0;
   uint64_t glyph_atlas_fallbacks = 0;
   // Cumulative glyph emits that were satisfied by the packed atlas without a
@@ -598,6 +664,14 @@ struct GpuState {
   std::vector<CommandAnalysis> frame_analysis;
   Image cached_image;
   FrameScratch frame_scratch;
+  // Reusable scratch tables are appended after the steady-state fields so the
+  // hot per-frame state keeps the same layout offsets.
+  TileHashGrid tile_hash_grid_scratch;
+  std::vector<TileRangeCacheWork> tile_range_work_scratch;
+  std::vector<uint32_t> tile_hash_cursor_scratch;
+  std::vector<uint8_t> tile_dirty_candidates_scratch;
+  std::vector<DirtyTile> tile_dirty_scratch;
+  std::array<GlyphAtlasLookupSlot, kGlyphLookupCacheSize> glyph_lookup_cache;
 };
 
 GpuState& State();

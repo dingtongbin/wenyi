@@ -564,7 +564,8 @@ class FrameCompilerImpl {
         }
         const Target* parent = current;
         const wy_rect parent_region = mask_region;
-        std::vector<PathVerb> verbs;
+        std::vector<PathVerb>& verbs = state_.frame_scratch.clip_verbs;
+        verbs.clear();
         Affine2D transform = command.clip.transform;
         if (command.clip.rect) {
           const wy_rect rect = command.clip.rect_value;
@@ -588,21 +589,22 @@ class FrameCompilerImpl {
           close.kind = PathVerbKind::kClose;
           verbs.push_back(close);
         } else {
-          verbs = command.clip.verbs;
+          verbs.assign(command.clip.verbs.begin(), command.clip.verbs.end());
         }
         PaintPath path;
         path.stroke = false;
         path.fill_rule = command.clip.fill_rule;
         path.state.antialias = true;
-        std::vector<GpuSegment> segments;
+        std::vector<GpuSegment>& segment_scratch = state_.frame_scratch.path_segments;
+        const std::vector<GpuSegment>* segments = nullptr;
         Bounds bounds;
         const bool cacheable =
             analysis_ != nullptr && index < analysis_->size() && (*analysis_)[index].cacheable;
         const uint64_t cache_key =
             analysis_ != nullptr && index < analysis_->size() ? (*analysis_)[index].hash : 0;
-        const bool built =
-            BuildPathGeometryCached(state_, cache_key, cacheable, verbs, path,
-                                    MaxTransformScale(transform), &segments, &bounds);
+        const bool built = ResolvePathGeometryCached(state_, cache_key, cacheable, verbs, path,
+                                                     MaxTransformScale(transform), &segment_scratch,
+                                                     &segments, &bounds);
         Target* mask = nullptr;
         wy_rect mask_bounds;
         bool have_bounds = built && bounds.valid();
@@ -637,7 +639,7 @@ class FrameCompilerImpl {
           }
           mask_region = TargetRect(mask);
           EmitClear(mask);
-          if (!draws_.EmitPathMaskPrimitives(segments, bounds, transform,
+          if (!draws_.EmitPathMaskPrimitives(*segments, bounds, transform,
                                              command.clip.fill_rule == WY_FILL_EVENODD, mask,
                                              parent)) {
             return false;
@@ -1137,19 +1139,21 @@ class FrameCompilerImpl {
     if (path.verbs.empty() || (path.color.a == 0 && !path.use_gradient)) {
       return true;
     }
-    std::vector<GpuSegment> segments;
+    std::vector<GpuSegment>& segment_scratch = state_.frame_scratch.path_segments;
+    const std::vector<GpuSegment>* segments = nullptr;
     Bounds bounds;
     const bool cacheable =
         analysis_ != nullptr && index < analysis_->size() && (*analysis_)[index].cacheable;
     const uint64_t cache_key =
         analysis_ != nullptr && index < analysis_->size() ? (*analysis_)[index].hash : 0;
-    if (!BuildPathGeometryCached(state_, cache_key, cacheable, path.verbs, path,
-                                 MaxTransformScale(path.state.transform), &segments, &bounds)) {
+    if (!ResolvePathGeometryCached(state_, cache_key, cacheable, path.verbs, path,
+                                   MaxTransformScale(path.state.transform), &segment_scratch,
+                                   &segments, &bounds)) {
       return true;
     }
     SDL_GPUTexture* gradient =
         path.use_gradient ? CreateGradientTexture(path.gradient) : state_.white;
-    return draws_.EmitPathPrimitives(path, segments, bounds, gradient, target, clip, opacity);
+    return draws_.EmitPathPrimitives(path, *segments, bounds, gradient, target, clip, opacity);
   }
 
   bool EmitImage(const PaintImage& image, Target* target, const Target* clip,

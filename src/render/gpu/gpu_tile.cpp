@@ -39,6 +39,24 @@ bool Intersects(const wy_rect& a, const wy_rect& b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+// Same tile-range rule used by the dirty-tile bitmap: a damage rectangle marks
+// every tile from floor(min / tile) through ceil(max) - 1. Evaluating the range
+// per tile avoids allocating a tile bitmap on every present/stat publication.
+bool DamageMarksTile(const std::vector<wy_rect>& rects, int x, int y, int columns, int rows) {
+  for (const wy_rect& rect : rects) {
+    const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)) / kTileSize);
+    const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)) / kTileSize);
+    const int x1 =
+        std::clamp((static_cast<int>(std::ceil(rect.x + rect.w)) - 1) / kTileSize, 0, columns - 1);
+    const int y1 =
+        std::clamp((static_cast<int>(std::ceil(rect.y + rect.h)) - 1) / kTileSize, 0, rows - 1);
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
+      return true;
+    }
+  }
+  return false;
+}
+
 uint64_t MixHash(uint64_t value) {
   value += 0x9e3779b97f4a7c15ull;
   value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
@@ -67,17 +85,8 @@ struct TileHash {
 // this tile. Control commands without bounds are included conservatively.
 // Building a per-command tile range once turns the per-tile hash from
 // O(tiles x commands) into O(touched tile references) while preserving the
-// hash sequence (commands in global index order).
-struct TileCommandRef {
-  uint64_t index = 0;
-  uint64_t hash = 0;
-};
-
-struct TileHashGrid {
-  std::vector<uint32_t> starts;
-  std::vector<TileCommandRef> refs;
-};
-
+// hash sequence (commands in global index order). The work records live in
+// GpuState scratch vectors so scaled presents do not allocate per frame.
 bool CommandTileRange(const FrameSnapshot& frame, const CommandAnalysis* analysis, float margin,
                       int columns, int rows, uint32_t* x0, uint32_t* y0, uint32_t* x1,
                       uint32_t* y1) {
@@ -109,14 +118,15 @@ bool CommandTileRange(const FrameSnapshot& frame, const CommandAnalysis* analysi
   return *x1 >= *x0 && *y1 >= *y0;
 }
 
-TileHashGrid BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
-                               const std::vector<CommandAnalysis>& analysis, float margin,
-                               const std::vector<bool>* candidates) {
+const TileHashGrid& BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
+                                      const std::vector<CommandAnalysis>& analysis, float margin,
+                                      const std::vector<uint8_t>* candidates) {
   const int columns = state.tile_columns;
   const int rows = state.tile_rows;
   const uint32_t tile_count = columns > 0 && rows > 0 ? static_cast<uint32_t>(columns * rows) : 0;
-  TileHashGrid grid;
+  TileHashGrid& grid = state.tile_hash_grid_scratch;
   grid.starts.assign(static_cast<std::size_t>(tile_count) + 1, 0);
+  grid.refs.clear();
   if (tile_count == 0) {
     return grid;
   }
@@ -144,20 +154,12 @@ TileHashGrid BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
   } else if (state.tile_command_ranges.size() != frame.commands.size()) {
     state.tile_command_ranges.resize(frame.commands.size());
   }
-  struct CommandRange {
-    uint64_t index = 0;
-    uint64_t hash = 0;
-    uint32_t x0 = 0;
-    uint32_t y0 = 0;
-    uint32_t x1 = 0;
-    uint32_t y1 = 0;
-    bool touches = false;
-  };
-  std::vector<CommandRange> ranges;
+  std::vector<TileRangeCacheWork>& ranges = state.tile_range_work_scratch;
+  ranges.clear();
   ranges.reserve(frame.commands.size());
   for (std::size_t index = 0; index < frame.commands.size(); ++index) {
     const CommandAnalysis* command = index < analysis.size() ? &analysis[index] : nullptr;
-    CommandRange range;
+    TileRangeCacheWork range;
     range.index = static_cast<uint64_t>(index);
     range.hash =
         command != nullptr ? command->hash : CommandContentHash(frame.commands[index], 0.0f, 0.0f);
@@ -197,7 +199,7 @@ TileHashGrid BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
         for (uint32_t x = range.x0; x <= range.x1; ++x) {
           const std::size_t tile =
               static_cast<std::size_t>(y) * static_cast<std::size_t>(columns) + x;
-          if (candidates != nullptr && !(*candidates)[tile]) {
+          if (candidates != nullptr && (*candidates)[tile] == 0) {
             continue;
           }
           ++grid.starts[tile + 1];
@@ -210,8 +212,9 @@ TileHashGrid BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
     grid.starts[tile + 1] += grid.starts[tile];
   }
   grid.refs.resize(grid.starts[tile_count]);
-  std::vector<uint32_t> cursor = grid.starts;
-  for (const CommandRange& range : ranges) {
+  std::vector<uint32_t>& cursor = state.tile_hash_cursor_scratch;
+  cursor.assign(grid.starts.begin(), grid.starts.end());
+  for (const TileRangeCacheWork& range : ranges) {
     if (!range.touches) {
       continue;
     }
@@ -219,7 +222,7 @@ TileHashGrid BuildTileHashGrid(GpuState& state, const FrameSnapshot& frame,
       for (uint32_t x = range.x0; x <= range.x1; ++x) {
         const std::size_t tile =
             static_cast<std::size_t>(y) * static_cast<std::size_t>(columns) + x;
-        if (candidates != nullptr && !(*candidates)[tile]) {
+        if (candidates != nullptr && (*candidates)[tile] == 0) {
           continue;
         }
         grid.refs[cursor[tile]++] = TileCommandRef{range.index, range.hash};
@@ -306,11 +309,6 @@ bool PrepareTileCache(GpuState& state, const FrameSnapshot& frame) {
   return true;
 }
 
-struct DirtyTile {
-  uint32_t index = 0;
-  uint64_t content_hash = 0;
-};
-
 bool TileTouchedByDamage(const TileEntry& entry, const FrameDamage& damage) {
   if (damage.full) {
     return true;
@@ -325,10 +323,11 @@ bool TileTouchedByDamage(const TileEntry& entry, const FrameDamage& damage) {
   return false;
 }
 
-std::vector<DirtyTile> DirtyTiles(GpuState& state, const FrameSnapshot& frame,
-                                  const FrameDamage& damage,
-                                  const std::vector<CommandAnalysis>& analysis) {
-  std::vector<DirtyTile> result;
+const std::vector<DirtyTile>& DirtyTiles(GpuState& state, const FrameSnapshot& frame,
+                                         const FrameDamage& damage,
+                                         const std::vector<CommandAnalysis>& analysis) {
+  std::vector<DirtyTile>& result = state.tile_dirty_scratch;
+  result.clear();
   const uint32_t count = static_cast<uint32_t>(state.tile_entries.size());
   if (!state.tile_cache_valid || count == 0) {
     return result;
@@ -338,21 +337,22 @@ std::vector<DirtyTile> DirtyTiles(GpuState& state, const FrameSnapshot& frame,
   // is derived from the same changed-command bounds and the same effect margin
   // that define each tile's command references. Tiles outside it keep their
   // retained hash, so the hash grid is built for the candidate tiles only.
-  std::vector<bool> candidates;
+  std::vector<uint8_t>& candidates = state.tile_dirty_candidates_scratch;
+  candidates.clear();
   if (!damage.full) {
-    candidates.assign(static_cast<std::size_t>(count), false);
+    candidates.assign(static_cast<std::size_t>(count), 0);
     for (uint32_t index = 0; index < count; ++index) {
       const TileEntry& entry = state.tile_entries[static_cast<std::size_t>(index)];
-      candidates[index] = TileTouchedByDamage(entry, damage);
+      candidates[index] = TileTouchedByDamage(entry, damage) ? 1 : 0;
     }
   }
-  const TileHashGrid grid =
+  const TileHashGrid& grid =
       BuildTileHashGrid(state, frame, analysis, margin, candidates.empty() ? nullptr : &candidates);
   result.reserve(count);
   uint64_t hits = 0;
   for (uint32_t index = 0; index < count; ++index) {
     TileEntry& entry = state.tile_entries[static_cast<std::size_t>(index)];
-    const bool candidate = !damage.full && !candidates.empty() ? candidates[index] : true;
+    const bool candidate = !damage.full && !candidates.empty() ? candidates[index] != 0 : true;
     if (!candidate && entry.valid) {
       ++hits;
       continue;
@@ -372,33 +372,27 @@ std::vector<DirtyTile> DirtyTiles(GpuState& state, const FrameSnapshot& frame,
   return result;
 }
 
-void BlitRegion(SDL_GPUCommandBuffer* command, SDL_GPUTexture* source, uint32_t source_x,
-                uint32_t source_y, uint32_t width, uint32_t height, SDL_GPUTexture* destination,
+void CopyRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* source, uint32_t source_x, uint32_t source_y,
+                uint32_t width, uint32_t height, SDL_GPUTexture* destination,
                 uint32_t destination_x, uint32_t destination_y) {
   if (width == 0 || height == 0) {
     return;
   }
-  SDL_GPUBlitInfo blit = {};
-  blit.source.texture = source;
-  blit.source.x = static_cast<int>(source_x);
-  blit.source.y = static_cast<int>(source_y);
-  blit.source.w = static_cast<int>(width);
-  blit.source.h = static_cast<int>(height);
-  blit.destination.texture = destination;
-  blit.destination.x = static_cast<int>(destination_x);
-  blit.destination.y = static_cast<int>(destination_y);
-  blit.destination.w = static_cast<int>(width);
-  blit.destination.h = static_cast<int>(height);
-  blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
-  blit.filter = SDL_GPU_FILTER_NEAREST;
-  blit.flip_mode = SDL_FLIP_NONE;
-  blit.cycle = false;
-  SDL_BlitGPUTexture(command, &blit);
+  SDL_GPUTextureLocation source_location = {};
+  source_location.texture = source;
+  source_location.x = source_x;
+  source_location.y = source_y;
+  SDL_GPUTextureLocation destination_location = {};
+  destination_location.texture = destination;
+  destination_location.x = destination_x;
+  destination_location.y = destination_y;
+  SDL_CopyGPUTextureToTexture(copy, &source_location, &destination_location, width, height, 1,
+                              false);
 }
 
-bool CopyTile(GpuState& state, SDL_GPUCommandBuffer* command, const FrameSnapshot& frame,
+bool CopyTile(SDL_GPUCopyPass* copy, GpuState& state, const FrameSnapshot& frame,
               TileEntry& entry) {
-  if (command == nullptr || state.frame_target.texture == nullptr || entry.texture == nullptr) {
+  if (copy == nullptr || state.frame_target.texture == nullptr || entry.texture == nullptr) {
     return false;
   }
   const int frame_width = static_cast<int>(frame.width);
@@ -423,44 +417,44 @@ bool CopyTile(GpuState& state, SDL_GPUCommandBuffer* command, const FrameSnapsho
   const uint32_t destination_y = static_cast<uint32_t>(kTileBorder + source_y0 - content_y);
   const uint32_t copy_width = static_cast<uint32_t>(source_x1 - source_x0);
   const uint32_t copy_height = static_cast<uint32_t>(source_y1 - source_y0);
-  BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(source_x0),
+  CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(source_x0),
              static_cast<uint32_t>(source_y0), copy_width, copy_height, entry.texture,
              destination_x, destination_y);
   // Tiles touching the frame edge do not get real neighbors; replicate the
   // nearest frame column/row so clamp-to-edge filtering matches a full-frame
   // sample at the output border.
   if (expanded_x0 < 0) {
-    BlitRegion(command, state.frame_target.texture, 0, static_cast<uint32_t>(source_y0), 1,
+    CopyRegion(copy, state.frame_target.texture, 0, static_cast<uint32_t>(source_y0), 1,
                copy_height, entry.texture, 0, destination_y);
   }
   if (content_x + content_w + kTileBorder > frame_width) {
-    BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1),
+    CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1),
                static_cast<uint32_t>(source_y0), 1, copy_height, entry.texture,
                static_cast<uint32_t>(content_w + kTileBorder), destination_y);
   }
   if (expanded_y0 < 0) {
-    BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(source_x0), 0, copy_width,
-               1, entry.texture, destination_x, 0);
+    CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(source_x0), 0, copy_width, 1,
+               entry.texture, destination_x, 0);
   }
   if (content_y + content_h + kTileBorder > frame_height) {
-    BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(source_x0),
+    CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(source_x0),
                static_cast<uint32_t>(frame_height - 1), copy_width, 1, entry.texture, destination_x,
                static_cast<uint32_t>(content_h + kTileBorder));
   }
   if (expanded_x0 < 0 && expanded_y0 < 0) {
-    BlitRegion(command, state.frame_target.texture, 0, 0, 1, 1, entry.texture, 0, 0);
+    CopyRegion(copy, state.frame_target.texture, 0, 0, 1, 1, entry.texture, 0, 0);
   }
   if (content_x + content_w + kTileBorder > frame_width && expanded_y0 < 0) {
-    BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1), 0, 1, 1,
+    CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1), 0, 1, 1,
                entry.texture, static_cast<uint32_t>(content_w + kTileBorder), 0);
   }
   if (expanded_x0 < 0 && content_y + content_h + kTileBorder > frame_height) {
-    BlitRegion(command, state.frame_target.texture, 0, static_cast<uint32_t>(frame_height - 1), 1,
-               1, entry.texture, 0, static_cast<uint32_t>(content_h + kTileBorder));
+    CopyRegion(copy, state.frame_target.texture, 0, static_cast<uint32_t>(frame_height - 1), 1, 1,
+               entry.texture, 0, static_cast<uint32_t>(content_h + kTileBorder));
   }
   if (content_x + content_w + kTileBorder > frame_width &&
       content_y + content_h + kTileBorder > frame_height) {
-    BlitRegion(command, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1),
+    CopyRegion(copy, state.frame_target.texture, static_cast<uint32_t>(frame_width - 1),
                static_cast<uint32_t>(frame_height - 1), 1, 1, entry.texture,
                static_cast<uint32_t>(content_w + kTileBorder),
                static_cast<uint32_t>(content_h + kTileBorder));
@@ -474,9 +468,14 @@ bool CopyDirtyTiles(SDL_GPUCommandBuffer* command, GpuState& state, const FrameS
   if (command == nullptr || state.frame_target.texture == nullptr) {
     return false;
   }
+  SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
+  if (copy == nullptr) {
+    return false;
+  }
   for (const DirtyTile& item : dirty) {
     TileEntry& entry = state.tile_entries[static_cast<std::size_t>(item.index)];
-    if (!CopyTile(state, command, frame, entry)) {
+    if (!CopyTile(copy, state, frame, entry)) {
+      SDL_EndGPUCopyPass(copy);
       entry.valid = false;
       state.tile_cache_valid = false;
       return false;
@@ -484,6 +483,7 @@ bool CopyDirtyTiles(SDL_GPUCommandBuffer* command, GpuState& state, const FrameS
     entry.content_hash = item.content_hash;
     entry.valid = true;
   }
+  SDL_EndGPUCopyPass(copy);
   // A content rewrite updates an existing tile texture in place. The composition
   // plan stores only texture identity and destination geometry, so it stays
   // valid: the next scaled present reuses the same mapping and simply samples
@@ -825,7 +825,7 @@ bool UpdateTileCache(SDL_GPUCommandBuffer* command, GpuState& state, const Frame
     // Capacity overflow is a supported fallback, not a render failure.
     return state.tile_cache_skipped;
   }
-  const std::vector<DirtyTile> dirty = DirtyTiles(state, frame, damage, analysis);
+  const std::vector<DirtyTile>& dirty = DirtyTiles(state, frame, damage, analysis);
   if (dirty.empty()) {
     return state.tile_cache_valid;
   }
@@ -957,27 +957,10 @@ uint32_t TileScopedDrawCalls(const FrameSnapshot& frame,
   }
   const int columns = std::max(1, (static_cast<int>(frame.width) + kTileSize - 1) / kTileSize);
   const int rows = std::max(1, (static_cast<int>(frame.height) + kTileSize - 1) / kTileSize);
-  const uint32_t tile_count = static_cast<uint32_t>(columns * rows);
-  std::vector<bool> dirty(static_cast<std::size_t>(tile_count), damage.full);
-  if (!damage.full) {
-    for (const wy_rect& rect : damage.rects) {
-      const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)) / kTileSize);
-      const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)) / kTileSize);
-      const int x1 = std::clamp((static_cast<int>(std::ceil(rect.x + rect.w)) - 1) / kTileSize, 0,
-                                columns - 1);
-      const int y1 =
-          std::clamp((static_cast<int>(std::ceil(rect.y + rect.h)) - 1) / kTileSize, 0, rows - 1);
-      for (int y = y0; y <= y1; ++y) {
-        for (int x = x0; x <= x1; ++x) {
-          dirty[static_cast<std::size_t>(y * columns + x)] = true;
-        }
-      }
-    }
-  }
   uint32_t draws = 0;
   for (int y = 0; y < rows; ++y) {
     for (int x = 0; x < columns; ++x) {
-      if (!dirty[static_cast<std::size_t>(y * columns + x)]) {
+      if (!damage.full && !DamageMarksTile(damage.rects, x, y, columns, rows)) {
         continue;
       }
       const wy_rect tile{
@@ -1057,25 +1040,15 @@ void UpdateTileStats(wy_context* ctx, GpuState& state, const FrameSnapshot& fram
   const uint32_t tile_count = static_cast<uint32_t>(columns * rows);
   uint32_t dirty_tiles = 0;
   if (damage.has_damage) {
-    std::vector<bool> dirty(static_cast<std::size_t>(tile_count), damage.full);
-    if (!damage.full) {
-      for (const wy_rect& rect : damage.rects) {
-        const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)) / kTileSize);
-        const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)) / kTileSize);
-        const int x1 = std::clamp((static_cast<int>(std::ceil(rect.x + rect.w)) - 1) / kTileSize, 0,
-                                  columns - 1);
-        const int y1 =
-            std::clamp((static_cast<int>(std::ceil(rect.y + rect.h)) - 1) / kTileSize, 0, rows - 1);
-        for (int y = y0; y <= y1; ++y) {
-          for (int x = x0; x <= x1; ++x) {
-            dirty[static_cast<std::size_t>(y * columns + x)] = true;
+    if (damage.full) {
+      dirty_tiles = tile_count;
+    } else {
+      for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < columns; ++x) {
+          if (DamageMarksTile(damage.rects, x, y, columns, rows)) {
+            ++dirty_tiles;
           }
         }
-      }
-    }
-    for (bool value : dirty) {
-      if (value) {
-        ++dirty_tiles;
       }
     }
   }
@@ -1119,7 +1092,10 @@ void PublishFrameStats(wy_context* ctx, const FrameSnapshot& frame, GpuState& st
   if (ctx == nullptr) {
     return;
   }
-  ctx->damage_rects = damage.has_damage ? damage.rects : std::vector<wy_rect>{};
+  ctx->damage_rects.clear();
+  if (damage.has_damage) {
+    ctx->damage_rects.insert(ctx->damage_rects.end(), damage.rects.begin(), damage.rects.end());
+  }
   ctx->stats.dirty_rects = static_cast<uint32_t>(ctx->damage_rects.size());
   ctx->stats.draw_calls = static_cast<uint32_t>(frame.commands.size());
   ctx->stats.gpu_draw_calls = compiler.draw_ops();

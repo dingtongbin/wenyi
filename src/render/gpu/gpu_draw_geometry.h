@@ -55,6 +55,14 @@ bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path
 bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
                              const std::vector<PathVerb>& verbs, const PaintPath& path,
                              float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds);
+// Same cache lookup, but leaves `*segments` pointing at the retained cache entry
+// on a hit and uses `scratch` for a rebuild instead of copying the segment stream
+// into the caller's vector. Internal draw emitters use this to avoid one full
+// geometry copy per static path or clip mask per frame.
+bool ResolvePathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
+                               const std::vector<PathVerb>& verbs, const PaintPath& path,
+                               float device_scale, std::vector<GpuSegment>* scratch,
+                               const std::vector<GpuSegment>** segments, Bounds* bounds);
 
 // Maps a world-space position into the active target's clip space. `su/sv`
 // always stay in full-frame normalized coordinates because the composite

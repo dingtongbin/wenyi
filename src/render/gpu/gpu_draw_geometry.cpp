@@ -3,6 +3,7 @@
 #include "gpu_draw_geometry.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <utility>
@@ -49,13 +50,14 @@ void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2,
     float y2;
     int depth;
   };
-  std::vector<Task> stack;
-  stack.reserve(32);
-  stack.push_back(Task{x0, y0, x1, y1, x2, y2, 0});
+  // Depth-first subdivision never holds more than kMaxCurveDepth + 1 pending
+  // halves, so a fixed stack avoids a heap allocation per flattened curve.
+  std::array<Task, kMaxCurveDepth + 4> stack;
+  int stack_size = 1;
+  stack[0] = Task{x0, y0, x1, y1, x2, y2, 0};
   int segments = 0;
-  while (!stack.empty()) {
-    const Task task = stack.back();
-    stack.pop_back();
+  while (stack_size > 0) {
+    const Task task = stack[--stack_size];
     const float flatness = DistanceToSegment(task.x1, task.y1, task.x0, task.y0, task.x2, task.y2);
     if (segments >= kMaxCurveSegments) {
       add_point(task.x2, task.y2);
@@ -74,8 +76,8 @@ void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2,
     const float my = (ay + by) * 0.5f;
     const int depth = task.depth + 1;
     // Push the right half first so the left half is emitted in parameter order.
-    stack.push_back(Task{mx, my, bx, by, task.x2, task.y2, depth});
-    stack.push_back(Task{task.x0, task.y0, ax, ay, mx, my, depth});
+    stack[stack_size++] = Task{mx, my, bx, by, task.x2, task.y2, depth};
+    stack[stack_size++] = Task{task.x0, task.y0, ax, ay, mx, my, depth};
   }
 }
 
@@ -93,13 +95,14 @@ void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, flo
     float y3;
     int depth;
   };
-  std::vector<Task> stack;
-  stack.reserve(32);
-  stack.push_back(Task{x0, y0, x1, y1, x2, y2, x3, y3, 0});
+  // Depth-first subdivision never holds more than kMaxCurveDepth + 1 pending
+  // halves, so a fixed stack avoids a heap allocation per flattened curve.
+  std::array<Task, kMaxCurveDepth + 4> stack;
+  int stack_size = 1;
+  stack[0] = Task{x0, y0, x1, y1, x2, y2, x3, y3, 0};
   int segments = 0;
-  while (!stack.empty()) {
-    const Task task = stack.back();
-    stack.pop_back();
+  while (stack_size > 0) {
+    const Task task = stack[--stack_size];
     const float flatness =
         std::max(DistanceToSegment(task.x1, task.y1, task.x0, task.y0, task.x3, task.y3),
                  DistanceToSegment(task.x2, task.y2, task.x0, task.y0, task.x3, task.y3));
@@ -125,8 +128,8 @@ void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, flo
     const float mx = (abx + bcx) * 0.5f;
     const float my = (aby + bcy) * 0.5f;
     const int depth = task.depth + 1;
-    stack.push_back(Task{mx, my, bcx, bcy, cx, cy, task.x3, task.y3, depth});
-    stack.push_back(Task{task.x0, task.y0, ax, ay, abx, aby, mx, my, depth});
+    stack[stack_size++] = Task{mx, my, bcx, bcy, cx, cy, task.x3, task.y3, depth};
+    stack[stack_size++] = Task{task.x0, task.y0, ax, ay, abx, aby, mx, my, depth};
   }
 }
 
@@ -418,27 +421,28 @@ bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path
   return !segments->empty();
 }
 
-bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
-                             const std::vector<PathVerb>& verbs, const PaintPath& path,
-                             float device_scale, std::vector<GpuSegment>* segments,
-                             Bounds* bounds) {
-  if (segments == nullptr || bounds == nullptr) {
+bool ResolvePathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
+                               const std::vector<PathVerb>& verbs, const PaintPath& path,
+                               float device_scale, std::vector<GpuSegment>* scratch,
+                               const std::vector<GpuSegment>** segments, Bounds* bounds) {
+  if (scratch == nullptr || segments == nullptr || bounds == nullptr) {
     return false;
   }
+  *segments = nullptr;
   if (cacheable) {
     const auto hit = state.path_geometry_cache.find(key);
     if (hit != state.path_geometry_cache.end() && hit->second.valid &&
         std::fabs(hit->second.device_scale - device_scale) <= 1.0e-5f) {
-      *segments = hit->second.segments;
       bounds->Include(hit->second.min_x, hit->second.min_y);
       bounds->Include(hit->second.max_x, hit->second.max_y);
       ++state.path_geometry_cache_hits;
-      return !segments->empty();
+      *segments = &hit->second.segments;
+      return !hit->second.segments.empty();
     }
   }
-  segments->clear();
+  scratch->clear();
   *bounds = Bounds{};
-  if (!BuildPathGeometry(verbs, path, device_scale, segments, bounds)) {
+  if (!BuildPathGeometry(verbs, path, device_scale, scratch, bounds)) {
     ++state.path_geometry_cache_misses;
     return false;
   }
@@ -449,7 +453,7 @@ bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
       state.path_geometry_cache.clear();
     }
     PathGeometryCacheEntry entry;
-    entry.segments = *segments;
+    entry.segments = *scratch;
     entry.min_x = bounds->min_x;
     entry.min_y = bounds->min_y;
     entry.max_x = bounds->max_x;
@@ -458,7 +462,24 @@ bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
     entry.valid = true;
     state.path_geometry_cache.insert_or_assign(key, std::move(entry));
   }
+  *segments = scratch;
   return true;
+}
+
+bool BuildPathGeometryCached(GpuState& state, uint64_t key, bool cacheable,
+                             const std::vector<PathVerb>& verbs, const PaintPath& path,
+                             float device_scale, std::vector<GpuSegment>* segments,
+                             Bounds* bounds) {
+  if (segments == nullptr || bounds == nullptr) {
+    return false;
+  }
+  const std::vector<GpuSegment>* resolved = nullptr;
+  const bool built = ResolvePathGeometryCached(state, key, cacheable, verbs, path, device_scale,
+                                               segments, &resolved, bounds);
+  if (resolved != nullptr && resolved != segments) {
+    *segments = *resolved;
+  }
+  return built;
 }
 
 void AppendVertex(std::vector<Vertex>* vertices, const Target* target, float world_x, float world_y,
@@ -468,7 +489,7 @@ void AppendVertex(std::vector<Vertex>* vertices, const Target* target, float wor
       width <= 0 || height <= 0) {
     return;
   }
-  Vertex vertex = {};
+  Vertex vertex;
   vertex.x =
       (world_x - static_cast<float>(target->x)) / static_cast<float>(target->width) * 2.0f - 1.0f;
   vertex.y =

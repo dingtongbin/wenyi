@@ -84,6 +84,9 @@ struct TextGlyph {
 struct TextLine {
   std::string text;
   float width = 0.0f;
+  // Width used for horizontal alignment: unlike `width`, trailing whitespace
+  // that is invisible at a line end does not shift centered/right-aligned text.
+  float align_width = 0.0f;
   bool rtl = false;
   bool truncated = false;
   std::vector<TextGlyph> glyphs;

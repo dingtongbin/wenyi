@@ -271,9 +271,9 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   for (const TextLine& line : layout->lines) {
     float pen_x = text.position.x;
     if (text.box_width > 0.0f && text.style.align == 1) {
-      pen_x += (text.box_width - line.width) * 0.5f;
+      pen_x += (text.box_width - line.align_width) * 0.5f;
     } else if (text.box_width > 0.0f && text.style.align == 2) {
-      pen_x += text.box_width - line.width;
+      pen_x += text.box_width - line.align_width;
     }
     bool line_visible = true;
     if (axis_aligned_text) {

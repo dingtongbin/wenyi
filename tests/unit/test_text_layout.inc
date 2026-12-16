@@ -489,6 +489,31 @@ void TestTextWrappedLineGlyphParity() {
       }
     }
   }
+
+  // Soft-wrapped lines frequently end in a space; alignment must ignore that
+  // invisible trailing advance while keeping the logical line width intact.
+  wenyi::TextLayoutOptions align_options;
+  align_options.size = 22.0f;
+  align_options.max_width = 90.0f;
+  align_options.wrap = 1;
+  const wenyi::TextLayout aligned = font.LayoutText("center me please today", align_options);
+  bool saw_trailing_space = false;
+  for (const wenyi::TextLine& line : aligned.lines) {
+    if (!line.text.empty() && line.text.back() == ' ') {
+      saw_trailing_space = true;
+      wenyi::TextLayoutOptions trimmed_options;
+      trimmed_options.size = align_options.size;
+      const wenyi::TextLayout trimmed = font.LayoutText(TrimTestLine(line.text), trimmed_options);
+      WY_TEST_CHECK_EQ(trimmed.lines.size(), size_t{1});
+      if (!trimmed.lines.empty()) {
+        WY_TEST_CHECK(std::fabs(line.align_width - trimmed.lines[0].width) < 1e-4f);
+      }
+      WY_TEST_CHECK(line.align_width < line.width);
+    } else {
+      WY_TEST_CHECK(std::fabs(line.align_width - line.width) < 1e-4f);
+    }
+  }
+  WY_TEST_CHECK(saw_trailing_space);
 }
 
 void RunTextLayoutTests() {

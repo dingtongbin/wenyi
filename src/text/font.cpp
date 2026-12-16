@@ -2582,6 +2582,22 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     return width;
   };
 
+  auto set_line_metrics = [&](TextLine& line) {
+    line.width = measure_glyphs(line.glyphs);
+    const size_t trimmed = TrimTrailingSpaces(line.text).size();
+    if (trimmed == line.text.size()) {
+      line.align_width = line.width;
+      return;
+    }
+    float width = 0.0f;
+    for (const TextGlyph& glyph : line.glyphs) {
+      if (glyph.cluster < trimmed) {
+        width += glyph.x_advance + options.letter_spacing;
+      }
+    }
+    line.align_width = width;
+  };
+
   auto ellipsize = [&](std::string_view piece, uint8_t para_level,
                        const std::vector<TextGlyph>& metrics, float max_width) -> TextLine {
     TextLine line;
@@ -2639,7 +2655,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     ShapedPiece shaped = shape_piece(text, true, para_level, false);
     line.text = std::move(text);
     line.glyphs = std::move(shaped.glyphs);
-    line.width = measure_glyphs(line.glyphs);
+    set_line_metrics(line);
     return line;
   };
 
@@ -2659,8 +2675,8 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
         TextLine line;
         line.text.assign(paragraph);
         line.rtl = metrics.rtl;
-        line.width = natural_width;
         line.glyphs = metrics.glyphs;
+        set_line_metrics(line);
         if (options.ellipsis && constrained && natural_width > options.max_width + kTextEpsilon) {
           line = ellipsize(paragraph, metrics.para_level, metrics.glyphs, options.max_width);
         }
@@ -2793,7 +2809,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
             line.rtl = shaped.rtl;
             line.glyphs = std::move(shaped.glyphs);
           }
-          line.width = measure_glyphs(line.glyphs);
+          set_line_metrics(line);
           result.lines.push_back(std::move(line));
           line_start = best;
         }

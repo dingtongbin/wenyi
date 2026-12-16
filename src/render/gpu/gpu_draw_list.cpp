@@ -993,9 +993,9 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
     // must not be folded into the pen here.
     float pen = text.position.x;
     if (text.box_width > 0.0f && text.style.align == 1) {
-      pen += (text.box_width - line.width) * 0.5f;
+      pen += (text.box_width - line.align_width) * 0.5f;
     } else if (text.box_width > 0.0f && text.style.align == 2) {
-      pen += text.box_width - line.width;
+      pen += text.box_width - line.align_width;
     }
     for (const TextGlyph& glyph : line.glyphs) {
       bool emitted = false;

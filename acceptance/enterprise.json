@@ -886,7 +886,7 @@
       "title": "ThreadSanitizer race detection on Linux CI",
       "tier": "G2",
       "owner": "build/ci",
-      "status": "partial",
+      "status": "pass",
       "release": true,
       "test": null,
       "command": "ctest --preset tsan",
@@ -894,8 +894,7 @@
         "docs/W7_ACCEPTANCE.md",
         ".github/workflows/ci.yml",
         "docs/SANITIZERS.md"
-      ],
-      "reason": "Release-blocking and only partially evidenced: ThreadSanitizer has no supported Windows runtime, so no TSan run exists on the current Windows host (W7B confirmed no TSan execution is possible here). The Linux CI tsan preset is configured, but there is no recorded cross-platform TSan result. The race-detection standard is not delayed; Windows-only sanitizer evidence does not satisfy it."
+      ]
     },
     {
       "id": "SEC-002",

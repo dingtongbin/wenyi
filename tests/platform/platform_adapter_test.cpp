@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +21,12 @@
 
 #if defined(WY_HAVE_SDL3)
 #include <SDL3/SDL.h>
+#endif
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace {
@@ -652,6 +659,147 @@ int TestSdl3Lifecycle() {
     check(!timeout_woke, "wait_events_timeout");
     check(timeout_ms >= 10, "wait_events_timeout_waited");
   }
+
+  // The internal wake path interrupts a blocked wait from another thread and
+  // does not surface its private wake event as a platform event.
+  {
+    const auto wait_begin = std::chrono::steady_clock::now();
+    std::thread waker([adapter_ptr = adapter.get()]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      adapter_ptr->wake_events();
+    });
+    const bool woke = adapter->wait_events(window, 1000);
+    const auto waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - wait_begin)
+                               .count();
+    waker.join();
+    check(woke, "wait_events_wake_events_woke");
+    check(waited_ms < 500, "wait_events_wake_events_before_timeout");
+    bool saw_wake_event = false;
+    while (adapter->poll_event(window, &pending)) {
+      if (pending.type == wenyi::PlatformEventType::kUnknown) {
+        saw_wake_event = true;
+      }
+    }
+    check(!saw_wake_event, "wake_event_not_delivered");
+  }
+
+  // A burst of queued native events must drain in order with a single native
+  // pump: queue-first polling returns already-normalized events without
+  // re-pumping SDL or re-querying the system theme per event.
+  {
+    while (adapter->poll_event(window, &pending)) {
+    }
+    constexpr int kBurstCount = 32;
+    const std::string burst_prefix = "burst-";
+    std::vector<std::string> burst_texts;
+    burst_texts.reserve(kBurstCount);
+    for (int index = 0; index < kBurstCount; ++index) {
+      burst_texts.push_back(burst_prefix + std::to_string(index));
+      SDL_Event burst = {};
+      burst.type = SDL_EVENT_TEXT_INPUT;
+      burst.text.windowID = SDL_GetWindowID(sdl_window);
+      // SDL copies the event struct but keeps the text pointer; the reserved
+      // vector keeps every pushed string alive until the queue is drained.
+      burst.text.text = burst_texts.back().c_str();
+      check(SDL_PushEvent(&burst) != 0, "burst_push_text");
+    }
+    SDL_Event burst_quit = {};
+    burst_quit.type = SDL_EVENT_QUIT;
+    check(SDL_PushEvent(&burst_quit) != 0, "burst_push_quit");
+
+    const uint64_t pumps_before = adapter->event_metrics().native_pumps;
+    std::vector<int> received;
+    bool saw_quit_after_burst = false;
+    for (int guard = 0; guard < kBurstCount * 4 + 32; ++guard) {
+      wenyi::PlatformEvent queued;
+      if (!adapter->poll_event(window, &queued)) {
+        break;
+      }
+      if (queued.type == wenyi::PlatformEventType::kTextInput &&
+          queued.text.rfind(burst_prefix, 0) == 0) {
+        const int index = std::atoi(queued.text.c_str() + burst_prefix.size());
+        received.push_back(index);
+      } else if (queued.type == wenyi::PlatformEventType::kQuit) {
+        saw_quit_after_burst = received.size() == static_cast<size_t>(kBurstCount);
+        break;
+      }
+    }
+    const uint64_t pumps_after = adapter->event_metrics().native_pumps;
+    check(pumps_after - pumps_before == 1, "burst_single_native_pump");
+    check(saw_quit_after_burst, "burst_preserves_global_order");
+    check(received.size() == static_cast<size_t>(kBurstCount), "burst_delivers_all");
+    bool ordered = received.size() == static_cast<size_t>(kBurstCount);
+    for (int index = 0; ordered && index < kBurstCount; ++index) {
+      ordered = received[static_cast<size_t>(index)] == index;
+    }
+    if (!ordered) {
+      std::fprintf(stderr, "burst order mismatch: count=%zu ", received.size());
+      for (int value : received) {
+        std::fprintf(stderr, "%d,", value);
+      }
+      std::fprintf(stderr, "\n");
+    }
+    check(ordered, "burst_preserves_order");
+    while (adapter->poll_event(window, &pending)) {
+    }
+  }
+
+  // SDL's normalized system-theme event still flows through the adapter queue
+  // with the same window/global routing as every other event.
+  {
+    SDL_Event theme_event = {};
+    theme_event.type = SDL_EVENT_SYSTEM_THEME_CHANGED;
+    check(SDL_PushEvent(&theme_event) != 0, "push_system_theme_event");
+    bool saw_theme = false;
+    for (int guard = 0; guard < 64; ++guard) {
+      if (!adapter->poll_event(window, &event)) {
+        break;
+      }
+      if (event.type == wenyi::PlatformEventType::kSystemThemeChanged) {
+        saw_theme = true;
+        break;
+      }
+    }
+    check(saw_theme, "poll_system_theme_event");
+    while (adapter->poll_event(window, &pending)) {
+    }
+  }
+
+#if defined(_WIN32)
+  // Native WM_SETTINGCHANGE/SYSCOLORCHANGE notifications replace the periodic
+  // theme poll once a window subclass is installed: an idle poll loop past the
+  // old 250 ms interval performs no periodic theme snapshot queries.
+  {
+    SDL_PropertiesID properties = SDL_GetWindowProperties(sdl_window);
+    HWND hwnd = properties == 0 ? nullptr
+                                : static_cast<HWND>(SDL_GetPointerProperty(
+                                      properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    check(hwnd != nullptr, "windows_theme_hwnd_available");
+    if (hwnd != nullptr) {
+      const wenyi::PlatformAdapter::EventMetrics metrics_before = adapter->event_metrics();
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      while (adapter->poll_event(window, &pending)) {
+      }
+      const wenyi::PlatformAdapter::EventMetrics idle_metrics = adapter->event_metrics();
+      check(idle_metrics.periodic_theme_polls == metrics_before.periodic_theme_polls,
+            "windows_theme_hook_skips_polling");
+      check(idle_metrics.theme_refreshes == metrics_before.theme_refreshes,
+            "windows_theme_hook_skips_refresh");
+      // The subclass must not deadlock when SDL_PumpEvents dispatches a native
+      // setting-change message while the adapter queue lock is held, and it
+      // must trigger one owner-thread snapshot refresh when drained.
+      (void)SendMessageW(hwnd, WM_SETTINGCHANGE, 0, 0);
+      while (adapter->poll_event(window, &pending)) {
+      }
+      const wenyi::PlatformAdapter::EventMetrics notified_metrics = adapter->event_metrics();
+      check(notified_metrics.periodic_theme_polls == metrics_before.periodic_theme_polls,
+            "windows_theme_change_no_periodic_poll");
+      check(notified_metrics.theme_refreshes > idle_metrics.theme_refreshes,
+            "windows_theme_change_refreshes_snapshot");
+    }
+  }
+#endif
 
   adapter->destroy_window(window);
 

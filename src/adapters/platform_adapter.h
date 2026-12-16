@@ -450,9 +450,22 @@ class PlatformAdapter {
   virtual bool display_info(uint32_t index, PlatformDisplayInfo* out) const = 0;
   virtual bool window_display(void* window, PlatformDisplayInfo* out) const = 0;
 
+  // Internal observability for adapter batch/drain regression tests. Native
+  // event-backed adapters report how often they pumped their native queue and
+  // how often they ran a periodic fallback theme poll; direct-poll adapters
+  // report zero. Values are monotonic and never cross the public C ABI.
+  struct EventMetrics {
+    uint64_t native_pumps = 0;
+    uint64_t theme_refreshes = 0;
+    uint64_t periodic_theme_polls = 0;
+  };
+  virtual EventMetrics event_metrics() const { return {}; }
+
   // Event polling and input normalization. Returns false when the queue is
   // empty. `window` filters window-scoped events; global events are always
-  // reported.
+  // reported. Adapters backed by a native queue return already normalized
+  // queued events before pumping native state again (queue-first), so draining
+  // a burst does not re-pump or re-query platform state per queued event.
   virtual bool poll_event(void* window, PlatformEvent* out) = 0;
 
   // Blocks the owner thread until a native event for `window` (or any window
@@ -468,6 +481,12 @@ class PlatformAdapter {
     std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
     return false;
   }
+
+  // Thread-safe hint that an adapter-level event wait should return promptly.
+  // Adapters backed by a waitable native queue wake their wait (for example by
+  // pushing an internal user event); the default is a no-op. Callers must keep
+  // the adapter and its context alive while invoking this.
+  virtual void wake_events() {}
 
   // IME preedit/commit/candidate integration. input_scope is a
   // wy_input_scope value; secure suppresses platform candidate payloads while

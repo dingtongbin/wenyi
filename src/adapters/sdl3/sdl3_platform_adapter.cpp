@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -505,61 +506,40 @@ bool SameSystemTheme(const PlatformSystemTheme& left, const PlatformSystemTheme&
          left.text.g == right.text.g && left.text.b == right.text.b;
 }
 
-// Windows does not raise an event for high-contrast/reduced-motion changes.
-// Poll the snapshot at a low rate from the UI-thread event pump so changes are
-// delivered as the same normalized theme event.
-void MaybeQueueSystemThemeChange(PlatformSystemTheme* cache) {
-  constexpr uint64_t kPollIntervalMs = 250;
-  static uint64_t last_poll_ms = 0;
-  const uint64_t now = SDL_GetTicks();
-  if (now - last_poll_ms < kPollIntervalMs) {
-    return;
-  }
-  last_poll_ms = now;
-  if (cache == nullptr) {
-    return;
-  }
-  const PlatformSystemTheme observed = QuerySystemTheme();
-  if (SameSystemTheme(observed, *cache)) {
-    return;
-  }
-  *cache = observed;
-  for (const QueuedEvent& queued : EventQueue()) {
-    if (queued.event.type == PlatformEventType::kSystemThemeChanged) {
-      return;
-    }
-  }
-  QueuedEvent queued;
-  queued.event.type = PlatformEventType::kSystemThemeChanged;
-  queued.event.timestamp_ns = now * 1000000ull;
-  EventQueue().push_back(std::move(queued));
-}
-
 bool NormalizeEvent(const SDL_Event& native, PlatformEvent* out);
 
-void EnqueueNativeEventLocked(const SDL_Event& native) {
-  QueuedEvent queued;
-  queued.window_id = static_cast<uint64_t>(EventWindowId(native));
-  queued.event.window_id = queued.window_id;
-  queued.event.timestamp_ns = native.common.timestamp;
-  if (!NormalizeEvent(native, &queued.event)) {
-    return;
+bool PopQueuedEventLocked(SDL_WindowID filter_id, PlatformEvent* out) {
+  for (auto it = EventQueue().begin(); it != EventQueue().end(); ++it) {
+    if (filter_id != 0 && it->window_id != 0 && it->window_id != filter_id) {
+      continue;
+    }
+    *out = std::move(it->event);
+    EventQueue().erase(it);
+    return true;
   }
-  if (queued.event.type == PlatformEventType::kDpiChanged && queued.window_id != 0) {
-    SDL_Window* window = SDL_GetWindowFromID(static_cast<SDL_WindowID>(queued.window_id));
-    const float scale = window != nullptr ? SDL_GetWindowDisplayScale(window) : 1.0f;
-    queued.event.scale = scale > 0.0f ? scale : 1.0f;
-  }
-  EventQueue().push_back(std::move(queued));
+  return false;
 }
 
-void PumpNativeEventsLocked() {
-  SDL_PumpEvents();
-  SDL_Event native;
-  while (SDL_PeepEvents(&native, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1) {
-    EnqueueNativeEventLocked(native);
+bool HasQueuedEventLocked(SDL_WindowID filter_id) {
+  for (const QueuedEvent& queued : EventQueue()) {
+    if (filter_id == 0 || queued.window_id == 0 || queued.window_id == filter_id) {
+      return true;
+    }
   }
+  return false;
 }
+
+// Reserved custom event type used to wake SDL_WaitEventTimeout when a native
+// platform notification (for example WM_SETTINGCHANGE) needs owner-thread
+// servicing. Allocated once per process from SDL's user event range.
+Uint32 PlatformWakeEventType() {
+  static const Uint32 type = SDL_RegisterEvents(1);
+  return type;
+}
+
+#if defined(_WIN32)
+constexpr UINT_PTR kThemeSubclassId = 2;
+#endif
 
 struct WindowChromeState {
   bool custom = false;
@@ -605,6 +585,11 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (initialized_) {
       system_theme_cache_ = QuerySystemTheme();
       system_theme_valid_ = true;
+      last_theme_poll_ms_ = SDL_GetTicks();
+      theme_refresh_pending_.store(false, std::memory_order_relaxed);
+      wake_pending_.store(false, std::memory_order_relaxed);
+      theme_hooked_windows_ = 0;
+      wake_event_type_.store(PlatformWakeEventType(), std::memory_order_release);
       owner_thread_ = std::this_thread::get_id();
       event_watch_registered_ = SDL_AddEventWatch(&Sdl3PlatformAdapter::SdlEventWatch, this);
       if (!event_watch_registered_) {
@@ -624,6 +609,12 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       SDL_RemoveEventWatch(&Sdl3PlatformAdapter::SdlEventWatch, this);
       event_watch_registered_ = false;
     }
+#if defined(_WIN32)
+    for (SDL_Window* window : windows_) {
+      RemoveThemeSubclass(window);
+    }
+    theme_hooked_windows_ = 0;
+#endif
     live_resize_.clear();
     if (dialog_queue_) {
       std::lock_guard<std::mutex> lock(dialog_queue_->mutex);
@@ -642,6 +633,10 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       }
     }
     cursors_.clear();
+    system_theme_valid_ = false;
+    theme_refresh_pending_.store(false, std::memory_order_relaxed);
+    wake_pending_.store(false, std::memory_order_relaxed);
+    wake_event_type_.store(0, std::memory_order_release);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     initialized_ = false;
   }
@@ -701,6 +696,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     software_state->second.present_mode = desc.present_mode;
     high_dpi_windows_.insert_or_assign(window, desc.high_dpi);
     minimized_states_.insert_or_assign(window, WindowMinimizedState{});
+#if defined(_WIN32)
+    InstallThemeSubclass(window);
+#endif
     windows_.push_back(window);
     return window;
   }
@@ -743,6 +741,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
         }
       }
     }
+#if defined(_WIN32)
+    RemoveThemeSubclass(sdl_window);
+#endif
     SDL_DestroyWindow(sdl_window);
   }
 
@@ -1412,21 +1413,34 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     return display != 0 && FillDisplayInfo(display, out);
   }
 
+  PlatformAdapter::EventMetrics event_metrics() const override {
+    EventMetrics metrics;
+    metrics.native_pumps = native_event_pump_count_.load(std::memory_order_relaxed);
+    metrics.theme_refreshes = theme_refresh_count_.load(std::memory_order_relaxed);
+    metrics.periodic_theme_polls = periodic_theme_poll_count_.load(std::memory_order_relaxed);
+    return metrics;
+  }
+
   bool poll_event(void* window, PlatformEvent* out) override {
     if (out == nullptr) {
       return false;
     }
-    std::lock_guard<std::mutex> lock(EventQueueMutex());
-    PumpNativeEventsLocked();
-    MaybeQueueSystemThemeChange(system_theme_valid_ ? &system_theme_cache_ : nullptr);
     SDL_Window* filter = static_cast<SDL_Window*>(window);
     const SDL_WindowID filter_id = filter != nullptr ? SDL_GetWindowID(filter) : 0;
-    for (auto it = EventQueue().begin(); it != EventQueue().end(); ++it) {
-      if (filter_id != 0 && it->window_id != 0 && it->window_id != filter_id) {
-        continue;
-      }
-      *out = std::move(it->event);
-      EventQueue().erase(it);
+    std::lock_guard<std::mutex> lock(EventQueueMutex());
+    // Queue-first: normalized events already in the queue are older than any
+    // native event that has not been drained yet. Returning one before touching
+    // SDL_PumpEvents keeps exact ordering while making a burst drain pump the
+    // native queue once instead of once per event.
+    if (PopQueuedEventLocked(filter_id, out)) {
+      ObserveMinimizeEvent(*out);
+      return true;
+    }
+    if (PumpNativeEventsLocked()) {
+      (void)wake_pending_.exchange(false, std::memory_order_acq_rel);
+    }
+    RefreshSystemThemeLocked();
+    if (PopQueuedEventLocked(filter_id, out)) {
       ObserveMinimizeEvent(*out);
       return true;
     }
@@ -1442,11 +1456,19 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     const uint64_t deadline = SDL_GetTicks() + timeout_ms;
     {
       std::lock_guard<std::mutex> lock(EventQueueMutex());
-      PumpNativeEventsLocked();
-      for (const QueuedEvent& queued : EventQueue()) {
-        if (filter_id == 0 || queued.window_id == 0 || queued.window_id == filter_id) {
-          return true;
-        }
+      const bool pumped_wake = PumpNativeEventsLocked();
+      if (pumped_wake) {
+        (void)wake_pending_.exchange(false, std::memory_order_acq_rel);
+      }
+      RefreshSystemThemeLocked();
+      if (HasQueuedEventLocked(filter_id)) {
+        return true;
+      }
+      if (timeout_ms != 0 && pumped_wake) {
+        return true;
+      }
+      if (timeout_ms != 0 && wake_pending_.exchange(false, std::memory_order_acq_rel)) {
+        return true;
       }
     }
     if (timeout_ms == 0) {
@@ -1455,23 +1477,44 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     for (;;) {
       const uint64_t now = SDL_GetTicks();
       if (now >= deadline) {
-        return false;
+        std::lock_guard<std::mutex> lock(EventQueueMutex());
+        RefreshSystemThemeLocked();
+        if (HasQueuedEventLocked(filter_id)) {
+          return true;
+        }
+        return wake_pending_.exchange(false, std::memory_order_acq_rel) != false;
       }
       const uint64_t remaining = deadline - now;
       const int wait_ms = remaining > 0x7FFFFFFFull ? 0x7FFFFFFF : static_cast<int>(remaining);
       SDL_Event native;
       if (!SDL_WaitEventTimeout(&native, wait_ms)) {
-        return false;
+        std::lock_guard<std::mutex> lock(EventQueueMutex());
+        RefreshSystemThemeLocked();
+        if (HasQueuedEventLocked(filter_id)) {
+          return true;
+        }
+        return wake_pending_.exchange(false, std::memory_order_acq_rel) != false;
+      }
+      const Uint32 wake_type = wake_event_type_.load(std::memory_order_acquire);
+      if (wake_type != 0 && native.type == wake_type) {
+        std::lock_guard<std::mutex> lock(EventQueueMutex());
+        RefreshSystemThemeLocked();
+        (void)wake_pending_.exchange(false, std::memory_order_acq_rel);
+        return true;
       }
       std::lock_guard<std::mutex> lock(EventQueueMutex());
       EnqueueNativeEventLocked(native);
-      for (const QueuedEvent& queued : EventQueue()) {
-        if (filter_id == 0 || queued.window_id == 0 || queued.window_id == filter_id) {
-          return true;
-        }
+      RefreshSystemThemeLocked();
+      if (HasQueuedEventLocked(filter_id)) {
+        return true;
+      }
+      if (wake_pending_.exchange(false, std::memory_order_acq_rel)) {
+        return true;
       }
     }
   }
+
+  void wake_events() override { SignalWake(); }
 
   bool start_text_input(void* window, int32_t input_scope, bool secure) override {
     if (!initialized_ || window == nullptr) {
@@ -1634,6 +1677,152 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     PlatformLiveResizeFn handler = nullptr;
     void* user = nullptr;
   };
+
+  void EnqueueNativeEventLocked(const SDL_Event& native) {
+    QueuedEvent queued;
+    queued.window_id = static_cast<uint64_t>(EventWindowId(native));
+    queued.event.window_id = queued.window_id;
+    queued.event.timestamp_ns = native.common.timestamp;
+    if (!NormalizeEvent(native, &queued.event)) {
+      return;
+    }
+    if (queued.event.type == PlatformEventType::kDpiChanged && queued.window_id != 0) {
+      SDL_Window* window = SDL_GetWindowFromID(static_cast<SDL_WindowID>(queued.window_id));
+      const float scale = window != nullptr ? SDL_GetWindowDisplayScale(window) : 1.0f;
+      queued.event.scale = scale > 0.0f ? scale : 1.0f;
+    }
+    if (queued.event.type == PlatformEventType::kSystemThemeChanged) {
+      // Keep the cached snapshot coherent with native theme events so the
+      // dedupe scan below does not queue a duplicate when a fallback poll runs.
+      theme_refresh_pending_.store(true, std::memory_order_release);
+    }
+    EventQueue().push_back(std::move(queued));
+  }
+
+  bool PumpNativeEventsLocked() {
+    native_event_pump_count_.fetch_add(1, std::memory_order_relaxed);
+    SDL_PumpEvents();
+    const Uint32 wake_type = wake_event_type_.load(std::memory_order_acquire);
+    bool saw_wake = false;
+    SDL_Event native;
+    while (SDL_PeepEvents(&native, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1) {
+      if (wake_type != 0 && native.type == wake_type) {
+        saw_wake = true;
+        continue;
+      }
+      EnqueueNativeEventLocked(native);
+    }
+    return saw_wake;
+  }
+
+  // Must be called with EventQueueMutex held. Native WM_SETTINGCHANGE /
+  // WM_SYSCOLORCHANGE / WM_THEMECHANGED notifications set theme_refresh_pending_
+  // and wake a blocked wait; when the subclasses are installed on Windows the
+  // periodic fallback poll is skipped entirely.
+  void RefreshSystemThemeLocked() {
+    if (!system_theme_valid_) {
+      return;
+    }
+    constexpr uint64_t kThemePollIntervalMs = 250;
+    const bool notified = theme_refresh_pending_.exchange(false, std::memory_order_acq_rel);
+    const uint64_t now = SDL_GetTicks();
+#if defined(_WIN32)
+    const bool native_notifications = theme_hooked_windows_ > 0;
+#else
+    const bool native_notifications = false;
+#endif
+    if (!notified) {
+      if (native_notifications) {
+        return;
+      }
+      if (now - last_theme_poll_ms_ < kThemePollIntervalMs) {
+        return;
+      }
+      last_theme_poll_ms_ = now;
+      periodic_theme_poll_count_.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      last_theme_poll_ms_ = now;
+    }
+    theme_refresh_count_.fetch_add(1, std::memory_order_relaxed);
+    const PlatformSystemTheme observed = QuerySystemTheme();
+    if (SameSystemTheme(observed, system_theme_cache_)) {
+      return;
+    }
+    system_theme_cache_ = observed;
+    for (const QueuedEvent& queued : EventQueue()) {
+      if (queued.event.type == PlatformEventType::kSystemThemeChanged) {
+        return;
+      }
+    }
+    QueuedEvent queued;
+    queued.event.type = PlatformEventType::kSystemThemeChanged;
+    queued.event.timestamp_ns = now * 1000000ull;
+    EventQueue().push_back(std::move(queued));
+  }
+
+  void SignalWake() {
+    const Uint32 type = wake_event_type_.load(std::memory_order_acquire);
+    if (type == 0) {
+      return;
+    }
+    if (wake_pending_.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    SDL_Event event = {};
+    event.user.type = type;
+    event.user.timestamp = SDL_GetTicksNS();
+    event.user.windowID = 0;
+    event.user.code = 0;
+    // A failed push leaves wake_pending_ set; the next wait observes the flag
+    // directly and returns without sleeping.
+    (void)SDL_PushEvent(&event);
+  }
+
+  void NotifySystemThemeMayHaveChanged() {
+    theme_refresh_pending_.store(true, std::memory_order_release);
+    SignalWake();
+  }
+
+#if defined(_WIN32)
+  void InstallThemeSubclass(SDL_Window* window) {
+    HWND hwnd = WindowHwnd(window);
+    if (hwnd == nullptr) {
+      return;
+    }
+    if (SetWindowSubclass(hwnd, &Sdl3PlatformAdapter::ThemeSubclassProc, kThemeSubclassId,
+                          reinterpret_cast<DWORD_PTR>(this))) {
+      ++theme_hooked_windows_;
+    }
+  }
+
+  void RemoveThemeSubclass(SDL_Window* window) {
+    HWND hwnd = WindowHwnd(window);
+    if (hwnd == nullptr) {
+      return;
+    }
+    if (RemoveWindowSubclass(hwnd, &Sdl3PlatformAdapter::ThemeSubclassProc, kThemeSubclassId)) {
+      if (theme_hooked_windows_ > 0) {
+        --theme_hooked_windows_;
+      }
+    }
+  }
+
+  // Windows broadcasts WM_SETTINGCHANGE for dark mode, high-contrast and
+  // client-area-animation changes, and WM_SYSCOLORCHANGE/WM_THEMECHANGED for
+  // system color updates. The window procedure must not query the theme or
+  // take the event queue lock because SDL_PumpEvents runs under that lock; the
+  // notification only sets an atomic flag and pushes a wake event.
+  static LRESULT CALLBACK ThemeSubclassProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+                                            UINT_PTR subclass_id, DWORD_PTR ref_data) {
+    (void)subclass_id;
+    auto* self = reinterpret_cast<Sdl3PlatformAdapter*>(ref_data);
+    if (self != nullptr && (message == WM_SETTINGCHANGE || message == WM_SYSCOLORCHANGE ||
+                            message == WM_THEMECHANGED)) {
+      self->NotifySystemThemeMayHaveChanged();
+    }
+    return DefSubclassProc(hwnd, message, wparam, lparam);
+  }
+#endif
 
   void OnSdlEvent(const SDL_Event* event) {
     if (!initialized_ || !event_watch_registered_ || event == nullptr ||
@@ -1824,6 +2013,14 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   uint64_t dialog_request_id_ = 1;
   PlatformSystemTheme system_theme_cache_;
   bool system_theme_valid_ = false;
+  uint64_t last_theme_poll_ms_ = 0;
+  int theme_hooked_windows_ = 0;
+  std::atomic<bool> theme_refresh_pending_{false};
+  std::atomic<bool> wake_pending_{false};
+  std::atomic<Uint32> wake_event_type_{0};
+  std::atomic<uint64_t> native_event_pump_count_{0};
+  std::atomic<uint64_t> theme_refresh_count_{0};
+  std::atomic<uint64_t> periodic_theme_poll_count_{0};
 };
 
 // Browser-compatible wheel convention used by the public platform event tier:

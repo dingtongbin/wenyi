@@ -537,23 +537,27 @@ void MaybeQueueSystemThemeChange(PlatformSystemTheme* cache) {
 
 bool NormalizeEvent(const SDL_Event& native, PlatformEvent* out);
 
+void EnqueueNativeEventLocked(const SDL_Event& native) {
+  QueuedEvent queued;
+  queued.window_id = static_cast<uint64_t>(EventWindowId(native));
+  queued.event.window_id = queued.window_id;
+  queued.event.timestamp_ns = native.common.timestamp;
+  if (!NormalizeEvent(native, &queued.event)) {
+    return;
+  }
+  if (queued.event.type == PlatformEventType::kDpiChanged && queued.window_id != 0) {
+    SDL_Window* window = SDL_GetWindowFromID(static_cast<SDL_WindowID>(queued.window_id));
+    const float scale = window != nullptr ? SDL_GetWindowDisplayScale(window) : 1.0f;
+    queued.event.scale = scale > 0.0f ? scale : 1.0f;
+  }
+  EventQueue().push_back(std::move(queued));
+}
+
 void PumpNativeEventsLocked() {
   SDL_PumpEvents();
   SDL_Event native;
   while (SDL_PeepEvents(&native, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1) {
-    QueuedEvent queued;
-    queued.window_id = static_cast<uint64_t>(EventWindowId(native));
-    queued.event.window_id = queued.window_id;
-    queued.event.timestamp_ns = native.common.timestamp;
-    if (!NormalizeEvent(native, &queued.event)) {
-      continue;
-    }
-    if (queued.event.type == PlatformEventType::kDpiChanged && queued.window_id != 0) {
-      SDL_Window* window = SDL_GetWindowFromID(static_cast<SDL_WindowID>(queued.window_id));
-      const float scale = window != nullptr ? SDL_GetWindowDisplayScale(window) : 1.0f;
-      queued.event.scale = scale > 0.0f ? scale : 1.0f;
-    }
-    EventQueue().push_back(std::move(queued));
+    EnqueueNativeEventLocked(native);
   }
 }
 
@@ -1427,6 +1431,46 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       return true;
     }
     return false;
+  }
+
+  bool wait_events(void* window, uint32_t timeout_ms) override {
+    if (!initialized_ || std::this_thread::get_id() != owner_thread_) {
+      return false;
+    }
+    SDL_Window* filter = static_cast<SDL_Window*>(window);
+    const SDL_WindowID filter_id = filter != nullptr ? SDL_GetWindowID(filter) : 0;
+    const uint64_t deadline = SDL_GetTicks() + timeout_ms;
+    {
+      std::lock_guard<std::mutex> lock(EventQueueMutex());
+      PumpNativeEventsLocked();
+      for (const QueuedEvent& queued : EventQueue()) {
+        if (filter_id == 0 || queued.window_id == 0 || queued.window_id == filter_id) {
+          return true;
+        }
+      }
+    }
+    if (timeout_ms == 0) {
+      return false;
+    }
+    for (;;) {
+      const uint64_t now = SDL_GetTicks();
+      if (now >= deadline) {
+        return false;
+      }
+      const uint64_t remaining = deadline - now;
+      const int wait_ms = remaining > 0x7FFFFFFFull ? 0x7FFFFFFF : static_cast<int>(remaining);
+      SDL_Event native;
+      if (!SDL_WaitEventTimeout(&native, wait_ms)) {
+        return false;
+      }
+      std::lock_guard<std::mutex> lock(EventQueueMutex());
+      EnqueueNativeEventLocked(native);
+      for (const QueuedEvent& queued : EventQueue()) {
+        if (filter_id == 0 || queued.window_id == 0 || queued.window_id == filter_id) {
+          return true;
+        }
+      }
+    }
   }
 
   bool start_text_input(void* window, int32_t input_scope, bool secure) override {

@@ -1513,7 +1513,9 @@ WY_API float wy_context_get_pinch_zoom(wy_context* ctx);
 WY_API wy_status wy_context_get_scale_info(wy_context* ctx, wy_scale_info* out);
 /// Requests a future commit opportunity; does not render by itself.
 WY_API void wy_context_request_frame(wy_context* ctx);
-/// Waits for pending work; currently a no-op for the software backend.
+/// Waits up to timeout_ms for native owner-thread events or other pending work.
+/// Returns WY_OK when an event arrives, the wait times out, or the context has
+/// no native window wait route.
 WY_API wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms);
 /// Returns the last error text owned by the context (valid until the next error).
 WY_API const char* wy_context_last_error(wy_context* ctx);

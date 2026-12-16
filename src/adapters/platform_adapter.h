@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "wenyi/wenyi.h"
@@ -452,6 +454,20 @@ class PlatformAdapter {
   // empty. `window` filters window-scoped events; global events are always
   // reported.
   virtual bool poll_event(void* window, PlatformEvent* out) = 0;
+
+  // Blocks the owner thread until a native event for `window` (or any window
+  // when window is null) may be available, or timeout_ms expires. Returns true
+  // when an event is queued or false on timeout/unsupported. Adapters without
+  // a native wait route fall back to a bounded timeout sleep so callers do not
+  // busy-spin.
+  virtual bool wait_events(void* window, uint32_t timeout_ms) {
+    (void)window;
+    if (timeout_ms == 0) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+    return false;
+  }
 
   // IME preedit/commit/candidate integration. input_scope is a
   // wy_input_scope value; secure suppresses platform candidate payloads while

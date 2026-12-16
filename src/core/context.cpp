@@ -836,8 +836,13 @@ void wy_context_request_frame(wy_context* ctx) {
 }
 
 wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms) {
-  (void)timeout_ms;
-  return ctx == nullptr ? WY_ERR_INVALID_HANDLE : WY_OK;
+  if (ctx == nullptr) {
+    return WY_ERR_INVALID_HANDLE;
+  }
+  if (ctx->platform != nullptr && ctx->native_window != nullptr && wenyi::IsOwnerThread(ctx)) {
+    (void)ctx->platform->wait_events(ctx->native_window, timeout_ms);
+  }
+  return WY_OK;
 }
 
 const char* wy_context_last_error(wy_context* ctx) {

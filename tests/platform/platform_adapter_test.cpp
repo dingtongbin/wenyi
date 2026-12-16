@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -613,6 +615,42 @@ int TestSdl3Lifecycle() {
   check(SDL_PushEvent(&live_resize) != 0, "push_live_resize_after_clear");
   check(live_resize_calls == live_after_clear, "live_resize_clear_stops_notify");
   while (adapter->poll_event(window, &pending)) {
+  }
+
+  // wait_events blocks the owner thread but wakes immediately for native
+  // events, then preserves them for the next poll_event call.
+  {
+    const auto wait_begin = std::chrono::steady_clock::now();
+    bool pushed = false;
+    std::thread pusher([&]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      SDL_Event focus = {};
+      focus.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+      focus.window.windowID = SDL_GetWindowID(sdl_window);
+      pushed = SDL_PushEvent(&focus) != 0;
+    });
+    const bool woke = adapter->wait_events(window, 1000);
+    const auto waited_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - wait_begin)
+                               .count();
+    pusher.join();
+    check(pushed, "wait_events_push");
+    check(woke, "wait_events_wake");
+    check(waited_ms < 500, "wait_events_wake_before_timeout");
+    bool found_focus = false;
+    while (adapter->poll_event(window, &pending)) {
+      if (pending.type == wenyi::PlatformEventType::kWindowFocusGained) {
+        found_focus = true;
+      }
+    }
+    check(found_focus, "wait_events_preserves_event");
+    const auto timeout_begin = std::chrono::steady_clock::now();
+    const bool timeout_woke = adapter->wait_events(window, 25);
+    const auto timeout_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - timeout_begin)
+                                .count();
+    check(!timeout_woke, "wait_events_timeout");
+    check(timeout_ms >= 10, "wait_events_timeout_waited");
   }
 
   adapter->destroy_window(window);

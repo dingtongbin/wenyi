@@ -88,6 +88,35 @@ struct Field {
   std::string name;
 };
 
+// Most stores have one to a few fields/values per slice. A short linear scan
+// avoids hashing and bucket indirection on the store-set hot path while larger
+// maps keep their hash lookup.
+template <typename Map, typename Key>
+auto FindKeySmall(Map& map, const Key& key) -> decltype(map.find(key)) {
+  if (map.size() <= 4) {
+    for (auto it = map.begin(); it != map.end(); ++it) {
+      if (it->first == key) {
+        return it;
+      }
+    }
+    return map.end();
+  }
+  return map.find(key);
+}
+
+template <typename Map, typename Key>
+auto FindKeySmall(const Map& map, const Key& key) -> decltype(map.find(key)) {
+  if (map.size() <= 4) {
+    for (auto it = map.begin(); it != map.end(); ++it) {
+      if (it->first == key) {
+        return it;
+      }
+    }
+    return map.end();
+  }
+  return map.find(key);
+}
+
 struct Slice {
   uint64_t id = 0;
   uint32_t scope = WY_STORE_SCOPE_APP;
@@ -101,12 +130,12 @@ struct Slice {
   uint64_t version = 0;
 
   const Field* FindField(uint64_t key) const {
-    const auto found = fields.find(key);
+    const auto found = FindKeySmall(fields, key);
     return found == fields.end() ? nullptr : &found->second;
   }
 
   const OwnedValue* FindValue(uint64_t key) const {
-    const auto found = values.find(key);
+    const auto found = FindKeySmall(values, key);
     return found == values.end() ? nullptr : &found->second;
   }
 };

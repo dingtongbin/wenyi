@@ -159,8 +159,7 @@ bool IsApp(const wy_app* app) {
 }
 
 wy_app* AppFromStore(wy_store* store) {
-  if (store == nullptr || store->magic != kStoreMagic || store->app == nullptr ||
-      !IsApp(store->app)) {
+  if (store == nullptr || store->magic != kStoreMagic || store->app == nullptr) {
     return nullptr;
   }
   return store->app;
@@ -184,7 +183,7 @@ wy_status Guard(wy_app* app, const char* operation, Fn&& fn) noexcept {
 }
 
 Slice* FindSlice(Runtime& runtime, wy_store_slice id) {
-  const auto found = runtime.slices.find(id);
+  const auto found = FindKeySmall(runtime.slices, id);
   return found == runtime.slices.end() ? nullptr : &found->second;
 }
 
@@ -539,16 +538,26 @@ wy_status ApplyBinding(wy_app* app, Binding& binding, bool* remove) {
   return WY_OK;
 }
 
-wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t count) {
+bool HasStoreObservers(const Runtime& runtime) {
+  return !runtime.selector_order.empty() || !runtime.binding_order.empty() ||
+         !runtime.subscription_order.empty() || !runtime.selector_subscription_order.empty();
+}
+
+wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t count,
+                                   Slice* direct_slice = nullptr) {
   Runtime& runtime = app->runtime;
   if (count == 0) {
     return WY_OK;
   }
   ++runtime.commit_sequence;
-  for (size_t index = 0; index < count; ++index) {
-    const auto slice = runtime.slices.find(changes[index].slice);
-    if (slice != runtime.slices.end()) {
-      ++slice->second.version;
+  if (count == 1 && direct_slice != nullptr && direct_slice->id == changes[0].slice) {
+    ++direct_slice->version;
+  } else {
+    for (size_t index = 0; index < count; ++index) {
+      const auto slice = FindKeySmall(runtime.slices, changes[index].slice);
+      if (slice != runtime.slices.end()) {
+        ++slice->second.version;
+      }
     }
   }
   runtime.notifying = true;
@@ -556,6 +565,16 @@ wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t co
     Runtime& runtime;
     ~NotifyingScope() { runtime.notifying = false; }
   } notifying_scope{runtime};
+  if (!HasStoreObservers(runtime)) {
+    // No selectors, bindings or subscriptions can observe this commit; only
+    // the optional debug state hook remains.
+    if (runtime.context != nullptr) {
+      for (size_t index = 0; index < count; ++index) {
+        wenyi::DebugAfterState(app, changes[index].slice, changes[index].key);
+      }
+    }
+    return WY_OK;
+  }
   wy_status first_error = WY_OK;
 
   // Selectors observe the committed values. Only selectors with subscribers
@@ -686,18 +705,13 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   return DispatchCommittedChanges(app, changes.data(), changes.size());
 }
 
-bool HasStoreObservers(const Runtime& runtime) {
-  return !runtime.selector_order.empty() || !runtime.binding_order.empty() ||
-         !runtime.subscription_order.empty() || !runtime.selector_subscription_order.empty();
-}
-
 wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
                     const wy_value& value) {
   Runtime& runtime = app->runtime;
   if (field != nullptr && (field->flags & WY_STORE_FIELD_READ_ONLY) != 0) {
     return Fail(app, WY_ERR_READ_ONLY, "store.set", "field is read-only");
   }
-  auto existing_it = slice.values.find(key);
+  auto existing_it = FindKeySmall(slice.values, key);
   const bool has_existing = existing_it != slice.values.end();
   if (has_existing && wy_value_equal(&existing_it->second.value, &value) != 0) {
     return WY_OK;
@@ -749,11 +763,11 @@ wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
     return WY_OK;
   }
 
-  return DispatchCommittedChanges(app, &change, 1);
+  return DispatchCommittedChanges(app, &change, 1, &slice);
 }
 
 wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
-  const auto existing = slice.values.find(key);
+  const auto existing = FindKeySmall(slice.values, key);
   if (existing == slice.values.end()) {
     return WY_OK;
   }
@@ -788,7 +802,7 @@ wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
     return WY_OK;
   }
 
-  return DispatchCommittedChanges(app, &change, 1);
+  return DispatchCommittedChanges(app, &change, 1, &slice);
 }
 
 void RecordComponentError(wy_app* app, ComponentInstance& instance, wy_status status,

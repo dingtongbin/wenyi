@@ -78,8 +78,15 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
 
   // Build the propagation chain once. Raw node hooks keep their historical
   // target -> ancestor order; component subscriptions additionally receive the
-  // capture phase from the highest ancestor down to the target parent.
-  std::vector<wy_node> chain;
+  // capture phase from the highest ancestor down to the target parent. Common
+  // shallow chains stay on the stack instead of allocating per event.
+  constexpr size_t kInlineChain = 32;
+  wy_node inline_chain[kInlineChain];
+  size_t chain_size = 0;
+  std::vector<wy_node> heap_chain;
+  const auto chain_at = [&](size_t index) -> wy_node {
+    return heap_chain.empty() ? inline_chain[index] : heap_chain[index];
+  };
   try {
     wy_node target = debug_event.target;
     while (target != 0 && target != stop_before) {
@@ -87,7 +94,15 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
       if (node == nullptr) {
         break;
       }
-      chain.push_back(target);
+      if (chain_size < kInlineChain) {
+        inline_chain[chain_size] = target;
+      } else {
+        if (heap_chain.empty()) {
+          heap_chain.assign(inline_chain, inline_chain + kInlineChain);
+        }
+        heap_chain.push_back(target);
+      }
+      ++chain_size;
       target = node->parent;
     }
   } catch (...) {
@@ -96,23 +111,26 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
   }
 
   uint32_t component_event_id = 0;
+  const wenyi::ComponentRuntime& runtime = wenyi::Runtime(ctx);
   const bool has_component_event =
+      !runtime.subscriptions.empty() &&
       wenyi::ComponentEventIdForRaw(debug_event.type, &component_event_id);
   if (has_component_event) {
-    for (size_t index = chain.size(); index > 1; --index) {
-      if (wenyi::DispatchComponentRawEvent(ctx, debug_event.target, chain[index - 1], 0, event)) {
+    for (size_t index = chain_size; index > 1; --index) {
+      if (wenyi::DispatchComponentRawEvent(ctx, debug_event.target, chain_at(index - 1), 0,
+                                           event)) {
         return true;
       }
     }
   }
 
-  for (size_t index = 0; index < chain.size(); ++index) {
-    const wy_node target = chain[index];
+  for (size_t index = 0; index < chain_size; ++index) {
+    const wy_node target = chain_at(index);
     Node* node = FindNode(ctx, target);
     if (node == nullptr) {
       break;
     }
-    const std::vector<EventHook> hooks = node->Extras().event_hooks;
+    const std::vector<EventHook>& hooks = node->Extras().event_hooks;
     bool stopped = false;
     for (const EventHook& hook : hooks) {
       if (hook.fn == nullptr || (hook.mask & WY_EVENT_MASK(debug_event.type)) == 0) {
@@ -723,10 +741,10 @@ void FocusNode(wy_context* ctx, wy_node id) {
   Node* next = FindNode(ctx, id);
   SetFocus(ctx, id);
   if (previous != nullptr) {
-    previous->dirty = true;
+    MarkNodeDirty(ctx, previous);
   }
   if (next != nullptr) {
-    next->dirty = true;
+    MarkNodeDirty(ctx, next);
   }
   ctx->dirty = true;
   A11yNotifyFocus(ctx, id);

@@ -348,6 +348,23 @@ struct ComponentData {
   std::vector<wy_node> spinner_dots;
 };
 
+// Last successful text measurement for one node. Reflows revisit the same text
+// runs with unchanged style and width; remembering the result avoids hashing
+// and probing the font layout cache for every wrapped run on every pass.
+struct NodeTextMetricsCache {
+  const Font* font = nullptr;
+  float size = 0.0f;
+  float line_height = 0.0f;
+  float letter_spacing = 0.0f;
+  float max_width = 0.0f;
+  float pixel_scale = 1.0f;
+  int32_t wrap = 0;
+  bool ellipsis = false;
+  bool valid = false;
+  float width = 0.0f;
+  float height = 0.0f;
+};
+
 // Cold node payloads are allocated only for nodes that use them. A 100k-node
 // empty tree must stay under the 64 MB acceptance budget, so View3D, canvas,
 // instance, component and event-hook state does not live in every Node.
@@ -357,6 +374,7 @@ struct NodeExtras {
   std::vector<CanvasCommand> canvas;
   std::vector<EventHook> event_hooks;
   std::unique_ptr<ComponentData> component;
+  NodeTextMetricsCache text_metrics;
   std::string debug_name;
   std::string a11y_name;
   std::string a11y_description;
@@ -372,28 +390,29 @@ inline constexpr uint32_t kNodePaintBorder = 1u << 3;
 inline constexpr uint32_t kNodePaintStateClean = 1u << 4;
 inline constexpr uint32_t kNodePaintIdentityTransform = 1u << 5;
 inline constexpr uint32_t kNodePaintClipChildren = 1u << 6;
+inline constexpr uint32_t kNodePaintHasZIndex = 1u << 7;
+inline constexpr uint32_t kNodePaintDisplayNotNone = 1u << 8;
 
 struct Node {
-  // Hot traversal and paint-query fields are packed into the first cache
-  // lines. Per-node passes (dirty resets, layout and snapshot walking) then
-  // touch one cache line instead of striding across the full node record.
+  // Hot traversal and paint-query fields are packed into the first cache line.
+  // Per-node passes (dirty resets, layout and snapshot walking) then touch one
+  // cache line instead of striding across the full node record.
   wy_node id = 0;
   wy_node parent = 0;
-  uint32_t generation = 1;
-  bool alive = false;
-  bool dirty = true;
-  bool visible = true;
-  bool enabled = true;
-  bool focused = false;
-  bool antialias = true;
-
-  wy_node_kind kind = WY_NODE_BOX;
-  wy_lazy_policy lazy_policy = WY_LAZY_NORMAL;
-  uint32_t paint_flags = 0;
   std::vector<wy_node> children;
-  wy_rect layout = {};
   std::unique_ptr<NodeExtras> extras;
+  uint32_t generation = 1;
+  uint32_t paint_flags = 0;
+  wy_node_kind kind : 8 = WY_NODE_BOX;
+  wy_lazy_policy lazy_policy : 8 = WY_LAZY_NORMAL;
+  bool alive : 1 = false;
+  bool dirty : 1 = false;
+  bool visible : 1 = true;
+  bool enabled : 1 = true;
+  bool focused : 1 = false;
+  bool antialias : 1 = true;
 
+  wy_rect layout = {};
   wy_style style = {};
   wy_text_style text_style = {};
   std::string text;
@@ -453,8 +472,14 @@ static_assert(sizeof(Node) <= 512, "Node grew past the 100k-node memory budget")
 inline void RefreshPaintFlags(Node& node) {
   const wy_style& style = node.style;
   uint32_t flags = 0;
-  if (style.display != WY_DISPLAY_NONE && style.opacity > 0.0f) {
-    flags |= kNodePaintDisplayVisible;
+  if (style.display != WY_DISPLAY_NONE) {
+    flags |= kNodePaintDisplayNotNone;
+    if (style.opacity > 0.0f) {
+      flags |= kNodePaintDisplayVisible;
+    }
+  }
+  if (style.z_index != 0) {
+    flags |= kNodePaintHasZIndex;
   }
   if (style.opacity < 0.999f || style.blur_radius > 0.0f || style.shadow_color.a != 0 ||
       style.blend_mode != WY_BLEND_SRC_OVER) {
@@ -548,13 +573,35 @@ struct TileCache {
   std::vector<CachedTile> entries;
 };
 
+// Content tag for one captured frame buffer. A captured frame can be rendered
+// again into the same buffer without copying cached tiles only when the frame
+// snapshot content is proven identical to the frame that produced the pixels
+// already stored in the buffer. The frame pointer plus frame id, content
+// generation and render-affecting context state form that tag.
+struct CaptureBufferMeta {
+  const void* frame = nullptr;
+  uint64_t frame_id = 0;
+  uint64_t content_generation = 0;
+  uint64_t scale_epoch = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t debug_flags = 0;
+  float render_scale = 1.0f;
+  float content_offset_x = 0.0f;
+  float content_offset_y = 0.0f;
+  wy_color clear_color = {};
+  bool valid = false;
+};
+
 // Bounded recycle slot for capture image buffers. Repeated captures of the same
 // size reuse the pixel allocation instead of allocating and zero-filling a full
 // frame every time; ownership is transferred only when the caller releases the
-// returned image.
+// returned image. The metadata travels with the buffer, so the hot capture path
+// never allocates or hashes a pointer-keyed map entry.
 struct CaptureBufferPool {
   std::mutex mutex;
   std::vector<uint8_t> buffer;
+  CaptureBufferMeta meta;
 };
 
 // Software-backend retained command analysis. `analysis` describes the frame
@@ -786,6 +833,9 @@ struct wy_context {
   float ime_caret_x = 0.0f;
   bool text_input_running = false;
   std::unique_ptr<wenyi::FrameSnapshot> frame;
+  // Recycled frame snapshot that preserves command-vector capacity across
+  // commits. The previous immutable frame moves here after a new frame is built.
+  std::unique_ptr<wenyi::FrameSnapshot> frame_spare;
   wy_window* window = nullptr;
   void* native_window = nullptr;
   // Per-window opt-in native accessibility bridge. Null when accessibility is
@@ -807,6 +857,11 @@ struct wy_context {
   double debug_frame_dt = 0.0;
   bool dirty = false;
   bool frame_requested = false;
+  // Handles of nodes marked dirty since the last commit so commit clears only
+  // touched nodes instead of striding the entire node store. Falls back to a
+  // full scan if tracking allocation ever failed.
+  std::vector<wy_node> dirty_nodes;
+  bool dirty_tracking_fallback = false;
   bool gpu_frame = false;
   bool software_fallback_active = false;
   // Optional max_fps pacing deadline. Stored as steady-clock nanoseconds so the
@@ -890,6 +945,7 @@ struct wy_buffer {
 struct wy_image {
   wenyi::Image impl;
   std::weak_ptr<wenyi::CaptureBufferPool> capture_pool;
+  wenyi::CaptureBufferMeta capture_meta;
 };
 
 namespace wenyi {
@@ -953,6 +1009,8 @@ const Node* FindNode(const wy_context* ctx, wy_node id);
 // Hit-tests the scene while undoing per-node paint transforms, so translated
 // ScrollView content and other transformed subtrees target the visible node.
 wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y);
+// Marks one live node dirty and records it for the next commit reset.
+void MarkNodeDirty(wy_context* ctx, Node* node);
 void MarkDirty(wy_context* ctx, wy_node id);
 // Marks the retained paint as stale without invalidating layout. Style changes
 // that only affect painting (color, radius, opacity, transform, shadow, clip,

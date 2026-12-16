@@ -6,21 +6,79 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 namespace wenyi {
 namespace {
 
+// Word-at-a-time 64-bit content fingerprint. Hashing every command field byte
+// by byte with a serial FNV chain dominated frame analysis and capture for
+// command-heavy scenes; this mixer consumes eight bytes per step with a
+// multiply/rotate chain and a final avalanche while preserving byte-sequence
+// equality semantics.
 struct Hasher {
-  uint64_t value = 1469598103934665603ull;
-  uint64_t result() const { return value; }
+  uint64_t value = 0x9e3779b97f4a7c15ull;
+
+  uint64_t result() const {
+    uint64_t hash = value;
+    hash ^= hash >> 33;
+    hash *= 0xff51afd7ed558ccdull;
+    hash ^= hash >> 33;
+    hash *= 0xc4ceb9fe1a85ec53ull;
+    hash ^= hash >> 33;
+    return hash;
+  }
+
   void Bytes(const void* data, size_t size) {
     const auto* bytes = static_cast<const uint8_t*>(data);
-    for (size_t index = 0; index < size; ++index) {
-      value ^= bytes[index];
-      value *= 1099511628211ull;
+    constexpr uint64_t kMul0 = 0x9e3779b185ebca87ull;
+    constexpr uint64_t kMul1 = 0xc2b2ae3d27d4eb4full;
+    constexpr uint64_t kMul2 = 0x165667b19e3779f9ull;
+    constexpr uint64_t kMul3 = 0x85ebca77c2b2ae63ull;
+    uint64_t hash = value;
+    while (size >= 32) {
+      uint64_t w0 = 0;
+      uint64_t w1 = 0;
+      uint64_t w2 = 0;
+      uint64_t w3 = 0;
+      std::memcpy(&w0, bytes, sizeof(w0));
+      std::memcpy(&w1, bytes + 8, sizeof(w1));
+      std::memcpy(&w2, bytes + 16, sizeof(w2));
+      std::memcpy(&w3, bytes + 24, sizeof(w3));
+      w0 *= kMul0;
+      w1 *= kMul1;
+      w2 *= kMul2;
+      w3 *= kMul3;
+      w0 = (w0 << 31) | (w0 >> 33);
+      w1 = (w1 << 27) | (w1 >> 37);
+      w2 = (w2 << 23) | (w2 >> 41);
+      w3 = (w3 << 19) | (w3 >> 45);
+      const uint64_t combined = (w0 ^ w1) + (w2 ^ w3);
+      hash = ((hash ^ combined) << 29) | ((hash ^ combined) >> 35);
+      hash *= kMul0;
+      bytes += 32;
+      size -= 32;
     }
+    while (size >= sizeof(uint64_t)) {
+      uint64_t word = 0;
+      std::memcpy(&word, bytes, sizeof(word));
+      hash ^= word * kMul1;
+      hash = (hash << 27) | (hash >> 37);
+      hash *= kMul2;
+      bytes += sizeof(uint64_t);
+      size -= sizeof(uint64_t);
+    }
+    if (size > 0) {
+      uint64_t tail = 0;
+      std::memcpy(&tail, bytes, size);
+      hash ^= tail * kMul3;
+      hash = (hash << 23) | (hash >> 41);
+      hash *= kMul0;
+    }
+    value = hash;
   }
+
   template <typename T>
   void Pod(const T& pod) {
     Bytes(&pod, sizeof(pod));
@@ -33,29 +91,17 @@ void HashString(Hasher& hash, const std::string& text) {
   hash.Bytes(text.data(), text.size());
 }
 
-void HashState(Hasher& hash, const PaintState& state) {
-  hash.Pod(state.transform);
-  hash.Pod(state.opacity);
-  hash.Pod(state.blend);
-  hash.Pod(state.antialias);
-  hash.Pod(state.blur);
-  hash.Pod(state.shadow_color);
-  hash.Pod(state.shadow_offset_x);
-  hash.Pod(state.shadow_offset_y);
-  hash.Pod(state.shadow_blur);
-}
+void HashState(Hasher& hash, const PaintState& state) { hash.Bytes(&state, sizeof(PaintState)); }
 
 void HashGradient(Hasher& hash, const PaintGradient& gradient) {
-  hash.Pod(gradient.type);
-  hash.Pod(gradient.spread);
-  hash.Pod(gradient.start);
-  hash.Pod(gradient.end);
-  hash.Pod(gradient.radius);
-  hash.Pod(gradient.angle);
+  constexpr size_t kHeaderBytes = sizeof(gradient.type) + sizeof(gradient.spread) +
+                                  sizeof(gradient.start) + sizeof(gradient.end) +
+                                  sizeof(gradient.radius) + sizeof(gradient.angle);
+  hash.Bytes(&gradient.type, kHeaderBytes);
   const uint64_t count = gradient.stops.size();
   hash.Pod(count);
-  for (const wy_gradient_stop& stop : gradient.stops) {
-    hash.Pod(stop);
+  if (count != 0) {
+    hash.Bytes(gradient.stops.data(), static_cast<size_t>(count) * sizeof(wy_gradient_stop));
   }
 }
 
@@ -81,14 +127,17 @@ void HashPathVerbs(Hasher& hash, const std::vector<PathVerb>& verbs, float trans
                    float translate_dy) {
   const uint64_t count = verbs.size();
   hash.Pod(count);
+  if (count == 0) {
+    return;
+  }
+  if (translate_dx == 0.0f && translate_dy == 0.0f) {
+    hash.Bytes(verbs.data(), static_cast<size_t>(count) * sizeof(PathVerb));
+    return;
+  }
   for (const PathVerb& source : verbs) {
     PathVerb verb = source;
     ShiftVerb(&verb, translate_dx, translate_dy);
-    hash.Pod(verb.kind);
-    hash.Pod(verb.values);
-    hash.Pod(verb.rect);
-    hash.Pod(verb.radius);
-    hash.Pod(verb.radius_y);
+    hash.Bytes(&verb, sizeof(PathVerb));
   }
 }
 
@@ -107,15 +156,19 @@ uint64_t HashCommand(const PaintCommand& command, float translate_dx, float tran
   hash.Pod(command.kind);
   switch (command.kind) {
     case PaintCommandKind::kRect: {
-      wy_rect rect = command.rect.rect;
-      ShiftRect(&rect, translate_dx, translate_dy);
-      hash.Pod(rect);
-      hash.Pod(command.rect.color);
-      hash.Pod(command.rect.radius);
-      HashState(hash, command.rect.state);
+      if (translate_dx == 0.0f && translate_dy == 0.0f) {
+        hash.Bytes(&command.rect, sizeof(PaintRect));
+      } else {
+        wy_rect rect = command.rect.rect;
+        ShiftRect(&rect, translate_dx, translate_dy);
+        hash.Pod(rect);
+        hash.Pod(command.rect.color);
+        hash.Pod(command.rect.radius);
+        HashState(hash, command.rect.state);
+      }
       break;
     }
-    case PaintCommandKind::kPath:
+    case PaintCommandKind::kPath: {
       HashPathVerbs(hash, command.path.verbs, translate_dx, translate_dy);
       hash.Pod(command.path.color);
       hash.Pod(command.path.fill_rule);
@@ -128,15 +181,17 @@ uint64_t HashCommand(const PaintCommand& command, float translate_dx, float tran
       hash.Pod(command.path.cap);
       hash.Pod(command.path.join);
       hash.Pod(command.path.miter_limit);
-      hash.Pod(command.path.dash.size());
-      for (float dash : command.path.dash) {
-        hash.Pod(dash);
+      const uint64_t dash_count = command.path.dash.size();
+      hash.Pod(dash_count);
+      if (dash_count != 0) {
+        hash.Bytes(command.path.dash.data(), static_cast<size_t>(dash_count) * sizeof(float));
       }
       hash.Pod(command.path.dash_offset);
       hash.Pod(command.path.use_gradient);
       HashGradient(hash, command.path.gradient);
       HashState(hash, command.path.state);
       break;
+    }
     case PaintCommandKind::kImage: {
       wy_rect dst = command.image.dst;
       ShiftRect(&dst, translate_dx, translate_dy);
@@ -404,7 +459,11 @@ uint64_t CommandContentHash(const PaintCommand& command, float translate_dx, flo
 }
 
 std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
-  std::vector<CommandAnalysis> result;
+  if (frame.analysis_cache_valid) {
+    return frame.analysis_cache;
+  }
+  std::vector<CommandAnalysis>& result = frame.analysis_cache;
+  result.clear();
   result.reserve(frame.commands.size());
   for (const PaintCommand& command : frame.commands) {
     CommandAnalysis info;
@@ -461,10 +520,14 @@ std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
       group.bounds.Include(bounds.x + bounds.w, bounds.y + bounds.h);
     }
   }
+  frame.analysis_cache_valid = true;
   return result;
 }
 
 int FrameEffectMargin(const FrameSnapshot& frame) {
+  if (frame.effect_margin_valid) {
+    return frame.effect_margin_cache;
+  }
   float margin = 0.0f;
   auto include_state = [&](const PaintState& state) {
     margin = std::max(margin, std::fabs(state.shadow_offset_x) + state.shadow_blur + 2.0f);
@@ -498,7 +561,10 @@ int FrameEffectMargin(const FrameSnapshot& frame) {
         break;
     }
   }
-  return static_cast<int>(std::ceil(margin));
+  const int result = static_cast<int>(std::ceil(margin));
+  frame.effect_margin_cache = result;
+  frame.effect_margin_valid = true;
+  return result;
 }
 
 bool HasEffectMargin(const FrameSnapshot& frame) { return FrameEffectMargin(frame) > 0; }

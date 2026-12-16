@@ -1996,10 +1996,97 @@ void TestTextIntrinsicLayout() {
   style.size = 20.0f;
   const wy_node text = wy_text_create(ctx, wy_context_root(ctx), "Intrinsic text", 14, &style);
   WY_TEST_CHECK(text != 0);
+  wy_style layout_style = {};
+  wy_style_init(&layout_style);
+  layout_style.align_self = WY_ALIGN_START;
+  WY_TEST_CHECK(wy_node_set_style(ctx, text, &layout_style) == WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
   const wy_rect layout = wy_node_get_layout(ctx, text);
   WY_TEST_CHECK(layout.w > 40.0f);
   WY_TEST_CHECK(layout.h >= 20.0f);
+  // A text change with identical style must invalidate the per-node text
+  // metrics cache used by reflow.
+  const std::string longer = "Intrinsic text with a much longer replacement run";
+  WY_TEST_CHECK(wy_node_set_text(ctx, text, longer.data(), static_cast<uint32_t>(longer.size())) ==
+                WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 2);
+  const wy_rect relaid = wy_node_get_layout(ctx, text);
+  WY_TEST_CHECK(relaid.w > layout.w + 10.0f);
+  WY_TEST_CHECK(relaid.h >= layout.h);
+  wy_context_destroy(ctx);
+}
+
+void TestSnapshotZOrderAndReuse() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 64;
+  config.height = 64;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_node root = wy_context_root(ctx);
+  auto make_box = [&](wy_color color, int32_t z_index) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = 8.0f;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = 8.0f;
+    style.background = color;
+    style.z_index = z_index;
+    return wy_box_create(ctx, root, &style);
+  };
+  const wy_node red = make_box(wy_color{255, 0, 0, 255}, 0);
+  const wy_node green = make_box(wy_color{0, 255, 0, 255}, 2);
+  const wy_node blue = make_box(wy_color{0, 0, 255, 255}, 1);
+  WY_TEST_CHECK(red != 0 && green != 0 && blue != 0);
+
+  auto color_order = [&]() {
+    std::vector<uint32_t> order;
+    for (const wenyi::PaintCommand& command : ctx->frame->commands) {
+      if (command.kind != wenyi::PaintCommandKind::kRect) {
+        continue;
+      }
+      const wy_color color = command.rect.color;
+      order.push_back((static_cast<uint32_t>(color.r) << 16) |
+                      (static_cast<uint32_t>(color.g) << 8) | static_cast<uint32_t>(color.b));
+    }
+    return order;
+  };
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == 1);
+  WY_TEST_CHECK(color_order() == std::vector<uint32_t>({0xff0000, 0x0000ff, 0x00ff00}));
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 8.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 8.0f;
+  style.background = wy_color{255, 255, 0, 255};
+  style.z_index = 0;
+  WY_TEST_CHECK(wy_node_set_style(ctx, red, &style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == 2);
+  WY_TEST_CHECK(color_order() == std::vector<uint32_t>({0xffff00, 0x0000ff, 0x00ff00}));
+
+  // Recycle the oldest snapshot and exercise re-emission after z-order changes.
+  style.background = wy_color{0, 255, 0, 255};
+  style.z_index = -1;
+  WY_TEST_CHECK(wy_node_set_style(ctx, green, &style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == 3);
+  WY_TEST_CHECK(color_order() == std::vector<uint32_t>({0x00ff00, 0xffff00, 0x0000ff}));
+
+  style.background = wy_color{0, 0, 255, 255};
+  style.z_index = -2;
+  WY_TEST_CHECK(wy_node_set_style(ctx, blue, &style) == WY_OK);
+  style.background = wy_color{255, 255, 0, 255};
+  style.z_index = 2;
+  WY_TEST_CHECK(wy_node_set_style(ctx, red, &style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == 4);
+  WY_TEST_CHECK(color_order() == std::vector<uint32_t>({0x0000ff, 0x00ff00, 0xffff00}));
   wy_context_destroy(ctx);
 }
 
@@ -3401,6 +3488,7 @@ int main() {
   TestRelativeOffset();
   TestSoftwareCapture();
   TestSoftwareCaptureReuse();
+  TestSnapshotZOrderAndReuse();
   TestSoftwareCanvasCapture();
   TestCanvasRecording();
   TestConfigValidation();

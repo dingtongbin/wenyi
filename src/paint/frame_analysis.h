@@ -9,24 +9,8 @@
 
 namespace wenyi {
 
-struct CommandAnalysis {
-  uint64_t hash = 0;
-  wy_rect bounds = {};
-  PaintCommandKind kind = PaintCommandKind::kRect;
-  bool has_bounds = false;
-  bool control = false;
-  // True when the same index had the same content hash on the previous frame.
-  // Backends may retain compiled geometry/encoding for such commands.
-  bool cacheable = false;
-};
-
-struct FrameDamage {
-  bool full = false;
-  bool has_damage = false;
-  // Disjoint conservative rectangles. Callers that need a single scissor may
-  // use their bounding union; capture/present expose the list directly.
-  std::vector<wy_rect> rects;
-};
+// CommandAnalysis and FrameDamage are declared with FrameSnapshot so the
+// immutable snapshot can cache its own analysis across repeated renders.
 
 // Conservative per-command fingerprints used by damage-driven backends. Hash
 // equality means the command is safe to keep from the previous frame.

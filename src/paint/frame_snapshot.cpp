@@ -12,22 +12,55 @@
 namespace wenyi {
 namespace {
 
-void EmitRect(FrameSnapshot& snapshot, wy_rect rect, wy_color color, const float radius[4],
+// Reuses a recycled snapshot's command slots in order. Commands of the same
+// kind keep their nested allocation capacity when rewritten.
+class CommandBuilder {
+ public:
+  explicit CommandBuilder(FrameSnapshot& snapshot) : commands_(snapshot.commands), cursor_(0) {}
+  ~CommandBuilder() { Finish(); }
+
+  CommandBuilder(const CommandBuilder&) = delete;
+  CommandBuilder& operator=(const CommandBuilder&) = delete;
+
+  PaintCommand& Emit(PaintCommandKind kind) {
+    if (cursor_ == commands_.size()) {
+      commands_.emplace_back(kind);
+    } else {
+      commands_[cursor_].Prepare(kind);
+    }
+    return commands_[cursor_++];
+  }
+
+  size_t Mark() const { return cursor_; }
+
+  void Reset(size_t mark) { cursor_ = mark; }
+
+  void Finish() {
+    if (commands_.size() > cursor_) {
+      commands_.resize(cursor_);
+    }
+  }
+
+ private:
+  std::vector<PaintCommand>& commands_;
+  size_t cursor_;
+};
+
+void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float radius[4],
               const PaintState& state) {
   if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
-  PaintCommand command(PaintCommandKind::kRect);
+  PaintCommand& command = builder.Emit(PaintCommandKind::kRect);
   command.rect.rect = rect;
   command.rect.color = color;
   if (radius != nullptr) {
     std::memcpy(command.rect.radius, radius, sizeof(command.rect.radius));
   }
   command.rect.state = state;
-  snapshot.commands.push_back(std::move(command));
 }
 
-void EmitBorder(FrameSnapshot& snapshot, const Node& node, const PaintState& state) {
+void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   const wy_color color = style.border_color;
   if (color.a == 0) {
@@ -39,18 +72,18 @@ void EmitBorder(FrameSnapshot& snapshot, const Node& node, const PaintState& sta
   const float bottom = style.border_width[2];
   const float left = style.border_width[3];
   if (top > 0.0f) {
-    EmitRect(snapshot, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
+    EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
   }
   if (bottom > 0.0f) {
-    EmitRect(snapshot, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
+    EmitRect(builder, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
              state);
   }
   if (left > 0.0f) {
-    EmitRect(snapshot, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
+    EmitRect(builder, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
              state);
   }
   if (right > 0.0f) {
-    EmitRect(snapshot, wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom},
+    EmitRect(builder, wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom},
              color, nullptr, state);
   }
 }
@@ -113,13 +146,6 @@ void TranslateVerb(PathVerb* verb, float offset_x, float offset_y) {
   }
 }
 
-PaintPath MakePath(const std::vector<PathVerb>& verbs, const PaintState& state) {
-  PaintPath path;
-  path.verbs = verbs;
-  path.state = state;
-  return path;
-}
-
 PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& command) {
   PaintState state = node_state;
   state.opacity *= command.opacity;
@@ -132,7 +158,7 @@ PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& comman
   return state;
 }
 
-void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& node_state) {
+void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& node_state) {
   std::vector<PathVerb> path;
   PaintShapeKind path_shape = PaintShapeKind::kNone;
   wy_rect path_rect = {};
@@ -144,8 +170,7 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
 
   auto pop_clips = [&](uint32_t target) {
     while (clip_depth > target) {
-      PaintCommand command(PaintCommandKind::kPopClip);
-      snapshot.commands.push_back(std::move(command));
+      (void)builder.Emit(PaintCommandKind::kPopClip);
       --clip_depth;
     }
   };
@@ -195,8 +220,9 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
         if (path.empty()) {
           break;
         }
-        PaintCommand paint(PaintCommandKind::kPath);
-        paint.path = MakePath(path, CanvasPaint(node_state, command));
+        PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+        paint.path.verbs = path;
+        paint.path.state = CanvasPaint(node_state, command);
         paint.path.color = command.color;
         paint.path.fill_rule = command.rule;
         paint.path.shape = path_shape;
@@ -217,15 +243,15 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
           paint.path.gradient.angle = command.gradient_angle;
           paint.path.gradient.stops = command.gradient_stops;
         }
-        snapshot.commands.push_back(std::move(paint));
         break;
       }
       case CanvasCommandType::kStroke: {
         if (path.empty()) {
           break;
         }
-        PaintCommand paint(PaintCommandKind::kPath);
-        paint.path = MakePath(path, CanvasPaint(node_state, command));
+        PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+        paint.path.verbs = path;
+        paint.path.state = CanvasPaint(node_state, command);
         paint.path.color = command.stroke.color;
         paint.path.stroke = true;
         paint.path.stroke_width = command.stroke.width;
@@ -234,21 +260,19 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
         paint.path.miter_limit = command.stroke.miter_limit;
         paint.path.dash = command.dash;
         paint.path.dash_offset = command.stroke.dash_offset;
-        snapshot.commands.push_back(std::move(paint));
         break;
       }
       case CanvasCommandType::kClip: {
-        PaintCommand paint(PaintCommandKind::kPushClipPath);
+        PaintCommand& paint = builder.Emit(PaintCommandKind::kPushClipPath);
         paint.clip.rect = false;
         paint.clip.fill_rule = command.rule;
         paint.clip.transform = CanvasPaint(node_state, command).transform;
         paint.clip.verbs = path;
-        snapshot.commands.push_back(std::move(paint));
         ++clip_depth;
         break;
       }
       case CanvasCommandType::kDrawImage: {
-        PaintCommand paint(PaintCommandKind::kImage);
+        PaintCommand& paint = builder.Emit(PaintCommandKind::kImage);
         paint.image.texture = command.texture;
         paint.image.dst = command.dst;
         paint.image.src = command.src;
@@ -258,11 +282,10 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
         paint.image.state.transform =
             AffineMultiply(paint.image.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
-        snapshot.commands.push_back(std::move(paint));
         break;
       }
       case CanvasCommandType::kDrawText: {
-        PaintCommand paint(PaintCommandKind::kText);
+        PaintCommand& paint = builder.Emit(PaintCommandKind::kText);
         paint.text.text = command.text;
         paint.text.style = command.text_style;
         // Canvas text coordinates are local; the state transform below already
@@ -272,7 +295,6 @@ void EmitCanvas(const Node& node, FrameSnapshot& snapshot, const PaintState& nod
         paint.text.state.transform =
             AffineMultiply(paint.text.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
-        snapshot.commands.push_back(std::move(paint));
         break;
       }
       case CanvasCommandType::kRestore:
@@ -333,9 +355,9 @@ bool NodePaintsNothing(const Node& node) {
   return (node.paint_flags & kNodePaintBorder) == 0;
 }
 
-void EmitView3D(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+void EmitView3D(wy_context* ctx, const Node& node, CommandBuilder& builder,
                 const PaintState& state) {
-  PaintCommand command(PaintCommandKind::kView3D);
+  PaintCommand& command = builder.Emit(PaintCommandKind::kView3D);
   command.view3d.rect = node.layout;
   command.view3d.camera = node.Extras().view3d.camera;
   command.view3d.clear_color = node.Extras().view3d.clear_color;
@@ -356,10 +378,9 @@ void EmitView3D(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
     std::memcpy(paint_instance.transform, instance->transform, sizeof(paint_instance.transform));
     command.view3d.instances.push_back(paint_instance);
   }
-  snapshot.commands.push_back(std::move(command));
 }
 
-void EmitImage(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
                const PaintState& state) {
   const TextureResource* texture = ctx->textures.Get(node.texture);
   if (texture == nullptr || texture->width == 0 || texture->height == 0) {
@@ -397,22 +418,21 @@ void EmitImage(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
       src.h = height;
     }
   }
-  PaintCommand command(PaintCommandKind::kImage);
+  PaintCommand& command = builder.Emit(PaintCommandKind::kImage);
   command.image.texture = node.texture;
   command.image.dst = dst;
   command.image.src = src;
   command.image.tint = wy_color{255, 255, 255, 255};
   command.image.filter = WY_IMAGE_LINEAR;
   command.image.state = state;
-  snapshot.commands.push_back(std::move(command));
 }
 
-void EmitText(const Node& node, FrameSnapshot& snapshot, const PaintState& state,
+void EmitText(const Node& node, CommandBuilder& builder, const PaintState& state,
               bool single_line_editor_text) {
   if (node.text.empty()) {
     return;
   }
-  PaintCommand command(PaintCommandKind::kText);
+  PaintCommand& command = builder.Emit(PaintCommandKind::kText);
   command.text.text = node.text;
   command.text.style = node.text_style;
   command.text.position = wy_point{node.layout.x, node.layout.y + node.text_style.size};
@@ -425,7 +445,6 @@ void EmitText(const Node& node, FrameSnapshot& snapshot, const PaintState& state
       single_line_editor_text || node.style.width.kind == WY_LENGTH_AUTO ? 0.0f : node.layout.w;
   command.text.snap_origin = true;
   command.text.state = state;
-  snapshot.commands.push_back(std::move(command));
 }
 
 bool RectsIntersect(const wy_rect& a, const wy_rect& b) {
@@ -493,7 +512,7 @@ constexpr wy_color kInputCaretColor = {0x00, 0x00, 0x00, 0xFF};
 wy_rect ClipToNode(const wy_rect& rect, const wy_rect& node) { return IntersectRects(rect, node); }
 
 void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& data,
-                        FrameSnapshot& snapshot, const PaintState& state) {
+                        CommandBuilder& builder, const PaintState& state) {
   if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
     return;
   }
@@ -528,7 +547,7 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
     const float width = std::fabs(finish.x - begin.x);
     const wy_rect highlight = ClipToNode(
         wy_rect{box.origin.x + left, box.origin.y + begin.y, width, line_height}, viewport);
-    EmitRect(snapshot, highlight, kInputSelectionColor, nullptr, state);
+    EmitRect(builder, highlight, kInputSelectionColor, nullptr, state);
     return;
   }
   const int32_t first_line = std::min(begin.line_index, finish.line_index);
@@ -550,12 +569,12 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
     }
     const wy_rect highlight =
         ClipToNode(wy_rect{box.origin.x + left, top, right - left, line_height}, viewport);
-    EmitRect(snapshot, highlight, kInputSelectionColor, nullptr, state);
+    EmitRect(builder, highlight, kInputSelectionColor, nullptr, state);
   }
 }
 
 void EmitInputCaret(wy_context* ctx, const Node& node, const ComponentData& data,
-                    FrameSnapshot& snapshot, const PaintState& state) {
+                    CommandBuilder& builder, const PaintState& state) {
   if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
     return;
   }
@@ -585,42 +604,35 @@ void EmitInputCaret(wy_context* ctx, const Node& node, const ComponentData& data
   const float max_x = box.origin.x + std::max(0.0f, box.width - 1.0f);
   const float x = std::min(std::max(box.origin.x + caret.x, min_x), max_x);
   const float y = box.origin.y + caret.y + InputCaretTopOffset(box.style);
-  EmitRect(snapshot, ClipToNode(wy_rect{x, y, 1.0f, bar_height}, node.layout), kInputCaretColor,
+  EmitRect(builder, ClipToNode(wy_rect{x, y, 1.0f, bar_height}, node.layout), kInputCaretColor,
            nullptr, state);
 }
 
-void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+void EmitNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
               const PaintState& parent_state, const wy_rect& visible_clip,
               bool single_line_editor_text = false);
 
-void EmitChildren(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+void EmitChildren(wy_context* ctx, const Node& node, CommandBuilder& builder,
                   const PaintState& state, const wy_rect& child_clip, bool editor_text_child) {
+  // The common all-zero z-index case emits in one traversal. A child with a
+  // non-zero z-index rewinds the command cursor and emits the sorted order.
+  const size_t mark = builder.Mark();
   bool needs_sort = false;
-  bool any_painted_child = false;
   for (wy_node child_id : node.children) {
     const Node* child = ctx->nodes.Get(child_id);
     if (child == nullptr || NodePaintsNothing(*child)) {
       continue;
     }
-    any_painted_child = true;
-    if (child->style.z_index != 0) {
+    if ((child->paint_flags & kNodePaintHasZIndex) != 0) {
       needs_sort = true;
       break;
     }
+    EmitNode(ctx, *child, builder, state, child_clip, editor_text_child);
   }
   if (!needs_sort) {
-    // The common all-zero z-index case keeps child order and avoids allocating
-    // and sorting a temporary pointer vector on every node.
-    if (any_painted_child) {
-      for (wy_node child_id : node.children) {
-        const Node* child = ctx->nodes.Get(child_id);
-        if (child != nullptr && !NodePaintsNothing(*child)) {
-          EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
-        }
-      }
-    }
     return;
   }
+  builder.Reset(mark);
   std::vector<const Node*> children;
   children.reserve(node.children.size());
   for (wy_node child_id : node.children) {
@@ -633,11 +645,11 @@ void EmitChildren(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
     return a->style.z_index < b->style.z_index;
   });
   for (const Node* child : children) {
-    EmitNode(ctx, *child, snapshot, state, child_clip, editor_text_child);
+    EmitNode(ctx, *child, builder, state, child_clip, editor_text_child);
   }
 }
 
-void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
+void EmitNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
               const PaintState& parent_state, const wy_rect& visible_clip,
               bool single_line_editor_text) {
   const wy_style& style = node.style;
@@ -656,7 +668,7 @@ void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
       (paint_flags & (kNodePaintBackground | kNodePaintBorder | kNodePaintClipChildren)) == 0) {
     // A plain container with an unchanged paint state only forwards its
     // children; skip all own-paint and effect bookkeeping.
-    EmitChildren(ctx, node, snapshot, parent_state, visible_clip, false);
+    EmitChildren(ctx, node, builder, parent_state, visible_clip, false);
     return;
   }
   PaintState derived;
@@ -690,7 +702,7 @@ void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
   }
 
   if (needs_layer) {
-    PaintCommand layer(PaintCommandKind::kPushLayer);
+    PaintCommand& layer = builder.Emit(PaintCommandKind::kPushLayer);
     layer.layer.identity = node.id;
     layer.layer.opacity = node.style.opacity;
     layer.layer.blend = node.style.blend_mode;
@@ -699,92 +711,99 @@ void EmitNode(wy_context* ctx, const Node& node, FrameSnapshot& snapshot,
     layer.layer.shadow_offset_x = node.style.shadow_offset_x;
     layer.layer.shadow_offset_y = node.style.shadow_offset_y;
     layer.layer.shadow_blur = node.style.shadow_blur;
-    snapshot.commands.push_back(std::move(layer));
   }
 
   if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {
-    EmitRect(snapshot, node.layout, style.background, style.border_radius, state);
+    EmitRect(builder, node.layout, style.background, style.border_radius, state);
   }
   if ((paint_flags & kNodePaintBorder) != 0) {
-    EmitBorder(snapshot, node, state);
+    EmitBorder(builder, node, state);
   }
 
   if (node.kind == WY_NODE_CANVAS) {
-    EmitCanvas(node, snapshot, state);
+    EmitCanvas(node, builder, state);
   } else if (node.kind == WY_NODE_VIEW3D) {
-    EmitView3D(ctx, node, snapshot, state);
+    EmitView3D(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_IMAGE) {
-    EmitImage(ctx, node, snapshot, state);
+    EmitImage(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_TEXT) {
-    EmitText(node, snapshot, state, single_line_editor_text);
+    EmitText(node, builder, state, single_line_editor_text);
   }
 
   wy_rect child_clip = visible_clip;
   const bool clip_children = (paint_flags & kNodePaintClipChildren) != 0 && !node.children.empty();
   if (clip_children) {
-    PaintCommand clip(PaintCommandKind::kPushClipRect);
+    PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
     clip.clip.rect = true;
     clip.clip.rect_value = node.layout;
     clip.clip.transform = state.transform;
-    snapshot.commands.push_back(std::move(clip));
     child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, node.layout));
   }
 
   const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;
   if (component != nullptr) {
-    EmitInputSelection(ctx, node, *component, snapshot, state);
+    EmitInputSelection(ctx, node, *component, builder, state);
   }
 
   const bool editor_text_child = component != nullptr && component->type_id == WY_TYPE_INPUT;
-  EmitChildren(ctx, node, snapshot, state, child_clip, editor_text_child);
+  EmitChildren(ctx, node, builder, state, child_clip, editor_text_child);
 
   if (component != nullptr) {
-    EmitInputCaret(ctx, node, *component, snapshot, state);
+    EmitInputCaret(ctx, node, *component, builder, state);
   }
 
   if (clip_children) {
-    PaintCommand pop(PaintCommandKind::kPopClip);
-    snapshot.commands.push_back(std::move(pop));
+    (void)builder.Emit(PaintCommandKind::kPopClip);
   }
   if (needs_layer) {
-    PaintCommand pop(PaintCommandKind::kPopLayer);
-    snapshot.commands.push_back(std::move(pop));
+    (void)builder.Emit(PaintCommandKind::kPopLayer);
   }
 }
 
 }  // namespace
+
+void BuildFrameSnapshotInto(wy_context* ctx, FrameSnapshot& snapshot) {
+  if (ctx == nullptr) {
+    return;
+  }
+  snapshot.frame_id = ctx->frame_index;
+  snapshot.width = static_cast<uint32_t>(
+      ctx->pixel_width > 0
+          ? ctx->pixel_width
+          : std::lround(static_cast<float>(ctx->config.width) * ctx->device_scale));
+  snapshot.height = static_cast<uint32_t>(
+      ctx->pixel_height > 0
+          ? ctx->pixel_height
+          : std::lround(static_cast<float>(ctx->config.height) * ctx->device_scale));
+  snapshot.content_offset_x = ctx->content_offset_x;
+  snapshot.content_offset_y = ctx->content_offset_y;
+  snapshot.device_scale = ctx->device_scale;
+  snapshot.page_zoom = ctx->page_zoom;
+  snapshot.pinch_zoom = ctx->pinch_zoom;
+  snapshot.render_scale = ctx->render_scale;
+  snapshot.scale_epoch = ctx->scale_epoch;
+  snapshot.clear_color = wy_color{0, 0, 0, 255};
+  snapshot.analysis_cache_valid = false;
+  snapshot.effect_margin_valid = false;
+  CommandBuilder builder(snapshot);
+  const Node* root = ctx->nodes.Get(wenyi::SceneRoot(ctx));
+  if (root != nullptr && !NodePaintsNothing(*root)) {
+    PaintState state;
+    state.transform = AffineMultiply(AffineTranslate(ctx->content_offset_x, ctx->content_offset_y),
+                                     AffineScale(ctx->render_scale, ctx->render_scale));
+    const wy_rect viewport{0.0f, 0.0f, static_cast<float>(snapshot.width),
+                           static_cast<float>(snapshot.height)};
+    EmitNode(ctx, *root, builder, state, viewport);
+  }
+  builder.Finish();
+}
 
 std::unique_ptr<FrameSnapshot> BuildFrameSnapshot(wy_context* ctx) {
   if (ctx == nullptr) {
     return nullptr;
   }
   auto snapshot = std::make_unique<FrameSnapshot>();
-  snapshot->frame_id = ctx->frame_index;
-  snapshot->width = static_cast<uint32_t>(
-      ctx->pixel_width > 0
-          ? ctx->pixel_width
-          : std::lround(static_cast<float>(ctx->config.width) * ctx->device_scale));
-  snapshot->height = static_cast<uint32_t>(
-      ctx->pixel_height > 0
-          ? ctx->pixel_height
-          : std::lround(static_cast<float>(ctx->config.height) * ctx->device_scale));
-  snapshot->content_offset_x = ctx->content_offset_x;
-  snapshot->content_offset_y = ctx->content_offset_y;
-  snapshot->device_scale = ctx->device_scale;
-  snapshot->page_zoom = ctx->page_zoom;
-  snapshot->pinch_zoom = ctx->pinch_zoom;
-  snapshot->render_scale = ctx->render_scale;
-  snapshot->scale_epoch = ctx->scale_epoch;
-  snapshot->clear_color = wy_color{0, 0, 0, 255};
-  const Node* root = ctx->nodes.Get(wenyi::SceneRoot(ctx));
-  if (root != nullptr && !NodePaintsNothing(*root)) {
-    PaintState state;
-    state.transform = AffineMultiply(AffineTranslate(ctx->content_offset_x, ctx->content_offset_y),
-                                     AffineScale(ctx->render_scale, ctx->render_scale));
-    const wy_rect viewport{0.0f, 0.0f, static_cast<float>(snapshot->width),
-                           static_cast<float>(snapshot->height)};
-    EmitNode(ctx, *root, *snapshot, state, viewport);
-  }
+  BuildFrameSnapshotInto(ctx, *snapshot);
   return snapshot;
 }
 

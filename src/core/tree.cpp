@@ -208,6 +208,19 @@ const Node* FindNode(const wy_context* ctx, wy_node id) {
   return ctx == nullptr ? nullptr : ctx->nodes.Get(id);
 }
 
+void MarkNodeDirty(wy_context* ctx, Node* node) {
+  if (ctx == nullptr || node == nullptr || node->dirty) {
+    return;
+  }
+  node->dirty = true;
+  try {
+    ctx->dirty_nodes.push_back(node->id);
+  } catch (...) {
+    // Commit falls back to a full node scan if tracking memory is exhausted.
+    ctx->dirty_tracking_fallback = true;
+  }
+}
+
 void MarkDirty(wy_context* ctx, wy_node id) {
   if (ctx == nullptr) {
     return;
@@ -215,7 +228,10 @@ void MarkDirty(wy_context* ctx, wy_node id) {
   InvalidateLayout(ctx);
   Node* node = FindNode(ctx, id);
   if (node != nullptr) {
-    node->dirty = true;
+    if (node->extras != nullptr) {
+      node->extras->text_metrics.valid = false;
+    }
+    MarkNodeDirty(ctx, node);
   }
 }
 
@@ -234,7 +250,7 @@ void MarkPaintDirty(wy_context* ctx, wy_node id) {
   ctx->dirty = true;
   Node* node = FindNode(ctx, id);
   if (node != nullptr) {
-    node->dirty = true;
+    MarkNodeDirty(ctx, node);
   }
 }
 

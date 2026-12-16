@@ -83,12 +83,15 @@ struct PaintState {
   Affine2D transform;
   float opacity = 1.0f;
   int32_t blend = WY_BLEND_SRC_OVER;
-  bool antialias = true;
   float blur = 0.0f;
   wy_color shadow_color = {};
   float shadow_offset_x = 0.0f;
   float shadow_offset_y = 0.0f;
   float shadow_blur = 0.0f;
+  bool antialias = true;
+  // Explicit tail padding keeps the full state fingerprint deterministic when
+  // hashed as one contiguous block.
+  uint8_t reserved[3] = {};
 };
 
 struct PaintGradient {
@@ -133,11 +136,14 @@ enum class PathVerbKind : uint8_t {
 };
 
 struct PathVerb {
-  PathVerbKind kind = PathVerbKind::kMoveTo;
+  // Fields are contiguous with explicit zero tail padding so a verb range can
+  // be fingerprinted as one byte block without touching indeterminate padding.
   float values[6] = {};
   wy_rect rect = {};
   float radius = 0.0f;
   float radius_y = 0.0f;
+  PathVerbKind kind = PathVerbKind::kMoveTo;
+  uint8_t reserved[3] = {};
 };
 
 enum class PaintShapeKind : uint8_t {
@@ -276,6 +282,87 @@ struct PaintCommand {
     return *this;
   }
 
+  // Resets the command to the freshly constructed state of `command_kind`.
+  // Heap payloads (strings, path verbs, gradients) keep their capacity when the
+  // kind is unchanged so a recycled frame snapshot can rebuild the same command
+  // sequence without per-command allocations.
+  void Prepare(PaintCommandKind command_kind) {
+    if (kind != command_kind) {
+      Destroy();
+      kind = command_kind;
+      Construct(command_kind);
+      return;
+    }
+    switch (kind) {
+      case PaintCommandKind::kRect:
+      case PaintCommandKind::kPopClip:
+        rect = PaintRect{};
+        break;
+      case PaintCommandKind::kView3D:
+        view3d.rect = {};
+        view3d.camera = {};
+        view3d.clear_color = {};
+        view3d.instances.clear();
+        view3d.state = PaintState{};
+        view3d.msaa = 4;
+        view3d.depth = 1;
+        view3d.render_scale = 0.0f;
+        break;
+      case PaintCommandKind::kPath:
+        path.verbs.clear();
+        path.color = {};
+        path.fill_rule = WY_FILL_NONZERO;
+        path.shape = PaintShapeKind::kNone;
+        path.shape_rect = {};
+        path.shape_radius[0] = 0.0f;
+        path.shape_radius[1] = 0.0f;
+        path.shape_radius[2] = 0.0f;
+        path.shape_radius[3] = 0.0f;
+        path.shape_transform = Affine2D{};
+        path.stroke = false;
+        path.stroke_width = 1.0f;
+        path.cap = WY_CAP_BUTT;
+        path.join = WY_JOIN_MITER;
+        path.miter_limit = 4.0f;
+        path.dash.clear();
+        path.dash_offset = 0.0f;
+        path.use_gradient = false;
+        path.gradient.type = WY_GRADIENT_LINEAR;
+        path.gradient.spread = WY_GRADIENT_PAD;
+        path.gradient.start = {};
+        path.gradient.end = {};
+        path.gradient.radius = 0.0f;
+        path.gradient.angle = 0.0f;
+        path.gradient.stops.clear();
+        path.state = PaintState{};
+        break;
+      case PaintCommandKind::kImage:
+        image = PaintImage{};
+        break;
+      case PaintCommandKind::kText:
+        text.text.clear();
+        text.style = wy_text_style{};
+        text.position = {};
+        text.box_width = 0.0f;
+        text.wrap_width = 0.0f;
+        text.snap_origin = false;
+        text.state = PaintState{};
+        break;
+      case PaintCommandKind::kPushClipRect:
+      case PaintCommandKind::kPushClipPath:
+        clip.rect = false;
+        clip.rect_value = {};
+        clip.fill_rule = WY_FILL_NONZERO;
+        clip.verbs.clear();
+        clip.transform = Affine2D{};
+        break;
+      case PaintCommandKind::kPushLayer:
+      case PaintCommandKind::kPopLayer:
+        layer = PaintLayer{};
+        break;
+    }
+  }
+
  private:
   void Construct(PaintCommandKind command_kind) {
     switch (command_kind) {
@@ -400,6 +487,25 @@ struct PaintCommand {
   }
 };
 
+struct CommandAnalysis {
+  uint64_t hash = 0;
+  wy_rect bounds = {};
+  PaintCommandKind kind = PaintCommandKind::kRect;
+  bool has_bounds = false;
+  bool control = false;
+  // True when the same index had the same content hash on the previous frame.
+  // Backends may retain compiled geometry/encoding for such commands.
+  bool cacheable = false;
+};
+
+struct FrameDamage {
+  bool full = false;
+  bool has_damage = false;
+  // Disjoint conservative rectangles. Callers that need a single scissor may
+  // use their bounding union; capture/present expose the list directly.
+  std::vector<wy_rect> rects;
+};
+
 // Immutable CPU frame consumed by software and GPU presenters. The scene tree is
 // never traversed during rendering.
 struct FrameSnapshot {
@@ -418,9 +524,18 @@ struct FrameSnapshot {
   uint64_t scale_epoch = 0;
   wy_color clear_color = {0, 0, 0, 255};
   std::vector<PaintCommand> commands;
+  // Repeated renders of the same immutable frame (cached capture, idle GPU
+  // present) reuse the command analysis and effect margin instead of hashing
+  // every command again. BuildFrameSnapshotInto invalidates both caches.
+  mutable std::vector<CommandAnalysis> analysis_cache;
+  mutable bool analysis_cache_valid = false;
+  mutable int effect_margin_cache = 0;
+  mutable bool effect_margin_valid = false;
 };
 
 std::unique_ptr<FrameSnapshot> BuildFrameSnapshot(wy_context* ctx);
+// Rebuilds `snapshot` in place, preserving the command vector's capacity.
+void BuildFrameSnapshotInto(wy_context* ctx, FrameSnapshot& snapshot);
 
 // Diagnostic offscreen 3D result shared by the GPU and software reference
 // paths. Color is straight RGBA8 with a top-left origin, depth is normalized

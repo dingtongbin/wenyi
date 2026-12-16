@@ -63,12 +63,15 @@ float BoxExtra(const wy_style& style, bool horizontal) {
 }
 
 float ClampBorderSize(float border, const wy_style& style, bool horizontal, float base) {
+  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
+  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
+  if (min_length.kind == WY_LENGTH_AUTO && max_length.kind == WY_LENGTH_AUTO) {
+    return std::max(0.0f, border);
+  }
   const float extra = BoxExtra(style, horizontal);
   auto to_border = [&](float value) {
     return style.box_sizing == WY_BOX_BORDER_BOX ? value : value + extra;
   };
-  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
-  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
   float value = 0.0f;
   if (ResolveLength(min_length, base, &value)) {
     border = std::max(border, to_border(value));
@@ -181,8 +184,28 @@ struct TextMeasure {
   float height = 0.0f;
 };
 
-TextMeasure MeasureText(wy_context* ctx, const Node& node, float max_width, int32_t wrap,
-                        bool ellipsis) {
+struct LayoutItem {
+  Node* node = nullptr;
+  float main = 0.0f;
+  float cross = 0.0f;
+  float margin_main_start = 0.0f;
+  float margin_main_end = 0.0f;
+  float margin_cross_start = 0.0f;
+  float margin_cross_end = 0.0f;
+  float grow = 0.0f;
+  float shrink = 0.0f;
+  float final_main = 0.0f;
+  float final_cross = 0.0f;
+};
+
+// One reusable item buffer per recursion depth. Layout passes run on the owner
+// thread; pooling removes per-container heap allocations across reflows while
+// nested ArrangeChildren calls keep independent buffers.
+constexpr size_t kLayoutItemPoolDepth = 64;
+thread_local std::vector<LayoutItem> g_layout_item_pool[kLayoutItemPoolDepth];
+thread_local size_t g_layout_item_depth = 0;
+
+TextMeasure MeasureText(wy_context* ctx, Node& node, float max_width, int32_t wrap, bool ellipsis) {
   TextMeasure result;
   if (node.text.empty()) {
     return result;
@@ -191,17 +214,40 @@ TextMeasure MeasureText(wy_context* ctx, const Node& node, float max_width, int3
   if (font == nullptr || !font->valid()) {
     return result;
   }
+  const float size = node.text_style.size;
+  const float line_height = node.text_style.line_height;
+  const float letter_spacing = node.text_style.letter_spacing;
+  constexpr float kPixelScale = 1.0f;
+  NodeTextMetricsCache& cache = node.Extras().text_metrics;
+  if (cache.valid && cache.font == font && cache.size == size && cache.line_height == line_height &&
+      cache.letter_spacing == letter_spacing && cache.max_width == max_width &&
+      cache.pixel_scale == kPixelScale && cache.wrap == wrap && cache.ellipsis == ellipsis) {
+    result.width = cache.width;
+    result.height = cache.height;
+    return result;
+  }
   TextLayoutOptions options;
-  options.size = node.text_style.size;
-  options.line_height = node.text_style.line_height;
-  options.letter_spacing = node.text_style.letter_spacing;
+  options.size = size;
+  options.line_height = line_height;
+  options.letter_spacing = letter_spacing;
   options.max_width = max_width;
-  options.pixel_scale = 1.0f;
+  options.pixel_scale = kPixelScale;
   options.wrap = wrap;
   options.ellipsis = ellipsis;
   const TextLayoutMetrics layout = font->MeasureText(node.text, options);
   result.width = layout.width;
   result.height = layout.height;
+  cache.font = font;
+  cache.size = size;
+  cache.line_height = line_height;
+  cache.letter_spacing = letter_spacing;
+  cache.max_width = max_width;
+  cache.pixel_scale = kPixelScale;
+  cache.wrap = wrap;
+  cache.ellipsis = ellipsis;
+  cache.width = layout.width;
+  cache.height = layout.height;
+  cache.valid = true;
   return result;
 }
 
@@ -333,22 +379,16 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
   const bool row = node->style.display == WY_DISPLAY_ROW;
   const float gap = std::max(0.0f, node->style.gap);
 
-  struct Item {
-    Node* node = nullptr;
-    Measure measure;
-    float main = 0.0f;
-    float cross = 0.0f;
-    float margin_main_start = 0.0f;
-    float margin_main_end = 0.0f;
-    float margin_cross_start = 0.0f;
-    float margin_cross_end = 0.0f;
-    float grow = 0.0f;
-    float shrink = 0.0f;
-    float final_main = 0.0f;
-    float final_cross = 0.0f;
-  };
-
-  std::vector<Item> items;
+  const size_t pool_depth = g_layout_item_depth;
+  struct DepthGuard {
+    size_t previous;
+    ~DepthGuard() { g_layout_item_depth = previous; }
+  } depth_guard{pool_depth};
+  g_layout_item_depth = pool_depth + 1;
+  std::vector<LayoutItem> overflow_items;
+  std::vector<LayoutItem>& items =
+      pool_depth < kLayoutItemPoolDepth ? g_layout_item_pool[pool_depth] : overflow_items;
+  items.clear();
   items.reserve(node->children.size());
   float total_main = 0.0f;
   float total_grow = 0.0f;
@@ -361,9 +401,8 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     }
     const bool fill_child_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, fill_child_width);
-    Item item;
+    LayoutItem item;
     item.node = child;
-    item.measure = measure;
     const Edges margin = Margin(child->style);
     if (row) {
       item.margin_main_start = margin.left;
@@ -403,14 +442,14 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
 
   if (free > kEpsilon && total_grow > kEpsilon) {
     const float distributable = free;
-    for (Item& item : items) {
+    for (LayoutItem& item : items) {
       item.final_main += distributable * (item.grow / total_grow);
       item.final_main =
           ClampBorderSize(item.final_main, item.node->style, row, row ? content_w : content_h);
     }
   } else if (free < -kEpsilon && total_shrink > kEpsilon) {
     const float deficit = -free;
-    for (Item& item : items) {
+    for (LayoutItem& item : items) {
       const float weight = (item.shrink * item.main) / total_shrink;
       item.final_main = std::max(0.0f, item.final_main - deficit * weight);
       item.final_main =
@@ -419,7 +458,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
   }
 
   float used = 0.0f;
-  for (const Item& item : items) {
+  for (const LayoutItem& item : items) {
     used += item.final_main + item.margin_main_start + item.margin_main_end;
   }
   free = content_main - used - static_cast<float>(count > 0 ? count - 1 : 0) * gap;
@@ -450,7 +489,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
   }
 
   float cursor = (row ? content_x : content_y) + leading;
-  for (Item& item : items) {
+  for (LayoutItem& item : items) {
     const wy_align align = item.node->style.align_self == WY_ALIGN_AUTO
                                ? static_cast<wy_align>(node->style.align_items)
                                : static_cast<wy_align>(item.node->style.align_self);

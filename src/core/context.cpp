@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
-#include <unordered_map>
 #include <utility>
 
 #include "adapters/platform_registry.h"
@@ -26,27 +25,7 @@ namespace {
 
 constexpr int32_t kMaxSurfaceDimension = 8192;
 
-// Content tag for one capture image buffer. A captured frame can be rendered
-// again into the same buffer without copying cached tiles only when the frame
-// snapshot content is proven identical to the frame that produced the pixels
-// already stored in the buffer. The frame pointer plus frame id, content
-// generation and render-affecting context state form that tag.
-struct CaptureBufferMeta {
-  const void* frame = nullptr;
-  uint64_t frame_id = 0;
-  uint64_t content_generation = 0;
-  uint64_t scale_epoch = 0;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  uint32_t debug_flags = 0;
-  float render_scale = 1.0f;
-  float content_offset_x = 0.0f;
-  float content_offset_y = 0.0f;
-  wy_color clear_color = {};
-  bool valid = false;
-};
-
-bool SameCaptureMeta(const CaptureBufferMeta& a, const CaptureBufferMeta& b) {
+bool SameCaptureMeta(const wenyi::CaptureBufferMeta& a, const wenyi::CaptureBufferMeta& b) {
   return a.valid && b.valid && a.frame == b.frame && a.frame_id == b.frame_id &&
          a.content_generation == b.content_generation && a.scale_epoch == b.scale_epoch &&
          a.width == b.width && a.height == b.height && a.debug_flags == b.debug_flags &&
@@ -56,16 +35,9 @@ bool SameCaptureMeta(const CaptureBufferMeta& a, const CaptureBufferMeta& b) {
          a.clear_color.a == b.clear_color.a;
 }
 
-// Capture buffers are recycled by the context only. The metadata index is
-// keyed by the buffer's pixel pointer so an image that is still held by a
-// caller can never be mistaken for the pooled buffer.
-struct CaptureBufferPoolState : wenyi::CaptureBufferPool {
-  std::unordered_map<const uint8_t*, CaptureBufferMeta> metadata;
-};
-
-CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnapshot& frame,
-                                  bool software_primary) {
-  CaptureBufferMeta meta;
+wenyi::CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnapshot& frame,
+                                         bool software_primary) {
+  wenyi::CaptureBufferMeta meta;
   if (!software_primary || ctx->frame == nullptr || ctx->dirty || ctx->frame.get() != &frame) {
     return meta;
   }
@@ -293,18 +265,15 @@ bool CopyConfig(wy_context* ctx, const wy_config* config) {
 
 namespace wenyi {
 
-wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y) {
-  const Node* node = FindNode(ctx, id);
+wy_node HitTestNode(wy_context* ctx, const Node* node, float x, float y) {
   if (node == nullptr || !node->visible || !node->enabled ||
-      node->style.display == WY_DISPLAY_NONE) {
+      (node->paint_flags & kNodePaintDisplayNotNone) == 0) {
     return 0;
   }
   float local_x = x;
   float local_y = y;
-  const float* t = node->style.transform;
-  const bool identity =
-      t[0] == 1.0f && t[1] == 0.0f && t[2] == 0.0f && t[3] == 1.0f && t[4] == 0.0f && t[5] == 0.0f;
-  if (!identity) {
+  if ((node->paint_flags & kNodePaintIdentityTransform) == 0) {
+    const float* t = node->style.transform;
     const float cx = node->layout.x + node->layout.w * 0.5f;
     const float cy = node->layout.y + node->layout.h * 0.5f;
     const float det = t[0] * t[3] - t[1] * t[2];
@@ -317,16 +286,38 @@ wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y) {
     local_y = cy + (-t[1] * dx + t[0] * dy) / det;
   }
   for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
-    const wy_node hit = HitTestSceneNode(ctx, *it, local_x, local_y);
+    const Node* child = ctx->nodes.Get(*it);
+    if (child == nullptr) {
+      continue;
+    }
+    if (child->children.empty() && (child->paint_flags & kNodePaintIdentityTransform) != 0) {
+      // Leaf children without a transform share the parent's local point;
+      // reject them without a recursive call.
+      if (!child->visible || !child->enabled ||
+          (child->paint_flags & kNodePaintDisplayNotNone) == 0) {
+        continue;
+      }
+      if (local_x >= child->layout.x && local_y >= child->layout.y &&
+          local_x < child->layout.x + child->layout.w &&
+          local_y < child->layout.y + child->layout.h) {
+        return child->id;
+      }
+      continue;
+    }
+    const wy_node hit = HitTestNode(ctx, child, local_x, local_y);
     if (hit != 0) {
       return hit;
     }
   }
   if (local_x >= node->layout.x && local_y >= node->layout.y &&
       local_x < node->layout.x + node->layout.w && local_y < node->layout.y + node->layout.h) {
-    return id;
+    return node->id;
   }
   return 0;
+}
+
+wy_node HitTestSceneNode(wy_context* ctx, wy_node id, float x, float y) {
+  return HitTestNode(ctx, FindNode(ctx, id), x, y);
 }
 
 AppRuntime::~AppRuntime() = default;
@@ -442,6 +433,7 @@ wy_context* CreateWindowScene(wy_context* app, int32_t logical_width, int32_t lo
       return nullptr;
     }
     scene->scene_root = root;
+    wenyi::MarkNodeDirty(scene.get(), scene->nodes.Get(root));
     scene->config = app->config;
     scene->config.width = logical_width;
     scene->config.height = logical_height;
@@ -793,13 +785,17 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
 
     const uint64_t next_frame = ctx->frame_index + 1;
     const auto paint_begin = std::chrono::steady_clock::now();
-    std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
-    const auto paint_end = std::chrono::steady_clock::now();
-    if (snapshot == nullptr) {
-      wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to build frame snapshot");
-      return 0;
+    std::unique_ptr<wenyi::FrameSnapshot> snapshot;
+    if (ctx->frame_spare != nullptr) {
+      snapshot = std::move(ctx->frame_spare);
+      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+    } else {
+      snapshot = std::make_unique<wenyi::FrameSnapshot>();
+      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
     }
+    const auto paint_end = std::chrono::steady_clock::now();
     snapshot->frame_id = next_frame;
+    ctx->frame_spare = std::move(ctx->frame);
     ctx->frame = std::move(snapshot);
     ctx->frame_index = next_frame;
 
@@ -812,7 +808,18 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     ctx->stats.skipped = 0;
     ctx->dirty = false;
     ctx->frame_requested = false;
-    ctx->nodes.ForEach([](wenyi::Node& node) { node.dirty = false; });
+    if (ctx->dirty_tracking_fallback) {
+      ctx->nodes.ForEach([](wenyi::Node& node) { node.dirty = false; });
+      ctx->dirty_tracking_fallback = false;
+    } else {
+      for (wy_node handle : ctx->dirty_nodes) {
+        wenyi::Node* node = ctx->nodes.Get(handle);
+        if (node != nullptr) {
+          node->dirty = false;
+        }
+      }
+    }
+    ctx->dirty_nodes.clear();
     wenyi::A11ySync(ctx);
     wenyi::DebugAfterFrame(ctx, ctx->debug_frame_dt);
     return ctx->frame_index;
@@ -1021,24 +1028,20 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     }
     auto image = std::make_unique<wy_image>();
     if (ctx->capture_pool == nullptr) {
-      ctx->capture_pool = std::make_shared<CaptureBufferPoolState>();
+      ctx->capture_pool = std::make_shared<wenyi::CaptureBufferPool>();
     }
-    auto pool = std::static_pointer_cast<CaptureBufferPoolState>(ctx->capture_pool);
-    image->capture_pool = ctx->capture_pool;
+    std::shared_ptr<wenyi::CaptureBufferPool> pool = ctx->capture_pool;
+    image->capture_pool = pool;
     const bool software_primary =
         ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kSoftware;
-    const CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
+    const wenyi::CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
     {
       std::lock_guard<std::mutex> lock(pool->mutex);
       if (!pool->buffer.empty()) {
         image->impl.rgba = std::move(pool->buffer);
-        auto it = pool->metadata.find(image->impl.rgba.data());
-        const bool content_matches =
-            it != pool->metadata.end() && SameCaptureMeta(it->second, desired);
-        if (it != pool->metadata.end()) {
-          pool->metadata.erase(it);
-        }
-        if (content_matches) {
+        image->capture_meta = pool->meta;
+        pool->meta = wenyi::CaptureBufferMeta{};
+        if (SameCaptureMeta(image->capture_meta, desired)) {
           // The buffer already holds exactly this frame. Keeping the geometry
           // lets the software tile renderer treat cache hits as reusable
           // in-place instead of copying every cached tile back into it.
@@ -1101,12 +1104,9 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
       return WY_ERR_INVALID_STATE;
     }
     ctx->software_fallback_active = ctx->gpu && !ctx->gpu_frame;
-    {
-      std::lock_guard<std::mutex> lock(pool->mutex);
-      if (!image->impl.rgba.empty()) {
-        pool->metadata[image->impl.rgba.data()] =
-            (software_primary && primary_rendered) ? desired : CaptureBufferMeta{};
-      }
+    if (!image->impl.rgba.empty()) {
+      image->capture_meta =
+          (software_primary && primary_rendered) ? desired : wenyi::CaptureBufferMeta{};
     }
     ctx->last_error.clear();
     ctx->last_error_status = WY_OK;
@@ -1147,21 +1147,15 @@ void wy_image_release(wy_image* image) {
   if (image == nullptr) {
     return;
   }
-  if (auto base_pool = image->capture_pool.lock()) {
+  if (auto pool = image->capture_pool.lock()) {
     try {
-      auto pool = std::static_pointer_cast<CaptureBufferPoolState>(base_pool);
       std::lock_guard<std::mutex> lock(pool->mutex);
-      const uint8_t* data = image->impl.rgba.data();
-      CaptureBufferMeta meta;
-      auto it = pool->metadata.find(data);
-      if (it != pool->metadata.end()) {
-        meta = it->second;
-        pool->metadata.erase(it);
-      }
       if (pool->buffer.empty()) {
         pool->buffer = std::move(image->impl.rgba);
         if (!pool->buffer.empty()) {
-          pool->metadata[pool->buffer.data()] = meta;
+          pool->meta = image->capture_meta;
+        } else {
+          pool->meta = wenyi::CaptureBufferMeta{};
         }
       }
     } catch (...) {

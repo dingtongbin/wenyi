@@ -473,16 +473,16 @@ bool DispatchComponentRawEvent(wy_context* ctx, wy_node target, wy_node current_
   if (ctx == nullptr || target == 0 || current_target == 0 || !IsOwnerThread(ctx)) {
     return false;
   }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (runtime.subscriptions.empty()) {
+    return false;
+  }
   uint32_t event_id = 0;
   if (!ComponentEventIdForRaw(raw.type, &event_id)) {
     return false;
   }
   uint32_t event_class = 0;
   if (!EventClassFor(event_id, &event_class)) {
-    return false;
-  }
-  ComponentRuntime& runtime = Runtime(ctx);
-  if (runtime.subscriptions.empty()) {
     return false;
   }
 
@@ -610,7 +610,8 @@ bool DispatchComponentRawEvent(wy_context* ctx, wy_node target, wy_node current_
 }
 
 void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered) {
-  if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx)) {
+  if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
+      !ctx->app.components->has_components) {
     return;
   }
   wy_node cursor = target;

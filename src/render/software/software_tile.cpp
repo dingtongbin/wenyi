@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -68,11 +67,11 @@ void MergeAnalysisBounds(const std::vector<CommandInfo>& infos,
 }
 
 int ComputeEffectMargin(const FrameSnapshot& frame) {
-  float margin = 0.0f;
+  float effect = 0.0f;
   auto include_state = [&](const PaintState& state) {
-    margin = std::max(margin, std::fabs(state.shadow_offset_x) + state.shadow_blur + 2.0f);
-    margin = std::max(margin, std::fabs(state.shadow_offset_y) + state.shadow_blur + 2.0f);
-    margin = std::max(margin, state.blur + 2.0f);
+    effect = std::max(effect, std::fabs(state.shadow_offset_x) + state.shadow_blur);
+    effect = std::max(effect, std::fabs(state.shadow_offset_y) + state.shadow_blur);
+    effect = std::max(effect, state.blur);
   };
   for (const PaintCommand& command : frame.commands) {
     switch (command.kind) {
@@ -92,16 +91,22 @@ int ComputeEffectMargin(const FrameSnapshot& frame) {
         include_state(command.view3d.state);
         break;
       case PaintCommandKind::kPushLayer:
-        margin = std::max(margin, std::fabs(command.layer.shadow_offset_x) +
-                                      command.layer.shadow_blur + command.layer.blur + 2.0f);
-        margin = std::max(margin, std::fabs(command.layer.shadow_offset_y) +
-                                      command.layer.shadow_blur + command.layer.blur + 2.0f);
+        effect = std::max(effect, std::fabs(command.layer.shadow_offset_x) +
+                                      command.layer.shadow_blur + command.layer.blur);
+        effect = std::max(effect, std::fabs(command.layer.shadow_offset_y) +
+                                      command.layer.shadow_blur + command.layer.blur);
         break;
       default:
         break;
     }
   }
-  return static_cast<int>(std::ceil(margin));
+  // Only frames with spatially spreading effects need the expanded tile
+  // overlap. Keeping plain frames on the exact tile bounds avoids an extra
+  // expanded buffer and crop copy per tile without changing any pixel.
+  if (effect <= 0.0f) {
+    return 0;
+  }
+  return static_cast<int>(std::ceil(effect + 2.0f));
 }
 
 void TranslateState(PaintState* state, float dx, float dy) {
@@ -201,37 +206,59 @@ void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
   }
 }
 
-struct TileJob {
-  size_t index = 0;
-  const Tile* tile = nullptr;
-  std::vector<uint8_t> pixels;
-};
-
-struct TileScratch {
-  std::vector<PaintCommand> translated;
-  std::vector<uint8_t> expanded;
-};
-
 constexpr size_t kMaxRasterWorkers = 32;
+
+bool FrameStartsWithOpaqueCover(const FrameSnapshot& frame) {
+  if (frame.commands.empty()) {
+    return false;
+  }
+  const PaintCommand& command = frame.commands[0];
+  if (command.kind != PaintCommandKind::kRect) {
+    return false;
+  }
+  const PaintRect& rect = command.rect;
+  if (rect.color.a != 255 || rect.state.opacity < 1.0f || rect.state.blend != WY_BLEND_SRC_OVER ||
+      rect.state.blur > 0.0f || rect.state.shadow_color.a != 0 || rect.radius[0] > 0.0f ||
+      rect.radius[1] > 0.0f || rect.radius[2] > 0.0f || rect.radius[3] > 0.0f) {
+    return false;
+  }
+  const Affine2D& transform = rect.state.transform;
+  if (transform.m[1] != 0.0f || transform.m[2] != 0.0f || transform.m[0] <= 0.0f ||
+      transform.m[3] <= 0.0f) {
+    return false;
+  }
+  Bounds local{rect.rect.x, rect.rect.y, rect.rect.x + rect.rect.w, rect.rect.y + rect.rect.h};
+  Bounds world;
+  TransformBounds(transform, local, &world);
+  return world.min_x <= 0.0f && world.min_y <= 0.0f &&
+         world.max_x >= static_cast<float>(frame.width) &&
+         world.max_y >= static_cast<float>(frame.height);
+}
 
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
                    const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels,
-                   TileScratch* scratch) {
+                   SoftwareTextCache* text_cache, bool first_command_opaque_cover) {
+  SetSoftwareTextCache(text_cache);
   const int expanded_x = tile.x - margin;
   const int expanded_y = tile.y - margin;
   const int expanded_width = tile.width + margin * 2;
   const int expanded_height = tile.height + margin * 2;
   const size_t tile_bytes = static_cast<size_t>(tile.width) * static_cast<size_t>(tile.height) * 4;
+  SoftwareScratch local_scratch;
+  SoftwareScratch* bound_scratch = CurrentSoftwareScratch();
+  SoftwareScratch* scratch = bound_scratch != nullptr ? bound_scratch : &local_scratch;
   std::vector<PaintCommand>& translated = scratch->translated;
   if (margin == 0) {
     // Without an effect margin the tile buffer is the final cache surface;
     // render directly into it instead of an extra expanded copy.
     pixels->resize(tile_bytes);
     Surface surface{pixels->data(), tile.width, tile.height, tile.width * 4};
-    Clear(surface, FromWyColor(frame.clear_color));
     const wy_rect expanded_rect{static_cast<float>(tile.x), static_cast<float>(tile.y),
                                 static_cast<float>(tile.width), static_cast<float>(tile.height)};
     BuildVisibleTranslatedCommands(frame, infos, expanded_rect, tile.x, tile.y, &translated);
+    if (!first_command_opaque_cover) {
+      Clear(surface, FromWyColor(frame.clear_color));
+    }
     RenderRange(ctx, translated, 0, translated.size(), surface, {});
   } else {
     const size_t expanded_bytes =
@@ -385,6 +412,8 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   if (ctx == nullptr || out == nullptr || frame.width == 0 || frame.height == 0) {
     return false;
   }
+  SoftwareScratch render_scratch;
+  SoftwareScratchScope render_scratch_scope(&render_scratch);
   const uint32_t stride = frame.width * 4;
   const size_t required_bytes = static_cast<size_t>(stride) * frame.height;
   const bool size_known = out->width != 0 && out->height != 0 && out->stride != 0;
@@ -419,15 +448,31 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   std::vector<Tile> tiles;
   std::vector<CommandInfo> infos;
   std::vector<CommandAnalysis> current;
+  SoftwareTextCachePtr text_cache;
   TileCache* cache = nullptr;
   bool cache_was_configured = false;
   bool analysis_ready = false;
+  bool fast_identical_hit = false;
+  const SoftwareFrameState& previous = ctx->software_frame;
+  // A committed frame snapshot is immutable and carries a unique frame id, so
+  // matching retained metadata proves the command list is unchanged and its
+  // analysis can be reused across present/capture calls.
+  bool state_frame_matches = false;
   if (!full_frame) {
+    const bool committed_frame = ctx->frame != nullptr && ctx->frame.get() == &frame &&
+                                 !ctx->dirty && frame.frame_id != 0 && !frame.commands.empty();
+    state_frame_matches =
+        committed_frame && previous.frame_id == frame.frame_id && previous.width == frame.width &&
+        previous.height == frame.height && previous.scale_epoch == frame.scale_epoch &&
+        previous.content_generation == ctx->content_generation &&
+        previous.content_offset_x == ctx->content_offset_x &&
+        previous.content_offset_y == ctx->content_offset_y &&
+        previous.debug_flags == ctx->debug_flags && previous.clear_color.r == frame.clear_color.r &&
+        previous.clear_color.g == frame.clear_color.g &&
+        previous.clear_color.b == frame.clear_color.b &&
+        previous.clear_color.a == frame.clear_color.a &&
+        previous.analysis.size() == frame.commands.size();
     tiles = BuildTiles(out->width, out->height, kSoftwareTileSize);
-    current = AnalyzeFrame(frame);
-    infos = BuildCommandInfos(frame, current);
-    MergeAnalysisBounds(infos, &current);
-    analysis_ready = true;
     cache = &ctx->tile_cache;
     cache_was_configured = cache->width == static_cast<int>(out->width) &&
                            cache->height == static_cast<int>(out->height) &&
@@ -440,11 +485,40 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       cache->tile_size = kSoftwareTileSize;
       cache->margin = margin;
       cache->scale_epoch = frame.scale_epoch;
-      cache->entries.assign(tiles.size(), CachedTile{});
+      // Keep existing tile pixel allocations so resize/scale changes reuse
+      // buffers instead of paging in a fresh tile cache every time.
+      cache->entries.resize(tiles.size());
+      for (CachedTile& entry : cache->entries) {
+        entry.hash = 0;
+        entry.valid = false;
+        entry.empty = false;
+      }
       ++ctx->tile_cache_resets;
+    } else if (state_frame_matches && ctx->debug_flags == 0 && surface.overdraw == nullptr) {
+      bool all_valid = true;
+      for (const CachedTile& entry : cache->entries) {
+        if (!entry.valid) {
+          all_valid = false;
+          break;
+        }
+      }
+      fast_identical_hit = all_valid;
+    }
+    if (fast_identical_hit) {
+      // Every tile already holds this exact frame. Keep the retained analysis
+      // and skip command hashing and per-tile work entirely.
+      analysis_ready = true;
+    } else {
+      if (state_frame_matches) {
+        current = previous.analysis;
+      } else {
+        current = AnalyzeFrame(frame);
+      }
+      infos = BuildCommandInfos(frame, current);
+      MergeAnalysisBounds(infos, &current);
+      analysis_ready = true;
     }
   }
-  const SoftwareFrameState& previous = ctx->software_frame;
   const bool previous_valid =
       analysis_ready && persistent_target && previous.valid && previous.width == frame.width &&
       previous.height == frame.height && previous.scale_epoch == frame.scale_epoch &&
@@ -456,7 +530,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       previous.clear_color.b == frame.clear_color.b &&
       previous.clear_color.a == frame.clear_color.a;
   FrameDamage frame_damage;
-  if (previous_valid) {
+  if (previous_valid && !fast_identical_hit) {
     frame_damage = ComputeFrameDamage(previous.analysis, current, true, previous.width,
                                       previous.height, previous.clear_color, frame, margin);
   }
@@ -476,6 +550,8 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       overdraw.assign(static_cast<size_t>(surface.width) * surface.height, 0);
       surface.overdraw = overdraw.data();
     }
+    text_cache = BuildSoftwareTextCache(ctx, frame, out->width, out->height, margin);
+    SetSoftwareTextCache(text_cache.get());
     std::vector<Clip> clips;
     RenderRange(ctx, frame.commands, 0, frame.commands.size(), surface, clips);
     if (!overdraw.empty()) {
@@ -498,6 +574,34 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         wy_rect{0.0f, 0.0f, static_cast<float>(out->width), static_cast<float>(out->height)});
     rasterized = tile_count;
     misses = tile_count;
+  } else if (fast_identical_hit) {
+    if (previous_valid && previous.skip_present && reusable && cache_was_configured &&
+        ctx->debug_flags == 0 &&
+        (previous.last_exact_damage || frame.frame_id != previous.frame_id)) {
+      hits = tile_count;
+      no_raster = true;
+      skip_present = true;
+    } else {
+      hits = tile_count;
+      if (!reusable) {
+        for (const Tile& tile : tiles) {
+          const CachedTile& entry = cache->entries[static_cast<size_t>(&tile - tiles.data())];
+          Surface tile_surface{out->rgba.data() + static_cast<size_t>(tile.y) * out->stride +
+                                   static_cast<size_t>(tile.x) * 4,
+                               tile.width, tile.height, static_cast<int>(out->stride)};
+          if (entry.empty || entry.rgba.empty()) {
+            Clear(tile_surface, FromWyColor(frame.clear_color));
+          } else {
+            const size_t row_bytes = static_cast<size_t>(tile.width) * 4;
+            for (int row = 0; row < tile.height; ++row) {
+              std::memcpy(tile_surface.pixels + static_cast<size_t>(row) * out->stride,
+                          entry.rgba.data() + static_cast<size_t>(row) * row_bytes, row_bytes);
+            }
+          }
+        }
+      }
+      skip_present = false;
+    }
   } else if (previous_valid && previous.skip_present && reusable && cache_was_configured &&
              ctx->debug_flags == 0 && !frame_damage.full && !frame_damage.has_damage &&
              (previous.last_exact_damage || frame.frame_id != previous.frame_id)) {
@@ -524,6 +628,8 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       exact_damage = !damage_pixels.empty();
     }
     if (exact_damage) {
+      text_cache = BuildSoftwareTextCache(ctx, frame, out->width, out->height, margin);
+      SetSoftwareTextCache(text_cache.get());
       for (const PixelRect& rect : damage_pixels) {
         RenderDamageRect(ctx, frame, infos, rect, margin, out, &damage_draws, &damage_texts);
       }
@@ -587,7 +693,9 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
           Clear(tile_surface, FromWyColor(frame.clear_color));
         }
       }
-      std::atomic<size_t> next{0};
+      if (!jobs.empty()) {
+        text_cache = BuildSoftwareTextCache(ctx, frame, out->width, out->height, margin);
+      }
       unsigned int hardware = std::thread::hardware_concurrency();
       if (hardware == 0) {
         hardware = 1;
@@ -595,37 +703,9 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       size_t workers = ctx->config.raster_threads > 0 ? ctx->config.raster_threads : hardware;
       workers = std::max<size_t>(1, std::min<size_t>(workers, kMaxRasterWorkers));
       workers = std::min(workers, jobs.size());
-      // Scratch storage belongs to a worker slot for the duration of this
-      // render call. Keeping it out of thread_local avoids per-thread
-      // destructor registration on every short-lived tile worker.
-      std::vector<TileScratch> scratches(workers);
-      auto run_worker = [&](size_t slot) {
-        TileScratch& scratch = scratches[slot];
-        while (true) {
-          const size_t work_index = next.fetch_add(1, std::memory_order_relaxed);
-          if (work_index >= jobs.size()) {
-            return;
-          }
-          TileJob& job = jobs[work_index];
-          try {
-            RenderTileJob(ctx, frame, *job.tile, margin, infos, out, &job.pixels, &scratch);
-          } catch (...) {
-            job.pixels.clear();
-          }
-        }
-      };
-      if (workers > 1) {
-        std::vector<std::thread> threads;
-        threads.reserve(workers - 1);
-        for (size_t index = 1; index < workers; ++index) {
-          threads.emplace_back(run_worker, index);
-        }
-        run_worker(0);
-        for (std::thread& thread : threads) {
-          thread.join();
-        }
-      } else if (!jobs.empty()) {
-        run_worker(0);
+      if (!jobs.empty()) {
+        RunSoftwareTileJobs(workers, ctx, frame, margin, infos, out, text_cache.get(),
+                            FrameStartsWithOpaqueCover(frame), &jobs);
       }
       for (TileJob& job : jobs) {
         const Tile& tile = *job.tile;
@@ -646,32 +726,48 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
     }
   }
   SoftwareFrameState& state = ctx->software_frame;
-  if (analysis_ready && persistent_target) {
-    state.analysis = std::move(current);
-    state.valid = true;
-    state.frame_id = frame.frame_id;
-    state.width = frame.width;
-    state.height = frame.height;
-    state.clear_color = frame.clear_color;
-    state.scale_epoch = frame.scale_epoch;
-    state.content_generation = ctx->content_generation;
-    state.content_offset_x = frame.content_offset_x;
-    state.content_offset_y = frame.content_offset_y;
-    state.debug_flags = ctx->debug_flags;
-    state.last_exact_damage = exact_damage;
-    state.skip_present = skip_present;
-    state.last_damage_rects = static_cast<uint32_t>(damage.size());
-    state.last_damage_pixels = 0;
-    for (const wy_rect& rect : damage) {
-      state.last_damage_pixels += static_cast<uint64_t>(rect.w * rect.h);
+  if (analysis_ready) {
+    if (!fast_identical_hit) {
+      state.analysis = std::move(current);
+      state.frame_id = frame.frame_id;
+      state.width = frame.width;
+      state.height = frame.height;
+      state.clear_color = frame.clear_color;
+      state.scale_epoch = frame.scale_epoch;
+      state.content_generation = ctx->content_generation;
+      state.content_offset_x = frame.content_offset_x;
+      state.content_offset_y = frame.content_offset_y;
+      state.debug_flags = ctx->debug_flags;
     }
-    state.last_damage_draws = damage_draws;
-    state.last_damage_texts = damage_texts;
+    if (persistent_target) {
+      state.valid = true;
+      state.last_exact_damage = exact_damage;
+      state.skip_present = skip_present;
+      state.last_damage_rects = static_cast<uint32_t>(damage.size());
+      state.last_damage_pixels = 0;
+      for (const wy_rect& rect : damage) {
+        state.last_damage_pixels += static_cast<uint64_t>(rect.w * rect.h);
+      }
+      state.last_damage_draws = damage_draws;
+      state.last_damage_texts = damage_texts;
+    } else {
+      // A foreign target (capture image) is not the retained present
+      // framebuffer, so damage tracking stays invalid; the command analysis
+      // and its frame metadata remain valid for repeated captures.
+      state.valid = false;
+      state.last_exact_damage = false;
+      state.skip_present = false;
+      state.last_damage_rects = 0;
+      state.last_damage_pixels = 0;
+      state.last_damage_draws = 0;
+      state.last_damage_texts = 0;
+    }
   } else {
-    // A full-frame render or a foreign target (capture image) is not the
-    // retained present framebuffer; force a conservative tile pass next time.
+    // A full-frame render is not the retained present framebuffer; force a
+    // conservative tile pass next time.
     state.valid = false;
     state.analysis.clear();
+    state.frame_id = 0;
     state.last_exact_damage = false;
     state.skip_present = false;
     state.last_damage_rects = 0;
@@ -689,6 +785,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   ctx->stats.tile_rasterized = rasterized;
   ctx->stats.tile_cache_hits = hits;
   ctx->stats.tile_cache_misses = misses;
+  SetSoftwareTextCache(nullptr);
   return true;
 }
 

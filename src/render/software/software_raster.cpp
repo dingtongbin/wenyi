@@ -6,363 +6,9 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
-#include "text/font.h"
-
 namespace wenyi::software {
-
-struct Span {
-  float start = 0.0f;
-  float end = 0.0f;
-};
-
-struct EdgeEntry {
-  Segment segment;
-  float dx = 0.0f;
-  float dy = 0.0f;
-  float min_x = 0.0f;
-  float max_x = 0.0f;
-  float min_y = 0.0f;
-  float max_y = 0.0f;
-  int direction = 1;
-};
-
-// Sparse active-edge table for one contour set. Rows must be requested in
-// non-decreasing order. It returns exactly the edges that can cross any
-// subrow sample in [row, row + 1), so CollectSpans produces the same crossings
-// as a full scan without revisiting every edge on every subrow.
-class ActiveEdgeTable {
- public:
-  explicit ActiveEdgeTable(const std::vector<Segment>& segments) {
-    edges_.reserve(segments.size());
-    for (const Segment& segment : segments) {
-      edges_.push_back(EdgeEntry{segment, segment.bx - segment.ax, segment.by - segment.ay,
-                                 std::min(segment.ax, segment.bx), std::max(segment.ax, segment.bx),
-                                 std::min(segment.ay, segment.by), std::max(segment.ay, segment.by),
-                                 segment.by > segment.ay ? 1 : -1});
-    }
-    std::sort(edges_.begin(), edges_.end(),
-              [](const EdgeEntry& a, const EdgeEntry& b) { return a.min_y < b.min_y; });
-  }
-
-  const std::vector<const EdgeEntry*>& AtRow(int row) {
-    const float top = static_cast<float>(row);
-    const float bottom = static_cast<float>(row + 1);
-    while (next_ < edges_.size() && edges_[next_].min_y < bottom) {
-      active_.push_back(&edges_[next_]);
-      ++next_;
-    }
-    active_.erase(std::remove_if(active_.begin(), active_.end(),
-                                 [top](const EdgeEntry* entry) { return entry->max_y <= top; }),
-                  active_.end());
-    return active_;
-  }
-
- private:
-  std::vector<EdgeEntry> edges_;
-  std::vector<const EdgeEntry*> active_;
-  size_t next_ = 0;
-};
-
-void CollectSpans(const std::vector<const EdgeEntry*>& edges, wy_fill_rule rule, float y,
-                  float clip_left, float clip_right, std::vector<std::pair<float, int>>* crossings,
-                  std::vector<Span>* spans) {
-  crossings->clear();
-  int left_winding = 0;
-  int left_count = 0;
-  for (const EdgeEntry* entry : edges) {
-    const Segment& segment = entry->segment;
-    if ((segment.ay > y) == (segment.by > y)) {
-      continue;
-    }
-    if (entry->max_x < clip_left) {
-      if (rule == WY_FILL_EVENODD) {
-        left_count ^= 1;
-      } else {
-        left_winding += entry->direction;
-      }
-      continue;
-    }
-    if (entry->min_x > clip_right) {
-      continue;
-    }
-    const float t = (y - segment.ay) / entry->dy;
-    const float crossing_x = segment.ax + t * entry->dx;
-    if (crossing_x < clip_left) {
-      if (rule == WY_FILL_EVENODD) {
-        left_count ^= 1;
-      } else {
-        left_winding += entry->direction;
-      }
-      continue;
-    }
-    if (crossing_x > clip_right) {
-      continue;
-    }
-    crossings->emplace_back(crossing_x, entry->direction);
-  }
-  if (crossings->empty()) {
-    if (rule == WY_FILL_EVENODD ? left_count != 0 : left_winding != 0) {
-      spans->push_back(Span{clip_left, clip_right});
-    }
-    return;
-  }
-  std::sort(crossings->begin(), crossings->end(),
-            [](const auto& a, const auto& b) { return a.first < b.first; });
-  bool has_duplicate_x = false;
-  for (size_t index = 1; index < crossings->size(); ++index) {
-    if ((*crossings)[index].first == (*crossings)[index - 1].first) {
-      has_duplicate_x = true;
-      break;
-    }
-  }
-  if (has_duplicate_x) {
-    // Coincident crossings can split spans at the same x in a way that depends
-    // on the unstable sort order of the full crossing list. Reproduce the
-    // original full sort so AA coverage remains bit-identical.
-    crossings->clear();
-    for (const EdgeEntry* entry : edges) {
-      const Segment& segment = entry->segment;
-      if ((segment.ay > y) == (segment.by > y)) {
-        continue;
-      }
-      const float t = (y - segment.ay) / entry->dy;
-      crossings->emplace_back(segment.ax + t * entry->dx, entry->direction);
-    }
-    std::sort(crossings->begin(), crossings->end(),
-              [](const auto& a, const auto& b) { return a.first < b.first; });
-    int winding = 0;
-    bool inside = false;
-    float span_start = 0.0f;
-    for (const auto& crossing : *crossings) {
-      if (rule == WY_FILL_EVENODD) {
-        if (!inside) {
-          span_start = crossing.first;
-          inside = true;
-        } else {
-          const float start = std::max(span_start, clip_left);
-          const float end = std::min(crossing.first, clip_right);
-          if (end > start) {
-            spans->push_back(Span{start, end});
-          }
-          inside = false;
-        }
-      } else {
-        const int previous = winding;
-        winding += crossing.second;
-        if (previous == 0 && winding != 0) {
-          span_start = crossing.first;
-        } else if (previous != 0 && winding == 0) {
-          const float start = std::max(span_start, clip_left);
-          const float end = std::min(crossing.first, clip_right);
-          if (end > start) {
-            spans->push_back(Span{start, end});
-          }
-        }
-      }
-    }
-    return;
-  }
-  int winding = 0;
-  bool inside = false;
-  float span_start = 0.0f;
-  if (rule == WY_FILL_EVENODD) {
-    inside = left_count != 0;
-    span_start = inside ? clip_left : 0.0f;
-  } else {
-    winding = left_winding;
-    span_start = winding != 0 ? clip_left : 0.0f;
-  }
-  for (const auto& crossing : *crossings) {
-    if (rule == WY_FILL_EVENODD) {
-      if (!inside) {
-        span_start = crossing.first;
-        inside = true;
-      } else {
-        spans->push_back(Span{span_start, crossing.first});
-        inside = false;
-      }
-    } else {
-      const int previous = winding;
-      winding += crossing.second;
-      if (previous == 0 && winding != 0) {
-        span_start = crossing.first;
-      } else if (previous != 0 && winding == 0) {
-        spans->push_back(Span{span_start, crossing.first});
-      }
-    }
-  }
-  const bool still_inside = rule == WY_FILL_EVENODD ? inside : winding != 0;
-  if (still_inside) {
-    const Span span{span_start, clip_right};
-    if (span.end > span.start) {
-      spans->push_back(span);
-    }
-  }
-}
-
-void IntersectSpans(std::vector<Span>* spans, const std::vector<Span>& clip_spans) {
-  size_t span_index = 0;
-  size_t clip_index = 0;
-  std::vector<Span> result;
-  result.reserve(spans->size());
-  while (span_index < spans->size() && clip_index < clip_spans.size()) {
-    const float start = std::max((*spans)[span_index].start, clip_spans[clip_index].start);
-    const float end = std::min((*spans)[span_index].end, clip_spans[clip_index].end);
-    if (end > start) {
-      result.push_back(Span{start, end});
-    }
-    if ((*spans)[span_index].end < clip_spans[clip_index].end) {
-      ++span_index;
-    } else {
-      ++clip_index;
-    }
-  }
-  *spans = std::move(result);
-}
-
-bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
-                           const std::vector<Segment>& world_segments, const Affine2D& inverse,
-                           const std::vector<Clip>& clips) {
-  if (!path.state.antialias || world_segments.empty()) {
-    return false;
-  }
-  const Bounds world = SegmentBounds(world_segments);
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
-  if (x0 >= x1 || y0 >= y1) {
-    return true;
-  }
-  // Large DPI-scaled windows have smaller physical edges; 8 subrows with analytic
-  // horizontal coverage is visually equivalent while keeping resize interactive.
-  const int kSubSamples = (static_cast<int64_t>(surface.width) * surface.height > 1000000) ? 8 : 16;
-  const bool flat_fill = !path.use_gradient;
-  const Color flat_color = flat_fill ? FromWyColor(path.color) : Color{};
-  const bool opaque_flat_src_over =
-      flat_fill && flat_color.a >= 1.0f && path.state.opacity >= 1.0f &&
-      path.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
-  uint32_t packed = 0;
-  if (opaque_flat_src_over) {
-    packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.g) * 255.0f)) << 8) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.b) * 255.0f)) << 16) |
-             (255u << 24);
-  }
-  std::vector<std::pair<float, int>> crossings;
-  std::vector<Span> spans;
-  std::vector<Span> clip_spans;
-  // Partial pixel overlap per column, plus a difference array that counts how
-  // many subrows fully cover a column. Fully covered columns never enter the
-  // per-pixel loop; only the two sub-pixel edges of a span do.
-  std::vector<float> partial(static_cast<size_t>(x1 - x0), 0.0f);
-  std::vector<int32_t> full_delta(static_cast<size_t>(x1 - x0) + 1, 0);
-  ActiveEdgeTable edges(world_segments);
-  std::vector<ActiveEdgeTable> clip_tables;
-  clip_tables.reserve(clips.size());
-  for (const Clip& clip : clips) {
-    clip_tables.emplace_back(clip.segments);
-  }
-  std::vector<const std::vector<const EdgeEntry*>*> clip_rows;
-  clip_rows.reserve(clips.size());
-  const float x0f = static_cast<float>(x0);
-  const float x1f = static_cast<float>(x1);
-  for (int y = y0; y < y1; ++y) {
-    std::fill(partial.begin(), partial.end(), 0.0f);
-    std::fill(full_delta.begin(), full_delta.end(), 0);
-    const std::vector<const EdgeEntry*>& row_segments = edges.AtRow(y);
-    clip_rows.clear();
-    for (ActiveEdgeTable& table : clip_tables) {
-      clip_rows.push_back(&table.AtRow(y));
-    }
-    for (int sub = 0; sub < kSubSamples; ++sub) {
-      const float sample_y = static_cast<float>(y) +
-                             (static_cast<float>(sub) + 0.5f) / static_cast<float>(kSubSamples);
-      spans.clear();
-      CollectSpans(row_segments, path.fill_rule, sample_y, x0f, x1f, &crossings, &spans);
-      for (size_t clip_index = 0; clip_index < clips.size(); ++clip_index) {
-        if (spans.empty()) {
-          break;
-        }
-        clip_spans.clear();
-        CollectSpans(*clip_rows[clip_index], clips[clip_index].rule, sample_y, x0f, x1f, &crossings,
-                     &clip_spans);
-        IntersectSpans(&spans, clip_spans);
-      }
-      for (const Span& span : spans) {
-        const float clipped_start = std::max(span.start, x0f);
-        const float clipped_end = std::min(span.end, x1f);
-        if (clipped_end <= clipped_start) {
-          continue;
-        }
-        const int first = std::max(x0, static_cast<int>(std::floor(clipped_start)));
-        const int last = std::min(x1 - 1, static_cast<int>(std::ceil(clipped_end)) - 1);
-        const int first_full = std::max(x0, static_cast<int>(std::ceil(clipped_start)));
-        const int last_full = std::min(x1 - 1, static_cast<int>(std::floor(clipped_end)) - 1);
-        if (first_full <= last_full) {
-          ++full_delta[static_cast<size_t>(first_full - x0)];
-          --full_delta[static_cast<size_t>(last_full + 1 - x0)];
-          for (int x = first; x < first_full; ++x) {
-            partial[static_cast<size_t>(x - x0)] +=
-                static_cast<float>(x + 1) - std::max(clipped_start, static_cast<float>(x));
-          }
-          for (int x = last_full + 1; x <= last; ++x) {
-            partial[static_cast<size_t>(x - x0)] +=
-                std::min(clipped_end, static_cast<float>(x + 1)) - static_cast<float>(x);
-          }
-        } else {
-          for (int x = first; x <= last; ++x) {
-            partial[static_cast<size_t>(x - x0)] +=
-                std::min(clipped_end, static_cast<float>(x + 1)) -
-                std::max(clipped_start, static_cast<float>(x));
-          }
-        }
-      }
-    }
-    int32_t full_count = 0;
-    int run_start = -1;
-    uint8_t* row_pixels = surface.pixels + static_cast<size_t>(y) * surface.stride;
-    auto flush_run = [&](int end_x) {
-      if (run_start >= 0) {
-        std::fill_n(reinterpret_cast<uint32_t*>(row_pixels + static_cast<size_t>(run_start) * 4),
-                    static_cast<size_t>(end_x - run_start), packed);
-        run_start = -1;
-      }
-    };
-    for (int x = x0; x < x1; ++x) {
-      const size_t column = static_cast<size_t>(x - x0);
-      full_count += full_delta[column];
-      if (opaque_flat_src_over && full_count >= kSubSamples) {
-        if (run_start < 0) {
-          run_start = x;
-        }
-        continue;
-      }
-      if (run_start >= 0) {
-        flush_run(x);
-      }
-      const float total = static_cast<float>(full_count) + partial[column];
-      const float alpha = std::min(1.0f, total / static_cast<float>(kSubSamples));
-      if (alpha <= 0.0f) {
-        continue;
-      }
-      Color color = flat_color;
-      if (!flat_fill) {
-        float lx = 0.0f;
-        float ly = 0.0f;
-        AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &lx, &ly);
-        color = SampleGradient(path.gradient, lx, ly);
-      }
-      color.a *= alpha;
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
-    }
-    flush_run(x1);
-  }
-  return true;
-}
 
 bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGeometry& geometry,
                          const Affine2D& inverse) {
@@ -424,31 +70,93 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
     return true;
   }
   constexpr int kSubSamples = 8;
-  std::vector<uint64_t> bits(static_cast<size_t>(x1 - x0) * (y1 - y0), 0);
+  const float sample_offsets[kSubSamples] = {
+      (0.5f) / kSubSamples, (1.5f) / kSubSamples, (2.5f) / kSubSamples, (3.5f) / kSubSamples,
+      (4.5f) / kSubSamples, (5.5f) / kSubSamples, (6.5f) / kSubSamples, (7.5f) / kSubSamples};
+  // Scratch bitsets persist on the bound worker scratch so clearing only
+  // touched pixels avoids zeroing the whole bounding box on every stroke.
+  SoftwareScratch local_scratch;
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  if (scratch == nullptr) {
+    scratch = &local_scratch;
+  }
+  std::vector<uint64_t>& bits = scratch->stroke_bits;
+  std::vector<TouchedPixel>& touched = scratch->stroke_touched;
+  const int columns = x1 - x0;
+  const size_t pixel_count = static_cast<size_t>(columns) * static_cast<size_t>(y1 - y0);
+  if (bits.size() < pixel_count) {
+    bits.resize(pixel_count, 0);
+  }
+  touched.clear();
   auto mark = [&](int px, int py, int sx, int sy) {
-    const size_t index = static_cast<size_t>(py - y0) * (x1 - x0) + (px - x0);
+    const size_t index =
+        static_cast<size_t>(py - y0) * static_cast<size_t>(columns) + static_cast<size_t>(px - x0);
+    if (bits[index] == 0) {
+      touched.push_back(TouchedPixel{px, py, index});
+    }
     bits[index] |= uint64_t{1} << (sy * kSubSamples + sx);
   };
   for (const Segment& segment : segments) {
+    const float vx = segment.bx - segment.ax;
+    const float vy = segment.by - segment.ay;
+    const float length_sq = vx * vx + vy * vy;
+    if (length_sq <= 0.000001f) {
+      continue;
+    }
+    const float threshold = half * std::sqrt(length_sq) + 0.000001f;
     const int sx0 =
         std::max(x0, static_cast<int>(std::floor(std::min(segment.ax, segment.bx) - half)));
     const int sx1 =
         std::min(x1, static_cast<int>(std::ceil(std::max(segment.ax, segment.bx) + half)) + 1);
-    const int sy0 =
+    const int sy_limit0 =
         std::max(y0, static_cast<int>(std::floor(std::min(segment.ay, segment.by) - half)));
-    const int sy1 =
+    const int sy_limit1 =
         std::min(y1, static_cast<int>(std::ceil(std::max(segment.ay, segment.by) + half)) + 1);
-    for (int py = sy0; py < sy1; ++py) {
-      for (int sy = 0; sy < kSubSamples; ++sy) {
-        const float sample_y =
-            static_cast<float>(py) + (static_cast<float>(sy) + 0.5f) / kSubSamples;
-        for (int px = sx0; px < sx1; ++px) {
+    const float x_min = std::min(segment.ax, segment.bx);
+    const float x_max = std::max(segment.ax, segment.bx);
+    for (int px = sx0; px < sx1; ++px) {
+      const float column_left = static_cast<float>(px);
+      const float column_right = static_cast<float>(px + 1);
+      int py0 = sy_limit0;
+      int py1 = sy_limit1;
+      if (vx == 0.0f) {
+        if (segment.ax < column_left - half - 1.0f || segment.ax > column_right + half + 1.0f) {
+          continue;
+        }
+      } else {
+        const float slab_left = column_left - half - 1.0f;
+        const float slab_right = column_right + half + 1.0f;
+        if (slab_right < x_min || slab_left > x_max) {
+          continue;
+        }
+        const float xa = std::max(x_min, slab_left);
+        const float xb = std::min(x_max, slab_right);
+        if (xb < xa) {
+          continue;
+        }
+        const float ya = segment.ay + (xa - segment.ax) / vx * vy;
+        const float yb = segment.ay + (xb - segment.ax) / vx * vy;
+        const float low_y = std::min(ya, yb) - half - 1.5f;
+        const float high_y = std::max(ya, yb) + half + 1.5f;
+        py0 = std::max(py0, static_cast<int>(std::floor(low_y)));
+        py1 = std::min(py1, static_cast<int>(std::ceil(high_y)) + 1);
+      }
+      for (int py = py0; py < py1; ++py) {
+        for (int sy = 0; sy < kSubSamples; ++sy) {
+          const float sample_y = static_cast<float>(py) + sample_offsets[sy];
           for (int sx = 0; sx < kSubSamples; ++sx) {
-            const float sample_x =
-                static_cast<float>(px) + (static_cast<float>(sx) + 0.5f) / kSubSamples;
-            if (PointInSegmentRect(sample_x, sample_y, segment, half)) {
-              mark(px, py, sx, sy);
+            const float sample_x = static_cast<float>(px) + sample_offsets[sx];
+            const float dx = sample_x - segment.ax;
+            const float dy = sample_y - segment.ay;
+            const float cross = dx * vy - dy * vx;
+            if (std::fabs(cross) > threshold) {
+              continue;
             }
+            const float t = (dx * vx + dy * vy) / length_sq;
+            if (t < 0.0f || t > 1.0f) {
+              continue;
+            }
+            mark(px, py, sx, sy);
           }
         }
       }
@@ -459,14 +167,28 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
     const int sx1 = std::min(x1, static_cast<int>(std::ceil(circle.x + circle.r)) + 1);
     const int sy0 = std::max(y0, static_cast<int>(std::floor(circle.y - circle.r)));
     const int sy1 = std::min(y1, static_cast<int>(std::ceil(circle.y + circle.r)) + 1);
-    for (int py = sy0; py < sy1; ++py) {
-      for (int sy = 0; sy < kSubSamples; ++sy) {
-        const float sample_y =
-            static_cast<float>(py) + (static_cast<float>(sy) + 0.5f) / kSubSamples;
-        for (int px = sx0; px < sx1; ++px) {
+    for (int px = sx0; px < sx1; ++px) {
+      float min_dx = 0.0f;
+      if (circle.x < static_cast<float>(px)) {
+        min_dx = static_cast<float>(px) - circle.x;
+      } else if (circle.x > static_cast<float>(px + 1)) {
+        min_dx = circle.x - static_cast<float>(px + 1);
+      }
+      if (min_dx > circle.r + 1.0f) {
+        continue;
+      }
+      float remaining = circle.r * circle.r - min_dx * min_dx;
+      if (remaining < 0.0f) {
+        remaining = 0.0f;
+      }
+      const float extent_y = std::sqrt(remaining) + 1.0f;
+      const int py0 = std::max(sy0, static_cast<int>(std::floor(circle.y - extent_y)));
+      const int py1 = std::min(sy1, static_cast<int>(std::ceil(circle.y + extent_y)) + 1);
+      for (int py = py0; py < py1; ++py) {
+        for (int sy = 0; sy < kSubSamples; ++sy) {
+          const float sample_y = static_cast<float>(py) + sample_offsets[sy];
           for (int sx = 0; sx < kSubSamples; ++sx) {
-            const float sample_x =
-                static_cast<float>(px) + (static_cast<float>(sx) + 0.5f) / kSubSamples;
+            const float sample_x = static_cast<float>(px) + sample_offsets[sx];
             if (std::hypot(sample_x - circle.x, sample_y - circle.y) <= circle.r) {
               mark(px, py, sx, sy);
             }
@@ -486,12 +208,10 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
         y1, static_cast<int>(std::ceil(std::max({triangle.ay, triangle.by, triangle.cy}))) + 1);
     for (int py = sy0; py < sy1; ++py) {
       for (int sy = 0; sy < kSubSamples; ++sy) {
-        const float sample_y =
-            static_cast<float>(py) + (static_cast<float>(sy) + 0.5f) / kSubSamples;
+        const float sample_y = static_cast<float>(py) + sample_offsets[sy];
         for (int px = sx0; px < sx1; ++px) {
           for (int sx = 0; sx < kSubSamples; ++sx) {
-            const float sample_x =
-                static_cast<float>(px) + (static_cast<float>(sx) + 0.5f) / kSubSamples;
+            const float sample_x = static_cast<float>(px) + sample_offsets[sx];
             if (PointInTriangle(sample_x, sample_y, triangle)) {
               mark(px, py, sx, sy);
             }
@@ -500,21 +220,20 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
       }
     }
   }
-  for (int py = y0; py < y1; ++py) {
-    for (int px = x0; px < x1; ++px) {
-      const size_t index = static_cast<size_t>(py - y0) * (x1 - x0) + (px - x0);
-      const int covered = std::popcount(bits[index]);
-      if (covered == 0) {
-        continue;
-      }
-      float lx = 0.0f;
-      float ly = 0.0f;
-      AffineApply(inverse, static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f, &lx, &ly);
-      Color color =
-          path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
-      color.a *= static_cast<float>(covered) / (kSubSamples * kSubSamples);
-      BlendCoverage(surface, px, py, color, 1.0f, path.state.opacity, path.state.blend);
+  for (const TouchedPixel& pixel : touched) {
+    const int covered = std::popcount(bits[pixel.index]);
+    bits[pixel.index] = 0;
+    if (covered == 0) {
+      continue;
     }
+    float lx = 0.0f;
+    float ly = 0.0f;
+    AffineApply(inverse, static_cast<float>(pixel.x) + 0.5f, static_cast<float>(pixel.y) + 0.5f,
+                &lx, &ly);
+    Color color =
+        path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
+    color.a *= static_cast<float>(covered) / (kSubSamples * kSubSamples);
+    BlendCoverage(surface, pixel.x, pixel.y, color, 1.0f, path.state.opacity, path.state.blend);
   }
   return true;
 }
@@ -617,7 +336,9 @@ Color SampleTexture(const TextureResource& texture, float u, float v, bool linea
     const int y = std::clamp(static_cast<int>(v * static_cast<float>(texture.height)), 0,
                              static_cast<int>(texture.height) - 1);
     const uint8_t* pixel = texture.rgba.data() + static_cast<size_t>(y) * texture.stride + x * 4;
-    return Color{pixel[0] / 255.0f, pixel[1] / 255.0f, pixel[2] / 255.0f, pixel[3] / 255.0f};
+    const float* byte_to_float = ByteToFloatTable();
+    return Color{byte_to_float[pixel[0]], byte_to_float[pixel[1]], byte_to_float[pixel[2]],
+                 byte_to_float[pixel[3]]};
   }
   const float fx = std::clamp(u * static_cast<float>(texture.width) - 0.5f, 0.0f,
                               static_cast<float>(texture.width) - 1.0f);
@@ -631,7 +352,9 @@ Color SampleTexture(const TextureResource& texture, float u, float v, bool linea
   const float ty = fy - static_cast<float>(y0);
   auto sample = [&](int x, int y) {
     const uint8_t* pixel = texture.rgba.data() + static_cast<size_t>(y) * texture.stride + x * 4;
-    return Color{pixel[0] / 255.0f, pixel[1] / 255.0f, pixel[2] / 255.0f, pixel[3] / 255.0f};
+    const float* byte_to_float = ByteToFloatTable();
+    return Color{byte_to_float[pixel[0]], byte_to_float[pixel[1]], byte_to_float[pixel[2]],
+                 byte_to_float[pixel[3]]};
   };
   const Color a = sample(x0, y0);
   const Color b = sample(x1, y0);
@@ -675,52 +398,100 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
     const float sv = (src.y + v * src.h) / static_cast<float>(texture->height);
     return SampleTexture(*texture, su, sv, image.filter == WY_IMAGE_LINEAR);
   };
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      Color first_color{};
-      bool has_color = false;
-      int covered = 0;
-      for (int sy = 0; sy < sample_count; ++sy) {
-        const float sample_y = static_cast<float>(y) +
-                               (static_cast<float>(sy) + 0.5f) / static_cast<float>(sample_count);
-        for (int sx = 0; sx < sample_count; ++sx) {
-          const float sample_x = static_cast<float>(x) +
-                                 (static_cast<float>(sx) + 0.5f) / static_cast<float>(sample_count);
-          if (!InsideClips(clips, sample_x, sample_y)) {
-            continue;
-          }
-          float lx = 0.0f;
-          float ly = 0.0f;
-          AffineApply(inverse, sample_x, sample_y, &lx, &ly);
-          if (lx < image.dst.x || lx >= image.dst.x + image.dst.w || ly < image.dst.y ||
-              ly >= image.dst.y + image.dst.h) {
-            continue;
-          }
-          ++covered;
-          if (!has_color) {
-            first_color = sample_image(lx, ly);
-            has_color = true;
-          }
+  const Affine2D& transform = image.state.transform;
+  const bool axis_aligned = transform.m[1] == 0.0f && transform.m[2] == 0.0f &&
+                            transform.m[0] > 0.0f && transform.m[3] > 0.0f;
+  int full_x0 = x1;
+  int full_x1 = x1;
+  int full_y0 = y1;
+  int full_y1 = y1;
+  if (axis_aligned && clips.empty()) {
+    full_x0 = std::max(x0, static_cast<int>(std::ceil(world.min_x)) + 2);
+    full_x1 = std::min(x1, static_cast<int>(std::floor(world.max_x)) - 2);
+    full_y0 = std::max(y0, static_cast<int>(std::ceil(world.min_y)) + 2);
+    full_y1 = std::min(y1, static_cast<int>(std::floor(world.max_y)) - 2);
+    if (full_x0 >= full_x1 || full_y0 >= full_y1) {
+      full_x0 = x1;
+      full_x1 = x1;
+      full_y0 = y1;
+      full_y1 = y1;
+    }
+  }
+  const float full_tint_alpha = tint.a * static_cast<float>(sample_count * sample_count) /
+                                static_cast<float>(sample_count * sample_count);
+  auto draw_slow = [&](int x, int y) {
+    Color first_color{};
+    bool has_color = false;
+    int covered = 0;
+    for (int sy = 0; sy < sample_count; ++sy) {
+      const float sample_y = static_cast<float>(y) +
+                             (static_cast<float>(sy) + 0.5f) / static_cast<float>(sample_count);
+      for (int sx = 0; sx < sample_count; ++sx) {
+        const float sample_x = static_cast<float>(x) +
+                               (static_cast<float>(sx) + 0.5f) / static_cast<float>(sample_count);
+        if (!InsideClips(clips, sample_x, sample_y)) {
+          continue;
+        }
+        float lx = 0.0f;
+        float ly = 0.0f;
+        AffineApply(inverse, sample_x, sample_y, &lx, &ly);
+        if (lx < image.dst.x || lx >= image.dst.x + image.dst.w || ly < image.dst.y ||
+            ly >= image.dst.y + image.dst.h) {
+          continue;
+        }
+        ++covered;
+        if (!has_color) {
+          first_color = sample_image(lx, ly);
+          has_color = true;
         }
       }
-      if (covered == 0) {
-        continue;
+    }
+    if (covered == 0) {
+      return;
+    }
+    float local_x = 0.0f;
+    float local_y = 0.0f;
+    AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
+                &local_y);
+    const bool center_inside =
+        local_x >= image.dst.x && local_x < image.dst.x + image.dst.w && local_y >= image.dst.y &&
+        local_y < image.dst.y + image.dst.h &&
+        InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+    Color color = center_inside ? sample_image(local_x, local_y) : first_color;
+    color.r *= tint.r;
+    color.g *= tint.g;
+    color.b *= tint.b;
+    color.a *=
+        tint.a * static_cast<float>(covered) / static_cast<float>(sample_count * sample_count);
+    BlendPixel(surface, x, y, color, image.state.opacity, image.state.blend);
+  };
+  auto draw_full = [&](int x, int y) {
+    float local_x = 0.0f;
+    float local_y = 0.0f;
+    AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
+                &local_y);
+    Color color = sample_image(local_x, local_y);
+    color.r *= tint.r;
+    color.g *= tint.g;
+    color.b *= tint.b;
+    color.a *= full_tint_alpha;
+    BlendPixel(surface, x, y, color, image.state.opacity, image.state.blend);
+  };
+  for (int y = y0; y < y1; ++y) {
+    if (y >= full_y0 && y < full_y1) {
+      for (int x = x0; x < full_x0; ++x) {
+        draw_slow(x, y);
       }
-      float local_x = 0.0f;
-      float local_y = 0.0f;
-      AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
-                  &local_y);
-      const bool center_inside =
-          local_x >= image.dst.x && local_x < image.dst.x + image.dst.w && local_y >= image.dst.y &&
-          local_y < image.dst.y + image.dst.h &&
-          InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
-      Color color = center_inside ? sample_image(local_x, local_y) : first_color;
-      color.r *= tint.r;
-      color.g *= tint.g;
-      color.b *= tint.b;
-      color.a *=
-          tint.a * static_cast<float>(covered) / static_cast<float>(sample_count * sample_count);
-      BlendPixel(surface, x, y, color, image.state.opacity, image.state.blend);
+      for (int x = full_x0; x < full_x1; ++x) {
+        draw_full(x, y);
+      }
+      for (int x = full_x1; x < x1; ++x) {
+        draw_slow(x, y);
+      }
+    } else {
+      for (int x = x0; x < x1; ++x) {
+        draw_slow(x, y);
+      }
     }
   }
 }

@@ -352,10 +352,14 @@ add_library(wenyi_render_software OBJECT
   src/render/software/software_stroke.cpp
   src/render/software/software_raster.cpp
 
+  src/render/software/software_fill_scanline.cpp
   src/render/software/software_rect.cpp
   src/render/software/software_text.cpp
+  src/render/software/software_text_cache.cpp
+  src/render/software/software_text_effects.cpp
   src/render/software/software_3d.cpp
   src/render/software/software_tile.cpp
+  src/render/software/software_tile_workers.cpp
   src/render/software/software_renderer.cpp)
 add_library(wenyi_render_gpu OBJECT
   src/render/gpu/gpu_backend.cpp

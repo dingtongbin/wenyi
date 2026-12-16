@@ -110,18 +110,19 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
     const float tr = std::clamp(device_radius[1], 0.0f, max_radius);
     const float br = std::clamp(device_radius[2], 0.0f, max_radius);
     const float bl = std::clamp(device_radius[3], 0.0f, max_radius);
-    const float inset = std::max(std::max(std::max(tl, tr), std::max(br, bl)), 0.5f) + 0.01f;
+    const float inset = 0.5f + 0.02f;
+    const float inner_tl = std::max(0.0f, tl - inset);
+    const float inner_tr = std::max(0.0f, tr - inset);
+    const float inner_br = std::max(0.0f, br - inset);
+    const float inner_bl = std::max(0.0f, bl - inset);
+    const bool uniform_radius = tl == tr && tr == br && br == bl;
+    const float uniform_radius_value = tl;
+    const float center_x = rounded.x + rounded.w * 0.5f;
+    const float center_y = rounded.y + rounded.h * 0.5f;
+    const float half_w = rounded.w * 0.5f;
+    const float half_h = rounded.h * 0.5f;
     const bool opaque = color.a >= 1.0f && rect.state.opacity >= 1.0f &&
                         rect.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
-    // Every pixel center at least `inset` inside the outer box is guaranteed
-    // fully covered; fill that interior in runs and reserve the SDF path for
-    // the corner bands and antialiased edges.
-    const int ix0 = std::max(x0, static_cast<int>(std::ceil(rounded.x + inset - 0.5f)));
-    const int iy0 = std::max(y0, static_cast<int>(std::ceil(rounded.y + inset - 0.5f)));
-    const int ix1 =
-        std::min(x1, static_cast<int>(std::floor(rounded.x + rounded.w - inset - 0.5f)) + 1);
-    const int iy1 =
-        std::min(y1, static_cast<int>(std::floor(rounded.y + rounded.h - inset - 0.5f)) + 1);
     const uint32_t packed =
         static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
         (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
@@ -140,13 +141,103 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
         BlendPixel(surface, x, y, sampled, rect.state.opacity, rect.state.blend);
       }
     };
-    for (int y = y0; y < y1; ++y) {
-      if (opaque && ix1 > ix0 && y >= iy0 && y < iy1) {
-        draw_span(y, x0, ix0);
-        draw_span(y, ix1, x1);
+    auto fill_inner = [&](int y, int begin, int end) {
+      if (end <= begin) {
+        return;
+      }
+      if (opaque) {
         uint8_t* row = surface.pixels + static_cast<size_t>(y) * surface.stride;
-        std::fill_n(reinterpret_cast<uint32_t*>(row + static_cast<size_t>(ix0) * 4),
-                    static_cast<size_t>(ix1 - ix0), packed);
+        std::fill_n(reinterpret_cast<uint32_t*>(row + static_cast<size_t>(begin) * 4),
+                    static_cast<size_t>(end - begin), packed);
+      } else {
+        for (int x = begin; x < end; ++x) {
+          BlendPixel(surface, x, y, color, rect.state.opacity, rect.state.blend);
+        }
+      }
+    };
+    const wy_rect& box = rounded;
+    const float top_edge = box.y + inset;
+    const float bottom_edge = box.y + box.h - inset;
+    const float left_edge = box.x + inset;
+    const float right_edge = box.x + box.w - inset;
+    for (int y = y0; y < y1; ++y) {
+      const float local_y = static_cast<float>(y) + 0.5f;
+      bool has_inner = false;
+      float span_left = 0.0f;
+      float span_right = 0.0f;
+      if (local_y >= top_edge && local_y <= bottom_edge && right_edge > left_edge) {
+        span_left = left_edge;
+        span_right = right_edge;
+        if (inner_tl > 0.0f && local_y < top_edge + inner_tl) {
+          const float dy = top_edge + inner_tl - local_y;
+          const float dx = std::sqrt(std::max(0.0f, inner_tl * inner_tl - dy * dy));
+          span_left = std::max(span_left, left_edge + inner_tl - dx);
+        }
+        if (inner_bl > 0.0f && local_y > bottom_edge - inner_bl) {
+          const float dy = local_y - (bottom_edge - inner_bl);
+          const float dx = std::sqrt(std::max(0.0f, inner_bl * inner_bl - dy * dy));
+          span_left = std::max(span_left, left_edge + inner_bl - dx);
+        }
+        if (inner_tr > 0.0f && local_y < top_edge + inner_tr) {
+          const float dy = top_edge + inner_tr - local_y;
+          const float dx = std::sqrt(std::max(0.0f, inner_tr * inner_tr - dy * dy));
+          span_right = std::min(span_right, right_edge - inner_tr + dx);
+        }
+        if (inner_br > 0.0f && local_y > bottom_edge - inner_br) {
+          const float dy = local_y - (bottom_edge - inner_br);
+          const float dx = std::sqrt(std::max(0.0f, inner_br * inner_br - dy * dy));
+          span_right = std::min(span_right, right_edge - inner_br + dx);
+        }
+        if (span_right > span_left) {
+          has_inner = true;
+        }
+      }
+      if (!has_inner && uniform_radius) {
+        const float py = local_y - center_y;
+        const float qy = std::fabs(py) - (half_h - uniform_radius_value);
+        const float half_middle = half_w - uniform_radius_value;
+        if (qy >= 0.0f && half_middle > 0.0f) {
+          auto qx_at = [&](int px) {
+            return std::fabs(static_cast<float>(px) + 0.5f - center_x) - half_middle;
+          };
+          int middle_begin = static_cast<int>(std::floor(center_x - half_middle - 0.5f)) - 1;
+          int middle_end = static_cast<int>(std::ceil(center_x + half_middle - 0.5f)) + 1;
+          middle_begin = std::clamp(middle_begin, x0, x1 - 1);
+          middle_end = std::clamp(middle_end, x0, x1 - 1);
+          while (middle_begin <= middle_end && qx_at(middle_begin) > 0.0f) {
+            ++middle_begin;
+          }
+          while (middle_end >= middle_begin && qx_at(middle_end) > 0.0f) {
+            --middle_end;
+          }
+          if (middle_begin <= middle_end) {
+            draw_span(y, x0, middle_begin);
+            draw_span(y, middle_end + 1, x1);
+            const float distance = RoundedRectDistance(static_cast<float>(middle_begin) + 0.5f,
+                                                       local_y, rounded, device_radius);
+            const float coverage = std::clamp(0.5f - distance, 0.0f, 1.0f);
+            if (coverage >= 1.0f) {
+              fill_inner(y, middle_begin, middle_end + 1);
+            } else if (coverage > 0.0f) {
+              Color sampled = color;
+              sampled.a *= coverage;
+              for (int x = middle_begin; x <= middle_end; ++x) {
+                BlendPixel(surface, x, y, sampled, rect.state.opacity, rect.state.blend);
+              }
+            }
+            continue;
+          }
+        }
+      }
+      if (has_inner) {
+        const int inner_begin = std::clamp(static_cast<int>(std::ceil(span_left - 0.5f)), x0, x1);
+        int inner_end = std::clamp(static_cast<int>(std::floor(span_right - 0.5f)) + 1, x0, x1);
+        if (inner_end < inner_begin) {
+          inner_end = inner_begin;
+        }
+        draw_span(y, x0, inner_begin);
+        draw_span(y, inner_end, x1);
+        fill_inner(y, inner_begin, inner_end);
       } else {
         draw_span(y, x0, x1);
       }
@@ -258,13 +349,52 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
     // the per-pixel SDF clamp.
     const float inset = 0.5f / scale_x + 0.02f;
     float corner_radius[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float uniform_radius = -1.0f;
     if (path.shape == PaintShapeKind::kRoundedRect) {
       const float max_radius = std::min(path.shape_rect.w, path.shape_rect.h) * 0.5f;
+      float raw_radius[4] = {0.0f, 0.0f, 0.0f, 0.0f};
       for (int corner = 0; corner < 4; ++corner) {
         const float clamped = std::clamp(path.shape_radius[corner], 0.0f, max_radius);
+        raw_radius[corner] = clamped;
         corner_radius[corner] = std::max(0.0f, clamped - inset);
       }
+      if (raw_radius[0] == raw_radius[1] && raw_radius[1] == raw_radius[2] &&
+          raw_radius[2] == raw_radius[3]) {
+        uniform_radius = raw_radius[0];
+      }
     }
+    auto apply_flat_coverage = [&](int x, int y, float coverage) {
+      if (coverage <= 0.0f) {
+        return;
+      }
+      Color color = flat_color;
+      color.a *= coverage;
+      uint8_t* pixel =
+          surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
+      const float source_alpha = Clamp01(color.a * path.state.opacity);
+      if (source_alpha >= 1.0f) {
+        pixel[0] = static_cast<uint8_t>(packed);
+        pixel[1] = static_cast<uint8_t>(packed >> 8);
+        pixel[2] = static_cast<uint8_t>(packed >> 16);
+        pixel[3] = 255;
+        return;
+      }
+      if (pixel[3] == 255) {
+        const float blend_inverse = 1.0f - source_alpha;
+        const float* byte_to_float = ByteToFloatTable();
+        pixel[0] = static_cast<uint8_t>(
+            Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
+            255.0f);
+        pixel[1] = static_cast<uint8_t>(
+            Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
+            255.0f);
+        pixel[2] = static_cast<uint8_t>(
+            Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
+            255.0f);
+        return;
+      }
+      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+    };
     auto draw_sdf_pixel = [&](int x, int y, float local_x, float local_y) {
       float distance = 0.0f;
       if (path.shape == PaintShapeKind::kCircle) {
@@ -299,12 +429,16 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
         }
         if (pixel[3] == 255) {
           const float blend_inverse = 1.0f - source_alpha;
+          const float* byte_to_float = ByteToFloatTable();
           pixel[0] = static_cast<uint8_t>(
-              Clamp01(flat_color.r * source_alpha + pixel[0] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
+              255.0f);
           pixel[1] = static_cast<uint8_t>(
-              Clamp01(flat_color.g * source_alpha + pixel[1] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
+              255.0f);
           pixel[2] = static_cast<uint8_t>(
-              Clamp01(flat_color.b * source_alpha + pixel[2] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
+              255.0f);
           return;
         }
       }
@@ -363,6 +497,57 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
             inner_left = span_left;
             inner_right = span_right;
             has_inner = true;
+          }
+        }
+      }
+      if (!has_inner && opaque_src_over && uniform_radius >= 0.0f) {
+        const float py = local_y - center_y;
+        const float qy = std::fabs(py) - (half_h - uniform_radius);
+        const float half_middle = half_w - uniform_radius;
+        if (qy >= 0.0f && half_middle > 0.0f) {
+          auto qx_at = [&](int px) {
+            const float local_x = inv_x * (static_cast<float>(px) + 0.5f) + inverse.m[4];
+            return std::fabs(local_x - center_x) - half_middle;
+          };
+          const double inv = static_cast<double>(inv_x);
+          const double offset = static_cast<double>(inverse.m[4]);
+          const double local_left =
+              static_cast<double>(center_x) - static_cast<double>(half_middle);
+          const double local_right =
+              static_cast<double>(center_x) + static_cast<double>(half_middle);
+          int middle_begin = static_cast<int>(std::floor((local_left - offset) / inv - 0.5 - 1.0));
+          int middle_end = static_cast<int>(std::ceil((local_right - offset) / inv - 0.5 + 1.0));
+          middle_begin = std::clamp(middle_begin, x0, x1 - 1);
+          middle_end = std::clamp(middle_end, x0, x1 - 1);
+          while (middle_begin <= middle_end && qx_at(middle_begin) > 0.0f) {
+            ++middle_begin;
+          }
+          while (middle_end >= middle_begin && qx_at(middle_end) > 0.0f) {
+            --middle_end;
+          }
+          if (middle_begin <= middle_end) {
+            for (int x = x0; x < middle_begin; ++x) {
+              const float local_x = inv_x * (static_cast<float>(x) + 0.5f) + inverse.m[4];
+              draw_sdf_pixel(x, y, local_x, local_y);
+            }
+            const float middle_local_x =
+                inv_x * (static_cast<float>(middle_begin) + 0.5f) + inverse.m[4];
+            const float distance = rounded_distance(middle_local_x, local_y);
+            const float coverage = std::clamp(0.5f - distance * scale_x, 0.0f, 1.0f);
+            if (coverage >= 1.0f) {
+              uint8_t* row = surface.pixels + static_cast<size_t>(y) * surface.stride;
+              std::fill_n(reinterpret_cast<uint32_t*>(row + static_cast<size_t>(middle_begin) * 4),
+                          static_cast<size_t>(middle_end - middle_begin + 1), packed);
+            } else if (coverage > 0.0f) {
+              for (int x = middle_begin; x <= middle_end; ++x) {
+                apply_flat_coverage(x, y, coverage);
+              }
+            }
+            for (int x = middle_end + 1; x < x1; ++x) {
+              const float local_x = inv_x * (static_cast<float>(x) + 0.5f) + inverse.m[4];
+              draw_sdf_pixel(x, y, local_x, local_y);
+            }
+            continue;
           }
         }
       }
@@ -445,12 +630,16 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
         }
         if (pixel[3] == 255) {
           const float blend_inverse = 1.0f - source_alpha;
+          const float* byte_to_float = ByteToFloatTable();
           pixel[0] = static_cast<uint8_t>(
-              Clamp01(flat_color.r * source_alpha + pixel[0] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
+              255.0f);
           pixel[1] = static_cast<uint8_t>(
-              Clamp01(flat_color.g * source_alpha + pixel[1] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
+              255.0f);
           pixel[2] = static_cast<uint8_t>(
-              Clamp01(flat_color.b * source_alpha + pixel[2] / 255.0f * blend_inverse) * 255.0f);
+              Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
+              255.0f);
           continue;
         }
       }

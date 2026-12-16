@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "core/internal.h"
 #include "paint/tile_scheduler.h"
 #include "render/stroke_geometry.h"
+#include "text/font.h"
 
 namespace wenyi::software {
 
@@ -59,6 +63,68 @@ struct PixelRect {
   int height = 0;
 };
 
+struct TouchedPixel {
+  int x = 0;
+  int y = 0;
+  size_t index = 0;
+};
+
+struct Span {
+  float start = 0.0f;
+  float end = 0.0f;
+};
+
+struct EdgeEntry {
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  float min_x = 0.0f;
+  float max_x = 0.0f;
+  float min_y = 0.0f;
+  float max_y = 0.0f;
+  int direction = 1;
+};
+
+// Reusable per-render scratch storage. Each tile worker and the render thread
+// own one instance on their stack and bind it through a trivial thread-local
+// pointer, avoiding thread-local destructor registration on short-lived or
+// pooled worker threads.
+struct SoftwareScratch {
+  std::vector<PaintCommand> translated;
+  std::vector<uint8_t> expanded;
+  std::vector<uint8_t> effect_temp;
+  std::vector<uint64_t> stroke_bits;
+  std::vector<TouchedPixel> stroke_touched;
+  std::vector<std::pair<float, int>> crossings;
+  std::vector<Span> spans;
+  std::vector<Span> clip_spans;
+  std::vector<float> partial;
+  std::vector<int32_t> full_delta;
+  std::vector<const EdgeEntry*> row_full;
+  std::vector<const EdgeEntry*> row_partial;
+  std::array<std::vector<std::pair<float, int>>, 16> sub_crossings;
+  std::vector<std::shared_ptr<const GlyphBitmap>> glyph_keepalive;
+  std::vector<std::shared_ptr<const TextLayout>> layout_keepalive;
+};
+
+inline thread_local SoftwareScratch* g_current_software_scratch = nullptr;
+
+inline SoftwareScratch* CurrentSoftwareScratch() { return g_current_software_scratch; }
+
+class SoftwareScratchScope {
+ public:
+  explicit SoftwareScratchScope(SoftwareScratch* scratch) : previous_(g_current_software_scratch) {
+    g_current_software_scratch = scratch;
+  }
+  ~SoftwareScratchScope() { g_current_software_scratch = previous_; }
+  SoftwareScratchScope(const SoftwareScratchScope&) = delete;
+  SoftwareScratchScope& operator=(const SoftwareScratchScope&) = delete;
+
+ private:
+  SoftwareScratch* previous_;
+};
+
 bool BoundsIntersect(const Bounds& bounds, const wy_rect& rect);
 uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
                          const std::vector<CommandInfo>& infos, const Tile& tile, int margin);
@@ -74,6 +140,7 @@ bool ExactDamageSafe(const std::vector<CommandAnalysis>& previous,
 void RenderDamageRect(wy_context* ctx, const FrameSnapshot& frame,
                       const std::vector<CommandInfo>& infos, const PixelRect& damage, int margin,
                       Image* out, uint32_t* rasterized_draws, uint32_t* rasterized_texts);
+bool ComputeCommandBounds(const PaintCommand& command, Bounds* bounds);
 void RefreshTileCache(wy_context* ctx, const FrameSnapshot& frame,
                       const std::vector<CommandInfo>& infos, const std::vector<Tile>& tiles,
                       const std::vector<PixelRect>& damage, int margin, Image* out,
@@ -82,6 +149,16 @@ void RefreshTileCache(wy_context* ctx, const FrameSnapshot& frame,
 Color FromWyColor(wy_color color);
 float Clamp01(float value);
 float BlendChannel(float dst, float src, int32_t mode);
+inline const float* ByteToFloatTable() {
+  static const std::array<float, 256> table = [] {
+    std::array<float, 256> values{};
+    for (int index = 0; index < 256; ++index) {
+      values[static_cast<size_t>(index)] = static_cast<float>(index) / 255.0f;
+    }
+    return values;
+  }();
+  return table.data();
+}
 
 void BlendPixel(Surface& surface, int x, int y, Color src, float opacity, int32_t mode);
 void BlendCoverage(Surface& surface, int x, int y, Color color, float coverage, float opacity,
@@ -98,9 +175,50 @@ void RenderRange(wy_context* ctx, const std::vector<PaintCommand>& commands, siz
 int ComputeEffectMargin(const FrameSnapshot& frame);
 void CoalesceDamage(const std::vector<Tile>& tiles, const std::vector<bool>& damaged,
                     uint32_t width, uint32_t height, std::vector<wy_rect>* out);
+struct SoftwareTextCache;
+struct SoftwareTextCacheDeleter {
+  void operator()(SoftwareTextCache* cache) const;
+};
+using SoftwareTextCachePtr = std::unique_ptr<SoftwareTextCache, SoftwareTextCacheDeleter>;
+struct TileJob {
+  size_t index = 0;
+  const Tile* tile = nullptr;
+  std::vector<uint8_t> pixels;
+};
+
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
-                   const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels);
+                   const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels,
+                   SoftwareTextCache* text_cache, bool first_command_opaque_cover);
+bool FrameStartsWithOpaqueCover(const FrameSnapshot& frame);
+void RunSoftwareTileJobs(size_t workers, wy_context* ctx, const FrameSnapshot& frame, int margin,
+                         const std::vector<CommandInfo>& infos, Image* out,
+                         SoftwareTextCache* text_cache, bool first_command_opaque_cover,
+                         std::vector<TileJob>* jobs);
 void DrawDebugOverlays(wy_context* ctx, const FrameSnapshot& frame, Surface& surface);
+bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
+                           const std::vector<Segment>& world_segments, const Affine2D& inverse,
+                           const std::vector<Clip>& clips);
+
+// Per-frame software text layout/glyph cache. BuildSoftwareTextCache prewarms
+// one immutable table on the render thread before workers read it lock-free.
+SoftwareTextCachePtr BuildSoftwareTextCache(wy_context* ctx, const FrameSnapshot& frame,
+                                            uint32_t width, uint32_t height, int margin);
+void SetSoftwareTextCache(const SoftwareTextCache* cache);
+
+struct GlyphPlacement {
+  float raster_origin_x = 0.0f;
+  float raster_origin_y = 0.0f;
+  float shift_x = 0.0f;
+  float placement_x = 0.0f;
+  float placement_y = 0.0f;
+};
+const GlyphBitmap* FetchGlyphBitmap(const Font& font, const TextGlyph& item, float physical_size,
+                                    float shift_x, bool contrast);
+const TextLayout* FetchTextLayout(const Font& font, std::string_view utf8,
+                                  const TextLayoutOptions& options);
+GlyphPlacement ComputeGlyphPlacement(const PaintText& text, const Affine2D& transform,
+                                     bool axis_aligned_text, float pixel_scale, bool subpixel,
+                                     float pen_x, float baseline, const TextGlyph& item);
 
 void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips);
 void FlattenPath(const std::vector<PathVerb>& verbs, std::vector<Segment>& segments, bool stroke);
@@ -139,5 +257,7 @@ void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const Paint
                   const std::vector<Clip>& clips);
 void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
               const std::vector<Clip>& clips);
+void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
+                    const std::vector<Clip>& clips);
 
 }  // namespace wenyi::software

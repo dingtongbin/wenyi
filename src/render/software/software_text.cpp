@@ -7,27 +7,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "text/font.h"
 
 namespace wenyi::software {
-namespace {
-
-const std::array<float, 256>& ByteToFloatTable() {
-  static const std::array<float, 256> table = [] {
-    std::array<float, 256> values{};
-    for (int index = 0; index < 256; ++index) {
-      values[static_cast<size_t>(index)] = static_cast<float>(index) / 255.0f;
-    }
-    return values;
-  }();
-  return table;
-}
-
-}  // namespace
 
 void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const PaintState& state,
                   const std::vector<Clip>& clips) {
@@ -65,7 +49,9 @@ void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const Paint
           std::clamp(static_cast<int>((ly - dst.y) / dst.h * static_cast<float>(image.height)), 0,
                      static_cast<int>(image.height) - 1);
       const uint8_t* pixel = image.rgba.data() + static_cast<size_t>(sy) * image.stride + sx * 4;
-      const Color color{pixel[0] / 255.0f, pixel[1] / 255.0f, pixel[2] / 255.0f, pixel[3] / 255.0f};
+      const float* byte_to_float = ByteToFloatTable();
+      const Color color{byte_to_float[pixel[0]], byte_to_float[pixel[1]], byte_to_float[pixel[2]],
+                        byte_to_float[pixel[3]]};
       BlendPixel(surface, x, y, color, state.opacity, state.blend);
     }
   }
@@ -117,7 +103,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
     scale_g[static_cast<size_t>(value)] = color.g * alpha;
     scale_b[static_cast<size_t>(value)] = color.b * alpha;
   }
-  const auto& byte_to_float = ByteToFloatTable();
+  const float* byte_to_float = ByteToFloatTable();
 
   auto draw_glyph = [&](const GlyphBitmap& glyph, float left, float top, int device_left,
                         int device_top) {
@@ -132,6 +118,9 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       const int y0 = std::max(0, device_top);
       const int x1 = std::min(surface.width, device_left + glyph.width);
       const int y1 = std::min(surface.height, device_top + glyph.height);
+      if (x0 >= x1 || y0 >= y1) {
+        return;
+      }
       const bool src_over = text.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
       const float opacity = text.state.opacity;
       const uint32_t packed =
@@ -273,7 +262,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   options.pixel_scale = pixel_scale;
   options.wrap = text.wrap_width > 0.0f ? text.style.wrap : 0;
   options.ellipsis = text.style.wrap == 0 && text.wrap_width > 0.0f;
-  const std::shared_ptr<const TextLayout> layout = font.LayoutTextShared(text.text, options);
+  const TextLayout* layout = FetchTextLayout(font, text.text, options);
   if (layout == nullptr) {
     return;
   }
@@ -286,110 +275,47 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
     } else if (text.box_width > 0.0f && text.style.align == 2) {
       pen_x += text.box_width - line.width;
     }
+    bool line_visible = true;
+    if (axis_aligned_text) {
+      const float device_left = pen_x * pixel_scale + transform.m[4];
+      const float device_right = (pen_x + line.width) * pixel_scale + transform.m[4];
+      const float baseline_device = baseline * pixel_scale + transform.m[5];
+      const float pad = physical_size;
+      line_visible =
+          !(device_right + pad < 0.0f || device_left - pad > static_cast<float>(surface.width) ||
+            baseline_device + pad * 1.5f < 0.0f ||
+            baseline_device - pad * 2.5f > static_cast<float>(surface.height));
+    }
+    if (!line_visible) {
+      baseline += line_height;
+      continue;
+    }
     for (const TextGlyph& item : line.glyphs) {
       const bool subpixel = pixel_scale > 1.0001f;
-      float raster_origin_x = 0.0f;
-      float raster_origin_y = 0.0f;
-      float shift_x = 0.0f;
-      float placement_x = 0.0f;
-      float placement_y = 0.0f;
-      if (axis_aligned_text) {
-        const float pen_device = pen_x * pixel_scale + transform.m[4];
-        const float baseline_device = baseline * pixel_scale + transform.m[5];
-        const float pen_origin = text.snap_origin
-                                     ? std::floor(pen_device + 0.5f)
-                                     : (subpixel ? pen_device : std::floor(pen_device + 0.5f));
-        const float baseline_origin = std::floor(baseline_device + 0.5f);
-        const float origin_x = pen_origin + item.x_offset * pixel_scale;
-        const float origin_y = baseline_origin - item.y_offset * pixel_scale;
-        if (text.snap_origin) {
-          raster_origin_x = std::floor(origin_x + 0.5f);
-        } else if (subpixel) {
-          raster_origin_x = std::floor(origin_x);
-          const float fraction = origin_x - raster_origin_x;
-          const int phase = std::clamp(static_cast<int>(std::floor(fraction * 4.0f + 0.5f)), 0, 3);
-          shift_x = static_cast<float>(phase) * 0.25f;
-        } else {
-          raster_origin_x = std::floor(origin_x + 0.5f);
-        }
-        raster_origin_y = std::floor(origin_y + 0.5f);
-        placement_x = (raster_origin_x - transform.m[4]) / pixel_scale;
-        placement_y = (raster_origin_y - transform.m[5]) / pixel_scale;
-      } else {
-        const float pen_origin =
-            subpixel ? pen_x * pixel_scale : std::floor(pen_x * pixel_scale + 0.5f);
-        const float baseline_origin = std::floor(baseline * pixel_scale + 0.5f);
-        const float origin_x = pen_origin + item.x_offset * pixel_scale;
-        const float origin_y = baseline_origin - item.y_offset * pixel_scale;
-        raster_origin_x = subpixel ? std::floor(origin_x) : origin_x;
-        raster_origin_y = subpixel ? std::floor(origin_y + 0.5f) : origin_y;
-        if (subpixel) {
-          const float fraction = origin_x - raster_origin_x;
-          const int phase = std::clamp(static_cast<int>(std::floor(fraction * 4.0f + 0.5f)), 0, 3);
-          shift_x = static_cast<float>(phase) * 0.25f;
-        }
-        placement_x = raster_origin_x / pixel_scale;
-        placement_y = raster_origin_y / pixel_scale;
-      }
+      const GlyphPlacement placement = ComputeGlyphPlacement(
+          text, transform, axis_aligned_text, pixel_scale, subpixel, pen_x, baseline, item);
       const bool contrast = physical_size < 48.0f;
-      const std::shared_ptr<const GlyphBitmap> glyph =
-          item.by_codepoint
-              ? font.RasterizeShared(item.glyph, physical_size, shift_x, 0.0f,
-                                     GlyphRasterMode::kGrayscale, contrast)
-              : font.RasterizeGlyphOnFaceShared(item.face, item.glyph, physical_size, shift_x, 0.0f,
-                                                GlyphRasterMode::kGrayscale, contrast);
+      const GlyphBitmap* glyph =
+          FetchGlyphBitmap(font, item, physical_size, placement.shift_x, contrast);
       if (glyph == nullptr || glyph->width == 0 || glyph->height == 0) {
         pen_x += item.x_advance + text.style.letter_spacing;
         continue;
       }
-      const float left = placement_x + static_cast<float>(glyph->x_offset) / pixel_scale;
-      const float top = placement_y + static_cast<float>(glyph->y_offset) / pixel_scale;
+      const float left = placement.placement_x + static_cast<float>(glyph->x_offset) / pixel_scale;
+      const float top = placement.placement_y + static_cast<float>(glyph->y_offset) / pixel_scale;
       const int device_left =
-          axis_aligned_text ? static_cast<int>(std::lround(raster_origin_x)) + glyph->x_offset : 0;
+          axis_aligned_text
+              ? static_cast<int>(std::lround(placement.raster_origin_x)) + glyph->x_offset
+              : 0;
       const int device_top =
-          axis_aligned_text ? static_cast<int>(std::lround(raster_origin_y)) + glyph->y_offset : 0;
+          axis_aligned_text
+              ? static_cast<int>(std::lround(placement.raster_origin_y)) + glyph->y_offset
+              : 0;
       draw_glyph(*glyph, left, top, device_left, device_top);
       pen_x += item.x_advance + text.style.letter_spacing;
     }
     baseline += line_height;
   }
-}
-
-void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
-              const std::vector<Clip>& clips) {
-  const bool has_shadow = text.state.shadow_color.a != 0;
-  if (text.state.blur <= 0.0f && !has_shadow) {
-    DrawTextDirect(ctx, surface, text, clips);
-    return;
-  }
-  Image layer;
-  layer.width = static_cast<uint32_t>(surface.width);
-  layer.height = static_cast<uint32_t>(surface.height);
-  layer.stride = layer.width * 4;
-  layer.rgba.assign(static_cast<size_t>(layer.stride) * layer.height, 0);
-  Surface layer_surface{layer.rgba.data(), surface.width, surface.height, surface.stride};
-  PaintText clean = text;
-  clean.state.opacity = 1.0f;
-  clean.state.blend = WY_BLEND_SRC_OVER;
-  clean.state.blur = 0.0f;
-  clean.state.shadow_color.a = 0;
-  DrawTextDirect(ctx, layer_surface, clean, {});
-  if (has_shadow) {
-    Image shadow = layer;
-    for (size_t index = 0; index + 3 < shadow.rgba.size(); index += 4) {
-      shadow.rgba[index] = text.state.shadow_color.r;
-      shadow.rgba[index + 1] = text.state.shadow_color.g;
-      shadow.rgba[index + 2] = text.state.shadow_color.b;
-      shadow.rgba[index + 3] = static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[index + 3]) *
-                                                    text.state.shadow_color.a / 255u);
-    }
-    BlurImage(&shadow, text.state.shadow_blur);
-    CompositeImage(surface, shadow, static_cast<int>(std::lround(text.state.shadow_offset_x)),
-                   static_cast<int>(std::lround(text.state.shadow_offset_y)), text.state.opacity,
-                   text.state.blend, clips);
-  }
-  BlurImage(&layer, text.state.blur);
-  CompositeImage(surface, layer, 0, 0, text.state.opacity, text.state.blend, clips);
 }
 
 }  // namespace wenyi::software

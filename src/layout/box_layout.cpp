@@ -62,13 +62,13 @@ float BoxExtra(const wy_style& style, bool horizontal) {
                     : padding.vertical() + border.vertical();
 }
 
-float ClampBorderSize(float border, const wy_style& style, bool horizontal, float base) {
-  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
-  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
-  if (min_length.kind == WY_LENGTH_AUTO && max_length.kind == WY_LENGTH_AUTO) {
+float ClampBorderSizeLimited(float border, const wy_style& style, bool horizontal, float base,
+                             float extra, bool has_limit) {
+  if (!has_limit) {
     return std::max(0.0f, border);
   }
-  const float extra = BoxExtra(style, horizontal);
+  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
+  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
   auto to_border = [&](float value) {
     return style.box_sizing == WY_BOX_BORDER_BOX ? value : value + extra;
   };
@@ -82,13 +82,21 @@ float ClampBorderSize(float border, const wy_style& style, bool horizontal, floa
   return std::max(0.0f, border);
 }
 
-bool SpecifiedBorder(const wy_length& length, const wy_style& style, bool horizontal, float base,
+float ClampBorderSize(float border, const wy_style& style, bool horizontal, float base) {
+  const wy_length& min_length = horizontal ? style.min_width : style.min_height;
+  const wy_length& max_length = horizontal ? style.max_width : style.max_height;
+  if (min_length.kind == WY_LENGTH_AUTO && max_length.kind == WY_LENGTH_AUTO) {
+    return std::max(0.0f, border);
+  }
+  return ClampBorderSizeLimited(border, style, horizontal, base, BoxExtra(style, horizontal), true);
+}
+
+bool SpecifiedBorder(const wy_length& length, const wy_style& style, float base, float extra,
                      float* border, float* content) {
   float value = 0.0f;
   if (!ResolveLength(length, base, &value)) {
     return false;
   }
-  const float extra = BoxExtra(style, horizontal);
   if (style.box_sizing == WY_BOX_BORDER_BOX) {
     *border = std::max(0.0f, value);
     *content = std::max(0.0f, *border - extra);
@@ -274,7 +282,7 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
   };
 
   const bool has_w =
-      SpecifiedBorder(node->style.width, node->style, true, available_w, &border_w, &content_w);
+      SpecifiedBorder(node->style.width, node->style, available_w, extra_w, &border_w, &content_w);
   bool width_constrained = has_w;
   if (!has_w) {
     if (fill_width && available_w > 0.0f) {
@@ -290,7 +298,7 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
   }
 
   const bool has_h =
-      SpecifiedBorder(node->style.height, node->style, false, available_h, &border_h, &content_h);
+      SpecifiedBorder(node->style.height, node->style, available_h, extra_h, &border_h, &content_h);
   if (!has_h) {
     float text_height = 0.0f;
     if (has_text) {
@@ -308,8 +316,11 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
     border_h = content_h + extra_h;
   }
 
-  border_w = ClampBorderSize(border_w, node->style, true, available_w);
-  border_h = ClampBorderSize(border_h, node->style, false, available_h);
+  const uint32_t paint_flags = node->paint_flags;
+  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
+                                    (paint_flags & kNodePaintWidthLimit) != 0);
+  border_h = ClampBorderSizeLimited(border_h, node->style, false, available_h, extra_h,
+                                    (paint_flags & kNodePaintHeightLimit) != 0);
   content_w = std::max(0.0f, border_w - extra_w);
   content_h = std::max(0.0f, border_h - extra_h);
   return Measure{border_w, border_h, content_w, content_h};
@@ -320,6 +331,9 @@ Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float availa
   if (node == nullptr || node->style.display == WY_DISPLAY_NONE) {
     return Measure{};
   }
+  if (node->children.empty()) {
+    return MeasureLeaf(ctx, node, available_w, available_h, fill_width);
+  }
 
   const Edges padding = Padding(node->style);
   const Edges border = Border(node->style);
@@ -327,17 +341,13 @@ Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float availa
   const float extra_h = padding.vertical() + border.vertical();
   const bool row = node->style.display == WY_DISPLAY_ROW;
 
-  if (node->children.empty()) {
-    return MeasureLeaf(ctx, node, available_w, available_h, fill_width);
-  }
-
   float border_w = 0.0f;
   float content_w = 0.0f;
   float border_h = 0.0f;
   float content_h = 0.0f;
 
   const bool has_w =
-      SpecifiedBorder(node->style.width, node->style, true, available_w, &border_w, &content_w);
+      SpecifiedBorder(node->style.width, node->style, available_w, extra_w, &border_w, &content_w);
   if (!has_w) {
     if (fill_width && available_w > 0.0f) {
       content_w = std::max(0.0f, available_w - extra_w);
@@ -348,14 +358,17 @@ Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float availa
   }
 
   const bool has_h =
-      SpecifiedBorder(node->style.height, node->style, false, available_h, &border_h, &content_h);
+      SpecifiedBorder(node->style.height, node->style, available_h, extra_h, &border_h, &content_h);
   if (!has_h) {
     content_h = IntrinsicContentHeight(ctx, node, content_w, row);
     border_h = content_h + extra_h;
   }
 
-  border_w = ClampBorderSize(border_w, node->style, true, available_w);
-  border_h = ClampBorderSize(border_h, node->style, false, available_h);
+  const uint32_t paint_flags = node->paint_flags;
+  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
+                                    (paint_flags & kNodePaintWidthLimit) != 0);
+  border_h = ClampBorderSizeLimited(border_h, node->style, false, available_h, extra_h,
+                                    (paint_flags & kNodePaintHeightLimit) != 0);
   content_w = std::max(0.0f, border_w - extra_w);
   content_h = std::max(0.0f, border_h - extra_h);
   return Measure{border_w, border_h, content_w, content_h};
@@ -390,18 +403,27 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
       pool_depth < kLayoutItemPoolDepth ? g_layout_item_pool[pool_depth] : overflow_items;
   items.clear();
   items.reserve(node->children.size());
+  // Absolute children are arranged after flow items. Collect them during the
+  // flow pass so the common no-absolute case never rescans every child.
+  std::vector<Node*> absolute_children;
   float total_main = 0.0f;
   float total_grow = 0.0f;
   float total_shrink = 0.0f;
+  const float base_main = row ? content_w : content_h;
+  bool any_main_limit = false;
 
   for (wy_node child_id : node->children) {
     Node* child = ctx->nodes.Get(child_id);
-    if (child == nullptr || !IsFlowChild(*child)) {
+    if (child == nullptr || child->style.display == WY_DISPLAY_NONE) {
+      continue;
+    }
+    if (IsAbsoluteChild(*child)) {
+      absolute_children.push_back(child);
       continue;
     }
     const bool fill_child_width = !row && ChildCrossAlign(node, child) == WY_ALIGN_STRETCH;
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, fill_child_width);
-    LayoutItem item;
+    LayoutItem& item = items.emplace_back();
     item.node = child;
     const Edges margin = Margin(child->style);
     if (row) {
@@ -420,18 +442,22 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
       item.cross = measure.border_w;
     }
 
+    const bool has_main_limit =
+        ((child->paint_flags & (row ? kNodePaintWidthLimit : kNodePaintHeightLimit)) != 0);
+    any_main_limit = any_main_limit || has_main_limit;
     float basis = 0.0f;
-    if (ResolveLength(child->style.flex_basis, row ? content_w : content_h, &basis)) {
+    if (ResolveLength(child->style.flex_basis, base_main, &basis)) {
       item.main = std::max(0.0f, basis);
+      if (has_main_limit) {
+        item.main = ClampBorderSize(item.main, child->style, row, base_main);
+      }
     }
-    item.main = ClampBorderSize(item.main, child->style, row, row ? content_w : content_h);
     item.grow = std::max(0.0f, child->style.flex_grow);
     item.shrink = std::max(0.0f, child->style.flex_shrink);
     item.final_main = item.main;
     total_main += item.main + item.margin_main_start + item.margin_main_end;
     total_grow += item.grow;
     total_shrink += item.shrink * item.main;
-    items.push_back(item);
   }
 
   const size_t count = items.size();
@@ -443,17 +469,27 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
   if (free > kEpsilon && total_grow > kEpsilon) {
     const float distributable = free;
     for (LayoutItem& item : items) {
+      if (item.grow <= 0.0f) {
+        continue;
+      }
       item.final_main += distributable * (item.grow / total_grow);
-      item.final_main =
-          ClampBorderSize(item.final_main, item.node->style, row, row ? content_w : content_h);
+      if (any_main_limit &&
+          (item.node->paint_flags & (row ? kNodePaintWidthLimit : kNodePaintHeightLimit)) != 0) {
+        item.final_main = ClampBorderSize(item.final_main, item.node->style, row, base_main);
+      }
     }
   } else if (free < -kEpsilon && total_shrink > kEpsilon) {
     const float deficit = -free;
     for (LayoutItem& item : items) {
+      if (item.shrink <= 0.0f || item.main <= 0.0f) {
+        continue;
+      }
       const float weight = (item.shrink * item.main) / total_shrink;
       item.final_main = std::max(0.0f, item.final_main - deficit * weight);
-      item.final_main =
-          ClampBorderSize(item.final_main, item.node->style, row, row ? content_w : content_h);
+      if (any_main_limit &&
+          (item.node->paint_flags & (row ? kNodePaintWidthLimit : kNodePaintHeightLimit)) != 0) {
+        item.final_main = ClampBorderSize(item.final_main, item.node->style, row, base_main);
+      }
     }
   }
 
@@ -498,10 +534,13 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     if (align == WY_ALIGN_STRETCH && cross_auto) {
       item.final_cross =
           std::max(0.0f, content_cross - item.margin_cross_start - item.margin_cross_end);
-      item.final_cross = ClampBorderSize(item.final_cross, item.node->style, !row, content_cross);
+      if ((item.node->paint_flags & (row ? kNodePaintHeightLimit : kNodePaintWidthLimit)) != 0) {
+        item.final_cross = ClampBorderSize(item.final_cross, item.node->style, !row, content_cross);
+      }
     } else {
+      // MeasureNode already clamped the child's border-box cross size with the
+      // same style limits and base.
       item.final_cross = item.cross;
-      item.final_cross = ClampBorderSize(item.final_cross, item.node->style, !row, content_cross);
     }
 
     const float main_start = cursor + item.margin_main_start;
@@ -526,7 +565,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
       h = item.final_main;
     }
     ArrangeNode(ctx, item.node, x, y, w, h);
-    if (item.node->style.position == WY_POSITION_RELATIVE) {
+    if ((item.node->paint_flags & kNodePaintRelativeOffset) != 0) {
       float dx = 0.0f;
       float dy = 0.0f;
       float offset = 0.0f;
@@ -547,11 +586,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     cursor += item.final_main + item.margin_main_end + gap + extra_gap;
   }
 
-  for (wy_node child_id : node->children) {
-    Node* child = ctx->nodes.Get(child_id);
-    if (child == nullptr || !IsAbsoluteChild(*child)) {
-      continue;
-    }
+  for (Node* child : absolute_children) {
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, false);
     const Edges margin = Margin(child->style);
     float child_w = measure.border_w;

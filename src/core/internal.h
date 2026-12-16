@@ -395,6 +395,9 @@ inline constexpr uint32_t kNodePaintIdentityTransform = 1u << 5;
 inline constexpr uint32_t kNodePaintClipChildren = 1u << 6;
 inline constexpr uint32_t kNodePaintHasZIndex = 1u << 7;
 inline constexpr uint32_t kNodePaintDisplayNotNone = 1u << 8;
+inline constexpr uint32_t kNodePaintRelativeOffset = 1u << 9;
+inline constexpr uint32_t kNodePaintWidthLimit = 1u << 10;
+inline constexpr uint32_t kNodePaintHeightLimit = 1u << 11;
 
 struct Node {
   // Hot traversal and paint-query fields are packed into the first cache line.
@@ -503,6 +506,17 @@ inline void RefreshPaintFlags(Node& node) {
   if (style.transform[0] == 1.0f && style.transform[1] == 0.0f && style.transform[2] == 0.0f &&
       style.transform[3] == 1.0f && style.transform[4] == 0.0f && style.transform[5] == 0.0f) {
     flags |= kNodePaintIdentityTransform;
+  }
+  if (style.min_width.kind != WY_LENGTH_AUTO || style.max_width.kind != WY_LENGTH_AUTO) {
+    flags |= kNodePaintWidthLimit;
+  }
+  if (style.min_height.kind != WY_LENGTH_AUTO || style.max_height.kind != WY_LENGTH_AUTO) {
+    flags |= kNodePaintHeightLimit;
+  }
+  if (style.position == WY_POSITION_RELATIVE &&
+      (style.left.kind != WY_LENGTH_AUTO || style.right.kind != WY_LENGTH_AUTO ||
+       style.top.kind != WY_LENGTH_AUTO || style.bottom.kind != WY_LENGTH_AUTO)) {
+    flags |= kNodePaintRelativeOffset;
   }
   if (style.overflow_x != WY_OVERFLOW_VISIBLE || style.overflow_y != WY_OVERFLOW_VISIBLE) {
     flags |= kNodePaintClipChildren;
@@ -646,13 +660,18 @@ class NodeStore {
   NodeStore& operator=(const NodeStore&) = delete;
 
   Node* Get(wy_node handle) {
-    uint32_t index = 0;
-    uint32_t generation = 0;
-    if (!Decode(handle, &index, &generation)) {
+    const uint32_t raw_index = static_cast<uint32_t>(handle);
+    if (raw_index == 0) {
       return nullptr;
     }
-    Node* node = At(index);
-    if (node == nullptr || !node->alive || node->generation != generation) {
+    const uint32_t index = raw_index - 1;
+    if (index >= next_index_) {
+      return nullptr;
+    }
+    // Blocks are appended before next_index_ enters them and never cleared
+    // individually, so index < next_index_ guarantees an allocated block.
+    Node* node = &blocks_[index / kBlockSize][index % kBlockSize];
+    if (!node->alive || node->generation != static_cast<uint32_t>(handle >> 32)) {
       return nullptr;
     }
     return node;
@@ -736,19 +755,6 @@ class NodeStore {
 
   const Node* At(uint32_t index) const { return const_cast<NodeStore*>(this)->At(index); }
   wy_node MakeHandle(uint32_t index, uint32_t generation) const;
-  bool Decode(wy_node handle, uint32_t* index, uint32_t* generation) const {
-    if (handle == 0) {
-      return false;
-    }
-    const uint32_t raw_index = static_cast<uint32_t>(handle & 0xffffffffu);
-    const uint32_t raw_generation = static_cast<uint32_t>(handle >> 32);
-    if (raw_index == 0 || raw_generation == 0) {
-      return false;
-    }
-    *index = raw_index - 1;
-    *generation = raw_generation;
-    return true;
-  }
 
   std::vector<std::unique_ptr<Node[]>> blocks_;
   std::vector<uint32_t> free_;

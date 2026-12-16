@@ -31,6 +31,20 @@ class CommandBuilder {
     return commands_[cursor_++];
   }
 
+  // Rect payloads overwrite every field (including radius and paint state), so
+  // a recycled rect command of the same kind needs no zero-fill before reuse.
+  PaintCommand& EmitRect() {
+    if (cursor_ == commands_.size()) {
+      commands_.emplace_back(PaintCommandKind::kRect);
+    } else {
+      PaintCommand& command = commands_[cursor_];
+      if (command.kind != PaintCommandKind::kRect) {
+        command.Prepare(PaintCommandKind::kRect);
+      }
+    }
+    return commands_[cursor_++];
+  }
+
   size_t Mark() const { return cursor_; }
 
   void Reset(size_t mark) { cursor_ = mark; }
@@ -51,11 +65,16 @@ void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float
   if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
-  PaintCommand& command = builder.Emit(PaintCommandKind::kRect);
+  PaintCommand& command = builder.EmitRect();
   command.rect.rect = rect;
   command.rect.color = color;
   if (radius != nullptr) {
     std::memcpy(command.rect.radius, radius, sizeof(command.rect.radius));
+  } else {
+    command.rect.radius[0] = 0.0f;
+    command.rect.radius[1] = 0.0f;
+    command.rect.radius[2] = 0.0f;
+    command.rect.radius[3] = 0.0f;
   }
   command.rect.state = state;
 }
@@ -435,22 +454,31 @@ bool ZeroShadowState(const PaintState& state) {
          state.blend == WY_BLEND_SRC_OVER;
 }
 
-bool NodePaintsNothing(const Node& node) {
-  if (!node.visible || (node.paint_flags & kNodePaintDisplayVisible) == 0) {
-    return true;
-  }
-  if (!node.children.empty() || node.extras != nullptr || node.kind != WY_NODE_BOX ||
+bool VisibleNodeHasNoOwnPaint(const Node& node) {
+  if (node.extras != nullptr || !node.children.empty() || node.kind != WY_NODE_BOX ||
       node.lazy_policy != WY_LAZY_NORMAL) {
     return false;
   }
-  if ((node.paint_flags & kNodePaintLayer) != 0) {
+  const uint32_t own_paint =
+      node.paint_flags & (kNodePaintLayer | kNodePaintBackground | kNodePaintBorder);
+  if (own_paint == 0) {
+    return true;
+  }
+  if ((own_paint & kNodePaintLayer) != 0) {
     return false;
   }
-  if ((node.paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f &&
-      node.layout.h > 0.0f) {
+  if ((own_paint & kNodePaintBackground) != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {
     return false;
   }
-  return (node.paint_flags & kNodePaintBorder) == 0;
+  return (own_paint & kNodePaintBorder) == 0;
+}
+
+bool NodePaintsNothing(const Node& node) {
+  const uint32_t paint_flags = node.paint_flags;
+  if (!node.visible || (paint_flags & kNodePaintDisplayVisible) == 0) {
+    return true;
+  }
+  return VisibleNodeHasNoOwnPaint(node);
 }
 
 void EmitView3D(wy_context* ctx, const Node& node, CommandBuilder& builder,
@@ -706,26 +734,56 @@ void EmitInputCaret(wy_context* ctx, const Node& node, const ComponentData& data
            nullptr, state);
 }
 
-void EmitNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
-              const PaintState& parent_state, const wy_rect& visible_clip,
-              bool single_line_editor_text = false);
+void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
+                     const PaintState& parent_state, const wy_rect& visible_clip,
+                     bool single_line_editor_text = false);
 
 void EmitChildren(wy_context* ctx, const Node& node, CommandBuilder& builder,
                   const PaintState& state, const wy_rect& child_clip, bool editor_text_child) {
   // The common all-zero z-index case emits in one traversal. A child with a
   // non-zero z-index rewinds the command cursor and emits the sorted order.
   const size_t mark = builder.Mark();
+  const bool state_clean = ZeroShadowState(state);
   bool needs_sort = false;
   for (wy_node child_id : node.children) {
     const Node* child = ctx->nodes.Get(child_id);
-    if (child == nullptr || NodePaintsNothing(*child)) {
+    if (child == nullptr) {
       continue;
     }
-    if ((child->paint_flags & kNodePaintHasZIndex) != 0) {
+    const uint32_t flags = child->paint_flags;
+    if (!child->visible || (flags & kNodePaintDisplayVisible) == 0) {
+      continue;
+    }
+    if (state_clean && (flags & (kNodePaintHasZIndex | kNodePaintLayer)) == 0 &&
+        (flags & (kNodePaintStateClean | kNodePaintIdentityTransform)) ==
+            (kNodePaintStateClean | kNodePaintIdentityTransform) &&
+        child->antialias && child->kind == WY_NODE_BOX && child->extras == nullptr &&
+        child->lazy_policy == WY_LAZY_NORMAL) {
+      if (child->children.empty()) {
+        // Clean-state box leaf: inline its own background/border emission
+        // instead of entering the full node-state walk.
+        const wy_rect layout = child->layout;
+        if ((flags & kNodePaintBackground) != 0 && layout.w > 0.0f && layout.h > 0.0f) {
+          EmitRect(builder, layout, child->style.background, child->style.border_radius, state);
+        }
+        if ((flags & kNodePaintBorder) != 0) {
+          EmitBorder(builder, *child, state);
+        }
+        continue;
+      }
+      if ((flags & (kNodePaintBackground | kNodePaintBorder | kNodePaintClipChildren)) == 0) {
+        EmitChildren(ctx, *child, builder, state, child_clip, false);
+        continue;
+      }
+    }
+    if (VisibleNodeHasNoOwnPaint(*child)) {
+      continue;
+    }
+    if ((flags & kNodePaintHasZIndex) != 0) {
       needs_sort = true;
       break;
     }
-    EmitNode(ctx, *child, builder, state, child_clip, editor_text_child);
+    EmitVisibleNode(ctx, *child, builder, state, child_clip, editor_text_child);
   }
   if (!needs_sort) {
     return;
@@ -743,18 +801,17 @@ void EmitChildren(wy_context* ctx, const Node& node, CommandBuilder& builder,
     return a->style.z_index < b->style.z_index;
   });
   for (const Node* child : children) {
-    EmitNode(ctx, *child, builder, state, child_clip, editor_text_child);
+    EmitVisibleNode(ctx, *child, builder, state, child_clip, editor_text_child);
   }
 }
 
-void EmitNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
-              const PaintState& parent_state, const wy_rect& visible_clip,
-              bool single_line_editor_text) {
+void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
+                     const PaintState& parent_state, const wy_rect& visible_clip,
+                     bool single_line_editor_text) {
+  // Callers already rejected hidden or display:none nodes through
+  // NodePaintsNothing, so this path handles paint emission only.
   const wy_style& style = node.style;
   const uint32_t paint_flags = node.paint_flags;
-  if (!node.visible || (paint_flags & kNodePaintDisplayVisible) == 0) {
-    return;
-  }
 
   const bool needs_layer = (paint_flags & kNodePaintLayer) != 0;
   const bool identity_transform = (paint_flags & kNodePaintIdentityTransform) != 0;
@@ -762,12 +819,25 @@ void EmitNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
                                  (paint_flags & kNodePaintStateClean) != 0 && identity_transform &&
                                  ZeroShadowState(parent_state);
   if (state_passthrough && node.kind == WY_NODE_BOX && node.extras == nullptr &&
-      node.lazy_policy == WY_LAZY_NORMAL &&
-      (paint_flags & (kNodePaintBackground | kNodePaintBorder | kNodePaintClipChildren)) == 0) {
-    // A plain container with an unchanged paint state only forwards its
-    // children; skip all own-paint and effect bookkeeping.
-    EmitChildren(ctx, node, builder, parent_state, visible_clip, false);
-    return;
+      node.lazy_policy == WY_LAZY_NORMAL) {
+    if (node.children.empty()) {
+      // A clean-state box leaf has no clip, layer, component or child work;
+      // emit its own background/border directly from the parent state.
+      if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f &&
+          node.layout.h > 0.0f) {
+        EmitRect(builder, node.layout, style.background, style.border_radius, parent_state);
+      }
+      if ((paint_flags & kNodePaintBorder) != 0) {
+        EmitBorder(builder, node, parent_state);
+      }
+      return;
+    }
+    if ((paint_flags & (kNodePaintBackground | kNodePaintBorder | kNodePaintClipChildren)) == 0) {
+      // A plain container with an unchanged paint state only forwards its
+      // children; skip all own-paint and effect bookkeeping.
+      EmitChildren(ctx, node, builder, parent_state, visible_clip, false);
+      return;
+    }
   }
   PaintState derived;
   const PaintState* state_ptr = &parent_state;
@@ -891,7 +961,7 @@ void BuildFrameSnapshotInto(wy_context* ctx, FrameSnapshot& snapshot) {
                                      AffineScale(ctx->render_scale, ctx->render_scale));
     const wy_rect viewport{0.0f, 0.0f, static_cast<float>(snapshot.width),
                            static_cast<float>(snapshot.height)};
-    EmitNode(ctx, *root, builder, state, viewport);
+    EmitVisibleNode(ctx, *root, builder, state, viewport);
   }
   builder.Finish();
 }

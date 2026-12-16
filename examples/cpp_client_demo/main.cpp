@@ -27,6 +27,12 @@
 #include <utility>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <spawn.h>
+#include <unistd.h>
+extern char** environ;
+#endif
+
 #include "api_catalog.hpp"
 #include "github_icon.hpp"
 #include "wenyi/client/client.hpp"
@@ -263,19 +269,21 @@ class ApiBrowser {
 
   void OpenProjectPage() const {
 #if defined(_WIN32)
-    // Use the shell directly instead of std::system("start ...") so clicking
-    // does not spawn and wait for cmd.exe on the UI thread.
+    // Use the shell directly instead of spawning cmd.exe on the UI thread.
     constexpr int kShowNormal = 1;
     const std::intptr_t result = ShellExecuteW(
         nullptr, L"open", L"https://github.com/dingtongbin/wenyi", nullptr, nullptr, kShowNormal);
     (void)result;
-#elif defined(__APPLE__)
-    const std::string command = "open \"https://github.com/dingtongbin/wenyi\" >/dev/null 2>&1 &";
-    (void)std::system(command.c_str());
 #else
-    const std::string command =
-        "xdg-open \"https://github.com/dingtongbin/wenyi\" >/dev/null 2>&1 &";
-    (void)std::system(command.c_str());
+    static constexpr const char* kProjectUrl = "https://github.com/dingtongbin/wenyi";
+#if defined(__APPLE__)
+    const char* opener = "open";
+#else
+    const char* opener = "xdg-open";
+#endif
+    pid_t child = 0;
+    char* const argv[] = {const_cast<char*>(opener), const_cast<char*>(kProjectUrl), nullptr};
+    (void)posix_spawnp(&child, opener, nullptr, nullptr, argv, environ);
 #endif
   }
 

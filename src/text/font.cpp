@@ -723,22 +723,39 @@ std::vector<size_t> CodepointBoundariesForText(const Utf16Text& utf16,
   return CodepointBoundaries(codepoints, text_size);
 }
 
-struct ThreadBreakIterator {
-  void* iterator = nullptr;
-  void (*destroy)(void*) = nullptr;
-  ~ThreadBreakIterator() {
-    if (iterator != nullptr && destroy != nullptr) {
-      destroy(iterator);
-    }
-  }
-};
-
 // An ICU break iterator keeps its rule data across `ubrk_setText` calls;
 // reopening one per wrapped paragraph dominates line breaking for short runs.
-// Iterators are mutable, so each thread keeps one instance per break type.
+// One pair is owned by the stack frame of BuildTextLayout so nested layout
+// calls stay independent without per-thread destructor registration.
+struct BreakIterators {
+  const IcuApi* icu = nullptr;
+  void* line = nullptr;
+  void* character = nullptr;
+
+  void Close() {
+    if (icu == nullptr || icu->break_close == nullptr) {
+      line = nullptr;
+      character = nullptr;
+      icu = nullptr;
+      return;
+    }
+    if (line != nullptr) {
+      icu->break_close(line);
+    }
+    if (character != nullptr) {
+      icu->break_close(character);
+    }
+    line = nullptr;
+    character = nullptr;
+    icu = nullptr;
+  }
+
+  ~BreakIterators() { Close(); }
+};
+
 std::vector<size_t> BreakOpportunities(const IcuApi* icu, const Utf16Text& utf16,
                                        const std::vector<Utf8Codepoint>& codepoints,
-                                       size_t text_size, bool characters) {
+                                       size_t text_size, bool characters, BreakIterators* reuse) {
   if (icu == nullptr || utf16.units.empty()) {
     return CodepointBoundariesForText(utf16, codepoints, text_size);
   }
@@ -783,10 +800,7 @@ std::vector<size_t> BreakOpportunities(const IcuApi* icu, const Utf16Text& utf16
     icu->break_close(iterator);
     return boundaries;
   }
-  thread_local ThreadBreakIterator line_iterator;
-  thread_local ThreadBreakIterator character_iterator;
-  ThreadBreakIterator& slot = characters ? character_iterator : line_iterator;
-  if (slot.iterator == nullptr) {
+  if (reuse == nullptr) {
     int32_t status = kIcuSuccess;
     void* iterator = icu->break_open(break_type, nullptr, utf16.units.data(), unit_count, &status);
     if (iterator == nullptr || status > kIcuSuccess) {
@@ -795,19 +809,35 @@ std::vector<size_t> BreakOpportunities(const IcuApi* icu, const Utf16Text& utf16
       }
       return CodepointBoundariesForText(utf16, codepoints, text_size);
     }
-    slot.iterator = iterator;
-    slot.destroy = icu->break_close;
-    return collect(slot.iterator);
+    std::vector<size_t> boundaries = collect(iterator);
+    icu->break_close(iterator);
+    return boundaries;
+  }
+  if (reuse->icu != nullptr && reuse->icu != icu) {
+    reuse->Close();
+  }
+  reuse->icu = icu;
+  void*& slot = characters ? reuse->character : reuse->line;
+  if (slot == nullptr) {
+    int32_t status = kIcuSuccess;
+    void* iterator = icu->break_open(break_type, nullptr, utf16.units.data(), unit_count, &status);
+    if (iterator == nullptr || status > kIcuSuccess) {
+      if (iterator != nullptr) {
+        icu->break_close(iterator);
+      }
+      return CodepointBoundariesForText(utf16, codepoints, text_size);
+    }
+    slot = iterator;
+    return collect(slot);
   }
   int32_t status = kIcuSuccess;
-  icu->break_set_text(slot.iterator, utf16.units.data(), unit_count, &status);
+  icu->break_set_text(slot, utf16.units.data(), unit_count, &status);
   if (status > kIcuSuccess) {
-    icu->break_close(slot.iterator);
-    slot.iterator = nullptr;
-    slot.destroy = nullptr;
+    icu->break_close(slot);
+    slot = nullptr;
     return CodepointBoundariesForText(utf16, codepoints, text_size);
   }
-  return collect(slot.iterator);
+  return collect(slot);
 }
 
 std::string_view TrimTrailingSpaces(std::string_view text) {
@@ -1324,96 +1354,6 @@ void StoreThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_
   }
 }
 
-struct ThreadGlyphSlot {
-  uint64_t font_serial = 0;
-  uint64_t key = 0;
-  bool contrast = false;
-  std::shared_ptr<const GlyphBitmap> bitmap;
-};
-
-// Per-thread front cache for the shared glyph cache. Software text draws the
-// same glyph/size/shift keys from every command and tile that touches a run, so
-// a small set-associative lookup avoids locking the shared cache mutex and
-// probing the node-based map on each draw. Glyph bitmaps are immutable; entries
-// remain valid even after the owning Font is destroyed because the cached
-// shared_ptr keeps the bitmap alive. Two ways per set keep a page that uses
-// several font sizes and subpixel phases from evicting its own hot glyphs.
-struct ThreadGlyphCache {
-  static constexpr size_t kSets = 1024;
-  static constexpr size_t kWays = 2;
-  std::array<ThreadGlyphSlot, kSets * kWays> slots;
-  std::array<uint8_t, kSets> next_victim{};
-};
-
-ThreadGlyphCache* ThreadGlyphCacheForThread() {
-  thread_local std::unique_ptr<ThreadGlyphCache> cache;
-  if (cache == nullptr) {
-    try {
-      cache = std::make_unique<ThreadGlyphCache>();
-    } catch (...) {
-      return nullptr;
-    }
-  }
-  return cache.get();
-}
-
-size_t ThreadGlyphSetIndex(uint64_t serial, uint64_t key) {
-  uint64_t mixed = key ^ (serial * 0x9e3779b97f4a7c15ull);
-  mixed ^= mixed >> 33;
-  mixed *= 0xff51afd7ed558ccdull;
-  mixed ^= mixed >> 33;
-  return static_cast<size_t>(mixed) & (ThreadGlyphCache::kSets - 1);
-}
-
-std::shared_ptr<const GlyphBitmap> FindThreadGlyph(ThreadGlyphCache* cache, uint64_t serial,
-                                                   uint64_t key, bool contrast) {
-  if (cache == nullptr) {
-    return nullptr;
-  }
-  const size_t base = ThreadGlyphSetIndex(serial, key) * ThreadGlyphCache::kWays;
-  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
-    const ThreadGlyphSlot& slot = cache->slots[base + way];
-    if (slot.font_serial == serial && slot.key == key && slot.contrast == contrast &&
-        slot.bitmap != nullptr) {
-      return slot.bitmap;
-    }
-  }
-  return nullptr;
-}
-
-void StoreThreadGlyph(ThreadGlyphCache* cache, uint64_t serial, uint64_t key, bool contrast,
-                      const std::shared_ptr<const GlyphBitmap>& result) {
-  if (cache == nullptr || result == nullptr) {
-    return;
-  }
-  const size_t set = ThreadGlyphSetIndex(serial, key);
-  const size_t base = set * ThreadGlyphCache::kWays;
-  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
-    ThreadGlyphSlot& slot = cache->slots[base + way];
-    if (slot.font_serial == serial && slot.key == key && slot.contrast == contrast) {
-      slot.bitmap = result;
-      return;
-    }
-  }
-  for (size_t way = 0; way < ThreadGlyphCache::kWays; ++way) {
-    ThreadGlyphSlot& slot = cache->slots[base + way];
-    if (slot.bitmap == nullptr) {
-      slot.font_serial = serial;
-      slot.key = key;
-      slot.contrast = contrast;
-      slot.bitmap = result;
-      return;
-    }
-  }
-  const size_t way = static_cast<size_t>(cache->next_victim[set] & (ThreadGlyphCache::kWays - 1));
-  cache->next_victim[set] = static_cast<uint8_t>(way + 1);
-  ThreadGlyphSlot& slot = cache->slots[base + way];
-  slot.font_serial = serial;
-  slot.key = key;
-  slot.contrast = contrast;
-  slot.bitmap = result;
-}
-
 struct Font::Impl {
   uint64_t serial = 0;
   std::vector<uint8_t> data;
@@ -1638,30 +1578,18 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
   if (mode == GlyphRasterMode::kGrayscale) {
     cache_key |= uint64_t{1} << 62;
   }
-  ThreadGlyphCache* thread_cache = cacheable ? ThreadGlyphCacheForThread() : nullptr;
-  if (cacheable) {
-    const std::shared_ptr<const GlyphBitmap> cached =
-        FindThreadGlyph(thread_cache, impl_->serial, cache_key, contrast);
-    if (cached != nullptr) {
-      return cached;
-    }
-  }
   std::unique_lock<std::mutex> cache_lock(impl_->cache_mutex, std::defer_lock);
   if (cacheable) {
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
-      std::shared_ptr<const GlyphBitmap> result;
       if (!contrast) {
-        result = found->second.plain;
-      } else {
-        if (found->second.contrasted == nullptr) {
-          found->second.contrasted = ContrastedGlyph(*found->second.plain);
-        }
-        result = found->second.contrasted;
+        return found->second.plain;
       }
-      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, result);
-      return result;
+      if (found->second.contrasted == nullptr) {
+        found->second.contrasted = ContrastedGlyph(*found->second.plain);
+      }
+      return found->second.contrasted;
     }
   }
   auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
@@ -1677,7 +1605,6 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
         impl_->glyph_cache.clear();
       }
       impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
-      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, selected);
     }
     return selected;
   };
@@ -1876,30 +1803,18 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
   if (mode == GlyphRasterMode::kGrayscale) {
     cache_key |= uint64_t{1} << 62;
   }
-  ThreadGlyphCache* thread_cache = cacheable ? ThreadGlyphCacheForThread() : nullptr;
-  if (cacheable) {
-    const std::shared_ptr<const GlyphBitmap> cached =
-        FindThreadGlyph(thread_cache, impl_->serial, cache_key, contrast);
-    if (cached != nullptr) {
-      return cached;
-    }
-  }
   std::unique_lock<std::mutex> cache_lock(impl_->cache_mutex, std::defer_lock);
   if (cacheable) {
     cache_lock.lock();
     const auto found = impl_->glyph_cache.find(cache_key);
     if (found != impl_->glyph_cache.end()) {
-      std::shared_ptr<const GlyphBitmap> result;
       if (!contrast) {
-        result = found->second.plain;
-      } else {
-        if (found->second.contrasted == nullptr) {
-          found->second.contrasted = ContrastedGlyph(*found->second.plain);
-        }
-        result = found->second.contrasted;
+        return found->second.plain;
       }
-      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, result);
-      return result;
+      if (found->second.contrasted == nullptr) {
+        found->second.contrasted = ContrastedGlyph(*found->second.plain);
+      }
+      return found->second.contrasted;
     }
   }
   auto finish = [&](GlyphBitmap result) -> std::shared_ptr<const GlyphBitmap> {
@@ -1915,7 +1830,6 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
         impl_->glyph_cache.clear();
       }
       impl_->glyph_cache.emplace(cache_key, Impl::GlyphCacheValue{stored, contrasted});
-      StoreThreadGlyph(thread_cache, impl_->serial, cache_key, contrast, selected);
     }
     return selected;
   };
@@ -2315,6 +2229,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
   const unsigned shape_ppem = static_cast<unsigned>(std::max(1, shape_pixel_size));
   const int wrap_mode = options.wrap <= 0 ? 0 : (options.wrap >= 2 ? 2 : 1);
   const bool constrained = options.max_width > 0.0f;
+  BreakIterators break_iterators;
 
   std::unordered_map<uint32_t, int32_t> coverage_cache;
   // ASCII coverage is looked up for every byte while shaping and grouping.
@@ -2707,7 +2622,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     const std::vector<Utf8Codepoint> codepoints = DecodeUtf8Codepoints(piece);
     const Utf16Text utf16 = BuildUtf16(codepoints, piece.size());
     const std::vector<size_t> boundaries =
-        BreakOpportunities(icu, utf16, codepoints, piece.size(), true);
+        BreakOpportunities(icu, utf16, codepoints, piece.size(), true, &break_iterators);
     size_t best = 0;
     for (size_t boundary : boundaries) {
       if (boundary == 0) {
@@ -2814,8 +2729,8 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
           codepoints = DecodeUtf8Codepoints(paragraph);
           utf16 = BuildUtf16(codepoints, paragraph.size());
         }
-        const std::vector<size_t> opportunities =
-            BreakOpportunities(icu, utf16, codepoints, paragraph.size(), wrap_mode >= 2);
+        const std::vector<size_t> opportunities = BreakOpportunities(
+            icu, utf16, codepoints, paragraph.size(), wrap_mode >= 2, &break_iterators);
         std::vector<size_t> character_boundaries;
         bool character_boundaries_loaded = false;
         const auto character_boundary_list = [&]() -> const std::vector<size_t>& {
@@ -2823,8 +2738,8 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
             return opportunities;
           }
           if (!character_boundaries_loaded) {
-            character_boundaries =
-                BreakOpportunities(icu, utf16, codepoints, paragraph.size(), true);
+            character_boundaries = BreakOpportunities(icu, utf16, codepoints, paragraph.size(),
+                                                      true, &break_iterators);
             character_boundaries_loaded = true;
           }
           return character_boundaries;

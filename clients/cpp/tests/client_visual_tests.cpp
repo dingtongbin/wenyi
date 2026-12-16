@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +22,14 @@
 namespace {
 
 using namespace wenyi;
+
+template <typename T, typename... Args>
+T* OwnedElement(std::vector<std::unique_ptr<ui::Element>>& owned, Args&&... args) {
+  auto element = std::make_unique<T>(std::forward<Args>(args)...);
+  T* raw = element.get();
+  owned.push_back(std::move(element));
+  return raw;
+}
 
 int failures = 0;
 
@@ -477,6 +486,7 @@ void TestButtonVisualMatrix() {
   auto root = window->root();
   ui::Container page(root);
   page.width_percent(100.0f).height_percent(100.0f);
+  std::vector<std::unique_ptr<ui::Element>> owned;
 
   const ui::ButtonVariant variants[] = {ui::ButtonVariant::kSolid, ui::ButtonVariant::kSoft,
                                         ui::ButtonVariant::kOutline, ui::ButtonVariant::kGhost};
@@ -488,7 +498,8 @@ void TestButtonVisualMatrix() {
   auto cell_y = [](int size_index) { return 20.0f + size_index * 62.0f; };
   for (int variant_index = 0; variant_index < 4; ++variant_index) {
     for (int size_index = 0; size_index < 3; ++size_index) {
-      auto* button = new ui::Button(page, "H", variants[variant_index], sizes[size_index]);
+      auto* button =
+          OwnedElement<ui::Button>(owned, page, "H", variants[variant_index], sizes[size_index]);
       button->absolute().left(cell_x(variant_index)).top(cell_y(size_index)).width(kCellWidth);
       buttons[variant_index][size_index] = button;
     }
@@ -643,6 +654,7 @@ void TestIconButtonVisualMatrix() {
   auto root = window->root();
   ui::Container page(root);
   page.width_percent(100.0f).height_percent(100.0f);
+  std::vector<std::unique_ptr<ui::Element>> owned;
 
   const ui::ButtonVariant variants[] = {ui::ButtonVariant::kSolid, ui::ButtonVariant::kSoft,
                                         ui::ButtonVariant::kOutline, ui::ButtonVariant::kGhost};
@@ -654,7 +666,7 @@ void TestIconButtonVisualMatrix() {
   auto cell_y = [](int size_index) { return 20.0f + size_index * 62.0f; };
   for (int variant_index = 0; variant_index < 4; ++variant_index) {
     for (int size_index = 0; size_index < 3; ++size_index) {
-      auto* icon = new ui::IconButton(page, "+");
+      auto* icon = OwnedElement<ui::IconButton>(owned, page, "+");
       icon->variant(variants[variant_index]).size(sizes[size_index]);
       icon->absolute().left(cell_x(variant_index)).top(cell_y(size_index));
       icons[variant_index][size_index] = icon;
@@ -987,8 +999,28 @@ RangeMetrics ValidateRangeVisual(const Frame& frame, ui::Range& range, float x, 
   metrics.fill = CountColor(frame, x0, center_y - 2, x1, center_y + 2, kBorderStrong, 1);
   metrics.track = CountColor(frame, x0, center_y - 2, x1, center_y + 2, kBorderDiscrete, 1);
   metrics.disabled = CountColor(frame, x0, center_y - 7, x1, center_y + 7, kDisabledInk, 1);
-  metrics.text = CountColor(frame, left + static_cast<int>(rect.w) - 100, center_y - 10,
-                            left + static_cast<int>(rect.w) - 4, center_y + 10, kMutedText, 2);
+  // Count antialiased muted ink rather than pixels that happen to reach the
+  // exact text color: hinted and unhinted glyph rasterizers differ in how many
+  // full-coverage pixels a small caption contains, while both paint the same
+  // muted ink color. The darkest neutral pixel still pins that ink color.
+  const int muted_luma = Luma(kMutedText);
+  int muted_ink = 0;
+  int darkest_luma = 255;
+  for (int y = center_y - 10; y <= center_y + 10; ++y) {
+    for (int x = left + static_cast<int>(rect.w) - 100; x <= left + static_cast<int>(rect.w) - 4;
+         ++x) {
+      const Rgb color = frame.At(x, y);
+      if (!Neutral(color, 4)) {
+        continue;
+      }
+      const int luma = Luma(color);
+      darkest_luma = std::min(darkest_luma, luma);
+      if (luma >= muted_luma - 4 && luma <= muted_luma + 45) {
+        ++muted_ink;
+      }
+    }
+  }
+  metrics.text = muted_ink;
   int thumb_min = -1;
   int thumb_max = -1;
   for (int px = x0; px <= x1; ++px) {
@@ -1004,6 +1036,8 @@ RangeMetrics ValidateRangeVisual(const Frame& frame, ui::Range& range, float x, 
     metrics.thumb_min = thumb_min;
   }
   Check(metrics.text >= 8, label + " value text pixels");
+  Check(darkest_luma >= muted_luma - 4 && darkest_luma <= muted_luma + 16,
+        label + " value text ink color");
   if (disabled) {
     Check(metrics.fill <= 2, label + " disabled has no active fill");
     Check(metrics.track >= 50, label + " disabled track pixels");
@@ -1044,73 +1078,74 @@ void TestFormControlVisuals() {
   auto place = [](ui::Element& element, float x, float y, float width) {
     element.absolute().left(x).top(y).width(width);
   };
+  std::vector<std::unique_ptr<ui::Element>> owned;
 
-  auto* cb_un = new ui::Checkbox(page, "Unchecked", false);
+  auto* cb_un = OwnedElement<ui::Checkbox>(owned, page, "Unchecked", false);
   place(*cb_un, 20.0f, 20.0f, 220.0f);
-  auto* cb_ch = new ui::Checkbox(page, "Checked", true);
+  auto* cb_ch = OwnedElement<ui::Checkbox>(owned, page, "Checked", true);
   place(*cb_ch, 20.0f, 64.0f, 220.0f);
-  auto* cb_in = new ui::Checkbox(page, "Mixed", false);
+  auto* cb_in = OwnedElement<ui::Checkbox>(owned, page, "Mixed", false);
   cb_in->indeterminate(true);
   place(*cb_in, 20.0f, 108.0f, 220.0f);
-  auto* cb_dis = new ui::Checkbox(page, "Disabled", true);
+  auto* cb_dis = OwnedElement<ui::Checkbox>(owned, page, "Disabled", true);
   place(*cb_dis, 20.0f, 152.0f, 220.0f);
   cb_dis->disabled(true);
 
-  auto* rd_un = new ui::Radio(page, "Off", false, 1);
+  auto* rd_un = OwnedElement<ui::Radio>(owned, page, "Off", false, 1);
   place(*rd_un, 260.0f, 20.0f, 220.0f);
-  auto* rd_ch = new ui::Radio(page, "On", true, 2);
+  auto* rd_ch = OwnedElement<ui::Radio>(owned, page, "On", true, 2);
   place(*rd_ch, 260.0f, 64.0f, 220.0f);
-  auto* rd_dis_un = new ui::Radio(page, "DisOff", false, 3);
+  auto* rd_dis_un = OwnedElement<ui::Radio>(owned, page, "DisOff", false, 3);
   place(*rd_dis_un, 260.0f, 108.0f, 220.0f);
   rd_dis_un->disabled(true);
-  auto* rd_dis_ch = new ui::Radio(page, "DisOn", true, 4);
+  auto* rd_dis_ch = OwnedElement<ui::Radio>(owned, page, "DisOn", true, 4);
   place(*rd_dis_ch, 260.0f, 152.0f, 220.0f);
   rd_dis_ch->disabled(true);
 
-  auto* tg_off = new ui::Toggle(page, "Off", false);
+  auto* tg_off = OwnedElement<ui::Toggle>(owned, page, "Off", false);
   place(*tg_off, 520.0f, 20.0f, 220.0f);
-  auto* tg_on = new ui::Toggle(page, "On", true);
+  auto* tg_on = OwnedElement<ui::Toggle>(owned, page, "On", true);
   place(*tg_on, 520.0f, 64.0f, 220.0f);
-  auto* tg_dis_off = new ui::Toggle(page, "DisOff", false);
+  auto* tg_dis_off = OwnedElement<ui::Toggle>(owned, page, "DisOff", false);
   place(*tg_dis_off, 520.0f, 108.0f, 220.0f);
   tg_dis_off->disabled(true);
-  auto* tg_dis_on = new ui::Toggle(page, "DisOn", true);
+  auto* tg_dis_on = OwnedElement<ui::Toggle>(owned, page, "DisOn", true);
   place(*tg_dis_on, 520.0f, 152.0f, 220.0f);
   tg_dis_on->disabled(true);
 
-  auto* in_ph = new ui::Input(page, "Placeholder");
+  auto* in_ph = OwnedElement<ui::Input>(owned, page, "Placeholder");
   place(*in_ph, 20.0f, 220.0f, 260.0f);
-  auto* in_val = new ui::Input(page, "Placeholder");
+  auto* in_val = OwnedElement<ui::Input>(owned, page, "Placeholder");
   in_val->value("Hello");
   place(*in_val, 20.0f, 264.0f, 260.0f);
-  auto* in_dis = new ui::Input(page, "Placeholder");
+  auto* in_dis = OwnedElement<ui::Input>(owned, page, "Placeholder");
   place(*in_dis, 20.0f, 308.0f, 260.0f);
   in_dis->disabled(true);
 
-  auto* ta_ph = new ui::TextArea(page, "Notes");
+  auto* ta_ph = OwnedElement<ui::TextArea>(owned, page, "Notes");
   place(*ta_ph, 320.0f, 220.0f, 260.0f);
-  auto* ta_val = new ui::TextArea(page, "Notes");
+  auto* ta_val = OwnedElement<ui::TextArea>(owned, page, "Notes");
   ta_val->value("Line one");
   place(*ta_val, 600.0f, 220.0f, 260.0f);
-  auto* ta_dis = new ui::TextArea(page, "Notes");
+  auto* ta_dis = OwnedElement<ui::TextArea>(owned, page, "Notes");
   place(*ta_dis, 320.0f, 340.0f, 260.0f);
   ta_dis->disabled(true);
 
-  auto* rg_25 = new ui::Range(page, 0.25);
+  auto* rg_25 = OwnedElement<ui::Range>(owned, page, 0.25);
   place(*rg_25, 20.0f, 490.0f, 260.0f);
-  auto* rg_75 = new ui::Range(page, 0.75);
+  auto* rg_75 = OwnedElement<ui::Range>(owned, page, 0.75);
   place(*rg_75, 320.0f, 490.0f, 260.0f);
-  auto* rg_dis = new ui::Range(page, 0.5);
+  auto* rg_dis = OwnedElement<ui::Range>(owned, page, 0.5);
   place(*rg_dis, 600.0f, 490.0f, 260.0f);
   rg_dis->disabled(true);
 
-  auto* in_small = new ui::Input(page, "Small", ui::ControlSize::kSmall);
+  auto* in_small = OwnedElement<ui::Input>(owned, page, "Small", ui::ControlSize::kSmall);
   place(*in_small, 20.0f, 560.0f, 260.0f);
-  auto* in_large = new ui::Input(page, "Large", ui::ControlSize::kLarge);
+  auto* in_large = OwnedElement<ui::Input>(owned, page, "Large", ui::ControlSize::kLarge);
   place(*in_large, 20.0f, 604.0f, 260.0f);
-  auto* ta_small = new ui::TextArea(page, "Small", ui::ControlSize::kSmall);
+  auto* ta_small = OwnedElement<ui::TextArea>(owned, page, "Small", ui::ControlSize::kSmall);
   place(*ta_small, 320.0f, 560.0f, 240.0f);
-  auto* ta_large = new ui::TextArea(page, "Large", ui::ControlSize::kLarge);
+  auto* ta_large = OwnedElement<ui::TextArea>(owned, page, "Large", ui::ControlSize::kLarge);
   place(*ta_large, 600.0f, 560.0f, 240.0f);
 
   Frame frame = CaptureFrame(*window, "form static");
@@ -1262,18 +1297,19 @@ void TestFormStateTransitions() {
   auto place = [](ui::Element& element, float x, float y, float width) {
     element.absolute().left(x).top(y).width(width);
   };
+  std::vector<std::unique_ptr<ui::Element>> owned;
 
-  auto* checkbox = new ui::Checkbox(page, "Check", false);
+  auto* checkbox = OwnedElement<ui::Checkbox>(owned, page, "Check", false);
   place(*checkbox, 20.0f, 20.0f, 220.0f);
-  auto* radio = new ui::Radio(page, "Radio", false, 7);
+  auto* radio = OwnedElement<ui::Radio>(owned, page, "Radio", false, 7);
   place(*radio, 320.0f, 20.0f, 220.0f);
-  auto* toggle = new ui::Toggle(page, "Toggle", false);
+  auto* toggle = OwnedElement<ui::Toggle>(owned, page, "Toggle", false);
   place(*toggle, 20.0f, 64.0f, 220.0f);
-  auto* input = new ui::Input(page, "Placeholder");
+  auto* input = OwnedElement<ui::Input>(owned, page, "Placeholder");
   place(*input, 320.0f, 64.0f, 260.0f);
-  auto* area = new ui::TextArea(page, "Notes");
+  auto* area = OwnedElement<ui::TextArea>(owned, page, "Notes");
   place(*area, 20.0f, 150.0f, 260.0f);
-  auto* range = new ui::Range(page, 0.25);
+  auto* range = OwnedElement<ui::Range>(owned, page, 0.25);
   place(*range, 320.0f, 150.0f, 260.0f);
 
   Frame frame = CaptureFrame(*window, "transitions initial");

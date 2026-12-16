@@ -272,6 +272,18 @@ class PlatformAdapter {
     (void)height;
     return false;
   }
+  // Optional callback invoked on the UI thread when native window geometry
+  // changes while an OS modal resize/move loop is active (for example Windows
+  // WM_ENTERSIZEMOVE) or synchronously during another window-state change.
+  // Core registers a handler after the window is fully constructed and clears
+  // it before destruction. Adapters without a live-resize route keep the no-op.
+  using PlatformLiveResizeFn = void (*)(void* user);
+  virtual void set_live_resize_handler(void* window, PlatformLiveResizeFn handler, void* user) {
+    (void)window;
+    (void)handler;
+    (void)user;
+  }
+  virtual bool supports_live_resize() const { return false; }
   virtual bool window_surface(void* window, PlatformSurface* out) = 0;
   virtual bool window_dpi(void* window, PlatformDpi* out) = 0;
   virtual bool window_minimized(void* window) = 0;

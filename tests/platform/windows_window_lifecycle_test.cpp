@@ -287,9 +287,33 @@ int main() {
   EventProbe probe;
   WY_TEST_CHECK(wy_window_pump_events(window, &RecordEvent, &probe) == WY_OK);
 
+  wy_present_stats present_before_resize = {};
+  wy_present_stats_init(&present_before_resize);
+  WY_TEST_CHECK(wy_context_get_present_stats(ctx, &present_before_resize) == WY_OK);
+  wy_frame_stats frame_before_resize = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &frame_before_resize) == WY_OK);
+  wy_scale_info scale_before_resize = {};
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &scale_before_resize) == WY_OK);
   const int32_t resize_width = 720;
   const int32_t resize_height = 480;
   WY_TEST_CHECK(wy_window_resize(window, resize_width, resize_height) == WY_OK);
+  // Programmatic resize must also reflow, commit and present immediately
+  // instead of waiting for the next caller-driven frame iteration.
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(LayoutMatchesWindow(ctx, metrics));
+  WY_TEST_CHECK(ProbeTracksLayout(ctx, reflow_probe));
+  wy_scale_info immediate_resize_scale = {};
+  WY_TEST_CHECK(wy_context_get_scale_info(ctx, &immediate_resize_scale) == WY_OK);
+  WY_TEST_CHECK(immediate_resize_scale.layout_passes > scale_before_resize.layout_passes);
+  wy_frame_stats immediate_resize_frame = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &immediate_resize_frame) == WY_OK);
+  WY_TEST_CHECK(immediate_resize_frame.frame_index > frame_before_resize.frame_index);
+  wy_present_stats immediate_resize_present = {};
+  WY_TEST_CHECK(wy_context_get_present_stats(ctx, &immediate_resize_present) == WY_OK);
+  WY_TEST_CHECK(immediate_resize_present.present_frames > present_before_resize.present_frames);
+  WY_TEST_CHECK(immediate_resize_present.software_presents >
+                present_before_resize.software_presents);
+  WY_TEST_CHECK(FrameHasCornerColor(ctx, metrics, kResponsiveFill, "programmatic live resize"));
   WY_TEST_CHECK(PumpUntil(window, &probe, &EventProbe::resized, 2000));
   WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width > 0 && metrics.logical_height > 0);
@@ -314,6 +338,40 @@ int main() {
   WY_TEST_CHECK(resized_scale.layout_passes > initial_scale.layout_passes);
   const bool resize_pixels = FrameHasCornerColor(ctx, metrics, kResponsiveFill, "resize");
   WY_TEST_CHECK(resize_pixels);
+
+  // External native resize uses the same WM_WINDOWPOSCHANGED/SDL event path as
+  // the Windows modal drag loop. The live handler must reflow, commit and
+  // present immediately without polling events or calling commit/present.
+  HWND native_hwnd = FindWindowW(nullptr, L"wenyi Windows lifecycle gate");
+  WY_TEST_CHECK(native_hwnd != nullptr);
+  if (native_hwnd != nullptr) {
+    RECT window_rect = {};
+    WY_TEST_CHECK(GetWindowRect(native_hwnd, &window_rect) != 0);
+    wy_frame_stats native_frame_before = {};
+    WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &native_frame_before) == WY_OK);
+    wy_present_stats native_present_before = {};
+    wy_present_stats_init(&native_present_before);
+    WY_TEST_CHECK(wy_context_get_present_stats(ctx, &native_present_before) == WY_OK);
+    const int32_t before_native_width = metrics.pixel_width;
+    const int32_t before_native_height = metrics.pixel_height;
+    const int outer_width = (window_rect.right - window_rect.left) + 64;
+    const int outer_height = (window_rect.bottom - window_rect.top) + 48;
+    WY_TEST_CHECK(SetWindowPos(native_hwnd, nullptr, 0, 0, outer_width, outer_height,
+                               SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(metrics.pixel_width > before_native_width &&
+                  metrics.pixel_height > before_native_height);
+    WY_TEST_CHECK(LayoutMatchesWindow(ctx, metrics));
+    WY_TEST_CHECK(ProbeTracksLayout(ctx, reflow_probe));
+    wy_frame_stats native_frame_after = {};
+    WY_TEST_CHECK(wy_context_get_frame_stats(ctx, &native_frame_after) == WY_OK);
+    WY_TEST_CHECK(native_frame_after.frame_index > native_frame_before.frame_index);
+    wy_present_stats native_present_after = {};
+    WY_TEST_CHECK(wy_context_get_present_stats(ctx, &native_present_after) == WY_OK);
+    WY_TEST_CHECK(native_present_after.present_frames > native_present_before.present_frames);
+    WY_TEST_CHECK(native_present_after.software_presents > native_present_before.software_presents);
+    WY_TEST_CHECK(FrameHasCornerColor(ctx, metrics, kResponsiveFill, "native live resize"));
+  }
 
   // Real-window scale contract: page zoom reflows inside the unchanged physical
   // client area; pinch zoom is transform-only. DPI is unchanged on this host.

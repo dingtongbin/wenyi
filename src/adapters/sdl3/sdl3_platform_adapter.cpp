@@ -22,6 +22,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -600,6 +601,13 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (initialized_) {
       system_theme_cache_ = QuerySystemTheme();
       system_theme_valid_ = true;
+      owner_thread_ = std::this_thread::get_id();
+      event_watch_registered_ = SDL_AddEventWatch(&Sdl3PlatformAdapter::SdlEventWatch, this);
+      if (!event_watch_registered_) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        initialized_ = false;
+        return false;
+      }
     }
     return initialized_;
   }
@@ -608,6 +616,11 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (!initialized_) {
       return;
     }
+    if (event_watch_registered_) {
+      SDL_RemoveEventWatch(&Sdl3PlatformAdapter::SdlEventWatch, this);
+      event_watch_registered_ = false;
+    }
+    live_resize_.clear();
     if (dialog_queue_) {
       std::lock_guard<std::mutex> lock(dialog_queue_->mutex);
       dialog_queue_->shutdown = true;
@@ -693,6 +706,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       return;
     }
     auto* sdl_window = static_cast<SDL_Window*>(window);
+    live_resize_.erase(SDL_GetWindowID(sdl_window));
     auto chrome = chrome_.find(sdl_window);
     if (chrome != chrome_.end() && chrome->second.custom) {
       ApplyWindowsCustomChrome(sdl_window, false);
@@ -993,6 +1007,40 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     return SDL_SetWindowSize(static_cast<SDL_Window*>(window), width, height);
   }
 
+  bool supports_live_resize() const override { return true; }
+
+  void set_live_resize_handler(void* window, PlatformLiveResizeFn handler, void* user) override {
+    if (!initialized_ || window == nullptr) {
+      return;
+    }
+    const SDL_WindowID id = SDL_GetWindowID(static_cast<SDL_Window*>(window));
+    if (id == 0) {
+      return;
+    }
+    if (handler == nullptr) {
+      live_resize_.erase(id);
+      return;
+    }
+    try {
+      live_resize_[id] = LiveResizeTarget{handler, user};
+    } catch (...) {
+      // A missing live handler falls back to normal event polling.
+    }
+  }
+
+  // SDL invokes event watches from SDL_PushEvent, which on Windows happens
+  // synchronously from the OS window procedure even while SDL_PumpEvents is
+  // blocked inside the modal move/resize loop. Triggering the core handler
+  // here keeps layout/commit/present live during an interactive drag instead
+  // of waiting for the modal loop to exit.
+  static bool SDLCALL SdlEventWatch(void* userdata, SDL_Event* event) {
+    auto* self = static_cast<Sdl3PlatformAdapter*>(userdata);
+    if (self != nullptr) {
+      self->OnSdlEvent(event);
+    }
+    return true;
+  }
+
   bool software_present_available() const override { return true; }
 
   bool present_mode_supported(void* window, int32_t present_mode) const override {
@@ -1022,7 +1070,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       return false;
     }
     auto* window = static_cast<SDL_Window*>(native_window);
-    SDL_Surface* target = SDL_GetWindowSurface(window);
+    SDL_Surface* target = AcquireWindowSurface(window);
     if (target == nullptr) {
       return false;
     }
@@ -1041,7 +1089,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       return false;
     }
     auto* window = static_cast<SDL_Window*>(native_window);
-    SDL_Surface* target = SDL_GetWindowSurface(window);
+    SDL_Surface* target = AcquireWindowSurface(window);
     if (target == nullptr) {
       return false;
     }
@@ -1538,6 +1586,59 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     std::vector<SDL_Rect> dirty_rects;
   };
 
+  struct LiveResizeTarget {
+    PlatformLiveResizeFn handler = nullptr;
+    void* user = nullptr;
+  };
+
+  void OnSdlEvent(const SDL_Event* event) {
+    if (!initialized_ || !event_watch_registered_ || event == nullptr ||
+        std::this_thread::get_id() != owner_thread_ || live_resize_dispatching_) {
+      return;
+    }
+    switch (event->type) {
+      case SDL_EVENT_WINDOW_RESIZED:
+      case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+      case SDL_EVENT_WINDOW_EXPOSED:
+        break;
+      default:
+        return;
+    }
+    const auto it = live_resize_.find(event->window.windowID);
+    if (it == live_resize_.end() || it->second.handler == nullptr) {
+      return;
+    }
+    const PlatformLiveResizeFn handler = it->second.handler;
+    void* user = it->second.user;
+    live_resize_dispatching_ = true;
+    struct DispatchGuard {
+      bool& flag;
+      ~DispatchGuard() { flag = false; }
+    } guard{live_resize_dispatching_};
+    handler(user);
+  }
+
+  // Keeps the SDL window surface in step with the live client pixel size.
+  // A resize event watch can run before SDL invalidates its cached surface,
+  // so verify the target dimensions before presenting into it.
+  static SDL_Surface* AcquireWindowSurface(SDL_Window* window) {
+    if (window == nullptr) {
+      return nullptr;
+    }
+    int pixel_width = 0;
+    int pixel_height = 0;
+    if (!SDL_GetWindowSizeInPixels(window, &pixel_width, &pixel_height) || pixel_width <= 0 ||
+        pixel_height <= 0) {
+      return nullptr;
+    }
+    SDL_Surface* target = SDL_GetWindowSurface(window);
+    if (target != nullptr && (target->w != pixel_width || target->h != pixel_height)) {
+      SDL_DestroyWindowSurface(window);
+      target = SDL_GetWindowSurface(window);
+    }
+    return target;
+  }
+
   SoftwarePresentState* FindSoftwarePresentState(SDL_Window* window) {
     auto it = software_present_.find(window);
     return it == software_present_.end() ? nullptr : &it->second;
@@ -1665,6 +1766,10 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   bool initialized_ = false;
+  bool event_watch_registered_ = false;
+  bool live_resize_dispatching_ = false;
+  std::thread::id owner_thread_;
+  std::unordered_map<SDL_WindowID, LiveResizeTarget> live_resize_;
   std::unordered_map<SDL_Window*, bool> high_dpi_windows_;
   std::unordered_map<SDL_Window*, SoftwarePresentState> software_present_;
   std::unordered_map<SDL_Window*, WindowChromeState> chrome_;

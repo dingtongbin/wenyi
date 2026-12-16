@@ -191,6 +191,12 @@ void TestContextSelection() {
 }
 
 #if defined(WY_HAVE_SDL3)
+void CountLiveResizeNotifications(void* user) {
+  if (user != nullptr) {
+    ++*static_cast<int*>(user);
+  }
+}
+
 int TestSdl3Lifecycle() {
   auto adapter = wenyi::BuiltinPlatformAdapterRegistry().Create("sdl3");
   if (adapter == nullptr) {
@@ -583,6 +589,30 @@ int TestSdl3Lifecycle() {
     check(adapter->present_software_rects(window, small_pixels.data(), small_width, small_height,
                                           small_stride, &damage, 1),
           "present_rects_scaled");
+  }
+
+  // Live-resize notifications: SDL window resize events reach the registered
+  // handler through the event watch as they enter the queue, so the handler can
+  // run while an OS modal resize owns the UI thread before any poll loop.
+  int live_resize_calls = 0;
+  adapter->set_live_resize_handler(window, &CountLiveResizeNotifications, &live_resize_calls);
+  const int live_before_resize = live_resize_calls;
+  SDL_Event live_resize = {};
+  live_resize.type = SDL_EVENT_WINDOW_RESIZED;
+  live_resize.window.windowID = SDL_GetWindowID(sdl_window);
+  live_resize.window.data1 = 360;
+  live_resize.window.data2 = 240;
+  check(SDL_PushEvent(&live_resize) != 0, "push_live_resize_event");
+  check(live_resize_calls > live_before_resize, "live_resize_notify_sync");
+  while (adapter->poll_event(window, &pending)) {
+  }
+  adapter->set_live_resize_handler(window, nullptr, nullptr);
+  const int live_after_clear = live_resize_calls;
+  live_resize.window.data1 = 320;
+  live_resize.window.data2 = 200;
+  check(SDL_PushEvent(&live_resize) != 0, "push_live_resize_after_clear");
+  check(live_resize_calls == live_after_clear, "live_resize_clear_stops_notify");
+  while (adapter->poll_event(window, &pending)) {
   }
 
   adapter->destroy_window(window);

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "test_harness.h"
@@ -1439,6 +1441,39 @@ int TestRealTwoGpuWindows() {
   WY_TEST_CHECK(wy_window_get_present_stats(window_a, &stats) == WY_OK);
   WY_TEST_CHECK(stats.present_frames >= 2);
   WY_TEST_CHECK(stats.present_readbacks == 0 && stats.present_downloads == 0);
+
+  // A live resize must reflow, commit and present through the GPU swapchain.
+  // Windows delivers the native resize synchronously; other window systems may
+  // apply it asynchronously, so pump until the native size is reported.
+  wy_scale_info gpu_scale_before = {};
+  WY_TEST_CHECK(wy_context_get_scale_info(scene_a, &gpu_scale_before) == WY_OK);
+  wy_frame_stats gpu_frames_before = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(scene_a, &gpu_frames_before) == WY_OK);
+  wy_present_stats gpu_presents_before = {};
+  WY_TEST_CHECK(wy_context_get_present_stats(scene_a, &gpu_presents_before) == WY_OK);
+  WY_TEST_CHECK(wy_window_resize(window_a, 320, 220) == WY_OK);
+  wy_scale_info gpu_scale_after = {};
+  const auto resize_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  for (;;) {
+    WY_TEST_CHECK(wy_context_get_scale_info(scene_a, &gpu_scale_after) == WY_OK);
+    if ((gpu_scale_after.layout_width == 320 && gpu_scale_after.layout_height == 220) ||
+        std::chrono::steady_clock::now() >= resize_deadline) {
+      break;
+    }
+    wy_window_event event = {};
+    WY_TEST_CHECK(wy_window_poll_event(window_a, &event) == WY_OK);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  WY_TEST_CHECK(gpu_scale_after.layout_width == 320 && gpu_scale_after.layout_height == 220);
+  WY_TEST_CHECK(gpu_scale_after.layout_passes > gpu_scale_before.layout_passes);
+  wy_frame_stats gpu_frames_after = {};
+  WY_TEST_CHECK(wy_context_get_frame_stats(scene_a, &gpu_frames_after) == WY_OK);
+  WY_TEST_CHECK(gpu_frames_after.frame_index > gpu_frames_before.frame_index);
+  wy_present_stats gpu_presents_after = {};
+  WY_TEST_CHECK(wy_context_get_present_stats(scene_a, &gpu_presents_after) == WY_OK);
+  WY_TEST_CHECK(gpu_presents_after.present_frames > gpu_presents_before.present_frames);
+  WY_TEST_CHECK(gpu_presents_after.present_readbacks == 0 &&
+                gpu_presents_after.present_downloads == 0);
   wy_window_destroy(window_a);
   WY_TEST_CHECK(wy_window_present(window_b) == WY_OK);
   wy_window_destroy(window_b);

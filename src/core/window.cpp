@@ -207,6 +207,71 @@ bool WindowAlive(const wy_context* app, const wy_window* window) {
          app->app.windows.end();
 }
 
+// Applies the current native client size and reports whether any metric
+// changed. Any metric change forces a rebuilt snapshot even when the layout
+// viewport and render scale stay the same (a pure physical-pixel resize).
+bool ApplyWindowMetricsTracked(wy_window* window) {
+  const int32_t previous_logical_width = window->logical_width;
+  const int32_t previous_logical_height = window->logical_height;
+  const int32_t previous_pixel_width = window->pixel_width;
+  const int32_t previous_pixel_height = window->pixel_height;
+  const float previous_device_scale = window->device_scale;
+  const float previous_content_scale = window->content_scale;
+  ApplyWindowMetrics(window);
+  const bool metrics_changed = window->logical_width != previous_logical_width ||
+                               window->logical_height != previous_logical_height ||
+                               window->pixel_width != previous_pixel_width ||
+                               window->pixel_height != previous_pixel_height ||
+                               window->device_scale != previous_device_scale ||
+                               window->content_scale != previous_content_scale;
+  if (metrics_changed) {
+    window->scene->dirty = true;
+    window->scene->frame_requested = true;
+  }
+  return metrics_changed;
+}
+
+void PresentResizedWindow(wy_window* window) {
+  if (window == nullptr || window->scene == nullptr || window->surface == nullptr ||
+      window->minimized || !window->visible || window->pixel_width <= 0 ||
+      window->pixel_height <= 0) {
+    return;
+  }
+  wy_context* scene = window->scene;
+  if (!scene->dirty && !scene->frame_requested) {
+    return;
+  }
+  if (wy_context_commit(scene, WY_COMMIT_NONE) == 0) {
+    return;
+  }
+  if (wy_present(scene, window->surface) != WY_OK) {
+    // Keep a pending request so the normal loop can retry presentation.
+    scene->frame_requested = true;
+  }
+}
+
+// Invoked by the platform adapter from an OS modal resize/move loop (or a
+// synchronous native resize). The normal app frame loop cannot run while the
+// OS owns the UI thread, so refresh the window metrics and drive one retained
+// layout/commit/present for the new client size. This keeps resize responsive
+// instead of leaving the previous frame stretched, letterboxed or unpainted.
+void LiveResizeWindow(void* user) {
+  auto* window = static_cast<wy_window*>(user);
+  if (window == nullptr || window->ctx == nullptr || window->scene == nullptr ||
+      window->surface == nullptr || window->platform_window == nullptr ||
+      !WindowAlive(window->ctx, window) || window->live_resize_active ||
+      window->suppress_live_resize) {
+    return;
+  }
+  window->live_resize_active = true;
+  struct ActiveGuard {
+    bool& flag;
+    ~ActiveGuard() { flag = false; }
+  } guard{window->live_resize_active};
+  ApplyWindowMetricsTracked(window);
+  PresentResizedWindow(window);
+}
+
 bool WindowAcceptsActiveInput(const wy_window* window) {
   return window != nullptr && window->visible && !window->minimized && window->focused;
 }
@@ -553,6 +618,7 @@ wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_windo
     }
   }
   wenyi::ApplyWindowMetrics(window);
+  ctx->platform->set_live_resize_handler(window->platform_window, &wenyi::LiveResizeWindow, window);
   if (window->focused) {
     wenyi::SetPlatformTextInputFocus(scene, true);
   }
@@ -607,6 +673,7 @@ void wy_window_destroy(wy_window* window) {
     window->surface = nullptr;
   }
   if (ctx != nullptr && ctx->platform != nullptr && window->platform_window != nullptr) {
+    ctx->platform->set_live_resize_handler(window->platform_window, nullptr, nullptr);
     if (scene != nullptr) {
       wenyi::SetPlatformTextInputFocus(scene, false);
       if (scene->pointer_capture) {
@@ -684,14 +751,23 @@ wy_status wy_window_resize(wy_window* window, int32_t width, int32_t height) {
     native_height = std::max(
         1, static_cast<int32_t>(std::lround(static_cast<float>(height) * window->content_scale)));
   }
-  if (!window->scene->platform->resize_window(window->platform_window, native_width,
-                                              native_height)) {
+  window->suppress_live_resize = true;
+  const bool resized =
+      window->scene->platform->resize_window(window->platform_window, native_width, native_height);
+  window->suppress_live_resize = false;
+  if (!resized) {
     wenyi::SetError(window->ctx, WY_ERR_UNSUPPORTED, "platform cannot resize the window");
     return WY_ERR_UNSUPPORTED;
   }
   window->logical_width = width;
   window->logical_height = height;
-  wenyi::ApplyWindowMetrics(window);
+  wenyi::ApplyWindowMetricsTracked(window);
+  // Some window systems apply size changes asynchronously. For adapters that
+  // provide the live-resize route, drive the same relayout/commit/present
+  // immediately instead of waiting for a later event poll.
+  if (window->scene->platform->supports_live_resize()) {
+    wenyi::PresentResizedWindow(window);
+  }
   wy_context_request_frame(window->scene);
   return WY_OK;
 }

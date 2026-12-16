@@ -50,6 +50,9 @@ struct wy_window {
   bool minimized = false;
   bool fullscreen = false;
   bool maximized = false;
+  // Guards re-entrant live-resize notifications from nested platform work.
+  bool live_resize_active = false;
+  bool suppress_live_resize = false;
   bool focused = false;
   bool visible = false;
   // Custom chrome and native owner/modal state.

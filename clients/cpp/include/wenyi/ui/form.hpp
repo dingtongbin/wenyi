@@ -110,7 +110,9 @@ class Checkbox : public Element {
   Checkbox& size(ControlSize value) {
     size_ = value;
     text_style(form_label_style(size_));
-    refresh_visual();
+    client::Style updated = style();
+    updated.height(detail::control_height(size_));
+    style(updated);
     return *this;
   }
 
@@ -151,11 +153,13 @@ class Checkbox : public Element {
     return client::success();
   }
 
+  void on_style_changed() override { refresh_visual(); }
+
   void refresh_visual() {
-    const bool is_checked = checked();
-    const client::Style base = form_row_style(is_checked, false, size_);
-    style(base);
-    apply_form_state_styles(*this, base);
+    if (!valid()) {
+      return;
+    }
+    apply_form_state_styles(*this, style());
   }
 
   std::string label_;
@@ -199,7 +203,9 @@ class Radio : public Element {
   Radio& size(ControlSize value) {
     size_ = value;
     text_style(form_label_style(size_));
-    refresh_visual();
+    client::Style updated = style();
+    updated.height(detail::control_height(size_));
+    style(updated);
     return *this;
   }
 
@@ -253,10 +259,13 @@ class Radio : public Element {
     return client::success();
   }
 
+  void on_style_changed() override { refresh_visual(); }
+
   void refresh_visual() {
-    const client::Style base = form_row_style(selected(), true, size_);
-    style(base);
-    apply_form_state_styles(*this, base);
+    if (!valid()) {
+      return;
+    }
+    apply_form_state_styles(*this, style());
   }
 
   std::string label_;
@@ -302,7 +311,9 @@ class Toggle : public Element {
   Toggle& size(ControlSize value) {
     size_ = value;
     text_style(form_label_style(size_));
-    refresh_visual();
+    client::Style updated = style();
+    updated.height(detail::control_height(size_));
+    style(updated);
     return *this;
   }
 
@@ -343,10 +354,13 @@ class Toggle : public Element {
     return client::success();
   }
 
+  void on_style_changed() override { refresh_visual(); }
+
   void refresh_visual() {
-    const client::Style base = form_row_style(checked(), false, size_);
-    style(base);
-    apply_form_state_styles(*this, base);
+    if (!valid()) {
+      return;
+    }
+    apply_form_state_styles(*this, style());
   }
 
   std::string label_;
@@ -374,6 +388,7 @@ class Range : public Element {
     if (changes.ok()) {
       subscriptions_.push_back(std::move(changes).value());
     }
+    refresh_state_styles();
   }
 
   Range& value(double value) {
@@ -415,7 +430,9 @@ class Range : public Element {
 
   Range& size(ControlSize value) {
     size_ = value;
-    style(range_style(size_));
+    client::Style updated = style();
+    updated.height(detail::control_height(size_));
+    style(updated);
     return *this;
   }
 
@@ -455,6 +472,17 @@ class Range : public Element {
   }
 
  private:
+  void on_style_changed() override { refresh_state_styles(); }
+
+  void refresh_state_styles() {
+    if (!valid()) {
+      return;
+    }
+    client::Style focus = style();
+    focus.border(1.0f, detail::kFocus);
+    component().set_state_style(WY_STYLE_STATE_FOCUS, focus);
+  }
+
   static client::Style range_style(ControlSize size) {
     client::Style style;
     // The native Range paints its own track, filled range and thumb. The host
@@ -549,7 +577,11 @@ class TextArea : public Element {
 
   TextArea& size(ControlSize value) {
     size_ = value;
-    apply_visual();
+    client::Style updated = style();
+    updated.height(text_area_height(size_));
+    style(updated);
+    text_style(detail::input_text_style(size_).wrap(true));
+    component().set_str(WY_PROP_PLACEHOLDER, placeholder_);
     return *this;
   }
 
@@ -603,20 +635,30 @@ class TextArea : public Element {
   }
 
   void apply_visual() {
-    const client::Style base = text_area_style(size_);
-    style(base);
+    style(text_area_style(size_));
     text_style(detail::input_text_style(size_).wrap(true));
-    component().set_state_style(WY_STYLE_STATE_FOCUS, detail::input_focus_style(base));
-    component().set_state_style(WY_STYLE_STATE_DISABLED, detail::input_disabled_style(base));
     // Re-apply the placeholder so an empty field keeps its gray placeholder
     // color after a text-style update.
     component().set_str(WY_PROP_PLACEHOLDER, placeholder_);
   }
 
+  void on_style_changed() override { refresh_state_styles(); }
+
+  void refresh_state_styles() {
+    if (!valid()) {
+      return;
+    }
+    const client::Style base = style();
+    component().set_state_style(WY_STYLE_STATE_FOCUS, detail::input_focus_style(base));
+    component().set_state_style(WY_STYLE_STATE_DISABLED, detail::input_disabled_style(base));
+  }
+
+  static float text_area_height(ControlSize size) { return detail::control_height(size) * 2.75f; }
+
   static client::Style text_area_style(ControlSize size) {
     client::Style style;
     style.width_percent(100.0f)
-        .height(detail::control_height(size) * 2.75f)
+        .height(text_area_height(size))
         .padding(detail::space(2))
         .radius(detail::kRadiusMedium)
         .background(detail::kSurface)

@@ -735,7 +735,7 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   // Neutral, browser-like defaults. They only fill fields the caller left
   // unset, so an explicit component style always wins.
   auto default_background = [&](wy_color color) {
-    if (!data.background_set && style.background.a == 0) {
+    if (!data.background_set && !data.has_explicit_style && style.background.a == 0) {
       style.background = color;
     }
   };

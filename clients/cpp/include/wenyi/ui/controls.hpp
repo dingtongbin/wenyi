@@ -349,6 +349,7 @@ class Button : public Element {
         size_(size),
         label_(label) {
     apply_visual();
+    track_enabled();
   }
 
   Button& label(std::string_view value) {
@@ -405,13 +406,46 @@ class Button : public Element {
   void apply_visual() {
     visual_ = detail::button_styles(variant_, size_);
     style(visual_.base);
-    text_style(visual_.label);
+    update_label_color(is_enabled());
     set_text_value(WY_PROP_LABEL, label_);
-    component().set_state_style(WY_STYLE_STATE_HOVER, visual_.hover);
-    component().set_state_style(WY_STYLE_STATE_PRESSED, visual_.pressed);
-    component().set_state_style(WY_STYLE_STATE_FOCUS, visual_.focus);
-    component().set_state_style(WY_STYLE_STATE_DISABLED, visual_.disabled);
     a11y(client::A11yRole::kButton, label_);
+  }
+
+  void on_style_changed() override { apply_state_styles(); }
+
+  void apply_state_styles() {
+    if (!valid()) {
+      return;
+    }
+    const client::Style base = style();
+    component().set_state_style(WY_STYLE_STATE_HOVER,
+                                detail::merge_button_state(base, visual_.hover));
+    component().set_state_style(WY_STYLE_STATE_PRESSED,
+                                detail::merge_button_state(base, visual_.pressed));
+    component().set_state_style(WY_STYLE_STATE_FOCUS,
+                                detail::merge_button_state(base, visual_.focus, true));
+    component().set_state_style(WY_STYLE_STATE_DISABLED,
+                                detail::merge_button_state(base, visual_.disabled));
+  }
+
+  void update_label_color(bool enabled) {
+    client::TextStyle label_style = visual_.label;
+    if (!enabled && variant_ == ButtonVariant::kSolid) {
+      label_style.color(detail::kText);
+    }
+    text_style(label_style);
+  }
+
+  void track_enabled() {
+    client::Result<client::Subscription> subscription = component().subscribe(
+        WY_EVENT_CLASS_ALL, WY_EVENT_ENABLED_CHANGED, [this](const client::ComponentEvent& event) {
+          update_label_color(event.payload.u64 != 0);
+        });
+    if (!subscription.ok()) {
+      ui().report(subscription.status(), "button.on_enabled_changed");
+      return;
+    }
+    subscriptions_.push_back(std::move(subscription).value());
   }
 
   ButtonVariant variant_ = ButtonVariant::kOutline;
@@ -459,7 +493,11 @@ class Input : public Element {
 
   Input& size(ControlSize value) {
     size_ = value;
-    apply_visual();
+    client::Style updated = style();
+    updated.height(detail::control_height(size_));
+    style(updated);
+    text_style(detail::input_text_style(size_));
+    set_text_value(WY_PROP_PLACEHOLDER, placeholder_);
     return *this;
   }
 
@@ -556,18 +594,25 @@ class Input : public Element {
   }
 
   void apply_visual() {
-    base_ = detail::input_base(size_);
-    style(base_);
+    style(detail::input_base(size_));
     text_style(detail::input_text_style(size_));
     set_text_value(WY_PROP_PLACEHOLDER, placeholder_);
-    component().set_state_style(WY_STYLE_STATE_FOCUS, detail::input_focus_style(base_));
-    component().set_state_style(WY_STYLE_STATE_DISABLED, detail::input_disabled_style(base_));
     a11y(client::A11yRole::kTextInput, placeholder_.empty() ? "Text input" : placeholder_);
+  }
+
+  void on_style_changed() override { refresh_state_styles(); }
+
+  void refresh_state_styles() {
+    if (!valid()) {
+      return;
+    }
+    const client::Style base = style();
+    component().set_state_style(WY_STYLE_STATE_FOCUS, detail::input_focus_style(base));
+    component().set_state_style(WY_STYLE_STATE_DISABLED, detail::input_disabled_style(base));
   }
 
   std::string placeholder_;
   ControlSize size_ = ControlSize::kMedium;
-  client::Style base_;
   std::vector<client::Subscription> subscriptions_;
 };
 

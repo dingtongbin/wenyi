@@ -196,6 +196,7 @@ class IconButton : public Element {
     glyph_text_->text_style(glyph_style);
     glyph_text_->color(detail::kText).align(client::TextAlign::kCenter);
     apply_visual();
+    track_enabled();
   }
 
   IconButton& glyph(std::string_view value) {
@@ -259,8 +260,17 @@ class IconButton : public Element {
 
  private:
   IconButton& apply_visual() {
-    const client::Style base = icon_button_style(diameter_, variant_);
-    style(base);
+    style(icon_button_style(diameter_, variant_));
+    return *this;
+  }
+
+  void on_style_changed() override { apply_state_styles(); }
+
+  void apply_state_styles() {
+    if (!valid()) {
+      return;
+    }
+    const client::Style base = style();
     client::Style hover = base;
     client::Style pressed = base;
     client::Style focus = base;
@@ -289,12 +299,28 @@ class IconButton : public Element {
     component().set_state_style(WY_STYLE_STATE_PRESSED, pressed);
     component().set_state_style(WY_STYLE_STATE_FOCUS, focus);
     component().set_state_style(WY_STYLE_STATE_DISABLED, disabled_style);
-    const client::Color glyph_color =
-        variant_ == ButtonVariant::kSolid ? detail::kOnPrimary : detail::kText;
-    if (glyph_text_) {
-      glyph_text_->color(glyph_color);
+    update_glyph_color(is_enabled());
+  }
+
+  void update_glyph_color(bool enabled) {
+    if (!glyph_text_) {
+      return;
     }
-    return *this;
+    const client::Color glyph_color =
+        variant_ == ButtonVariant::kSolid && enabled ? detail::kOnPrimary : detail::kText;
+    glyph_text_->color(glyph_color);
+  }
+
+  void track_enabled() {
+    client::Result<client::Subscription> subscription = component().subscribe(
+        WY_EVENT_CLASS_ALL, WY_EVENT_ENABLED_CHANGED, [this](const client::ComponentEvent& event) {
+          update_glyph_color(event.payload.u64 != 0);
+        });
+    if (!subscription.ok()) {
+      ui().report(subscription.status(), "icon_button.on_enabled_changed");
+      return;
+    }
+    subscriptions_.push_back(std::move(subscription).value());
   }
 
   static client::Style icon_button_style(float size, ButtonVariant variant) {

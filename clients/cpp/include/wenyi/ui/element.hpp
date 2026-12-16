@@ -372,9 +372,14 @@ class Element {
   Element& apply_style() {
     if (valid() && !root_view_) {
       ui_->report(component_.set_style(style_), "component.set_style");
+      on_style_changed();
     }
     return *this;
   }
+
+  // Composed controls keep their state styles aligned with the current
+  // explicit style so state changes do not discard layout overrides.
+  virtual void on_style_changed() {}
 
   Element& apply_text_style() {
     if (valid() && !root_view_) {

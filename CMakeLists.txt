@@ -1104,6 +1104,22 @@ if(WY_BUILD_TESTS)
       COMMAND ${CMAKE_COMMAND}
         -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
         -P "${CMAKE_CURRENT_SOURCE_DIR}/clients/cpp/tests/check_boundary.cmake")
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/clients/cpp/tests/client_visual_tests.cpp")
+      add_executable(wenyi_cpp_client_visual_tests
+        clients/cpp/tests/client_visual_tests.cpp)
+      target_link_libraries(wenyi_cpp_client_visual_tests PRIVATE wenyi::client)
+      set_target_properties(wenyi_cpp_client_visual_tests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+      if(MSVC)
+        target_compile_options(wenyi_cpp_client_visual_tests PRIVATE /W4 /permissive-)
+      else()
+        target_compile_options(wenyi_cpp_client_visual_tests PRIVATE -Wall -Wextra -Wpedantic)
+      endif()
+      add_test(NAME wenyi_cpp_client_visual COMMAND wenyi_cpp_client_visual_tests)
+    endif()
   endif()
 
   if(WIN32)

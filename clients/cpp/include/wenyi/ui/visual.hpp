@@ -235,6 +235,18 @@ inline ButtonStyles button_styles(ButtonVariant variant, ControlSize size) {
   return result;
 }
 
+// Merges a visual state's face/border colors onto the caller's current style
+// so state transitions preserve explicit layout overrides.
+inline client::Style merge_button_state(const client::Style& base, const client::Style& palette,
+                                        bool keep_background = false) {
+  client::Style merged = base;
+  if (!keep_background) {
+    merged.background(client::Color::from_wy(palette.wy().background));
+  }
+  merged.border(palette.wy().border_width[0], client::Color::from_wy(palette.wy().border_color));
+  return merged;
+}
+
 inline client::Style input_base(ControlSize size) {
   client::Style style;
   style.height(control_height(size))

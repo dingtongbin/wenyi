@@ -295,6 +295,44 @@ void TestStoreTransactionsAndSubscriptions() {
   WY_TEST_CHECK_EQ(text_log.count, 2);
   WY_TEST_CHECK_EQ(log.count, 2);
 
+  // Larger transactions switch from the linear accumulation scan to the
+  // indexed path; repeated writes to a key still coalesce inside one commit and
+  // rollback restores the pre-transaction values.
+  wy_store_slice_desc wide_desc = {};
+  wide_desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
+  wide_desc.id = 21;
+  wide_desc.name = wy_str{10, WY_STR_STATIC, "wide.store"};
+  wy_store_slice wide = 0;
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &wide_desc, &wide), WY_OK);
+  ChangeLog wide_log;
+  wy_store_subscription wide_subscription = 0;
+  WY_TEST_CHECK_EQ(wy_store_subscribe(store, wide, WY_STORE_KEY_ANY, OnStoreChange, &wide_log,
+                                      &wide_subscription),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_transaction_begin(store, &tx), WY_OK);
+  for (uint64_t key = 1; key <= 20; ++key) {
+    const wy_value value = MakeI64(static_cast<int64_t>(key));
+    WY_TEST_CHECK_EQ(wy_store_set(store, wide, key, &value), WY_OK);
+  }
+  for (uint64_t key = 1; key <= 20; ++key) {
+    const wy_value value = MakeI64(static_cast<int64_t>(key * 10));
+    WY_TEST_CHECK_EQ(wy_store_set(store, wide, key, &value), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(wide_log.count, 0);
+  WY_TEST_CHECK_EQ(wy_store_transaction_commit(store, tx), WY_OK);
+  WY_TEST_CHECK_EQ(wide_log.count, 20);
+  WY_TEST_CHECK_EQ(ReadI64(store, wide, 20), 200);
+  WY_TEST_CHECK_EQ(wy_store_transaction_begin(store, &tx), WY_OK);
+  for (uint64_t key = 1; key <= 20; ++key) {
+    const wy_value value = MakeI64(static_cast<int64_t>(key * 100));
+    WY_TEST_CHECK_EQ(wy_store_set(store, wide, key, &value), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(wy_store_transaction_rollback(store, tx), WY_OK);
+  WY_TEST_CHECK_EQ(wide_log.count, 20);
+  WY_TEST_CHECK_EQ(ReadI64(store, wide, 20), 200);
+  WY_TEST_CHECK_EQ(wy_store_unsubscribe(store, wide_subscription), WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_slice_destroy(store, wide), WY_OK);
+
   const wy_value wrong_kind = MakeString("not a number");
   WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &wrong_kind), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_store_set(store, slice, 99, &five), WY_ERR_NOT_FOUND);

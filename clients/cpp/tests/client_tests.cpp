@@ -2978,6 +2978,31 @@ void TestReactiveRuntimeBacking() {
   name.set("third");
   Check(bound_text.text() == "second", "reset bind_text detaches");
 
+  // String State caching, external store visibility, read() and subscription
+  // delivery exercise the borrowed UTF-8 set path and in-place updates.
+  Check(name.get() == "third", "string state get tracks latest value");
+  CheckOk(name.native_store().set(name.store_slice(), name.store_key(),
+                                  wenyi::client::Value::from_string("external")),
+          "string state external store set");
+  Check(name.get() == "external", "string state get reflects external mutation");
+  const auto read_name = name.read();
+  Check(read_name.ok() && read_name.value() == "external", "string state read result");
+  int string_events = 0;
+  std::string last_event;
+  {
+    wenyi::ui::Subscription string_subscription =
+        name.subscribe([&string_events, &last_event](const std::string& value) {
+          ++string_events;
+          last_event = value;
+        });
+    name.set("subscribed");
+    Check(name.get() == "subscribed" && string_events == 1 && last_event == "subscribed",
+          "string state subscription observes set");
+    string_subscription.reset();
+    name.set("ignored");
+    Check(string_events == 1, "string state subscription detach stops notifications");
+  }
+
   wenyi::ui::State<bool> checked_state{false};
   wenyi::ui::Checkbox bound_checkbox(page, "Bound checkbox");
   wenyi::ui::Subscription checkbox_binding = wenyi::ui::bind_checked(bound_checkbox, checked_state);

@@ -169,14 +169,15 @@ const char* LoadStateName(uint32_t state) {
 }
 
 template <typename Map>
-std::vector<uint64_t> SortedKeys(const Map& map) {
-  std::vector<uint64_t> keys;
-  keys.reserve(map.size());
+void FillSortedKeys(const Map& map, std::vector<uint64_t>& keys) {
+  keys.clear();
+  if (keys.capacity() < map.size()) {
+    keys.reserve(map.size());
+  }
   for (const auto& entry : map) {
     keys.push_back(entry.first);
   }
   std::sort(keys.begin(), keys.end());
-  return keys;
 }
 
 void AppendAppHeader(JsonWriter& out, const Runtime& runtime) {
@@ -281,10 +282,17 @@ void EndDocument(JsonWriter& out) {
   out.EndObject();
 }
 
-void AppendSchema(JsonWriter& out, const app::Schema& schema) {
+using FieldMap = std::unordered_map<uint64_t, app::Field>;
+
+void AppendSchema(JsonWriter& out, const FieldMap& fields, std::vector<uint64_t>& keys) {
   out.BeginArray();
-  for (uint64_t key : SortedKeys(schema.fields)) {
-    const app::Field& field = schema.fields.at(key);
+  FillSortedKeys(fields, keys);
+  for (uint64_t key : keys) {
+    const auto found = fields.find(key);
+    if (found == fields.end()) {
+      continue;
+    }
+    const app::Field& field = found->second;
     out.BeginObject();
     out.Key("key");
     out.UInt(field.key);
@@ -303,10 +311,11 @@ void AppendSchema(JsonWriter& out, const app::Schema& schema) {
 
 void AppendValues(JsonWriter& out, const Runtime& runtime, bool strict,
                   const std::unordered_map<uint64_t, app::OwnedValue>& values,
-                  const app::Schema* schema, uint32_t sensitivity_target, uint64_t id,
-                  bool all_sensitive = false) {
+                  const FieldMap* fields, uint32_t sensitivity_target, uint64_t id,
+                  std::vector<uint64_t>& keys, bool all_sensitive = false) {
   out.BeginArray();
-  for (uint64_t key : SortedKeys(values)) {
+  FillSortedKeys(values, keys);
+  for (uint64_t key : keys) {
     const auto found = values.find(key);
     if (found == values.end()) {
       continue;
@@ -314,10 +323,10 @@ void AppendValues(JsonWriter& out, const Runtime& runtime, bool strict,
     out.BeginObject();
     out.Key("key");
     out.UInt(key);
-    if (schema != nullptr) {
-      const app::Field* field = schema->FindField(key);
+    if (fields != nullptr) {
+      const auto field = fields->find(key);
       out.Key("field");
-      out.String(field == nullptr ? "" : field->name);
+      out.String(field == fields->end() ? "" : field->second.name);
     }
     out.Key("value");
     const bool secret = all_sensitive || runtime.IsSensitive(sensitivity_target, id, key);
@@ -367,7 +376,9 @@ std::string SnapshotStores(const Runtime& runtime, bool strict) {
   out.UInt(runtime.slices.size());
   out.Key("slices");
   out.BeginArray();
-  const std::vector<uint64_t> slice_ids = SortedKeys(runtime.slices);
+  std::vector<uint64_t> slice_ids;
+  FillSortedKeys(runtime.slices, slice_ids);
+  std::vector<uint64_t> key_scratch;
   for (size_t index = 0; index < slice_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Slice& slice = runtime.slices.at(slice_ids[index]);
     out.BeginObject();
@@ -390,11 +401,10 @@ std::string SnapshotStores(const Runtime& runtime, bool strict) {
     out.Key("value_count");
     out.UInt(slice.values.size());
     out.Key("fields");
-    const app::Schema slice_schema{slice.fields};
-    AppendSchema(out, slice_schema);
+    AppendSchema(out, slice.fields, key_scratch);
     out.Key("values");
-    AppendValues(out, runtime, strict, slice.values, &slice_schema, WY_DIAG_SENSITIVE_STORE_FIELD,
-                 slice.id);
+    AppendValues(out, runtime, strict, slice.values, &slice.fields, WY_DIAG_SENSITIVE_STORE_FIELD,
+                 slice.id, key_scratch);
     out.EndObject();
   }
   if (slice_ids.size() > kSnapshotItemLimit) {
@@ -412,7 +422,8 @@ std::string SnapshotSelectors(const Runtime& runtime, bool strict) {
   out.BeginObject();
   out.Key("selectors");
   out.BeginArray();
-  const std::vector<uint64_t> selector_ids = SortedKeys(runtime.selectors);
+  std::vector<uint64_t> selector_ids;
+  FillSortedKeys(runtime.selectors, selector_ids);
   for (size_t index = 0; index < selector_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Selector& selector = runtime.selectors.at(selector_ids[index]);
     out.BeginObject();
@@ -474,7 +485,8 @@ std::string SnapshotBindings(const Runtime& runtime, bool strict) {
   out.BeginObject();
   out.Key("bindings");
   out.BeginArray();
-  const std::vector<uint64_t> binding_ids = SortedKeys(runtime.bindings);
+  std::vector<uint64_t> binding_ids;
+  FillSortedKeys(runtime.bindings, binding_ids);
   for (size_t index = 0; index < binding_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Binding& binding = runtime.bindings.at(binding_ids[index]);
     wy_metadata property = {};
@@ -549,7 +561,9 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
   out.BeginObject();
   out.Key("definitions");
   out.BeginArray();
-  const std::vector<uint64_t> def_ids = SortedKeys(runtime.component_defs);
+  std::vector<uint64_t> def_ids;
+  FillSortedKeys(runtime.component_defs, def_ids);
+  std::vector<uint64_t> key_scratch;
   for (size_t index = 0; index < def_ids.size() && index < kSnapshotItemLimit; ++index) {
     const ComponentDef& definition = runtime.component_defs.at(def_ids[index]);
     out.BeginObject();
@@ -562,15 +576,20 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
     out.Key("update_policy");
     out.String(UpdatePolicyName(definition.update_policy));
     out.Key("props");
-    AppendSchema(out, definition.props);
+    AppendSchema(out, definition.props.fields, key_scratch);
     out.Key("state");
-    AppendSchema(out, definition.state);
+    AppendSchema(out, definition.state.fields, key_scratch);
     out.Key("context");
-    AppendSchema(out, definition.context);
+    AppendSchema(out, definition.context.fields, key_scratch);
     out.Key("slots");
     out.BeginArray();
-    for (uint64_t key : SortedKeys(definition.slots)) {
-      const app::SlotDef& slot = definition.slots.at(key);
+    FillSortedKeys(definition.slots, key_scratch);
+    for (uint64_t key : key_scratch) {
+      const auto slot_found = definition.slots.find(key);
+      if (slot_found == definition.slots.end()) {
+        continue;
+      }
+      const app::SlotDef& slot = slot_found->second;
       out.BeginObject();
       out.Key("key");
       out.UInt(slot.key);
@@ -589,7 +608,8 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
   out.EndArray();
   out.Key("instances");
   out.BeginArray();
-  const std::vector<uint64_t> instance_ids = SortedKeys(runtime.component_instances);
+  std::vector<uint64_t> instance_ids;
+  FillSortedKeys(runtime.component_instances, instance_ids);
   for (size_t index = 0; index < instance_ids.size() && index < kSnapshotItemLimit; ++index) {
     const ComponentInstance& instance = runtime.component_instances.at(instance_ids[index]);
     const auto definition = runtime.component_defs.find(instance.definition);
@@ -649,25 +669,33 @@ std::string SnapshotComponents(const Runtime& runtime, bool strict) {
     out.Bool(instance.boundary.retrying);
     out.EndObject();
     out.Key("props");
-    AppendValues(out, runtime, strict, instance.props,
-                 definition == runtime.component_defs.end() ? nullptr : &definition->second.props,
-                 WY_DIAG_SENSITIVE_COMPONENT_PROP, instance.id);
+    AppendValues(
+        out, runtime, strict, instance.props,
+        definition == runtime.component_defs.end() ? nullptr : &definition->second.props.fields,
+        WY_DIAG_SENSITIVE_COMPONENT_PROP, instance.id, key_scratch);
     out.Key("state");
-    AppendValues(out, runtime, strict, instance.state,
-                 definition == runtime.component_defs.end() ? nullptr : &definition->second.state,
-                 WY_DIAG_SENSITIVE_COMPONENT_STATE, instance.id);
+    AppendValues(
+        out, runtime, strict, instance.state,
+        definition == runtime.component_defs.end() ? nullptr : &definition->second.state.fields,
+        WY_DIAG_SENSITIVE_COMPONENT_STATE, instance.id, key_scratch);
     out.Key("context");
-    AppendValues(out, runtime, strict, instance.context,
-                 definition == runtime.component_defs.end() ? nullptr : &definition->second.context,
-                 WY_DIAG_SENSITIVE_COMPONENT_CONTEXT, instance.id);
+    AppendValues(
+        out, runtime, strict, instance.context,
+        definition == runtime.component_defs.end() ? nullptr : &definition->second.context.fields,
+        WY_DIAG_SENSITIVE_COMPONENT_CONTEXT, instance.id, key_scratch);
     out.Key("slots");
     out.BeginArray();
-    for (uint64_t key : SortedKeys(instance.slots)) {
+    FillSortedKeys(instance.slots, key_scratch);
+    for (uint64_t key : key_scratch) {
+      const auto slot_found = instance.slots.find(key);
+      if (slot_found == instance.slots.end()) {
+        continue;
+      }
       out.BeginObject();
       out.Key("key");
       out.UInt(key);
       out.Key("component");
-      out.UInt(instance.slots.at(key));
+      out.UInt(slot_found->second);
       out.EndObject();
     }
     out.EndArray();
@@ -706,7 +734,9 @@ std::string SnapshotPages(Runtime& runtime, bool strict) {
   out.BeginObject();
   out.Key("pages");
   out.BeginArray();
-  const std::vector<uint64_t> page_ids = SortedKeys(runtime.pages);
+  std::vector<uint64_t> page_ids;
+  FillSortedKeys(runtime.pages, page_ids);
+  std::vector<uint64_t> key_scratch;
   for (size_t index = 0; index < page_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Page& page = runtime.pages.at(page_ids[index]);
     const auto route = runtime.routes.find(page.route);
@@ -764,7 +794,7 @@ std::string SnapshotPages(Runtime& runtime, bool strict) {
     }
     out.EndObject();
     out.Key("params");
-    AppendValues(out, runtime, strict, page.params, nullptr, 0, page.id, strict);
+    AppendValues(out, runtime, strict, page.params, nullptr, 0, page.id, key_scratch, strict);
     out.Key("focus");
     out.BeginObject();
     out.Key("available");
@@ -897,7 +927,7 @@ std::string SnapshotPages(Runtime& runtime, bool strict) {
 }
 
 void AppendNavigationStack(JsonWriter& out, const Runtime& runtime, bool strict,
-                           const app::NavigationStack& stack) {
+                           const app::NavigationStack& stack, std::vector<uint64_t>& keys) {
   out.BeginObject();
   out.Key("size");
   out.UInt(stack.pages.size());
@@ -926,7 +956,8 @@ void AppendNavigationStack(JsonWriter& out, const Runtime& runtime, bool strict,
       out.String(route == runtime.routes.end() ? "page"
                                                : PresentationName(route->second.presentation));
       out.Key("params");
-      AppendValues(out, runtime, strict, page->second.params, nullptr, 0, page->second.id, strict);
+      AppendValues(out, runtime, strict, page->second.params, nullptr, 0, page->second.id, keys,
+                   strict);
     }
     out.EndObject();
   }
@@ -942,7 +973,9 @@ std::string SnapshotRouter(const Runtime& runtime, bool strict) {
   out.Bool(runtime.navigating);
   out.Key("routes");
   out.BeginArray();
-  const std::vector<uint64_t> route_ids = SortedKeys(runtime.routes);
+  std::vector<uint64_t> route_ids;
+  FillSortedKeys(runtime.routes, route_ids);
+  std::vector<uint64_t> key_scratch;
   for (size_t index = 0; index < route_ids.size() && index < kSnapshotItemLimit; ++index) {
     const RouteDef& route = runtime.routes.at(route_ids[index]);
     out.BeginObject();
@@ -953,7 +986,7 @@ std::string SnapshotRouter(const Runtime& runtime, bool strict) {
     out.Key("name");
     out.String(route.name);
     out.Key("params");
-    AppendSchema(out, route.params);
+    AppendSchema(out, route.params.fields, key_scratch);
     out.Key("cache_policy");
     out.String(CachePolicyName(route.cache_policy));
     out.Key("presentation");
@@ -981,7 +1014,7 @@ std::string SnapshotRouter(const Runtime& runtime, bool strict) {
   }
   out.EndArray();
   out.Key("app_stack");
-  AppendNavigationStack(out, runtime, strict, runtime.app_navigation);
+  AppendNavigationStack(out, runtime, strict, runtime.app_navigation, key_scratch);
   out.Key("window_stacks");
   out.BeginArray();
   for (uint64_t window_id : runtime.window_order) {
@@ -993,7 +1026,7 @@ std::string SnapshotRouter(const Runtime& runtime, bool strict) {
     out.Key("window");
     out.UInt(window_id);
     out.Key("stack");
-    AppendNavigationStack(out, runtime, strict, window->second.navigation);
+    AppendNavigationStack(out, runtime, strict, window->second.navigation, key_scratch);
     out.EndObject();
   }
   out.EndArray();
@@ -1052,7 +1085,8 @@ std::string SnapshotWindows(const Runtime& runtime, bool strict) {
   out.BeginObject();
   out.Key("windows");
   out.BeginArray();
-  const std::vector<uint64_t> window_ids = SortedKeys(runtime.windows);
+  std::vector<uint64_t> window_ids;
+  FillSortedKeys(runtime.windows, window_ids);
   for (size_t index = 0; index < window_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Window& window = runtime.windows.at(window_ids[index]);
     uint32_t window_slices = 0;
@@ -1141,7 +1175,8 @@ std::string SnapshotMessages(const Runtime& runtime, bool strict) {
   out.EndObject();
   out.Key("subscriptions");
   out.BeginArray();
-  const std::vector<uint64_t> subscription_ids = SortedKeys(runtime.message_subscriptions);
+  std::vector<uint64_t> subscription_ids;
+  FillSortedKeys(runtime.message_subscriptions, subscription_ids);
   for (size_t index = 0; index < subscription_ids.size() && index < kSnapshotItemLimit; ++index) {
     const app::MessageSubscription& subscription =
         runtime.message_subscriptions.at(subscription_ids[index]);
@@ -1192,7 +1227,8 @@ std::string SnapshotMessages(const Runtime& runtime, bool strict) {
   out.EndArray();
   out.Key("requests");
   out.BeginArray();
-  const std::vector<uint64_t> request_ids = SortedKeys(runtime.requests);
+  std::vector<uint64_t> request_ids;
+  FillSortedKeys(runtime.requests, request_ids);
   for (size_t index = 0; index < request_ids.size() && index < kSnapshotItemLimit; ++index) {
     const RequestRecord& request = runtime.requests.at(request_ids[index]);
     out.BeginObject();
@@ -1327,7 +1363,8 @@ std::string SnapshotTasks(Runtime& runtime, bool strict) {
   out.EndArray();
   out.Key("tasks");
   out.BeginArray();
-  const std::vector<uint64_t> task_ids = SortedKeys(runtime.tasks);
+  std::vector<uint64_t> task_ids;
+  FillSortedKeys(runtime.tasks, task_ids);
   for (size_t index = 0; index < task_ids.size() && index < kSnapshotItemLimit; ++index) {
     const Task& task = runtime.tasks.at(task_ids[index]);
     out.BeginObject();

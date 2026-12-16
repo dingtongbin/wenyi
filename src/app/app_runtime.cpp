@@ -13,6 +13,7 @@
 #include "core/debug_control.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -104,6 +105,48 @@ uint64_t RuntimeNowNsForPost(wy_app* app) {
   return SteadyNowNs();
 }
 
+// Small cycle/duplicate guard that avoids heap nodes for the common short
+// chain or child list; larger sets fall back to a hash set.
+class SmallIdSet {
+ public:
+  bool insert(uint64_t id) {
+    if (overflow_.empty()) {
+      for (size_t index = 0; index < count_; ++index) {
+        if (ids_[index] == id) {
+          return false;
+        }
+      }
+      if (count_ < kInlineCapacity) {
+        ids_[count_++] = id;
+        return true;
+      }
+      overflow_.reserve(kInlineCapacity * 2);
+      for (size_t index = 0; index < count_; ++index) {
+        overflow_.insert(ids_[index]);
+      }
+    }
+    return overflow_.insert(id).second;
+  }
+
+  bool contains(uint64_t id) const {
+    if (!overflow_.empty()) {
+      return overflow_.find(id) != overflow_.end();
+    }
+    for (size_t index = 0; index < count_; ++index) {
+      if (ids_[index] == id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  static constexpr size_t kInlineCapacity = 32;
+  uint64_t ids_[kInlineCapacity] = {};
+  size_t count_ = 0;
+  std::unordered_set<uint64_t> overflow_;
+};
+
 uint64_t HashStableKey(std::string_view text) {
   uint64_t hash = UINT64_C(1469598103934665603);
   for (unsigned char byte : text) {
@@ -113,10 +156,9 @@ uint64_t HashStableKey(std::string_view text) {
   return hash == 0 ? 1 : hash;
 }
 
-template <typename Deque, typename Record>
-void PushBoundedHistory(Deque& history, uint64_t& dropped, Record&& record) {
+template <typename History, typename Record>
+void PushBoundedHistory(History& history, uint64_t& dropped, Record&& record) {
   if (history.size() >= kRuntimeHistoryLimit) {
-    history.pop_front();
     ++dropped;
   }
   history.push_back(std::forward<Record>(record));
@@ -264,7 +306,13 @@ wy_status ValidateValuesAgainstSchema(const Schema& schema, const wy_app_value* 
   if (value_count > kMaxFields) {
     return WY_ERR_INVALID_ARGUMENT;
   }
+  // Most component props and route parameter lists are tiny; a direct scan
+  // avoids allocating hash nodes per call on those hot paths.
+  const bool use_set = value_count > 16;
   std::unordered_set<uint64_t> seen;
+  if (use_set) {
+    seen.reserve(value_count);
+  }
   for (uint32_t index = 0; index < value_count; ++index) {
     const wy_app_value& entry = values[index];
     if (entry.key == 0 || entry.key == WY_STORE_KEY_ANY) {
@@ -286,14 +334,37 @@ wy_status ValidateValuesAgainstSchema(const Schema& schema, const wy_app_value* 
         entry.value.str.len != 0) {
       return WY_ERR_INVALID_ARGUMENT;
     }
-    if (!seen.insert(entry.key).second) {
-      return WY_ERR_ALREADY_EXISTS;
+    if (use_set) {
+      if (!seen.insert(entry.key).second) {
+        return WY_ERR_ALREADY_EXISTS;
+      }
+    } else {
+      for (uint32_t previous = 0; previous < index; ++previous) {
+        if (values[previous].key == entry.key) {
+          return WY_ERR_ALREADY_EXISTS;
+        }
+      }
     }
   }
-  for (const auto& entry : schema.fields) {
-    if (require_required && (entry.second.flags & WY_STORE_FIELD_REQUIRED) != 0 &&
-        seen.find(entry.first) == seen.end()) {
-      return WY_ERR_INVALID_ARGUMENT;
+  if (require_required) {
+    for (const auto& entry : schema.fields) {
+      if ((entry.second.flags & WY_STORE_FIELD_REQUIRED) == 0) {
+        continue;
+      }
+      bool present = false;
+      if (use_set) {
+        present = seen.find(entry.first) != seen.end();
+      } else {
+        for (uint32_t index = 0; index < value_count; ++index) {
+          if (values[index].key == entry.first) {
+            present = true;
+            break;
+          }
+        }
+      }
+      if (!present) {
+        return WY_ERR_INVALID_ARGUMENT;
+      }
     }
   }
   return WY_OK;
@@ -307,7 +378,12 @@ wy_status StoreSchemaValues(std::unordered_map<uint64_t, OwnedValue>& target,
     if (status != WY_OK) {
       return status;
     }
-    target[values[index].key] = std::move(next);
+    const auto found = target.find(values[index].key);
+    if (found == target.end()) {
+      target.emplace(values[index].key, std::move(next));
+    } else {
+      found->second = std::move(next);
+    }
   }
   return WY_OK;
 }
@@ -474,7 +550,6 @@ wy_status ComputeSelector(wy_app* app, Selector& selector, bool* out_changed = n
 wy_status ApplyBinding(wy_app* app, Binding& binding, bool* remove) {
   *remove = false;
   const wy_value* value = nullptr;
-  OwnedValue owned;
   if (binding.source == WY_BINDING_SOURCE_SLICE) {
     Slice* slice = FindSlice(app->runtime, binding.slice);
     if (slice == nullptr) {
@@ -543,6 +618,20 @@ bool HasStoreObservers(const Runtime& runtime) {
          !runtime.subscription_order.empty() || !runtime.selector_subscription_order.empty();
 }
 
+void CommitSingleChangeNoObservers(wy_app* app, Slice& slice, uint64_t key) {
+  Runtime& runtime = app->runtime;
+  ++runtime.commit_sequence;
+  ++slice.version;
+  runtime.notifying = true;
+  struct NotifyingScope {
+    Runtime& runtime;
+    ~NotifyingScope() { runtime.notifying = false; }
+  } notifying_scope{runtime};
+  if (runtime.context != nullptr) {
+    wenyi::DebugAfterState(app, slice.id, key);
+  }
+}
+
 wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t count,
                                    Slice* direct_slice = nullptr) {
   Runtime& runtime = app->runtime;
@@ -584,20 +673,33 @@ wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t co
   for (size_t index = 0; index < count; ++index) {
     MarkSelectorsDirty(runtime, changes[index].slice, changes[index].key);
   }
-  std::vector<uint64_t> changed_selectors;
+  runtime.commit_changed_selectors.clear();
   if (!runtime.selector_order.empty() && !runtime.selector_subscription_order.empty()) {
-    std::vector<uint64_t> selector_ids = runtime.selector_order;
-    std::unordered_set<uint64_t> subscribed_selectors;
-    for (uint64_t id : runtime.selector_subscription_order) {
+    runtime.commit_selector_subscription_ids.assign(runtime.selector_subscription_order.begin(),
+                                                    runtime.selector_subscription_order.end());
+    runtime.commit_subscribed_selectors.clear();
+    for (uint64_t id : runtime.commit_selector_subscription_ids) {
       const auto subscription = runtime.selector_subscriptions.find(id);
       if (subscription != runtime.selector_subscriptions.end()) {
-        subscribed_selectors.insert(subscription->second.selector);
+        const uint64_t selector = subscription->second.selector;
+        if (std::find(runtime.commit_subscribed_selectors.begin(),
+                      runtime.commit_subscribed_selectors.end(),
+                      selector) == runtime.commit_subscribed_selectors.end()) {
+          runtime.commit_subscribed_selectors.push_back(selector);
+        }
       }
     }
-    for (uint64_t id : selector_ids) {
+    std::sort(runtime.commit_subscribed_selectors.begin(),
+              runtime.commit_subscribed_selectors.end());
+    runtime.commit_selector_ids.assign(runtime.selector_order.begin(),
+                                       runtime.selector_order.end());
+    for (uint64_t id : runtime.commit_selector_ids) {
+      if (!std::binary_search(runtime.commit_subscribed_selectors.begin(),
+                              runtime.commit_subscribed_selectors.end(), id)) {
+        continue;
+      }
       const auto found = runtime.selectors.find(id);
-      if (found == runtime.selectors.end() || !found->second.dirty || !found->second.valid ||
-          subscribed_selectors.find(id) == subscribed_selectors.end()) {
+      if (found == runtime.selectors.end() || !found->second.dirty || !found->second.valid) {
         continue;
       }
       bool changed = false;
@@ -609,14 +711,14 @@ wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t co
         continue;
       }
       if (changed) {
-        changed_selectors.push_back(id);
+        runtime.commit_changed_selectors.push_back(id);
       }
     }
   }
 
   if (!runtime.binding_order.empty()) {
-    std::vector<uint64_t> binding_ids = runtime.binding_order;
-    for (uint64_t id : binding_ids) {
+    runtime.commit_binding_ids.assign(runtime.binding_order.begin(), runtime.binding_order.end());
+    for (uint64_t id : runtime.commit_binding_ids) {
       const auto found = runtime.bindings.find(id);
       if (found == runtime.bindings.end()) {
         continue;
@@ -640,10 +742,11 @@ wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t co
   // Store subscriptions receive the durable old/new pair. A callback cannot
   // mutate the store while this dispatch is active.
   if (!runtime.subscription_order.empty()) {
-    std::vector<uint64_t> subscription_ids = runtime.subscription_order;
+    runtime.commit_subscription_ids.assign(runtime.subscription_order.begin(),
+                                           runtime.subscription_order.end());
     for (size_t change_index = 0; change_index < count; ++change_index) {
       const Change& change = changes[change_index];
-      for (uint64_t id : subscription_ids) {
+      for (uint64_t id : runtime.commit_subscription_ids) {
         const auto found = runtime.subscriptions.find(id);
         if (found == runtime.subscriptions.end()) {
           continue;
@@ -662,14 +765,15 @@ wy_status DispatchCommittedChanges(wy_app* app, const Change* changes, size_t co
 
   // Selector subscriptions are coalesced per commit. Only selectors whose
   // cached value changed notify, not every selector sharing a commit.
-  if (!changed_selectors.empty() && !runtime.selector_subscription_order.empty()) {
-    std::vector<uint64_t> selector_subscription_ids = runtime.selector_subscription_order;
-    for (uint64_t id : changed_selectors) {
+  if (!runtime.commit_changed_selectors.empty() && !runtime.selector_subscription_order.empty()) {
+    runtime.commit_selector_subscription_ids.assign(runtime.selector_subscription_order.begin(),
+                                                    runtime.selector_subscription_order.end());
+    for (uint64_t id : runtime.commit_changed_selectors) {
       const auto found = runtime.selectors.find(id);
       if (found == runtime.selectors.end() || !found->second.valid || !found->second.has_value) {
         continue;
       }
-      for (uint64_t subscription_id : selector_subscription_ids) {
+      for (uint64_t subscription_id : runtime.commit_selector_subscription_ids) {
         const auto subscription = runtime.selector_subscriptions.find(subscription_id);
         if (subscription == runtime.selector_subscriptions.end() ||
             subscription->second.selector != id) {
@@ -705,6 +809,39 @@ wy_status DispatchChanges(wy_app* app, std::vector<Change>& changes) {
   return DispatchCommittedChanges(app, changes.data(), changes.size());
 }
 
+constexpr size_t kTransactionLinearChanges = 16;
+
+size_t FindTransactionChange(Runtime& runtime, const ChangeKey& change_key) {
+  if (!runtime.transaction_index.empty()) {
+    const auto found = runtime.transaction_index.find(change_key);
+    return found == runtime.transaction_index.end() ? runtime.transaction_changes.size()
+                                                    : found->second;
+  }
+  for (size_t index = 0; index < runtime.transaction_changes.size(); ++index) {
+    const Change& change = runtime.transaction_changes[index];
+    if (change.slice == change_key.slice && change.key == change_key.key) {
+      return index;
+    }
+  }
+  return runtime.transaction_changes.size();
+}
+
+void AppendTransactionChange(Runtime& runtime, const ChangeKey& change_key, Change&& change) {
+  const size_t index = runtime.transaction_changes.size();
+  runtime.transaction_changes.push_back(std::move(change));
+  if (!runtime.transaction_index.empty()) {
+    runtime.transaction_index.emplace(change_key, index);
+    return;
+  }
+  if (runtime.transaction_changes.size() > kTransactionLinearChanges) {
+    runtime.transaction_index.reserve(runtime.transaction_changes.size() * 2);
+    for (size_t position = 0; position < runtime.transaction_changes.size(); ++position) {
+      const Change& entry = runtime.transaction_changes[position];
+      runtime.transaction_index.emplace(ChangeKey{entry.slice, entry.key}, position);
+    }
+  }
+}
+
 wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
                     const wy_value& value) {
   Runtime& runtime = app->runtime;
@@ -722,7 +859,19 @@ wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
     return Fail(app, copy_status, "store.set", "value copy failed");
   }
 
-  const bool keep_change_values = runtime.in_transaction || HasStoreObservers(runtime);
+  const bool in_transaction = runtime.in_transaction;
+  const bool has_observers = HasStoreObservers(runtime);
+  if (!in_transaction && !has_observers) {
+    if (has_existing) {
+      existing_it->second = std::move(next);
+    } else {
+      slice.values.emplace(key, std::move(next));
+    }
+    CommitSingleChangeNoObservers(app, slice, key);
+    return WY_OK;
+  }
+
+  const bool keep_change_values = in_transaction || !runtime.subscription_order.empty();
   Change change;
   change.slice = slice.id;
   change.key = key;
@@ -749,14 +898,13 @@ wy_status RecordSet(wy_app* app, Slice& slice, const Field* field, uint64_t key,
     slice.values.emplace(key, std::move(next));
   }
 
-  if (runtime.in_transaction) {
+  if (in_transaction) {
     const ChangeKey change_key{change.slice, change.key};
-    const auto found = runtime.transaction_index.find(change_key);
-    if (found == runtime.transaction_index.end()) {
-      runtime.transaction_index.emplace(change_key, runtime.transaction_changes.size());
-      runtime.transaction_changes.push_back(std::move(change));
+    const size_t existing_index = FindTransactionChange(runtime, change_key);
+    if (existing_index == runtime.transaction_changes.size()) {
+      AppendTransactionChange(runtime, change_key, std::move(change));
     } else {
-      Change& accumulated = runtime.transaction_changes[found->second];
+      Change& accumulated = runtime.transaction_changes[existing_index];
       accumulated.new_value = std::move(change.new_value);
       accumulated.has_new = true;
     }
@@ -776,11 +924,19 @@ wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
     return Fail(app, WY_ERR_READ_ONLY, "store.remove", "field is read-only");
   }
   Runtime& runtime = app->runtime;
+  const bool in_transaction = runtime.in_transaction;
+  const bool has_observers = HasStoreObservers(runtime);
+  if (!in_transaction && !has_observers) {
+    slice.values.erase(existing);
+    CommitSingleChangeNoObservers(app, slice, key);
+    return WY_OK;
+  }
+  const bool keep_change_values = in_transaction || !runtime.subscription_order.empty();
   Change change;
   change.slice = slice.id;
   change.key = key;
   change.had_old = true;
-  if (runtime.in_transaction || HasStoreObservers(runtime)) {
+  if (keep_change_values) {
     const wy_status old_status = change.old_value.CloneFrom(existing->second);
     if (old_status != WY_OK) {
       return Fail(app, old_status, "store.remove", "old value copy failed");
@@ -788,14 +944,13 @@ wy_status RecordRemove(wy_app* app, Slice& slice, uint64_t key) {
   }
   slice.values.erase(existing);
 
-  if (runtime.in_transaction) {
+  if (in_transaction) {
     const ChangeKey change_key{change.slice, change.key};
-    const auto found = runtime.transaction_index.find(change_key);
-    if (found == runtime.transaction_index.end()) {
-      runtime.transaction_index.emplace(change_key, runtime.transaction_changes.size());
-      runtime.transaction_changes.push_back(std::move(change));
+    const size_t existing_index = FindTransactionChange(runtime, change_key);
+    if (existing_index == runtime.transaction_changes.size()) {
+      AppendTransactionChange(runtime, change_key, std::move(change));
     } else {
-      Change& accumulated = runtime.transaction_changes[found->second];
+      Change& accumulated = runtime.transaction_changes[existing_index];
       accumulated.new_value.Reset();
       accumulated.has_new = false;
     }
@@ -1188,9 +1343,9 @@ bool ContextTreeBusy(Runtime& runtime, uint64_t instance_id) {
 
 const OwnedValue* ResolveContextValue(Runtime& runtime, uint64_t instance_id, uint64_t key) {
   uint64_t cursor = instance_id;
-  std::unordered_set<uint64_t> seen;
+  SmallIdSet seen;
   while (cursor != 0) {
-    if (!seen.insert(cursor).second) {
+    if (!seen.insert(cursor)) {
       return nullptr;
     }
     ComponentInstance* instance = FindComponentInstance(runtime, cursor);
@@ -1208,9 +1363,9 @@ const OwnedValue* ResolveContextValue(Runtime& runtime, uint64_t instance_id, ui
 
 uint64_t ResolveContextOwner(Runtime& runtime, uint64_t instance_id, uint64_t key) {
   uint64_t cursor = instance_id;
-  std::unordered_set<uint64_t> seen;
+  SmallIdSet seen;
   while (cursor != 0) {
-    if (!seen.insert(cursor).second) {
+    if (!seen.insert(cursor)) {
       return 0;
     }
     ComponentInstance* instance = FindComponentInstance(runtime, cursor);
@@ -1509,13 +1664,13 @@ wy_status ValidateWindowParent(wy_app* app, wy_app_window window, wy_app_window 
   if (cursor == nullptr) {
     return Fail(app, WY_ERR_INVALID_HANDLE, "window.parent", "parent window is not registered");
   }
-  std::unordered_set<uint64_t> seen;
+  SmallIdSet seen;
   while (cursor != nullptr) {
     if (cursor->id == window) {
       return Fail(app, WY_ERR_INVALID_ARGUMENT, "window.parent",
                   "window parent relationship would form a cycle");
     }
-    if (!seen.insert(cursor->id).second) {
+    if (!seen.insert(cursor->id)) {
       return Fail(app, WY_ERR_INVALID_STATE, "window.parent",
                   "window parent chain is already cyclic");
     }
@@ -1559,17 +1714,18 @@ wy_context* PageSceneContext(wy_app* app, wy_app_window window) {
 }
 
 void RefreshPageParamView(Page& page) {
+  if (page.param_view_ready) {
+    return;
+  }
   page.param_view.clear();
   page.param_view.reserve(page.params.size());
-  std::vector<uint64_t> keys;
-  keys.reserve(page.params.size());
   for (const auto& entry : page.params) {
-    keys.push_back(entry.first);
+    page.param_view.push_back(wy_app_value{entry.first, entry.second.value});
   }
-  std::sort(keys.begin(), keys.end());
-  for (uint64_t key : keys) {
-    page.param_view.push_back(wy_app_value{key, page.params.at(key).value});
-  }
+  std::sort(
+      page.param_view.begin(), page.param_view.end(),
+      [](const wy_app_value& left, const wy_app_value& right) { return left.key < right.key; });
+  page.param_view_ready = true;
 }
 
 void FillPageContext(wy_app* app, Page& page, wy_app_page_context* out) {
@@ -1639,10 +1795,11 @@ wy_status CancelPageTasks(Runtime& runtime, uint64_t page_id) {
       }
     }
     if (!canceled.empty()) {
+      std::sort(canceled.begin(), canceled.end());
       runtime.task_queue.erase(std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
                                               [&canceled](uint64_t id) {
-                                                return std::find(canceled.begin(), canceled.end(),
-                                                                 id) != canceled.end();
+                                                return std::binary_search(canceled.begin(),
+                                                                          canceled.end(), id);
                                               }),
                                runtime.task_queue.end());
     }
@@ -1752,6 +1909,21 @@ struct PageComponentNode {
   int64_t type_id = 0;
 };
 
+std::string ReadPageComponentDebugName(wy_context* scene, wy_component node) {
+  std::string name;
+  wy_value debug_name = wy_value_zero();
+  if (wy_component_get(scene, node, WY_PROP_DEBUG_NAME, &debug_name) == WY_OK) {
+    if (debug_name.kind == WY_VALUE_STR && debug_name.str.data != nullptr &&
+        debug_name.str.len != 0) {
+      name.assign(debug_name.str.data, debug_name.str.len);
+    }
+    if (debug_name.kind == WY_VALUE_STR) {
+      (void)wy_value_release(&debug_name);
+    }
+  }
+  return name;
+}
+
 void GatherPageComponents(wy_context* scene, wy_component node, const std::string& path,
                           std::vector<PageComponentNode>& out, size_t depth = 0) {
   if (scene == nullptr || node == 0 || depth > 128 || out.size() >= 8192) {
@@ -1769,20 +1941,11 @@ void GatherPageComponents(wy_context* scene, wy_component node, const std::strin
   record.node = node;
   record.path = path;
   record.type_id = static_cast<int64_t>(info.type_id);
-  wy_value debug_name = wy_value_zero();
-  if (wy_component_get(scene, node, WY_PROP_DEBUG_NAME, &debug_name) == WY_OK) {
-    if (debug_name.kind == WY_VALUE_STR && debug_name.str.data != nullptr &&
-        debug_name.str.len != 0) {
-      record.name.assign(debug_name.str.data, debug_name.str.len);
-    }
-    if (debug_name.kind == WY_VALUE_STR) {
-      wy_value_release(&debug_name);
-    }
-  }
+  record.name = ReadPageComponentDebugName(scene, node);
   if (record.name.empty()) {
     record.name = std::string("$") + path;
   }
-  out.push_back(record);
+  out.push_back(std::move(record));
 
   PageChildCollector collector;
   if (wy_component_query(scene, node, WY_QUERY_CHILDREN, nullptr, 0, CollectPageChildQuery,
@@ -1810,6 +1973,84 @@ bool ReadComponentF64(wy_context* scene, wy_component node, uint32_t prop, doubl
   return false;
 }
 
+std::string PageNodePath(const size_t* child_indices, size_t depth) {
+  std::string path = "0";
+  for (size_t index = 0; index < depth; ++index) {
+    path.push_back('/');
+    char buffer[32];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), child_indices[index]);
+    if (result.ec == std::errc()) {
+      path.append(buffer, result.ptr);
+    }
+  }
+  return path;
+}
+
+void CapturePageTraversal(wy_context* scene, wy_component node, size_t* child_indices, size_t depth,
+                          size_t* visited, PageViewState* state) {
+  if (scene == nullptr || node == 0 || depth > 128 || *visited >= 8192) {
+    return;
+  }
+  if (wy_component_is_valid(scene, node) == 0) {
+    return;
+  }
+  wy_component_info info = {};
+  info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+  if (wy_component_get_info(scene, node, &info) != WY_OK || info.type_id == 0) {
+    return;
+  }
+  ++*visited;
+  std::string node_name;
+  bool name_loaded = false;
+  auto load_name = [&]() -> const std::string& {
+    if (!name_loaded) {
+      node_name = ReadPageComponentDebugName(scene, node);
+      if (node_name.empty()) {
+        node_name = std::string("$") + PageNodePath(child_indices, depth);
+      }
+      name_loaded = true;
+    }
+    return node_name;
+  };
+  if (!state->has_focus) {
+    wy_value focused = wy_value_zero();
+    if (wy_component_get(scene, node, WY_PROP_FOCUSED, &focused) == WY_OK &&
+        focused.kind == WY_VALUE_BOOL && focused.u64 != 0) {
+      state->has_focus = true;
+      state->focus_name = load_name();
+      state->focus_key = HashStableKey(state->focus_name);
+      state->focus_component = node;
+    }
+  }
+  if (info.type_id == WY_TYPE_SCROLL_AREA || info.type_id == WY_TYPE_LIST) {
+    double offset = 0.0;
+    double max_offset = 0.0;
+    if (ReadComponentF64(scene, node, WY_PROP_OFFSET, &offset)) {
+      (void)ReadComponentF64(scene, node, WY_PROP_MAX_OFFSET, &max_offset);
+      PageScrollEntry entry;
+      entry.name = load_name();
+      entry.key = HashStableKey(entry.name);
+      entry.offset = offset;
+      entry.max_offset = max_offset;
+      entry.component = node;
+      entry.resolved = true;
+      state->scroll.push_back(std::move(entry));
+    }
+  }
+  PageChildCollector collector;
+  if (wy_component_query(scene, node, WY_QUERY_CHILDREN, nullptr, 0, CollectPageChildQuery,
+                         &collector) == WY_OK) {
+    for (size_t index = 0; index < collector.children.size(); ++index) {
+      if (depth >= 128 || *visited >= 8192) {
+        break;
+      }
+      child_indices[depth] = index;
+      CapturePageTraversal(scene, collector.children[index], child_indices, depth + 1, visited,
+                           state);
+    }
+  }
+}
+
 void CapturePageViewState(wy_app* app, Page& page) {
   (void)app;
   PageViewState next;
@@ -1819,36 +2060,9 @@ void CapturePageViewState(wy_app* app, Page& page) {
     return;
   }
   next.captured = true;
-  std::vector<PageComponentNode> nodes;
-  GatherPageComponents(page.scene_context, page.root, "0", nodes);
-  for (const PageComponentNode& node : nodes) {
-    if (!next.has_focus) {
-      wy_value focused = wy_value_zero();
-      if (wy_component_get(page.scene_context, node.node, WY_PROP_FOCUSED, &focused) == WY_OK &&
-          focused.kind == WY_VALUE_BOOL && focused.u64 != 0) {
-        next.has_focus = true;
-        next.focus_name = node.name;
-        next.focus_key = HashStableKey(node.name);
-        next.focus_component = node.node;
-      }
-    }
-    if (node.type_id == WY_TYPE_SCROLL_AREA || node.type_id == WY_TYPE_LIST) {
-      double offset = 0.0;
-      double max_offset = 0.0;
-      if (!ReadComponentF64(page.scene_context, node.node, WY_PROP_OFFSET, &offset)) {
-        continue;
-      }
-      (void)ReadComponentF64(page.scene_context, node.node, WY_PROP_MAX_OFFSET, &max_offset);
-      PageScrollEntry entry;
-      entry.name = node.name;
-      entry.key = HashStableKey(node.name);
-      entry.offset = offset;
-      entry.max_offset = max_offset;
-      entry.component = node.node;
-      entry.resolved = true;
-      next.scroll.push_back(std::move(entry));
-    }
-  }
+  size_t child_indices[128] = {};
+  size_t visited = 0;
+  CapturePageTraversal(page.scene_context, page.root, child_indices, 0, &visited, &next);
   page.view = std::move(next);
 }
 
@@ -1939,7 +2153,7 @@ wy_status BuildPageRoot(wy_app* app, Page& page) {
   FillPageContext(app, page, &context);
   wy_component root = 0;
   wy_status status = WY_OK;
-  std::string build_message = "page build failed";
+  std::string build_message;
   try {
     status = route->ops.build(route->ops.user, &context, &root);
   } catch (const std::bad_alloc&) {
@@ -1960,6 +2174,9 @@ wy_status BuildPageRoot(wy_app* app, Page& page) {
       SetPageRootVisible(app, page, false);
     }
     return WY_OK;
+  }
+  if (build_message.empty()) {
+    build_message = "page build failed";
   }
 
   if (route->error_boundary.fallback != nullptr && !page.boundary.building_fallback) {
@@ -2164,6 +2381,40 @@ std::vector<std::string> SplitPath(const std::string& path) {
   return segments;
 }
 
+struct PathSegmentView {
+  const char* data = nullptr;
+  size_t size = 0;
+};
+
+bool NextPathSegment(std::string_view path, size_t* cursor, PathSegmentView* out) {
+  size_t index = *cursor;
+  while (index < path.size() && path[index] == '/') {
+    ++index;
+  }
+  if (index >= path.size()) {
+    *cursor = path.size();
+    return false;
+  }
+  size_t end = index;
+  while (end < path.size() && path[end] != '/') {
+    ++end;
+  }
+  out->data = path.data() + index;
+  out->size = end - index;
+  *cursor = end;
+  return true;
+}
+
+size_t CountPathSegments(std::string_view path) {
+  size_t count = 0;
+  size_t cursor = 0;
+  PathSegmentView segment;
+  while (NextPathSegment(path, &cursor, &segment)) {
+    ++count;
+  }
+  return count;
+}
+
 const Field* FindFieldByName(const Schema& schema, std::string_view name) {
   for (const auto& entry : schema.fields) {
     if (entry.second.name == name) {
@@ -2171,6 +2422,19 @@ const Field* FindFieldByName(const Schema& schema, std::string_view name) {
     }
   }
   return nullptr;
+}
+
+const char* NullTerminatePathText(std::string_view text, char* stack, size_t stack_size,
+                                  std::string* heap) {
+  if (text.size() < stack_size) {
+    if (!text.empty()) {
+      std::memcpy(stack, text.data(), text.size());
+    }
+    stack[text.size()] = '\0';
+    return stack;
+  }
+  heap->assign(text.data(), text.size());
+  return heap->c_str();
 }
 
 wy_status ConvertPathValue(const Field& field, std::string_view text, std::string& storage,
@@ -2183,20 +2447,26 @@ wy_status ConvertPathValue(const Field& field, std::string_view text, std::strin
       out->str = wy_str{static_cast<uint32_t>(storage.size()), WY_STR_BORROWED, storage.data()};
       return WY_OK;
     case WY_VALUE_I64: {
-      const std::string parsed_text(text);
+      char stack_text[64];
+      std::string heap_text;
+      const char* parsed_text =
+          NullTerminatePathText(text, stack_text, sizeof(stack_text), &heap_text);
       char* end = nullptr;
-      const long long parsed = std::strtoll(parsed_text.c_str(), &end, 10);
-      if (end == nullptr || end == parsed_text.c_str() || *end != '\0') {
+      const long long parsed = std::strtoll(parsed_text, &end, 10);
+      if (end == nullptr || end == parsed_text || *end != '\0') {
         return WY_ERR_INVALID_ARGUMENT;
       }
       *out = wy_value_i64(static_cast<int64_t>(parsed));
       return WY_OK;
     }
     case WY_VALUE_U64: {
-      const std::string parsed_text(text);
+      char stack_text[64];
+      std::string heap_text;
+      const char* parsed_text =
+          NullTerminatePathText(text, stack_text, sizeof(stack_text), &heap_text);
       char* end = nullptr;
-      const unsigned long long parsed = std::strtoull(parsed_text.c_str(), &end, 10);
-      if (end == nullptr || end == parsed_text.c_str() || *end != '\0') {
+      const unsigned long long parsed = std::strtoull(parsed_text, &end, 10);
+      if (end == nullptr || end == parsed_text || *end != '\0') {
         return WY_ERR_INVALID_ARGUMENT;
       }
       out->kind = WY_VALUE_U64;
@@ -2204,10 +2474,13 @@ wy_status ConvertPathValue(const Field& field, std::string_view text, std::strin
       return WY_OK;
     }
     case WY_VALUE_F64: {
-      const std::string parsed_text(text);
+      char stack_text[64];
+      std::string heap_text;
+      const char* parsed_text =
+          NullTerminatePathText(text, stack_text, sizeof(stack_text), &heap_text);
       char* end = nullptr;
-      const double parsed = std::strtod(parsed_text.c_str(), &end);
-      if (end == nullptr || end == parsed_text.c_str() || *end != '\0') {
+      const double parsed = std::strtod(parsed_text, &end);
+      if (end == nullptr || end == parsed_text || *end != '\0') {
         return WY_ERR_INVALID_ARGUMENT;
       }
       *out = wy_value_f64(parsed);
@@ -2228,30 +2501,44 @@ wy_status ConvertPathValue(const Field& field, std::string_view text, std::strin
   }
 }
 
-wy_status MatchRoutePath(const RouteDef& route, wy_str path, std::vector<std::string>& storage,
-                         std::vector<wy_app_value>& values) {
-  if (!ValidName(path) || path.data == nullptr) {
+wy_status MatchRoutePath(const RouteDef& route, std::string_view input,
+                         std::vector<std::string>& storage, std::vector<wy_app_value>& values) {
+  if (input.data() == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const std::string input(path.data, path.len);
-  const std::vector<std::string> pattern = SplitPath(route.path);
-  const std::vector<std::string> actual = SplitPath(input);
-  if (pattern.size() != actual.size()) {
+  const std::string_view pattern_text(route.path);
+  const size_t segment_count = CountPathSegments(pattern_text);
+  if (segment_count != CountPathSegments(input)) {
     return WY_ERR_NOT_FOUND;
   }
-  storage.reserve(storage.size() + pattern.size());
-  values.reserve(values.size() + pattern.size());
-  std::unordered_set<uint64_t> seen;
-  for (size_t index = 0; index < pattern.size(); ++index) {
-    if (!pattern[index].empty() && pattern[index][0] == ':') {
-      const std::string_view name(pattern[index].data() + 1, pattern[index].size() - 1);
+  size_t pattern_cursor = 0;
+  size_t input_cursor = 0;
+  PathSegmentView pattern_segment;
+  PathSegmentView actual_segment;
+  bool have_pattern = NextPathSegment(pattern_text, &pattern_cursor, &pattern_segment);
+  bool have_actual = NextPathSegment(input, &input_cursor, &actual_segment);
+  while (have_pattern && have_actual) {
+    if (pattern_segment.size != 0 && pattern_segment.data[0] == ':') {
+      const std::string_view name(pattern_segment.data + 1, pattern_segment.size - 1);
       const Field* field = FindFieldByName(route.params, name);
-      if (field == nullptr || !seen.insert(field->key).second) {
+      if (field == nullptr) {
         return WY_ERR_INVALID_ARGUMENT;
+      }
+      for (const wy_app_value& existing : values) {
+        if (existing.key == field->key) {
+          return WY_ERR_INVALID_ARGUMENT;
+        }
+      }
+      if (storage.capacity() < storage.size() + segment_count) {
+        storage.reserve(storage.size() + segment_count);
+      }
+      if (values.capacity() < values.size() + segment_count) {
+        values.reserve(values.size() + segment_count);
       }
       std::string captured;
       wy_value value = wy_value_zero();
-      const wy_status status = ConvertPathValue(*field, actual[index], captured, &value);
+      const wy_status status = ConvertPathValue(
+          *field, std::string_view(actual_segment.data, actual_segment.size), captured, &value);
       if (status != WY_OK) {
         return status;
       }
@@ -2261,11 +2548,14 @@ wy_status MatchRoutePath(const RouteDef& route, wy_str path, std::vector<std::st
         value.str.len = static_cast<uint32_t>(storage.back().size());
       }
       values.push_back(wy_app_value{field->key, value});
-    } else if (pattern[index] != actual[index]) {
+    } else if (std::string_view(pattern_segment.data, pattern_segment.size) !=
+               std::string_view(actual_segment.data, actual_segment.size)) {
       return WY_ERR_NOT_FOUND;
     }
+    have_pattern = NextPathSegment(pattern_text, &pattern_cursor, &pattern_segment);
+    have_actual = NextPathSegment(input, &input_cursor, &actual_segment);
   }
-  return WY_OK;
+  return have_pattern == have_actual ? WY_OK : WY_ERR_NOT_FOUND;
 }
 
 void MergeParams(std::vector<wy_app_value>& values, const wy_app_value* params, uint32_t count) {
@@ -2511,31 +2801,35 @@ wy_status NavigatePathInternal(wy_app* app, NavigationStack& navigation, wy_app_
   if (!ValidName(path) || path.data == nullptr || path.len == 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const std::string input(path.data, path.len);
-  std::vector<RouteDef*> patterns;
-  for (uint64_t route_id : app->runtime.route_order) {
-    RouteDef* route = FindRoute(app->runtime, route_id);
+  Runtime& runtime = app->runtime;
+  const std::string_view input(path.data, path.len);
+  for (uint64_t route_id : runtime.route_order) {
+    RouteDef* route = FindRoute(runtime, route_id);
     if (route == nullptr) {
       continue;
     }
-    if (route->path == input) {
+    if (std::string_view(route->path) == input) {
       return NavigateInternal(app, navigation, window, *route, params, param_count, false, false);
     }
-    patterns.push_back(route);
   }
-  for (RouteDef* route : patterns) {
-    std::vector<std::string> storage;
-    std::vector<wy_app_value> values;
-    const wy_status match = MatchRoutePath(*route, path, storage, values);
+  for (uint64_t route_id : runtime.route_order) {
+    RouteDef* route = FindRoute(runtime, route_id);
+    if (route == nullptr) {
+      continue;
+    }
+    runtime.path_match_strings.clear();
+    runtime.path_match_values.clear();
+    const wy_status match =
+        MatchRoutePath(*route, input, runtime.path_match_strings, runtime.path_match_values);
     if (match == WY_ERR_NOT_FOUND) {
       continue;
     }
     if (match != WY_OK) {
       return match;
     }
-    MergeParams(values, params, param_count);
-    return NavigateInternal(app, navigation, window, *route, values.data(),
-                            static_cast<uint32_t>(values.size()), false, false);
+    MergeParams(runtime.path_match_values, params, param_count);
+    return NavigateInternal(app, navigation, window, *route, runtime.path_match_values.data(),
+                            static_cast<uint32_t>(runtime.path_match_values.size()), false, false);
   }
   return WY_ERR_NOT_FOUND;
 }
@@ -2794,14 +3088,11 @@ wy_status EnqueueMessage(wy_app* app, wy_app_window sender, wy_app_window target
 }
 
 void DropQueuedRequest(Runtime& runtime, uint64_t request) {
-  runtime.message_queue.erase(
-      std::remove_if(runtime.message_queue.begin(), runtime.message_queue.end(),
-                     [request](const QueuedMessage& queued) {
-                       return (queued.kind == MessageRecordKind::kRequest ||
-                               queued.kind == MessageRecordKind::kReply) &&
-                              queued.request == request;
-                     }),
-      runtime.message_queue.end());
+  runtime.message_queue.erase_if([request](const QueuedMessage& queued) {
+    return (queued.kind == MessageRecordKind::kRequest ||
+            queued.kind == MessageRecordKind::kReply) &&
+           queued.request == request;
+  });
 }
 
 wy_status EnqueueReplyRecord(wy_app* app, const RequestRecord& request, wy_status status,
@@ -2830,10 +3121,7 @@ wy_status EnqueueReplyRecord(wy_app* app, const RequestRecord& request, wy_statu
       payload != nullptr ? payload->kind : static_cast<uint32_t>(WY_VALUE_NONE);
   runtime.message_queue.push_back(std::move(queued));
   ++runtime.message_counters.replies;
-  const auto found_request = runtime.requests.find(request.id);
-  const wy_app_window requester =
-      found_request != runtime.requests.end() ? found_request->second.requester : request.requester;
-  RecordMessageHistory(runtime, MessageHistoryEvent::kReply, requester, request.target,
+  RecordMessageHistory(runtime, MessageHistoryEvent::kReply, request.requester, request.target,
                        request.message, request.id, status, false, payload_kind);
   return WY_OK;
 }
@@ -2911,13 +3199,10 @@ void RemoveWindowMessageSubscriptions(wy_app* app, wy_app_window window) {
   // cancellation reply, delivered on the next pump.
   CancelRequestsForRequester(runtime, window);
   FailRequestsForTarget(app, window);
-  runtime.message_queue.erase(
-      std::remove_if(runtime.message_queue.begin(), runtime.message_queue.end(),
-                     [window](const QueuedMessage& queued) {
-                       return queued.kind == MessageRecordKind::kMessage && !queued.broadcast &&
-                              queued.target == window;
-                     }),
-      runtime.message_queue.end());
+  runtime.message_queue.erase_if([window](const QueuedMessage& queued) {
+    return queued.kind == MessageRecordKind::kMessage && !queued.broadcast &&
+           queued.target == window;
+  });
 }
 
 wy_status PumpMessages(wy_app* app, uint32_t max_messages, uint32_t* out_delivered) {
@@ -2977,8 +3262,9 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages, uint32_t* out_deliver
           runtime, MessageHistoryEvent::kDelivered, queued.sender,
           queued.broadcast ? 0 : queued.target, queued.message, 0, WY_OK, queued.broadcast,
           queued.has_payload ? queued.payload.value.kind : static_cast<uint32_t>(WY_VALUE_NONE));
-      std::vector<uint64_t> order = runtime.message_subscription_order;
-      for (uint64_t subscription_id : order) {
+      runtime.message_dispatch_ids.assign(runtime.message_subscription_order.begin(),
+                                          runtime.message_subscription_order.end());
+      for (uint64_t subscription_id : runtime.message_dispatch_ids) {
         const auto found = runtime.message_subscriptions.find(subscription_id);
         if (found == runtime.message_subscriptions.end() || found->second.handles_requests) {
           continue;
@@ -3028,8 +3314,9 @@ wy_status PumpMessages(wy_app* app, uint32_t max_messages, uint32_t* out_deliver
       }
       bool handled = false;
       wy_status handler_error = WY_OK;
-      std::vector<uint64_t> order = runtime.message_subscription_order;
-      for (uint64_t subscription_id : order) {
+      runtime.message_dispatch_ids.assign(runtime.message_subscription_order.begin(),
+                                          runtime.message_subscription_order.end());
+      for (uint64_t subscription_id : runtime.message_dispatch_ids) {
         const auto subscription = runtime.message_subscriptions.find(subscription_id);
         if (subscription == runtime.message_subscriptions.end() ||
             !subscription->second.handles_requests) {
@@ -3193,10 +3480,11 @@ wy_status CancelWindowTasks(Runtime& runtime, wy_app_window window) {
       }
     }
     if (!canceled.empty()) {
+      std::sort(canceled.begin(), canceled.end());
       runtime.task_queue.erase(std::remove_if(runtime.task_queue.begin(), runtime.task_queue.end(),
                                               [&canceled](uint64_t id) {
-                                                return std::find(canceled.begin(), canceled.end(),
-                                                                 id) != canceled.end();
+                                                return std::binary_search(canceled.begin(),
+                                                                          canceled.end(), id);
                                               }),
                                runtime.task_queue.end());
     }
@@ -3717,7 +4005,6 @@ wy_status WY_CALL wy_app_window_register(wy_app* app, const wy_app_window_desc* 
     if (forward_status != WY_OK) {
       return forward_status;
     }
-    runtime.window_order.reserve(runtime.window_order.size() + 1);
     runtime.windows.emplace(window_id, std::move(window));
     runtime.window_order.push_back(window_id);
     {
@@ -4090,8 +4377,6 @@ wy_status WY_CALL wy_app_message_subscribe(wy_app* app,
     subscription.message = desc->message;
     subscription.callback = desc->callback;
     subscription.user = desc->user;
-    app->runtime.message_subscription_order.reserve(app->runtime.message_subscription_order.size() +
-                                                    1);
     app->runtime.message_subscriptions.emplace(subscription.id, subscription);
     app->runtime.message_subscription_order.push_back(subscription.id);
     *out_subscription = subscription.id;
@@ -4308,8 +4593,6 @@ wy_app_message_subscribe_requests(wy_app* app, const wy_app_message_request_subs
     subscription.user = desc->user;
     subscription.handles_requests = true;
     app->runtime.message_subscriptions.emplace(subscription.id, subscription);
-    app->runtime.message_subscription_order.reserve(app->runtime.message_subscription_order.size() +
-                                                    1);
     app->runtime.message_subscription_order.push_back(subscription.id);
     *out_subscription = subscription.id;
     return WY_OK;
@@ -4562,12 +4845,20 @@ wy_status WY_CALL wy_store_transaction_commit(wy_store* store, wy_store_transact
       return wenyi::app::Fail(app, WY_ERR_INVALID_HANDLE, "store.transaction_commit",
                               "transaction handle is not active");
     }
-    std::vector<wenyi::app::Change> changes = std::move(app->runtime.transaction_changes);
-    app->runtime.transaction_changes.clear();
-    app->runtime.transaction_index.clear();
-    app->runtime.in_transaction = false;
-    app->runtime.transaction_id = 0;
-    return wenyi::app::DispatchChanges(app, changes);
+    wenyi::app::Runtime& runtime = app->runtime;
+    runtime.dispatch_changes.clear();
+    runtime.dispatch_changes.swap(runtime.transaction_changes);
+    runtime.transaction_index.clear();
+    runtime.in_transaction = false;
+    runtime.transaction_id = 0;
+    struct DispatchScope {
+      wenyi::app::Runtime& runtime;
+      ~DispatchScope() {
+        runtime.dispatch_changes.clear();
+        runtime.transaction_changes.swap(runtime.dispatch_changes);
+      }
+    } dispatch_scope{runtime};
+    return wenyi::app::DispatchChanges(app, runtime.dispatch_changes);
   });
 }
 
@@ -5856,10 +6147,11 @@ wy_status WY_CALL wy_app_component_reconcile_children(wy_app* app,
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.reconcile_children",
                               "invalid child collection");
     }
-    std::unordered_set<uint64_t> requested;
-    requested.reserve(child_count);
+    wenyi::app::SmallIdSet requested;
     std::vector<uint32_t> additions;
     std::vector<uint32_t> retained;
+    additions.reserve(child_count);
+    retained.reserve(child_count);
     for (uint32_t index = 0; index < child_count; ++index) {
       const wy_app_component_child_desc& entry = children[index];
       if (entry.struct_size < WY_APP_COMPONENT_CHILD_DESC_MIN_SIZE || entry.flags != 0 ||
@@ -5867,7 +6159,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(wy_app* app,
         return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.reconcile_children",
                                 "invalid keyed child descriptor");
       }
-      if (!requested.insert(entry.key).second) {
+      if (!requested.insert(entry.key)) {
         return wenyi::app::Fail(app, WY_ERR_ALREADY_EXISTS, "component.reconcile_children",
                                 "duplicate child key");
       }
@@ -6016,7 +6308,7 @@ wy_status WY_CALL wy_app_component_reconcile_children(wy_app* app,
     for (uint64_t child_id : order) {
       wenyi::app::ComponentInstance* child =
           wenyi::app::FindComponentInstance(app->runtime, child_id);
-      if (child == nullptr || child->key == 0 || requested.find(child->key) != requested.end()) {
+      if (child == nullptr || child->key == 0 || requested.contains(child->key)) {
         continue;
       }
       const wy_status destroy_status = wenyi::app::DestroyComponentInternal(app, child_id);

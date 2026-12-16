@@ -122,11 +122,14 @@ inline client::Result<T> StateFromValue(const client::Value& value) {
     }
     return client::Result<T>(static_cast<T>(parsed.value()));
   } else if constexpr (std::is_same_v<T, std::string>) {
-    const client::Result<std::string> parsed = value.as_string();
-    if (!parsed.ok()) {
-      return client::Result<T>(parsed.status(), parsed.error());
+    const wy_value& raw = value.raw();
+    if (raw.kind != WY_VALUE_STR || (raw.str.data == nullptr && raw.str.len != 0)) {
+      return client::Result<T>(client::Status(WY_ERR_INVALID_ARGUMENT));
     }
-    return client::Result<T>(parsed.value());
+    if (raw.str.len == 0) {
+      return client::Result<T>(T());
+    }
+    return client::Result<T>(T(raw.str.data, raw.str.len));
   } else if constexpr (std::is_floating_point_v<T>) {
     const client::Result<double> parsed = value.as_f64();
     if (!parsed.ok()) {
@@ -150,6 +153,45 @@ inline client::Result<T> StateFromValue(const client::Value& value) {
     return client::Result<T>(static_cast<T>(parsed.value()));
   } else {
     return client::Result<T>(client::Status(WY_ERR_UNSUPPORTED));
+  }
+}
+
+template <typename T>
+inline bool AssignStateValue(const client::Value& value, T* out) {
+  if constexpr (std::is_same_v<T, std::string>) {
+    const wy_value& raw = value.raw();
+    if (raw.kind != WY_VALUE_STR || (raw.str.data == nullptr && raw.str.len != 0)) {
+      return false;
+    }
+    if (raw.str.len == 0) {
+      out->clear();
+    } else {
+      out->assign(raw.str.data, raw.str.len);
+    }
+    return true;
+  } else {
+    client::Result<T> parsed = StateFromValue<T>(value);
+    if (!parsed.ok()) {
+      return false;
+    }
+    *out = std::move(parsed).value();
+    return true;
+  }
+}
+
+// Borrows the UTF-8 bytes of a runtime-representable value for the duration
+// of an ABI call; scalar values keep the compact by-value wrapper.
+template <typename T>
+inline client::Value StateToBorrowedValue(const T& value) {
+  if constexpr (std::is_same_v<T, std::string>) {
+    wy_value raw = wy_value_zero();
+    raw.kind = WY_VALUE_STR;
+    raw.str.len = static_cast<uint32_t>(value.size());
+    raw.str.flags = WY_STR_BORROWED;
+    raw.str.data = value.empty() ? nullptr : value.data();
+    return client::Value::borrowed(raw);
+  } else {
+    return StateToValue<T>(value);
   }
 }
 
@@ -302,10 +344,7 @@ class State {
         if (runtime_enabled_) {
           client::Result<client::Value> stored = store_.get(slice_id_, key_);
           if (stored.ok()) {
-            client::Result<T> parsed = detail::StateFromValue<T>(stored.value());
-            if (parsed.ok()) {
-              cached_ = std::move(parsed).value();
-            }
+            (void)detail::AssignStateValue<T>(stored.value(), &cached_);
           }
         }
       }
@@ -325,19 +364,19 @@ class State {
       return client::Result<T>(cached_);
     }
 
-    client::Result<void> TrySet(T value) {
+    client::Result<void> TrySet(const T& value) {
       if constexpr (detail::kStateRuntimeCodec<T>) {
         if (runtime_enabled_) {
           const client::Result<void> stored =
-              store_.set(slice_id_, key_, detail::StateToValue<T>(value));
+              store_.set(slice_id_, key_, detail::StateToBorrowedValue<T>(value));
           if (!stored.ok()) {
             return stored;
           }
-          cached_ = std::move(value);
+          cached_ = value;
           return client::success();
         }
       }
-      cached_ = std::move(value);
+      cached_ = value;
       const auto snapshot = listeners;
       for (const auto& entry : snapshot) {
         if (entry.second) {
@@ -401,9 +440,9 @@ class State {
   const T& operator*() const { return get(); }
   const T* operator->() const { return &get(); }
 
-  void set(T value) { (void)try_set(std::move(value)); }
+  void set(const T& value) { (void)try_set(value); }
 
-  client::Result<void> try_set(T value) { return core_->TrySet(std::move(value)); }
+  client::Result<void> try_set(const T& value) { return core_->TrySet(value); }
 
   client::Result<T> read() const { return core_->Read(); }
 
@@ -427,13 +466,11 @@ class State {
               if (!locked) {
                 return;
               }
-              client::Result<T> parsed = detail::StateFromValue<T>(*new_value);
-              if (!parsed.ok()) {
+              if (!detail::AssignStateValue<T>(*new_value, &locked->cached_)) {
                 return;
               }
-              locked->cached_ = parsed.value();
               if (listener) {
-                listener(parsed.value());
+                listener(locked->cached_);
               }
             });
         if (subscribed.ok()) {

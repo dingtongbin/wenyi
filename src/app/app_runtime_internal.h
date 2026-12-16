@@ -7,9 +7,12 @@
 // pointer past the snapshot call or create a second shadow copy.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -34,23 +37,28 @@ struct OwnedValue {
   OwnedValue(const OwnedValue&) = delete;
   OwnedValue& operator=(const OwnedValue&) = delete;
 
-  OwnedValue(OwnedValue&& other) noexcept : value(other.value) { other.value = wy_value_zero(); }
+  OwnedValue(OwnedValue&& other) noexcept : value(other.value) {
+    other.value.kind = WY_VALUE_NONE;
+    other.value.flags = 0;
+    other.value.str.flags = 0;
+  }
 
   OwnedValue& operator=(OwnedValue&& other) noexcept {
     if (this != &other) {
-      Reset();
+      ReleaseOwned();
       value = other.value;
-      other.value = wy_value_zero();
+      other.value.kind = WY_VALUE_NONE;
+      other.value.flags = 0;
+      other.value.str.flags = 0;
     }
     return *this;
   }
 
-  ~OwnedValue() { Reset(); }
+  ~OwnedValue() { ReleaseOwned(); }
 
   void Reset() noexcept {
-    if (value.kind == WY_VALUE_STR && (value.flags & WY_VALUE_FLAG_OWNED) != 0 &&
-        (value.str.flags & WY_STR_OWNED) != 0) {
-      wy_value_release(&value);
+    if (IsOwnedString()) {
+      (void)wy_value_release(&value);
     } else {
       value = wy_value_zero();
     }
@@ -61,11 +69,10 @@ struct OwnedValue {
       return WY_ERR_INVALID_ARGUMENT;
     }
     if (source.kind != WY_VALUE_STR) {
-      wy_value copy = source;
-      copy.struct_size = WY_VALUE_MIN_SIZE;
-      copy.flags &= ~(WY_VALUE_FLAG_BORROWED | WY_VALUE_FLAG_OWNED);
-      Reset();
-      value = copy;
+      ReleaseOwned();
+      value = source;
+      value.struct_size = WY_VALUE_MIN_SIZE;
+      value.flags &= ~(WY_VALUE_FLAG_BORROWED | WY_VALUE_FLAG_OWNED);
       return WY_OK;
     }
     wy_value copy = wy_value_zero();
@@ -73,12 +80,28 @@ struct OwnedValue {
     if (status != WY_OK) {
       return status;
     }
-    Reset();
+    ReleaseOwned();
     value = copy;
     return WY_OK;
   }
 
   wy_status CloneFrom(const OwnedValue& source) { return Set(source.value); }
+
+ private:
+  bool IsOwnedString() const noexcept {
+    return value.kind == WY_VALUE_STR && (value.flags & WY_VALUE_FLAG_OWNED) != 0 &&
+           (value.str.flags & WY_STR_OWNED) != 0;
+  }
+
+  void ReleaseOwned() noexcept {
+    if (IsOwnedString()) {
+      (void)wy_value_release(&value);
+    } else {
+      value.kind = WY_VALUE_NONE;
+      value.flags = 0;
+      value.str.flags = 0;
+    }
+  }
 };
 
 struct Field {
@@ -397,6 +420,64 @@ struct QueuedMessage {
   wy_status reply_status = WY_OK;
 };
 
+// FIFO with an advancing head over one retained vector buffer. The common
+// push/pop cycle keeps its capacity instead of allocating a deque block per
+// empty transition; removed elements are destroyed on clear/compaction.
+class MessageQueue {
+ public:
+  using iterator = std::vector<QueuedMessage>::iterator;
+  using const_iterator = std::vector<QueuedMessage>::const_iterator;
+
+  bool empty() const noexcept { return head_ == items_.size(); }
+  size_t size() const noexcept { return items_.size() - head_; }
+  void clear() noexcept {
+    items_.clear();
+    head_ = 0;
+  }
+  QueuedMessage& front() noexcept { return items_[head_]; }
+  const QueuedMessage& front() const noexcept { return items_[head_]; }
+  void push_back(QueuedMessage&& value) { items_.push_back(std::move(value)); }
+  void pop_front() noexcept {
+    if (head_ >= items_.size()) {
+      return;
+    }
+    ++head_;
+    if (head_ == items_.size()) {
+      items_.clear();
+      head_ = 0;
+    } else if (head_ >= 64 && head_ * 2 >= items_.size()) {
+      Compact();
+    }
+  }
+  iterator begin() noexcept { return items_.begin() + static_cast<std::ptrdiff_t>(head_); }
+  iterator end() noexcept { return items_.end(); }
+  const_iterator begin() const noexcept {
+    return items_.begin() + static_cast<std::ptrdiff_t>(head_);
+  }
+  const_iterator end() const noexcept { return items_.end(); }
+  template <typename Predicate>
+  void erase_if(Predicate&& predicate) {
+    const auto first = items_.begin() + static_cast<std::ptrdiff_t>(head_);
+    const auto new_end = std::remove_if(first, items_.end(), std::forward<Predicate>(predicate));
+    items_.erase(new_end, items_.end());
+    if (head_ == items_.size()) {
+      items_.clear();
+      head_ = 0;
+    } else if (head_ != 0 && head_ * 2 >= items_.size()) {
+      Compact();
+    }
+  }
+
+ private:
+  void Compact() noexcept {
+    items_.erase(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_));
+    head_ = 0;
+  }
+
+  std::vector<QueuedMessage> items_;
+  size_t head_ = 0;
+};
+
 struct PageLoadState {
   uint32_t state = WY_APP_PAGE_LOAD_IDLE;
   uint64_t current_load = 0;
@@ -446,6 +527,7 @@ struct Page {
   PageLoadState load;
   PageViewState view;
   PageRuntimeBoundary boundary;
+  bool param_view_ready = false;
   bool active = false;
   bool destroyed = false;
 };
@@ -508,6 +590,78 @@ struct TaskHistoryRecord {
 
 constexpr size_t kRuntimeHistoryLimit = 256;
 
+template <typename Record, size_t Capacity>
+class BoundedHistory {
+ public:
+  class Iterator {
+   public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = Record;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const Record*;
+    using reference = const Record&;
+
+    Iterator(const Record* data, size_t head, size_t index) noexcept
+        : data_(data), head_(head), index_(index) {}
+
+    const Record& operator*() const noexcept { return data_[(head_ + index_) % Capacity]; }
+    const Record* operator->() const noexcept { return &data_[(head_ + index_) % Capacity]; }
+    Iterator& operator++() noexcept {
+      ++index_;
+      return *this;
+    }
+    Iterator operator++(int) noexcept {
+      Iterator copy = *this;
+      ++index_;
+      return copy;
+    }
+    friend bool operator==(const Iterator& left, const Iterator& right) noexcept {
+      return left.data_ == right.data_ && left.index_ == right.index_;
+    }
+    friend bool operator!=(const Iterator& left, const Iterator& right) noexcept {
+      return !(left == right);
+    }
+
+   private:
+    const Record* data_;
+    size_t head_;
+    size_t index_;
+  };
+
+  Iterator begin() const noexcept { return Iterator(records_.data(), head_, 0); }
+  Iterator end() const noexcept { return Iterator(records_.data(), head_, count_); }
+  size_t size() const noexcept { return count_; }
+  bool empty() const noexcept { return count_ == 0; }
+  void clear() noexcept {
+    head_ = 0;
+    count_ = 0;
+  }
+
+  void push_back(const Record& record) {
+    if (count_ < Capacity) {
+      records_[(head_ + count_) % Capacity] = record;
+      ++count_;
+    } else {
+      records_[head_] = record;
+      head_ = (head_ + 1) % Capacity;
+    }
+  }
+  void push_back(Record&& record) {
+    if (count_ < Capacity) {
+      records_[(head_ + count_) % Capacity] = std::move(record);
+      ++count_;
+    } else {
+      records_[head_] = std::move(record);
+      head_ = (head_ + 1) % Capacity;
+    }
+  }
+
+ private:
+  std::array<Record, Capacity> records_{};
+  size_t head_ = 0;
+  size_t count_ = 0;
+};
+
 /* Diagnostics redaction metadata. This is not part of the public ABI; the
  * diagnostics tier annotates application values explicitly and never guesses
  * from content. */
@@ -544,6 +698,13 @@ struct Runtime {
   uint64_t transaction_id = 0;
   std::vector<Change> transaction_changes;
   std::unordered_map<ChangeKey, size_t, ChangeKeyHash> transaction_index;
+  std::vector<Change> dispatch_changes;
+  std::vector<uint64_t> commit_selector_ids;
+  std::vector<uint64_t> commit_selector_subscription_ids;
+  std::vector<uint64_t> commit_subscribed_selectors;
+  std::vector<uint64_t> commit_changed_selectors;
+  std::vector<uint64_t> commit_binding_ids;
+  std::vector<uint64_t> commit_subscription_ids;
   bool notifying = false;
   /* Monotonic sequence advanced once per durable change dispatch. Selectors
    * record the sequence of their last evaluation. Snapshot queries do not
@@ -571,6 +732,8 @@ struct Runtime {
   std::unordered_set<uint64_t> destroyed_pages;
   std::unordered_map<uint64_t, uint64_t> page_loads;
   NavigationStack app_navigation;
+  std::vector<std::string> path_match_strings;
+  std::vector<wy_app_value> path_match_values;
   uint64_t next_page = 1;
   uint64_t next_page_load = 1;
   bool navigating = false;
@@ -582,14 +745,15 @@ struct Runtime {
 
   std::unordered_map<uint64_t, MessageSubscription> message_subscriptions;
   std::vector<uint64_t> message_subscription_order;
-  std::deque<QueuedMessage> message_queue;
+  MessageQueue message_queue;
+  std::vector<uint64_t> message_dispatch_ids;
   std::unordered_map<uint64_t, RequestRecord> requests;
   uint64_t next_message_subscription = 1;
   uint64_t next_request = 1;
   bool pumping_messages = false;
   bool dispatching_message = false;
   MessageCounters message_counters;
-  std::deque<MessageHistoryRecord> message_history;
+  BoundedHistory<MessageHistoryRecord, kRuntimeHistoryLimit> message_history;
   uint64_t next_message_history_sequence = 1;
   uint64_t message_history_dropped = 0;
 
@@ -601,7 +765,7 @@ struct Runtime {
 
   std::mutex task_mutex;
   std::unordered_map<uint64_t, Task> tasks;
-  std::vector<uint64_t> task_queue;
+  std::deque<uint64_t> task_queue;
   std::unordered_set<uint64_t> live_task_windows;
   std::unordered_set<uint64_t> live_task_pages;
   uint64_t next_task = 1;
@@ -609,7 +773,7 @@ struct Runtime {
   uint64_t running_task = 0;
   bool pumping_tasks = false;
   TaskCounters task_counters;
-  std::deque<TaskHistoryRecord> task_history;
+  BoundedHistory<TaskHistoryRecord, kRuntimeHistoryLimit> task_history;
   uint64_t next_task_history_sequence = 1;
   uint64_t task_history_dropped = 0;
 

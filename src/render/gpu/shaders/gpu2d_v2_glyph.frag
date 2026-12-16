@@ -10,13 +10,7 @@ layout(location = 4) in vec2 v_clip_uv;
 layout(location = 0) out vec4 o_color;
 
 layout(set = 2, binding = 0) uniform sampler2D u_texture;
-layout(set = 2, binding = 1) uniform sampler2D u_gradient;
-layout(set = 2, binding = 2) uniform sampler2D u_clip;
-layout(set = 2, binding = 3) uniform sampler2D u_dst;
-
-layout(set = 3, binding = 0) uniform GlyphU {
-  vec4 meta; // opacity, unused, unused, unused
-} u;
+layout(set = 2, binding = 1) uniform sampler2D u_clip;
 
 // Coordinates outside a bounded clip target's content rectangle are clipped;
 // clamp-to-edge sampling must not leak the mask edge.
@@ -32,6 +26,6 @@ void main() {
   // the coverage in .r; the text color and opacity come from the vertex.
   float coverage = texture(u_texture, v_uv).r;
   float clip = SampleClip(v_clip_uv);
-  float alpha = coverage * v_color.a * u.meta.x * clip;
+  float alpha = coverage * v_color.a * clip;
   o_color = vec4(v_color.rgb * alpha, alpha);
 }

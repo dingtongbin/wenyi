@@ -11,7 +11,7 @@ namespace wenyi::gpu {
 
 SDL_GPUShader* CreateShader(GpuState& state, const unsigned char* code,
                             unsigned long long code_size, SDL_GPUShaderStage stage,
-                            uint32_t samplers, uint32_t storage_buffers,
+                            uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers,
                             SDL_GPUShaderFormat format) {
   SDL_GPUShaderCreateInfo info = {};
   info.code = code;
@@ -21,13 +21,13 @@ SDL_GPUShader* CreateShader(GpuState& state, const unsigned char* code,
   info.stage = stage;
   info.num_samplers = samplers;
   info.num_storage_buffers = storage_buffers;
-  info.num_uniform_buffers = stage == SDL_GPU_SHADERSTAGE_FRAGMENT ? 1 : 0;
+  info.num_uniform_buffers = uniform_buffers;
   return SDL_CreateGPUShader(state.device, &info);
 }
 
 SDL_GPUGraphicsPipeline* CreatePipeline(GpuState& state, SDL_GPUShader* vertex,
                                         SDL_GPUShader* fragment, SDL_GPUTextureFormat format,
-                                        bool blend) {
+                                        bool blend, bool vertex_input) {
   SDL_GPUGraphicsPipelineCreateInfo info = {};
   SDL_GPUVertexBufferDescription buffer = {};
   buffer.slot = 0;
@@ -60,10 +60,12 @@ SDL_GPUGraphicsPipeline* CreatePipeline(GpuState& state, SDL_GPUShader* vertex,
   attributes[5].offset = offsetof(Vertex, cu);
   info.vertex_shader = vertex;
   info.fragment_shader = fragment;
-  info.vertex_input_state.vertex_buffer_descriptions = &buffer;
-  info.vertex_input_state.num_vertex_buffers = 1;
-  info.vertex_input_state.vertex_attributes = attributes;
-  info.vertex_input_state.num_vertex_attributes = 6;
+  if (vertex_input) {
+    info.vertex_input_state.vertex_buffer_descriptions = &buffer;
+    info.vertex_input_state.num_vertex_buffers = 1;
+    info.vertex_input_state.vertex_attributes = attributes;
+    info.vertex_input_state.num_vertex_attributes = 6;
+  }
   info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
   info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
   info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -98,6 +100,7 @@ void ReleasePipelines(GpuState& state) {
   release(&state.quad_pipeline);
   release(&state.glyph_pipeline);
   release(&state.rect_pipeline);
+  release(&state.rect_unclipped_pipeline);
   release(&state.path_pipeline);
   release(&state.path_mask_pipeline);
   release(&state.layer_pipeline);
@@ -106,6 +109,7 @@ void ReleasePipelines(GpuState& state) {
   release(&state.composite_pipeline);
   release(&state.clear_pipeline);
   release(&state.output_pipeline);
+  release(&state.blit_pipeline);
   release(&state.tile_pipeline);
 }
 
@@ -114,7 +118,10 @@ bool CreatePipelines(GpuState& state, SDL_GPUTextureFormat format) {
   state.quad_pipeline = CreatePipeline(state, state.vertex_shader, state.quad_shader, format, true);
   state.glyph_pipeline =
       CreatePipeline(state, state.vertex_shader, state.glyph_shader, format, true);
-  state.rect_pipeline = CreatePipeline(state, state.vertex_shader, state.rect_shader, format, true);
+  state.rect_pipeline =
+      CreatePipeline(state, state.rect_vertex_shader, state.rect_shader, format, true, false);
+  state.rect_unclipped_pipeline = CreatePipeline(state, state.rect_vertex_shader,
+                                                 state.rect_unclipped_shader, format, true, false);
   state.path_pipeline = CreatePipeline(state, state.vertex_shader, state.path_shader, format, true);
   state.path_mask_pipeline = CreatePipeline(state, state.vertex_shader, state.path_shader,
                                             SDL_GPU_TEXTUREFORMAT_R8_UNORM, false);
@@ -128,13 +135,16 @@ bool CreatePipelines(GpuState& state, SDL_GPUTextureFormat format) {
       CreatePipeline(state, state.vertex_shader, state.composite_shader, format, false);
   state.clear_pipeline =
       CreatePipeline(state, state.vertex_shader, state.quad_shader, format, false);
+  state.blit_pipeline =
+      CreatePipeline(state, state.vertex_shader, state.blit_shader, format, false);
   state.tile_pipeline =
       CreatePipeline(state, state.vertex_shader, state.tile_shader, format, false);
   return state.quad_pipeline != nullptr && state.glyph_pipeline != nullptr &&
-         state.rect_pipeline != nullptr && state.path_pipeline != nullptr &&
-         state.path_mask_pipeline != nullptr && state.layer_pipeline != nullptr &&
-         state.recolor_pipeline != nullptr && state.blur_pipeline != nullptr &&
-         state.composite_pipeline != nullptr && state.clear_pipeline != nullptr &&
+         state.rect_pipeline != nullptr && state.rect_unclipped_pipeline != nullptr &&
+         state.path_pipeline != nullptr && state.path_mask_pipeline != nullptr &&
+         state.layer_pipeline != nullptr && state.recolor_pipeline != nullptr &&
+         state.blur_pipeline != nullptr && state.composite_pipeline != nullptr &&
+         state.clear_pipeline != nullptr && state.blit_pipeline != nullptr &&
          state.tile_pipeline != nullptr;
 }
 

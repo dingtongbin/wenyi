@@ -691,21 +691,54 @@ bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* comma
   if (state.output_mode == 0) {
     if (source_width == swapchain_width && source_height == swapchain_height) {
       // F3: the retained full-frame target already contains every valid tile.
-      // A 1:1 SDR present stays one retained full-frame blit, which is cheaper
-      // than the all-tile sweep. The tile composition helper remains available
-      // to the composition acceptance test.
-      SDL_GPUBlitInfo blit = {};
-      blit.source.texture = state.frame_target.texture;
-      blit.source.w = source_width;
-      blit.source.h = source_height;
-      blit.destination.texture = swapchain;
-      blit.destination.w = swapchain_width;
-      blit.destination.h = swapchain_height;
-      blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
-      blit.filter = SDL_GPU_FILTER_NEAREST;
-      blit.flip_mode = SDL_FLIP_NONE;
-      blit.cycle = true;
-      SDL_BlitGPUTexture(command, &blit);
+      // A 1:1 SDR present is a texel-exact image copy on Vulkan, where the
+      // swapchain image advertises TRANSFER_DST and a copy avoids the full
+      // render pass, pipeline bind and descriptor update a blit would record.
+      // D3D12 swapchain copies are slower than one small fullscreen pass, so
+      // that backend draws the persistent fullscreen triangle with the
+      // uniform-free sampler shader instead of SDL_BlitGPUTexture, avoiding the
+      // blit pipeline's per-present fragment uniform push and offset rebind.
+      if (state.driver == gpu::GpuDriver::kVulkan) {
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
+        if (copy == nullptr) {
+          return false;
+        }
+        SDL_GPUTextureLocation source = {};
+        source.texture = state.frame_target.texture;
+        source.x = 0;
+        source.y = 0;
+        SDL_GPUTextureLocation destination = {};
+        destination.texture = swapchain;
+        destination.x = 0;
+        destination.y = 0;
+        SDL_CopyGPUTextureToTexture(copy, &source, &destination, source_width, source_height, 1,
+                                    false);
+        SDL_EndGPUCopyPass(copy);
+        return true;
+      }
+      if (state.blit_pipeline == nullptr || state.output_vertex_buffer == nullptr) {
+        return false;
+      }
+      SDL_GPUColorTargetInfo target = {};
+      target.texture = swapchain;
+      target.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+      target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+      target.store_op = SDL_GPU_STOREOP_STORE;
+      SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(command, &target, 1, nullptr);
+      if (pass == nullptr) {
+        return false;
+      }
+      SDL_BindGPUGraphicsPipeline(pass, state.blit_pipeline);
+      SDL_GPUBufferBinding binding = {};
+      binding.buffer = state.output_vertex_buffer;
+      binding.offset = 0;
+      SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+      SDL_GPUTextureSamplerBinding sampler = {};
+      sampler.texture = state.frame_target.texture;
+      sampler.sampler = state.sampler_nearest;
+      SDL_BindGPUFragmentSamplers(pass, 0, &sampler, 1);
+      SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+      SDL_EndGPURenderPass(pass);
       return true;
     }
     // A scaled swapchain cannot use a borderless per-tile blit without visible

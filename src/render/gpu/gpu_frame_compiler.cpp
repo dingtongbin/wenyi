@@ -152,6 +152,7 @@ class FrameCompilerImpl {
   uint32_t atlas_draws() const { return draws_.atlas_draws(); }
   uint32_t atlas_glyphs() const { return draws_.atlas_glyphs(); }
   uint32_t path_glyphs() const { return draws_.path_glyphs(); }
+  bool has_rect_batches() const { return draws_.HasRectBatches(); }
 
   void ReleaseUploads() { draws_.ReleaseUploads(); }
 
@@ -311,9 +312,8 @@ class FrameCompilerImpl {
     AppendWorldQuad(&draws_.vertices(), target, rect.x, rect.y, rect.x + rect.w, rect.y + rect.h,
                     color, static_cast<int>(width_), static_cast<int>(height_));
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, 1.0f);
     draws_.EmitDraw(target, PipelineKind::kClear, state_.white, state_.white, state_.white,
-                    state_.white, first, 6, uniform, 16, state_.sampler_linear);
+                    state_.white, first, 6, uniform, 0, state_.sampler_linear);
   }
 
   static wy_rect TargetRect(const Target* target) {
@@ -404,12 +404,6 @@ class FrameCompilerImpl {
     op.copy_width = std::min(width, destination->width);
     op.copy_height = std::min(height, destination->height);
     draws_.ops().push_back(op);
-  }
-
-  void WriteFloat(std::array<uint8_t, 96>* uniform, size_t index, float value) {
-    if (uniform != nullptr && index * sizeof(float) < uniform->size()) {
-      std::memcpy(uniform->data() + index * sizeof(float), &value, sizeof(float));
-    }
   }
 
   // Union of `rect` with a region, but as the union of the per-rectangle
@@ -1094,13 +1088,12 @@ class FrameCompilerImpl {
     const uint32_t first = static_cast<uint32_t>(draws_.vertices().size());
     AppendQuadVertices(&draws_.vertices(), target, state.transform, view.rect.x, view.rect.y,
                        view.rect.x + view.rect.w, view.rect.y + view.rect.h, 0.0f, 0.0f, 1.0f, 1.0f,
-                       Color{1.0f, 1.0f, 1.0f, 1.0f}, static_cast<int>(width_),
+                       Color{1.0f, 1.0f, 1.0f, opacity}, static_cast<int>(width_),
                        static_cast<int>(height_), nullptr, clip);
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, opacity);
     draws_.EmitDraw(target, PipelineKind::kQuad, sampled, state_.white,
                     clip != nullptr ? clip->texture : state_.white, state_.white, first, 6, uniform,
-                    16, state_.sampler_linear);
+                    0, state_.sampler_linear);
     return true;
   }
 
@@ -1111,25 +1104,21 @@ class FrameCompilerImpl {
       return true;
     }
     const float pad = 2.0f;
-    const uint32_t first = static_cast<uint32_t>(draws_.vertices().size());
-    AppendQuadVertices(&draws_.vertices(), target, rect.state.transform, rect.rect.x - pad,
-                       rect.rect.y - pad, rect.rect.x + rect.rect.w + pad,
-                       rect.rect.y + rect.rect.h + pad, 0.0f, 0.0f, 0.0f, 0.0f, FromWy(rect.color),
-                       static_cast<int>(width_), static_cast<int>(height_), nullptr, clip);
-    std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, rect.rect.x);
-    WriteFloat(&uniform, 1, rect.rect.y);
-    WriteFloat(&uniform, 2, rect.rect.w);
-    WriteFloat(&uniform, 3, rect.rect.h);
-    WriteFloat(&uniform, 4, rect.radius[0]);
-    WriteFloat(&uniform, 5, rect.radius[1]);
-    WriteFloat(&uniform, 6, rect.radius[2]);
-    WriteFloat(&uniform, 7, rect.radius[3]);
-    WriteFloat(&uniform, 8, opacity);
-    WriteFloat(&uniform, 9, rect.state.antialias ? 1.0f : 0.0f);
-    draws_.EmitDraw(target, PipelineKind::kRect, state_.white, state_.white,
-                    clip != nullptr ? clip->texture : state_.white, state_.white, first, 6, uniform,
-                    48, state_.sampler_linear);
+    const float aa = rect.state.antialias ? 1.0f : 0.0f;
+    const float radii[4] = {rect.radius[0], rect.radius[1], rect.radius[2], rect.radius[3]};
+    float min_x = 0.0f;
+    float min_y = 0.0f;
+    float max_x = 0.0f;
+    float max_y = 0.0f;
+    const RectBatchInstance instance = BuildRectBatchInstance(
+        target, rect.state.transform, rect.rect.x - pad, rect.rect.y - pad,
+        rect.rect.x + rect.rect.w + pad, rect.rect.y + rect.rect.h + pad, FromWy(rect.color),
+        opacity, aa, clip, rect.rect, radii, &min_x, &min_y, &max_x, &max_y);
+    std::vector<RectBatchInstance>& instances = state_.frame_scratch.rect_instances;
+    const uint32_t rect_index = static_cast<uint32_t>(instances.size());
+    instances.push_back(instance);
+    draws_.EmitRectBatch(target, clip != nullptr ? clip->texture : state_.white, rect_index, min_x,
+                         min_y, max_x, max_y);
     return true;
   }
 
@@ -1183,10 +1172,9 @@ class FrameCompilerImpl {
                        image.dst.x + image.dst.w, image.dst.y + image.dst.h, u0, v0, u1, v1, tint,
                        static_cast<int>(width_), static_cast<int>(height_), nullptr, clip);
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, 1.0f);
     draws_.EmitDraw(
         target, PipelineKind::kQuad, texture, state_.white,
-        clip != nullptr ? clip->texture : state_.white, state_.white, first, 6, uniform, 16,
+        clip != nullptr ? clip->texture : state_.white, state_.white, first, 6, uniform, 0,
         image.filter == WY_IMAGE_NEAREST ? state_.sampler_nearest : state_.sampler_linear);
     return true;
   }
@@ -1282,12 +1270,11 @@ class FrameCompilerImpl {
       const uint32_t first = static_cast<uint32_t>(draws_.vertices().size());
       AppendQuadVertices(&draws_.vertices(), destination, Affine2D{}, visible.x, visible.y,
                          visible.x + visible.w, visible.y + visible.h, u0, v0, u1, v1,
-                         Color{1.0f, 1.0f, 1.0f, 1.0f}, static_cast<int>(width_),
+                         Color{1.0f, 1.0f, 1.0f, opacity}, static_cast<int>(width_),
                          static_cast<int>(height_));
       std::array<uint8_t, 96> uniform = {};
-      WriteFloat(&uniform, 0, opacity);
       draws_.EmitDraw(destination, PipelineKind::kLayer, texture_source->texture, state_.white,
-                      state_.white, state_.white, first, 6, uniform, 16, state_.sampler_linear);
+                      state_.white, state_.white, first, 6, uniform, 0, state_.sampler_linear);
       return true;
     }
     // Non-src-over blending only reads the destination under `visible`. Keep
@@ -1323,13 +1310,17 @@ class FrameCompilerImpl {
                        visible.x + visible.w, visible.y + visible.h, u0, v0, u1, v1,
                        Color{1.0f, 1.0f, 1.0f, 1.0f}, static_cast<int>(width_),
                        static_cast<int>(height_), &snapshot_uv_rect);
+    // The composite blend mode and opacity are constant per quad; pass them
+    // through the otherwise unused clip-UV varying instead of a fragment
+    // uniform buffer. Composite never samples a clip mask.
+    for (uint32_t index = first; index < first + 6; ++index) {
+      Vertex& vertex = draws_.vertices()[index];
+      vertex.cu = static_cast<float>(blend);
+      vertex.cv = opacity;
+    }
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, static_cast<float>(blend));
-    WriteFloat(&uniform, 1, opacity);
-    WriteFloat(&uniform, 2, offset_x);
-    WriteFloat(&uniform, 3, offset_y);
     draws_.EmitDraw(destination, PipelineKind::kComposite, texture_source->texture, state_.white,
-                    state_.white, snapshot->texture, first, 6, uniform, 16, state_.sampler_linear);
+                    state_.white, snapshot->texture, first, 6, uniform, 0, state_.sampler_linear);
     (void)source;
     return true;
   }
@@ -1366,14 +1357,11 @@ class FrameCompilerImpl {
         &draws_.vertices(), destination, Affine2D{}, visible.x, visible.y, visible.x + visible.w,
         visible.y + visible.h, (visible.x - source_rect.x) / uv_width,
         (visible.y - source_rect.y) / uv_height, (visible.x + visible.w - source_rect.x) / uv_width,
-        (visible.y + visible.h - source_rect.y) / uv_height, Color{1.0f, 1.0f, 1.0f, 1.0f},
+        (visible.y + visible.h - source_rect.y) / uv_height, Color{dx, dy, radius, 0.0f},
         static_cast<int>(width_), static_cast<int>(height_));
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, dx);
-    WriteFloat(&uniform, 1, dy);
-    WriteFloat(&uniform, 2, radius);
     draws_.EmitDraw(destination, PipelineKind::kBlur, source->texture, state_.white, state_.white,
-                    state_.white, first, 6, uniform, 16, state_.sampler_linear);
+                    state_.white, first, 6, uniform, 0, state_.sampler_linear);
     return true;
   }
 
@@ -1393,15 +1381,11 @@ class FrameCompilerImpl {
         &draws_.vertices(), destination, Affine2D{}, visible.x, visible.y, visible.x + visible.w,
         visible.y + visible.h, (visible.x - source_rect.x) / uv_width,
         (visible.y - source_rect.y) / uv_height, (visible.x + visible.w - source_rect.x) / uv_width,
-        (visible.y + visible.h - source_rect.y) / uv_height, Color{1.0f, 1.0f, 1.0f, 1.0f},
+        (visible.y + visible.h - source_rect.y) / uv_height, FromWy(color),
         static_cast<int>(width_), static_cast<int>(height_));
     std::array<uint8_t, 96> uniform = {};
-    WriteFloat(&uniform, 0, color.r / 255.0f);
-    WriteFloat(&uniform, 1, color.g / 255.0f);
-    WriteFloat(&uniform, 2, color.b / 255.0f);
-    WriteFloat(&uniform, 3, color.a / 255.0f);
     draws_.EmitDraw(destination, PipelineKind::kRecolor, source->texture, state_.white,
-                    state_.white, state_.white, first, 6, uniform, 16, state_.sampler_linear);
+                    state_.white, state_.white, first, 6, uniform, 0, state_.sampler_linear);
   }
 
   wy_context* ctx_ = nullptr;
@@ -1462,6 +1446,7 @@ uint32_t FrameCompiler::draw_ops() const { return impl_->core.draw_ops(); }
 uint32_t FrameCompiler::atlas_draws() const { return impl_->core.atlas_draws(); }
 uint32_t FrameCompiler::atlas_glyphs() const { return impl_->core.atlas_glyphs(); }
 uint32_t FrameCompiler::path_glyphs() const { return impl_->core.path_glyphs(); }
+bool FrameCompiler::has_rect_batches() const { return impl_->core.has_rect_batches(); }
 void FrameCompiler::ReleaseUploads() { impl_->core.ReleaseUploads(); }
 
 }  // namespace wenyi::gpu

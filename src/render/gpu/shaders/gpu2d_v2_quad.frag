@@ -10,13 +10,7 @@ layout(location = 4) in vec2 v_clip_uv;
 layout(location = 0) out vec4 o_color;
 
 layout(set = 2, binding = 0) uniform sampler2D u_texture;
-layout(set = 2, binding = 1) uniform sampler2D u_gradient;
-layout(set = 2, binding = 2) uniform sampler2D u_clip;
-layout(set = 2, binding = 3) uniform sampler2D u_dst;
-
-layout(set = 3, binding = 0) uniform QuadU {
-  vec4 meta; // opacity, unused, unused, unused
-} u;
+layout(set = 2, binding = 1) uniform sampler2D u_clip;
 
 // A bounded clip mask only owns clip ∩ damage. Coordinates outside its content
 // rectangle are fully clipped; the clamp-to-edge sampler must not bleed the
@@ -31,6 +25,6 @@ float SampleClip(vec2 uv) {
 void main() {
   vec4 texel = texture(u_texture, v_uv);
   float clip = SampleClip(v_clip_uv);
-  float alpha = texel.a * v_color.a * u.meta.x * clip;
+  float alpha = texel.a * v_color.a * clip;
   o_color = vec4(texel.rgb * v_color.rgb * alpha, alpha);
 }

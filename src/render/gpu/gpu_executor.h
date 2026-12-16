@@ -19,6 +19,8 @@ class Executor {
 
  private:
   SDL_GPUGraphicsPipeline* PipelineFor(PipelineKind kind) const;
+  bool BindOpState(const Op& op, bool use_vertex_buffer);
+  void ApplyScissor(const SDL_Rect& scissor);
   void BeginPass(Target* target);
   void EndPass();
 
@@ -36,6 +38,7 @@ class Executor {
   SDL_GPUBuffer* bound_storage_buffer_ = nullptr;
   SDL_GPUTexture* sampler_textures_[4] = {};
   SDL_GPUSampler* sampler_handles_[4] = {};
+  uint32_t bound_sampler_count_ = 4;
   SDL_Rect scissor_ = {};
   bool samplers_bound_ = false;
   bool scissor_bound_ = false;

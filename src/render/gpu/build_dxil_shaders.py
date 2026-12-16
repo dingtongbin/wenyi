@@ -34,15 +34,18 @@ OUTPUT = ROOT / "gpu2d_shaders_dxil.h"
 
 SHADERS = {
     "kGpu2dVertex": ("gpu2d_v2.vert", "vert", "vs_6_0"),
+    "kGpu2dRectVertex": ("gpu2d_v2_rect.vert", "vert", "vs_6_0"),
     "kGpu2dQuad": ("gpu2d_v2_quad.frag", "frag", "ps_6_0"),
     "kGpu2dGlyph": ("gpu2d_v2_glyph.frag", "frag", "ps_6_0"),
     "kGpu2dRect": ("gpu2d_v2_rect.frag", "frag", "ps_6_0"),
+    "kGpu2dRectUnclipped": ("gpu2d_v2_rect_unclipped.frag", "frag", "ps_6_0"),
     "kGpu2dPath": ("gpu2d_v2_path.frag", "frag", "ps_6_0"),
     "kGpu2dLayer": ("gpu2d_v2_layer.frag", "frag", "ps_6_0"),
     "kGpu2dRecolor": ("gpu2d_v2_recolor.frag", "frag", "ps_6_0"),
     "kGpu2dBlur": ("gpu2d_v2_blur.frag", "frag", "ps_6_0"),
     "kGpu2dComposite": ("gpu2d_v2_composite.frag", "frag", "ps_6_0"),
     "kGpu2dOutput": ("gpu2d_v2_output.frag", "frag", "ps_6_0"),
+    "kGpu2dBlit": ("gpu2d_v2_blit.frag", "frag", "ps_6_0"),
     "kGpu2dTile": ("gpu2d_v2_tile.frag", "frag", "ps_6_0"),
 }
 

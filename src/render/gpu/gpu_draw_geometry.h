@@ -81,6 +81,16 @@ void AppendQuadVertices(std::vector<Vertex>* vertices, const Target* target,
                         const wy_rect* screen_uv_rect = nullptr,
                         const Target* clip_target = nullptr);
 
+// Packs one rounded-rectangle draw for the uniform-buffer rect batch pipeline.
+// Computes the same padded-quad corner values AppendQuadVertices would emit and
+// returns them together with the target-space op bounds AppendOpScissors used.
+RectBatchInstance BuildRectBatchInstance(const Target* target, const Affine2D& transform, float x0,
+                                         float y0, float x1, float y1, const Color& color,
+                                         float opacity, float aa, const Target* clip_target,
+                                         const wy_rect& rect, const float radii[4],
+                                         float* bounds_min_x, float* bounds_min_y,
+                                         float* bounds_max_x, float* bounds_max_y);
+
 void AppendWorldQuad(std::vector<Vertex>* vertices, const Target* target, float x0, float y0,
                      float x1, float y1, const Color& color, int width, int height,
                      const wy_rect* screen_uv_rect = nullptr, const Target* clip_target = nullptr);

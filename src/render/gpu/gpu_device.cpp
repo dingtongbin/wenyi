@@ -87,6 +87,7 @@ void Destroy(GpuState& state) {
   release_pipeline(&state.quad_pipeline);
   release_pipeline(&state.glyph_pipeline);
   release_pipeline(&state.rect_pipeline);
+  release_pipeline(&state.rect_unclipped_pipeline);
   release_pipeline(&state.path_pipeline);
   release_pipeline(&state.path_mask_pipeline);
   release_pipeline(&state.layer_pipeline);
@@ -95,6 +96,7 @@ void Destroy(GpuState& state) {
   release_pipeline(&state.composite_pipeline);
   release_pipeline(&state.clear_pipeline);
   release_pipeline(&state.output_pipeline);
+  release_pipeline(&state.blit_pipeline);
   release_pipeline(&state.tile_pipeline);
   if (state.output_vertex_buffer != nullptr) {
     SDL_ReleaseGPUBuffer(state.device, state.output_vertex_buffer);
@@ -129,15 +131,18 @@ void Destroy(GpuState& state) {
     }
   };
   release_shader(&state.vertex_shader);
+  release_shader(&state.rect_vertex_shader);
   release_shader(&state.quad_shader);
   release_shader(&state.glyph_shader);
   release_shader(&state.rect_shader);
+  release_shader(&state.rect_unclipped_shader);
   release_shader(&state.path_shader);
   release_shader(&state.layer_shader);
   release_shader(&state.recolor_shader);
   release_shader(&state.blur_shader);
   release_shader(&state.composite_shader);
   release_shader(&state.output_shader);
+  release_shader(&state.blit_shader);
   release_shader(&state.tile_shader);
   for (SDL_Window* window : state.surface_windows) {
     if (window != nullptr) {
@@ -234,49 +239,63 @@ bool InitializeWithDriver(GpuState& state, GpuDriver driver) {
   const SDL_GPUShaderFormat format = state.shader_format;
   auto make_shader = [&](const unsigned char* spirv, unsigned long long spirv_size,
                          const unsigned char* dxil_code, unsigned long long dxil_size,
-                         SDL_GPUShaderStage stage, uint32_t samplers, uint32_t storage_buffers) {
+                         SDL_GPUShaderStage stage, uint32_t samplers, uint32_t storage_buffers,
+                         uint32_t uniform_buffers) {
     return CreateShader(state, dxil ? dxil_code : spirv, dxil ? dxil_size : spirv_size, stage,
-                        samplers, storage_buffers, format);
+                        samplers, storage_buffers, uniform_buffers, format);
   };
   state.vertex_shader = make_shader(
       gpu_shaders::kGpu2dVertex, gpu_shaders::kGpu2dVertex_size, gpu_shaders::kGpu2dVertexDxil,
-      gpu_shaders::kGpu2dVertexDxil_size, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+      gpu_shaders::kGpu2dVertexDxil_size, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0);
+  state.rect_vertex_shader =
+      make_shader(gpu_shaders::kGpu2dRectVertex, gpu_shaders::kGpu2dRectVertex_size,
+                  gpu_shaders::kGpu2dRectVertexDxil, gpu_shaders::kGpu2dRectVertexDxil_size,
+                  SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 1);
   state.quad_shader = make_shader(gpu_shaders::kGpu2dQuad, gpu_shaders::kGpu2dQuad_size,
                                   gpu_shaders::kGpu2dQuadDxil, gpu_shaders::kGpu2dQuadDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
   state.glyph_shader = make_shader(gpu_shaders::kGpu2dGlyph, gpu_shaders::kGpu2dGlyph_size,
                                    gpu_shaders::kGpu2dGlyphDxil, gpu_shaders::kGpu2dGlyphDxil_size,
-                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
   state.rect_shader = make_shader(gpu_shaders::kGpu2dRect, gpu_shaders::kGpu2dRect_size,
                                   gpu_shaders::kGpu2dRectDxil, gpu_shaders::kGpu2dRectDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
+  state.rect_unclipped_shader =
+      make_shader(gpu_shaders::kGpu2dRectUnclipped, gpu_shaders::kGpu2dRectUnclipped_size,
+                  gpu_shaders::kGpu2dRectUnclippedDxil, gpu_shaders::kGpu2dRectUnclippedDxil_size,
+                  SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0);
   state.path_shader = make_shader(gpu_shaders::kGpu2dPath, gpu_shaders::kGpu2dPath_size,
                                   gpu_shaders::kGpu2dPathDxil, gpu_shaders::kGpu2dPathDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1);
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1, 1);
   state.layer_shader = make_shader(gpu_shaders::kGpu2dLayer, gpu_shaders::kGpu2dLayer_size,
                                    gpu_shaders::kGpu2dLayerDxil, gpu_shaders::kGpu2dLayerDxil_size,
-                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
   state.recolor_shader = make_shader(
       gpu_shaders::kGpu2dRecolor, gpu_shaders::kGpu2dRecolor_size, gpu_shaders::kGpu2dRecolorDxil,
-      gpu_shaders::kGpu2dRecolorDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+      gpu_shaders::kGpu2dRecolorDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
   state.blur_shader = make_shader(gpu_shaders::kGpu2dBlur, gpu_shaders::kGpu2dBlur_size,
                                   gpu_shaders::kGpu2dBlurDxil, gpu_shaders::kGpu2dBlurDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
   state.composite_shader =
       make_shader(gpu_shaders::kGpu2dComposite, gpu_shaders::kGpu2dComposite_size,
                   gpu_shaders::kGpu2dCompositeDxil, gpu_shaders::kGpu2dCompositeDxil_size,
-                  SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 0);
+                  SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0, 0);
   state.output_shader = make_shader(
       gpu_shaders::kGpu2dOutput, gpu_shaders::kGpu2dOutput_size, gpu_shaders::kGpu2dOutputDxil,
-      gpu_shaders::kGpu2dOutputDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+      gpu_shaders::kGpu2dOutputDxil_size, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 1);
+  state.blit_shader = make_shader(gpu_shaders::kGpu2dBlit, gpu_shaders::kGpu2dBlit_size,
+                                  gpu_shaders::kGpu2dBlitDxil, gpu_shaders::kGpu2dBlitDxil_size,
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 0);
   state.tile_shader = make_shader(gpu_shaders::kGpu2dTile, gpu_shaders::kGpu2dTile_size,
                                   gpu_shaders::kGpu2dTileDxil, gpu_shaders::kGpu2dTileDxil_size,
-                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
-  if (state.vertex_shader == nullptr || state.quad_shader == nullptr ||
-      state.glyph_shader == nullptr || state.rect_shader == nullptr ||
-      state.path_shader == nullptr || state.layer_shader == nullptr ||
-      state.recolor_shader == nullptr || state.blur_shader == nullptr ||
-      state.composite_shader == nullptr || state.output_shader == nullptr ||
+                                  SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 1);
+  if (state.vertex_shader == nullptr || state.rect_vertex_shader == nullptr ||
+      state.quad_shader == nullptr || state.glyph_shader == nullptr ||
+      state.rect_shader == nullptr || state.rect_shader == nullptr ||
+      state.rect_unclipped_shader == nullptr || state.path_shader == nullptr ||
+      state.layer_shader == nullptr || state.recolor_shader == nullptr ||
+      state.blur_shader == nullptr || state.composite_shader == nullptr ||
+      state.output_shader == nullptr || state.blit_shader == nullptr ||
       state.tile_shader == nullptr) {
     Destroy(state);
     return false;

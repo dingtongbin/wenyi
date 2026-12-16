@@ -9,16 +9,9 @@ layout(location = 3) in vec2 v_screen_uv;
 layout(location = 0) out vec4 o_color;
 
 layout(set = 2, binding = 0) uniform sampler2D u_texture;
-layout(set = 2, binding = 1) uniform sampler2D u_gradient;
-layout(set = 2, binding = 2) uniform sampler2D u_clip;
-layout(set = 2, binding = 3) uniform sampler2D u_dst;
-
-layout(set = 3, binding = 0) uniform RecolorU {
-  vec4 color; // straight shadow color
-} u;
 
 void main() {
   vec4 source = texture(u_texture, v_uv); // premultiplied coverage
-  float alpha = source.a * u.color.a;
-  o_color = vec4(u.color.rgb * alpha, alpha);
+  float alpha = source.a * v_color.a;
+  o_color = vec4(v_color.rgb * alpha, alpha);
 }

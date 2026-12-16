@@ -47,6 +47,13 @@ class DrawList {
                SDL_GPUTexture* texture1, SDL_GPUTexture* texture2, SDL_GPUTexture* texture3,
                uint32_t first, uint32_t count, const std::array<uint8_t, 96>& uniform,
                uint32_t uniform_size, SDL_GPUSampler* sampler0);
+  // Emits one rect-batch draw referencing `rect_index` and bounds in target
+  // pixel coordinates. The rect batch pipeline expands the quad from a vertex
+  // uniform block, so no vertices are appended to the shared stream.
+  void EmitRectBatch(Target* target, SDL_GPUTexture* clip_texture, uint32_t rect_index, float min_x,
+                     float min_y, float max_x, float max_y);
+
+  bool HasRectBatches() const { return !rect_instances_.empty(); }
 
   void AppendPathQuad(const Bounds& bounds, const Affine2D& transform, const Color& color,
                       Target* target, const Target* clip);
@@ -82,7 +89,8 @@ class DrawList {
                       const std::array<uint8_t, 96>& base_uniform, float path_flags,
                       PipelineKind pipeline, SDL_GPUTexture* gradient_texture, const Color& color,
                       Target* target, const Target* clip);
-  void AppendOpScissors(Op* op, uint32_t first, uint32_t count);
+  void AppendOpScissors(Op* op, bool has_bounds, float min_x, float min_y, float max_x,
+                        float max_y);
   bool QueueGlyphAtlasUpload(const GlyphAtlasUpload& upload);
   SDL_GPUTexture* GlyphFallbackTexture(wy_font font_handle, uint32_t face, uint32_t glyph,
                                        bool by_codepoint, int phase_x, int phase_y,
@@ -94,6 +102,7 @@ class DrawList {
   uint32_t height_ = 0;
   const std::vector<wy_rect>* damage_ = nullptr;
   std::vector<Vertex>& vertices_;
+  std::vector<RectBatchInstance>& rect_instances_;
   std::vector<GpuSegment>& segments_;
   std::vector<Op>& ops_;
   std::vector<UploadTexture>& uploads_;

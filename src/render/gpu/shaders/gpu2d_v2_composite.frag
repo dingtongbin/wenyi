@@ -6,16 +6,11 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec4 v_color;
 layout(location = 2) in vec2 v_local;
 layout(location = 3) in vec2 v_screen_uv;
+layout(location = 4) in vec2 v_clip_uv; // blend mode, opacity
 layout(location = 0) out vec4 o_color;
 
 layout(set = 2, binding = 0) uniform sampler2D u_texture;
-layout(set = 2, binding = 1) uniform sampler2D u_gradient;
-layout(set = 2, binding = 2) uniform sampler2D u_clip;
-layout(set = 2, binding = 3) uniform sampler2D u_dst;
-
-layout(set = 3, binding = 0) uniform CompositeU {
-  vec4 meta; // mode, opacity, offset_x, offset_y
-} u;
+layout(set = 2, binding = 1) uniform sampler2D u_dst;
 
 float BlendChannel(float dst, float src, int mode) {
   if (mode == 1) {
@@ -43,7 +38,7 @@ void main() {
     src = texture(u_texture, source_uv);
   }
   vec4 dst = texture(u_dst, v_screen_uv);
-  float src_a = src.a * u.meta.y;
+  float src_a = src.a * v_clip_uv.y;
   float dst_a = dst.a;
   float out_a = src_a + dst_a * (1.0 - src_a);
   if (out_a <= 0.000001) {
@@ -52,7 +47,7 @@ void main() {
   }
   vec3 src_rgb = src.a > 0.000001 ? src.rgb / src.a : vec3(0.0);
   vec3 dst_rgb = dst.a > 0.000001 ? dst.rgb / dst.a : vec3(0.0);
-  int mode = int(u.meta.x);
+  int mode = int(v_clip_uv.x);
   vec3 blended = vec3(
       BlendChannel(dst_rgb.r, src_rgb.r, mode),
       BlendChannel(dst_rgb.g, src_rgb.g, mode),

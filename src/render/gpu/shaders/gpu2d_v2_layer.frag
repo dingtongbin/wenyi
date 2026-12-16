@@ -9,15 +9,8 @@ layout(location = 3) in vec2 v_screen_uv;
 layout(location = 0) out vec4 o_color;
 
 layout(set = 2, binding = 0) uniform sampler2D u_texture;
-layout(set = 2, binding = 1) uniform sampler2D u_gradient;
-layout(set = 2, binding = 2) uniform sampler2D u_clip;
-layout(set = 2, binding = 3) uniform sampler2D u_dst;
-
-layout(set = 3, binding = 0) uniform LayerU {
-  vec4 meta; // opacity
-} u;
 
 void main() {
   vec4 texel = texture(u_texture, v_uv); // premultiplied layer
-  o_color = texel * u.meta.x;
+  o_color = texel * v_color.a;
 }

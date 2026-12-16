@@ -43,6 +43,29 @@ struct Vertex {
   float cv;
 };
 
+// One rounded-rectangle draw packed for the uniform-buffer batch pipeline.
+// The layout mirrors the std140 vec4 array consumed by the batch vertex shader
+// (nine vec4s per instance): the four exact padded-quad corners (NDC position
+// and clip-space UV), the local quad bounds, color, rect bounds, corner radii
+// and per-quad meta (opacity, antialias). Because the CPU computes the same
+// corner values the vertex-buffer path would produce, baking them into a
+// uniform block and expanding the quad in the vertex shader is bit-identical
+// while removing the per-frame vertex buffer upload and draw-call churn.
+struct RectBatchInstance {
+  float ndc01[4];
+  float ndc23[4];
+  float quad[4];
+  float clip01[4];
+  float clip23[4];
+  float color[4];
+  float rect[4];
+  float radii[4];
+  float meta[4];
+};
+constexpr uint32_t kMaxRectBatchInstances = 28;
+static_assert(sizeof(RectBatchInstance) == 9 * sizeof(float) * 4,
+              "rect batch instance must match the std140 vec4 array layout");
+
 struct GpuSegment {
   float a[4];
   float b[4];
@@ -140,6 +163,7 @@ enum class PipelineKind : uint8_t {
   kQuad = 0,
   kGlyph,
   kRect,
+  kRectUnclipped,
   kPath,
   kPathMask,
   kLayer,
@@ -398,6 +422,9 @@ struct Op {
   PipelineKind pipeline = PipelineKind::kQuad;
   uint32_t first_vertex = 0;
   uint32_t vertex_count = 0;
+  // Rect-batch draws index the frame scratch rect_instances instead of the
+  // vertex stream.
+  uint32_t rect_index = 0;
   SDL_GPUTexture* texture0 = nullptr;
   SDL_GPUTexture* texture1 = nullptr;
   SDL_GPUTexture* texture2 = nullptr;
@@ -431,6 +458,7 @@ struct Op {
 // across frames and removes steady-state heap allocations from the encode path.
 struct FrameScratch {
   std::vector<Vertex> vertices;
+  std::vector<RectBatchInstance> rect_instances;
   std::vector<GpuSegment> segments;
   std::vector<Op> ops;
   std::vector<UploadTexture> uploads;
@@ -486,15 +514,18 @@ struct GpuState {
   GpuDriver driver = GpuDriver::kVulkan;
   SDL_GPUShaderFormat shader_format = SDL_GPU_SHADERFORMAT_INVALID;
   SDL_GPUShader* vertex_shader = nullptr;
+  SDL_GPUShader* rect_vertex_shader = nullptr;
   SDL_GPUShader* quad_shader = nullptr;
   SDL_GPUShader* glyph_shader = nullptr;
   SDL_GPUShader* rect_shader = nullptr;
+  SDL_GPUShader* rect_unclipped_shader = nullptr;
   SDL_GPUShader* path_shader = nullptr;
   SDL_GPUShader* layer_shader = nullptr;
   SDL_GPUShader* recolor_shader = nullptr;
   SDL_GPUShader* blur_shader = nullptr;
   SDL_GPUShader* composite_shader = nullptr;
   SDL_GPUShader* output_shader = nullptr;
+  SDL_GPUShader* blit_shader = nullptr;
   SDL_GPUShader* tile_shader = nullptr;
   SDL_GPUShader* view3d_vertex_shader = nullptr;
   SDL_GPUShader* view3d_fragment_shader = nullptr;
@@ -505,6 +536,7 @@ struct GpuState {
   SDL_GPUGraphicsPipeline* quad_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* glyph_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* rect_pipeline = nullptr;
+  SDL_GPUGraphicsPipeline* rect_unclipped_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* path_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* path_mask_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* layer_pipeline = nullptr;
@@ -513,6 +545,7 @@ struct GpuState {
   SDL_GPUGraphicsPipeline* composite_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* clear_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* output_pipeline = nullptr;
+  SDL_GPUGraphicsPipeline* blit_pipeline = nullptr;
   SDL_GPUGraphicsPipeline* tile_pipeline = nullptr;
   SDL_GPUBuffer* output_vertex_buffer = nullptr;
   SDL_GPUSampler* sampler_linear = nullptr;
@@ -683,11 +716,11 @@ void Destroy(GpuState& state);
 GpuDriver NormalizeDriver(const char* requested, bool* known);
 SDL_GPUShader* CreateShader(GpuState& state, const unsigned char* code,
                             unsigned long long code_size, SDL_GPUShaderStage stage,
-                            uint32_t samplers, uint32_t storage_buffers,
+                            uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers,
                             SDL_GPUShaderFormat format);
 SDL_GPUGraphicsPipeline* CreatePipeline(GpuState& state, SDL_GPUShader* vertex,
                                         SDL_GPUShader* fragment, SDL_GPUTextureFormat format,
-                                        bool blend);
+                                        bool blend, bool vertex_input = true);
 bool CreatePipelines(GpuState& state, SDL_GPUTextureFormat format);
 bool PrepareDevice(GpuState& state, const char* requested_driver);
 bool Initialize(GpuState& state);
@@ -708,6 +741,12 @@ bool UploadOutputVertices(GpuState& state);
 // growing the GPU/transfer buffers only when the frame outgrows capacity.
 bool PrepareStreamBuffer(GpuState& state, StreamBuffer* stream, SDL_GPUBufferUsageFlags usage,
                          uint64_t bytes, void** mapped);
+// Records the frame's buffer and texture uploads in a single copy pass when any
+// upload is pending. Rect-batch-only frames upload nothing and skip the pass.
+void RecordFrameUploads(SDL_GPUCommandBuffer* command, SDL_GPUTransferBuffer* vertex_transfer,
+                        SDL_GPUBuffer* vertex_buffer, uint32_t vertex_bytes,
+                        SDL_GPUTransferBuffer* segment_transfer, SDL_GPUBuffer* segment_buffer,
+                        uint32_t segment_bytes, const std::vector<UploadTexture>& uploads);
 // Blits every valid tile into a destination for the diagnostic composition
 // comparison (production present uses the retained full-frame target).
 bool PresentOutput(GpuState& state, wy_context* ctx, SDL_GPUCommandBuffer* command,

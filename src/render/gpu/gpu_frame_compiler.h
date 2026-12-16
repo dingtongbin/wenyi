@@ -36,6 +36,7 @@ class FrameCompiler {
   uint32_t atlas_draws() const;
   uint32_t atlas_glyphs() const;
   uint32_t path_glyphs() const;
+  bool has_rect_batches() const;
   void ReleaseUploads();
 
  private:

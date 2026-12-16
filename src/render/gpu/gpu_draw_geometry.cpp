@@ -15,6 +15,33 @@ namespace wenyi::gpu {
 namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
+
+float TargetNdcX(float world_x, const Target* target) {
+  return (world_x - static_cast<float>(target->x)) / static_cast<float>(target->width) * 2.0f -
+         1.0f;
+}
+
+float TargetNdcY(float world_y, const Target* target) {
+  return 1.0f -
+         (world_y - static_cast<float>(target->y)) / static_cast<float>(target->height) * 2.0f;
+}
+
+float ClipUCoordinate(float world_x, const Target* clip_target) {
+  if (clip_target == nullptr || clip_target->width == 0 || clip_target->height == 0) {
+    // The 1x1 white texture is sampled at its center; the fragment shaders
+    // treat only [0,1] as a valid clip fetch.
+    return 0.5f;
+  }
+  return (world_x - static_cast<float>(clip_target->x)) / static_cast<float>(clip_target->width);
+}
+
+float ClipVCoordinate(float world_y, const Target* clip_target) {
+  if (clip_target == nullptr || clip_target->width == 0 || clip_target->height == 0) {
+    return 0.5f;
+  }
+  return (world_y - static_cast<float>(clip_target->y)) / static_cast<float>(clip_target->height);
+}
+
 constexpr int kMaxCurveDepth = 16;
 constexpr int kMaxCurveSegments = 4096;
 
@@ -490,10 +517,8 @@ void AppendVertex(std::vector<Vertex>* vertices, const Target* target, float wor
     return;
   }
   Vertex vertex;
-  vertex.x =
-      (world_x - static_cast<float>(target->x)) / static_cast<float>(target->width) * 2.0f - 1.0f;
-  vertex.y =
-      1.0f - (world_y - static_cast<float>(target->y)) / static_cast<float>(target->height) * 2.0f;
+  vertex.x = TargetNdcX(world_x, target);
+  vertex.y = TargetNdcY(world_y, target);
   vertex.u = u;
   vertex.v = v;
   vertex.r = color.r;
@@ -509,17 +534,8 @@ void AppendVertex(std::vector<Vertex>* vertices, const Target* target, float wor
     vertex.su = world_x / static_cast<float>(width);
     vertex.sv = world_y / static_cast<float>(height);
   }
-  if (clip_target != nullptr && clip_target->width != 0 && clip_target->height != 0) {
-    vertex.cu =
-        (world_x - static_cast<float>(clip_target->x)) / static_cast<float>(clip_target->width);
-    vertex.cv =
-        (world_y - static_cast<float>(clip_target->y)) / static_cast<float>(clip_target->height);
-  } else {
-    // The 1x1 white texture is sampled at its center; the fragment shaders
-    // treat only [0,1] as a valid clip fetch.
-    vertex.cu = 0.5f;
-    vertex.cv = 0.5f;
-  }
+  vertex.cu = ClipUCoordinate(world_x, clip_target);
+  vertex.cv = ClipVCoordinate(world_y, clip_target);
   vertices->push_back(vertex);
 }
 
@@ -568,6 +584,109 @@ void AppendWorldQuad(std::vector<Vertex>* vertices, const Target* target, float 
                screen_uv_rect, clip_target);
   AppendVertex(vertices, target, x0, y1, 0.0f, 1.0f, color, 0.0f, 1.0f, width, height,
                screen_uv_rect, clip_target);
+}
+
+RectBatchInstance BuildRectBatchInstance(const Target* target, const Affine2D& transform, float x0,
+                                         float y0, float x1, float y1, const Color& color,
+                                         float opacity, float aa, const Target* clip_target,
+                                         const wy_rect& rect, const float radii[4],
+                                         float* bounds_min_x, float* bounds_min_y,
+                                         float* bounds_max_x, float* bounds_max_y) {
+  RectBatchInstance instance{};
+  if (bounds_min_x != nullptr) {
+    *bounds_min_x = 0.0f;
+  }
+  if (bounds_min_y != nullptr) {
+    *bounds_min_y = 0.0f;
+  }
+  if (bounds_max_x != nullptr) {
+    *bounds_max_x = 0.0f;
+  }
+  if (bounds_max_y != nullptr) {
+    *bounds_max_y = 0.0f;
+  }
+  if (target == nullptr || target->width == 0 || target->height == 0) {
+    return instance;
+  }
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float bx = 0.0f;
+  float by = 0.0f;
+  float cx = 0.0f;
+  float cy = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  AffineApply(transform, x0, y0, &ax, &ay);
+  AffineApply(transform, x1, y0, &bx, &by);
+  AffineApply(transform, x1, y1, &cx, &cy);
+  AffineApply(transform, x0, y1, &dx, &dy);
+  const float ndc_ax = TargetNdcX(ax, target);
+  const float ndc_ay = TargetNdcY(ay, target);
+  const float ndc_bx = TargetNdcX(bx, target);
+  const float ndc_by = TargetNdcY(by, target);
+  const float ndc_cx = TargetNdcX(cx, target);
+  const float ndc_cy = TargetNdcY(cy, target);
+  const float ndc_dx = TargetNdcX(dx, target);
+  const float ndc_dy = TargetNdcY(dy, target);
+  instance.ndc01[0] = ndc_ax;
+  instance.ndc01[1] = ndc_ay;
+  instance.ndc01[2] = ndc_bx;
+  instance.ndc01[3] = ndc_by;
+  instance.ndc23[0] = ndc_cx;
+  instance.ndc23[1] = ndc_cy;
+  instance.ndc23[2] = ndc_dx;
+  instance.ndc23[3] = ndc_dy;
+  instance.quad[0] = x0;
+  instance.quad[1] = y0;
+  instance.quad[2] = x1;
+  instance.quad[3] = y1;
+  instance.clip01[0] = ClipUCoordinate(ax, clip_target);
+  instance.clip01[1] = ClipVCoordinate(ay, clip_target);
+  instance.clip01[2] = ClipUCoordinate(bx, clip_target);
+  instance.clip01[3] = ClipVCoordinate(by, clip_target);
+  instance.clip23[0] = ClipUCoordinate(cx, clip_target);
+  instance.clip23[1] = ClipVCoordinate(cy, clip_target);
+  instance.clip23[2] = ClipUCoordinate(dx, clip_target);
+  instance.clip23[3] = ClipVCoordinate(dy, clip_target);
+  instance.color[0] = color.r;
+  instance.color[1] = color.g;
+  instance.color[2] = color.b;
+  instance.color[3] = color.a;
+  instance.rect[0] = rect.x;
+  instance.rect[1] = rect.y;
+  instance.rect[2] = rect.w;
+  instance.rect[3] = rect.h;
+  if (radii != nullptr) {
+    instance.radii[0] = radii[0];
+    instance.radii[1] = radii[1];
+    instance.radii[2] = radii[2];
+    instance.radii[3] = radii[3];
+  }
+  instance.meta[0] = opacity;
+  instance.meta[1] = aa;
+  const auto bound_x = [target](float ndc_x) {
+    return static_cast<float>(target->x) +
+           (ndc_x * 0.5f + 0.5f) * static_cast<float>(target->width);
+  };
+  const auto bound_y = [target](float ndc_y) {
+    return static_cast<float>(target->y) +
+           (0.5f - ndc_y * 0.5f) * static_cast<float>(target->height);
+  };
+  const float xs[4] = {bound_x(ndc_ax), bound_x(ndc_bx), bound_x(ndc_cx), bound_x(ndc_dx)};
+  const float ys[4] = {bound_y(ndc_ay), bound_y(ndc_by), bound_y(ndc_cy), bound_y(ndc_dy)};
+  if (bounds_min_x != nullptr) {
+    *bounds_min_x = std::min({xs[0], xs[1], xs[2], xs[3]});
+  }
+  if (bounds_min_y != nullptr) {
+    *bounds_min_y = std::min({ys[0], ys[1], ys[2], ys[3]});
+  }
+  if (bounds_max_x != nullptr) {
+    *bounds_max_x = std::max({xs[0], xs[1], xs[2], xs[3]});
+  }
+  if (bounds_max_y != nullptr) {
+    *bounds_max_y = std::max({ys[0], ys[1], ys[2], ys[3]});
+  }
+  return instance;
 }
 
 }  // namespace wenyi::gpu

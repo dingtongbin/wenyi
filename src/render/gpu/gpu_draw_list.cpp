@@ -288,11 +288,13 @@ DrawList::DrawList(GpuState& state, uint32_t width, uint32_t height)
       width_(width),
       height_(height),
       vertices_(state.frame_scratch.vertices),
+      rect_instances_(state.frame_scratch.rect_instances),
       segments_(state.frame_scratch.segments),
       ops_(state.frame_scratch.ops),
       uploads_(state.frame_scratch.uploads),
       op_scissors_(state.frame_scratch.scissors) {
   vertices_.clear();
+  rect_instances_.clear();
   segments_.clear();
   ops_.clear();
   uploads_.clear();
@@ -337,35 +339,33 @@ void DrawList::WriteFloat(std::array<uint8_t, 96>* uniform, size_t index, float 
   }
 }
 
-void DrawList::AppendOpScissors(Op* op, uint32_t first, uint32_t count) {
+void DrawList::AppendOpScissors(Op* op, bool has_bounds, float min_x, float min_y, float max_x,
+                                float max_y) {
   if (op == nullptr || op->target == nullptr || damage_ == nullptr || damage_->empty() ||
-      count == 0) {
+      !has_bounds) {
     return;
   }
-  float min_x = std::numeric_limits<float>::infinity();
-  float min_y = std::numeric_limits<float>::infinity();
-  float max_x = -std::numeric_limits<float>::infinity();
-  float max_y = -std::numeric_limits<float>::infinity();
   const Target* target = op->target;
-  for (uint32_t index = 0; index < count; ++index) {
-    const Vertex& vertex = vertices_[first + index];
-    const float x = static_cast<float>(target->x) +
-                    (vertex.x * 0.5f + 0.5f) * static_cast<float>(target->width);
-    const float y = static_cast<float>(target->y) +
-                    (0.5f - vertex.y * 0.5f) * static_cast<float>(target->height);
-    min_x = std::min(min_x, x);
-    min_y = std::min(min_y, y);
-    max_x = std::max(max_x, x);
-    max_y = std::max(max_y, y);
-  }
   const float target_x1 = static_cast<float>(target->x + static_cast<int32_t>(target->width));
   const float target_y1 = static_cast<float>(target->y + static_cast<int32_t>(target->height));
   op->scissor_offset = static_cast<uint32_t>(op_scissors_.size());
   for (const wy_rect& rect : *damage_) {
-    const float x0 = std::max({rect.x, min_x, static_cast<float>(target->x)});
-    const float y0 = std::max({rect.y, min_y, static_cast<float>(target->y)});
-    const float x1 = std::min({rect.x + rect.w, max_x, target_x1});
-    const float y1 = std::min({rect.y + rect.h, max_y, target_y1});
+    // Skip the damage rectangle when this draw cannot cover any of it. Once it
+    // does, bound the scissor by the damage rectangle itself rather than the
+    // draw bounds: fragment generation is already limited to the primitive, so
+    // pixels are identical while every op overlapping the same damage rect gets
+    // the same scissor list (fewer scissor state changes and compatible batches).
+    const float ix0 = std::max({rect.x, min_x, static_cast<float>(target->x)});
+    const float iy0 = std::max({rect.y, min_y, static_cast<float>(target->y)});
+    const float ix1 = std::min({rect.x + rect.w, max_x, target_x1});
+    const float iy1 = std::min({rect.y + rect.h, max_y, target_y1});
+    if (ix1 <= ix0 || iy1 <= iy0) {
+      continue;
+    }
+    const float x0 = std::max(rect.x, static_cast<float>(target->x));
+    const float y0 = std::max(rect.y, static_cast<float>(target->y));
+    const float x1 = std::min(rect.x + rect.w, target_x1);
+    const float y1 = std::min(rect.y + rect.h, target_y1);
     if (x1 <= x0 || y1 <= y0) {
       continue;
     }
@@ -408,11 +408,56 @@ Op& DrawList::EmitDraw(Target* target, PipelineKind pipeline, SDL_GPUTexture* te
   op.vertex_count = count;
   op.uniform = uniform;
   op.uniform_size = uniform_size;
-  AppendOpScissors(&op, first, count);
+  bool has_bounds = false;
+  float min_x = 0.0f;
+  float min_y = 0.0f;
+  float max_x = 0.0f;
+  float max_y = 0.0f;
+  if (damage_ != nullptr && !damage_->empty() && count > 0 && target != nullptr) {
+    min_x = std::numeric_limits<float>::infinity();
+    min_y = std::numeric_limits<float>::infinity();
+    max_x = -std::numeric_limits<float>::infinity();
+    max_y = -std::numeric_limits<float>::infinity();
+    for (uint32_t index = 0; index < count; ++index) {
+      const Vertex& vertex = vertices_[first + index];
+      const float x = static_cast<float>(target->x) +
+                      (vertex.x * 0.5f + 0.5f) * static_cast<float>(target->width);
+      const float y = static_cast<float>(target->y) +
+                      (0.5f - vertex.y * 0.5f) * static_cast<float>(target->height);
+      min_x = std::min(min_x, x);
+      min_y = std::min(min_y, y);
+      max_x = std::max(max_x, x);
+      max_y = std::max(max_y, y);
+    }
+    has_bounds = true;
+  }
+  AppendOpScissors(&op, has_bounds, min_x, min_y, max_x, max_y);
   if (count > 0) {
     ++draw_ops_;
   }
   return op;
+}
+
+void DrawList::EmitRectBatch(Target* target, SDL_GPUTexture* clip_texture, uint32_t rect_index,
+                             float min_x, float min_y, float max_x, float max_y) {
+  if (target == nullptr) {
+    return;
+  }
+  Op& op = ops_.emplace_back();
+  op.kind = OpKind::kDraw;
+  op.target = target;
+  const bool unclipped = clip_texture == nullptr || clip_texture == state_.white;
+  op.pipeline = unclipped ? PipelineKind::kRectUnclipped : PipelineKind::kRect;
+  op.texture0 = state_.white;
+  op.texture1 = state_.white;
+  op.texture2 = unclipped ? state_.white : clip_texture;
+  op.texture3 = state_.white;
+  op.sampler0 = state_.sampler_linear;
+  op.rect_index = rect_index;
+  op.vertex_count = 6;
+  op.uniform_size = 0;
+  AppendOpScissors(&op, true, min_x, min_y, max_x, max_y);
+  ++draw_ops_;
 }
 
 bool DrawList::FirstPaintCoversDamage(const FrameSnapshot& frame,
@@ -862,10 +907,9 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
     const uint32_t count = static_cast<uint32_t>(vertices_.size()) - batch_first;
     if (count > 0) {
       std::array<uint8_t, 96> uniform = {};
-      WriteFloat(&uniform, 0, 1.0f);
       EmitDraw(target, PipelineKind::kGlyph, batch_texture, state_.white,
                clip != nullptr ? clip->texture : state_.white, state_.white, batch_first, count,
-               uniform, 16, batch_nearest ? state_.sampler_nearest : state_.sampler_linear);
+               uniform, 0, batch_nearest ? state_.sampler_nearest : state_.sampler_linear);
       ++atlas_draws_;
     }
     batch_texture = nullptr;
@@ -1118,10 +1162,9 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
                                      static_cast<int>(height_), nullptr, clip);
                 }
                 std::array<uint8_t, 96> uniform = {};
-                WriteFloat(&uniform, 0, 1.0f);
                 EmitDraw(target, PipelineKind::kQuad, texture, state_.white,
                          clip != nullptr ? clip->texture : state_.white, state_.white, first, 6,
-                         uniform, 16,
+                         uniform, 0,
                          axis_aligned_text ? state_.sampler_nearest : state_.sampler_linear);
               }
             }

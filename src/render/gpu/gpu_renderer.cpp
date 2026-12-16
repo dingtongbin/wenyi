@@ -248,7 +248,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     const std::vector<GpuSegment>& segments = compiler.segments();
     const uint64_t vertex_bytes = static_cast<uint64_t>(vertices.size()) * sizeof(Vertex);
     const uint64_t segment_bytes = static_cast<uint64_t>(segments.size()) * sizeof(GpuSegment);
-    if (vertex_bytes == 0 || vertex_bytes > std::numeric_limits<Uint32>::max() ||
+    if ((vertex_bytes == 0 && !compiler.has_rect_batches()) ||
+        vertex_bytes > std::numeric_limits<Uint32>::max() ||
         segment_bytes > std::numeric_limits<Uint32>::max()) {
       compiler.ReleaseUploads();
       return false;
@@ -273,8 +274,10 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       cleanup();
       return false;
     }
-    std::memcpy(mapped, vertices.data(), static_cast<size_t>(vertex_bytes));
-    SDL_UnmapGPUTransferBuffer(state.device, vertex_stream.transfer);
+    if (vertex_bytes > 0) {
+      std::memcpy(mapped, vertices.data(), static_cast<size_t>(vertex_bytes));
+      SDL_UnmapGPUTransferBuffer(state.device, vertex_stream.transfer);
+    }
     if (segment_bytes > 0) {
       if (!PrepareStreamBuffer(state, &segment_stream, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ,
                                segment_bytes, &mapped)) {
@@ -284,9 +287,9 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       std::memcpy(mapped, segments.data(), static_cast<size_t>(segment_bytes));
       SDL_UnmapGPUTransferBuffer(state.device, segment_stream.transfer);
     }
-    SDL_GPUBuffer* vertex_buffer = vertex_stream.buffer;
+    SDL_GPUBuffer* vertex_buffer = vertex_bytes > 0 ? vertex_stream.buffer : nullptr;
     SDL_GPUBuffer* segment_buffer = segment_bytes > 0 ? segment_stream.buffer : nullptr;
-    SDL_GPUTransferBuffer* vertex_transfer = vertex_stream.transfer;
+    SDL_GPUTransferBuffer* vertex_transfer = vertex_bytes > 0 ? vertex_stream.transfer : nullptr;
     SDL_GPUTransferBuffer* segment_transfer = segment_bytes > 0 ? segment_stream.transfer : nullptr;
 
     if (out != nullptr) {
@@ -315,42 +318,10 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     SDL_GPUTexture* swapchain_texture = nullptr;
     Uint32 swapchain_width = 0;
     Uint32 swapchain_height = 0;
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
-    SDL_GPUTransferBufferLocation vertex_source = {};
-    vertex_source.transfer_buffer = vertex_transfer;
-    vertex_source.offset = 0;
-    SDL_GPUBufferRegion vertex_destination = {};
-    vertex_destination.buffer = vertex_buffer;
-    vertex_destination.size = static_cast<Uint32>(vertex_bytes);
-    SDL_UploadToGPUBuffer(copy, &vertex_source, &vertex_destination, false);
-    if (segment_buffer != nullptr && segment_transfer != nullptr) {
-      SDL_GPUTransferBufferLocation segment_source = {};
-      segment_source.transfer_buffer = segment_transfer;
-      segment_source.offset = 0;
-      SDL_GPUBufferRegion segment_destination = {};
-      segment_destination.buffer = segment_buffer;
-      segment_destination.size = static_cast<Uint32>(segment_bytes);
-      SDL_UploadToGPUBuffer(copy, &segment_source, &segment_destination, false);
-    }
-    for (const UploadTexture& upload : compiler.uploads()) {
-      if (upload.texture == nullptr || upload.transfer == nullptr) {
-        continue;
-      }
-      SDL_GPUTextureTransferInfo source = {};
-      source.transfer_buffer = upload.transfer;
-      source.offset = 0;
-      source.pixels_per_row = upload.width;
-      source.rows_per_layer = upload.height;
-      SDL_GPUTextureRegion destination = {};
-      destination.texture = upload.texture;
-      destination.x = upload.x;
-      destination.y = upload.y;
-      destination.w = upload.width;
-      destination.h = upload.height;
-      destination.d = 1;
-      SDL_UploadToGPUTexture(copy, &source, &destination, false);
-    }
-    SDL_EndGPUCopyPass(copy);
+    const auto& texture_uploads = compiler.uploads();
+    gpu::RecordFrameUploads(command, vertex_transfer, vertex_buffer,
+                            static_cast<uint32_t>(vertex_bytes), segment_transfer, segment_buffer,
+                            static_cast<uint32_t>(segment_bytes), texture_uploads);
     Executor executor(state.device, command, vertex_buffer, segment_buffer, state, frame.width,
                       frame.height);
     executor.Execute(compiler.ops(), compiler.scissors());
@@ -389,7 +360,7 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       }
     }
     if (out != nullptr) {
-      copy = SDL_BeginGPUCopyPass(command);
+      SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(command);
       SDL_GPUTextureRegion download_region = {};
       download_region.texture = compiler.main_target()->texture;
       download_region.w = frame.width;

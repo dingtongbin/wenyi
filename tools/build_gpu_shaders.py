@@ -22,15 +22,18 @@ OUTPUT = ROOT / "src" / "render" / "gpu" / "gpu2d_shaders.h"
 
 SHADERS = {
     "kGpu2dVertex": ("gpu2d_v2.vert", "vert"),
+    "kGpu2dRectVertex": ("gpu2d_v2_rect.vert", "vert"),
     "kGpu2dQuad": ("gpu2d_v2_quad.frag", "frag"),
     "kGpu2dGlyph": ("gpu2d_v2_glyph.frag", "frag"),
     "kGpu2dRect": ("gpu2d_v2_rect.frag", "frag"),
+    "kGpu2dRectUnclipped": ("gpu2d_v2_rect_unclipped.frag", "frag"),
     "kGpu2dPath": ("gpu2d_v2_path.frag", "frag"),
     "kGpu2dLayer": ("gpu2d_v2_layer.frag", "frag"),
     "kGpu2dRecolor": ("gpu2d_v2_recolor.frag", "frag"),
     "kGpu2dBlur": ("gpu2d_v2_blur.frag", "frag"),
     "kGpu2dComposite": ("gpu2d_v2_composite.frag", "frag"),
     "kGpu2dOutput": ("gpu2d_v2_output.frag", "frag"),
+    "kGpu2dBlit": ("gpu2d_v2_blit.frag", "frag"),
     "kGpu2dTile": ("gpu2d_v2_tile.frag", "frag"),
 }
 
@@ -91,7 +94,7 @@ def main() -> int:
             return 1
         print(f"{OUTPUT.relative_to(ROOT).as_posix()} is current")
         return 0
-    OUTPUT.write_text(rendered, encoding="utf-8")
+    OUTPUT.write_text(rendered, encoding="utf-8", newline="\n")
     print(f"wrote {OUTPUT.relative_to(ROOT).as_posix()}")
     return 0
 

@@ -36,6 +36,12 @@
 
 namespace {
 
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) std::intptr_t __stdcall ShellExecuteW(
+    void* hwnd, const wchar_t* operation, const wchar_t* file, const wchar_t* parameters,
+    const wchar_t* directory, int show_command);
+#endif
+
 using namespace wenyi;
 
 struct Options {
@@ -256,15 +262,21 @@ class ApiBrowser {
   }
 
   void OpenProjectPage() const {
-    static constexpr const char* kProjectUrl = "https://github.com/dingtongbin/wenyi";
 #if defined(_WIN32)
-    const std::string command = std::string("start \"\" \"") + kProjectUrl + "\"";
+    // Use the shell directly instead of std::system("start ...") so clicking
+    // does not spawn and wait for cmd.exe on the UI thread.
+    constexpr int kShowNormal = 1;
+    const std::intptr_t result = ShellExecuteW(
+        nullptr, L"open", L"https://github.com/dingtongbin/wenyi", nullptr, nullptr, kShowNormal);
+    (void)result;
 #elif defined(__APPLE__)
-    const std::string command = std::string("open \"") + kProjectUrl + "\"";
-#else
-    const std::string command = std::string("xdg-open \"") + kProjectUrl + "\" >/dev/null 2>&1 &";
-#endif
+    const std::string command = "open \"https://github.com/dingtongbin/wenyi\" >/dev/null 2>&1 &";
     (void)std::system(command.c_str());
+#else
+    const std::string command =
+        "xdg-open \"https://github.com/dingtongbin/wenyi\" >/dev/null 2>&1 &";
+    (void)std::system(command.c_str());
+#endif
   }
 
   void CreateGithubTexture() {

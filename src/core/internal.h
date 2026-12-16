@@ -224,6 +224,9 @@ struct ComponentData {
   bool ime_active = false;
   bool pressed = false;
   bool hovered = false;
+  /* Focus ring visibility follows input modality: keyboard/programmatic
+   * focus shows it, pointer focus keeps it hidden for non-text controls. */
+  bool focus_visible = false;
   bool can_undo = false;
   bool can_redo = false;
   bool editing = false;
@@ -1171,6 +1174,7 @@ inline void RefreshInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   MeasureInputCaretMetrics(ctx, node, data);
 }
 void FocusNode(wy_context* ctx, wy_node id);
+void FocusNodeFromPointer(wy_context* ctx, wy_node id);
 void SetError(wy_context* ctx, wy_status status, std::string_view message) noexcept;
 void SetStructuredError(wy_context* ctx, wy_status status, std::string_view message, int32_t domain,
                         int32_t code, int32_t severity, std::string_view operation) noexcept;

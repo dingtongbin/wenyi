@@ -1093,6 +1093,169 @@ void TestTypedComponentEvents() {
   wy_context_destroy(ctx);
 }
 
+wy_style ComputedStyle(wy_context* ctx, wy_component component) {
+  wy_style out = {};
+  wy_style_init(&out);
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                           *static_cast<wy_style*>(user) =
+                               *static_cast<const wy_style*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &out),
+                   WY_OK);
+  return out;
+}
+
+void TestPointerFocusStateStyles() {
+  wy_context* ctx = MakeContext(360, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style base = {};
+  wy_style_init(&base);
+  base.position = WY_POSITION_ABSOLUTE;
+  base.left.kind = WY_LENGTH_PX;
+  base.left.value = 20.0f;
+  base.top.kind = WY_LENGTH_PX;
+  base.top.value = 20.0f;
+  base.width.kind = WY_LENGTH_PX;
+  base.width.value = 120.0f;
+  base.height.kind = WY_LENGTH_PX;
+  base.height.value = 40.0f;
+  base.background = wy_color{1, 1, 1, 255};
+  base.border_color = wy_color{2, 2, 2, 255};
+  base.border_width[0] = base.border_width[1] = base.border_width[2] = base.border_width[3] = 1.0f;
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &base);
+  WY_TEST_CHECK(button != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_FOCUSABLE, 1), WY_OK);
+
+  auto set_state = [&](uint32_t state, uint8_t red) {
+    wy_style style = base;
+    style.background = wy_color{red, red, red, 255};
+    WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, state, &style), WY_OK);
+  };
+  set_state(WY_STYLE_STATE_HOVER, 10);
+  set_state(WY_STYLE_STATE_PRESSED, 40);
+  set_state(WY_STYLE_STATE_FOCUS, 70);
+  set_state(WY_STYLE_STATE_DISABLED, 100);
+
+  EventCounter activated;
+  wy_subscription activation_sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, button, CountEvent, &activated, &activation_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect rect = wy_node_get_layout(ctx, button);
+  const float bx = rect.x + rect.w * 0.5f;
+  const float by = rect.y + rect.h * 0.5f;
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 1);
+
+  /* Pointer hover/press use their own state styles even while the click
+   * focuses the button. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, bx, by, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 10);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 40);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 10);
+  WY_TEST_CHECK_EQ(activated.total, 1);
+  WY_TEST_CHECK_EQ(activated.last_i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
+
+  /* Repeated clicks keep producing pressed feedback and activation. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 40);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 10);
+  WY_TEST_CHECK_EQ(activated.total, 2);
+
+  /* Pointer focus keeps the logical focus but must not leave a persistent
+   * focus ring after the pointer leaves. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 340.0f, 220.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 1);
+  wy_value focused = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_FOCUSED, &focused), WY_OK);
+  WY_TEST_CHECK_EQ(focused.u64, 1u);
+
+  /* Keyboard/programmatic focus shows the focus style, including when the
+   * button was already pointer-focused. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 70);
+
+  /* Clicking a keyboard-focused button switches back to pointer feedback and
+   * hides the ring on leave. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, bx, by, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 40);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 10);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 340.0f, 220.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 1);
+
+  /* Disabled overrides focus/hover/pressed; re-enabling restores focus. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 100);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 70);
+
+  /* Keyboard Tab applies focus styling to the new target and clears the old
+   * target's focus style. */
+  wy_style second_base = base;
+  second_base.left.value = 170.0f;
+  second_base.background = wy_color{1, 1, 1, 255};
+  const wy_component second = CreateType(ctx, WY_TYPE_BUTTON, root, &second_base);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, second, WY_PROP_FOCUSABLE, 1), WY_OK);
+  wy_style second_focus = second_base;
+  second_focus.background = wy_color{130, 130, 130, 255};
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, second, WY_STYLE_STATE_FOCUS, &second_focus),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, second).background.r, 130);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 1);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 70);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, second).background.r, 1);
+
+  /* Blur clears the focus state through the same focus path. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, button).background.r, 1);
+  wy_value button_focused = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, button, WY_PROP_FOCUSED, &button_focused), WY_OK);
+  WY_TEST_CHECK_EQ(button_focused.u64, 0u);
+
+  /* A missing focus/active slot falls back to normal, not to an unrelated
+   * disabled or hover state style. */
+  wy_style limited_base = base;
+  limited_base.left.value = 170.0f;
+  limited_base.top.value = 80.0f;
+  limited_base.background = wy_color{3, 3, 3, 255};
+  const wy_component limited = CreateType(ctx, WY_TYPE_BUTTON, root, &limited_base);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, limited, WY_PROP_FOCUSABLE, 1), WY_OK);
+  wy_style limited_disabled = limited_base;
+  limited_disabled.background = wy_color{90, 90, 90, 255};
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, limited, WY_STYLE_STATE_DISABLED, &limited_disabled),
+      WY_OK);
+  wy_style limited_hover = limited_base;
+  limited_hover.background = wy_color{20, 20, 20, 255};
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, limited, WY_STYLE_STATE_HOVER, &limited_hover),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, limited, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, limited).background.r, 3);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 200.0f, 100.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, limited).background.r, 20);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestRegistryMetadata() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_PROPERTY, 2, &count), WY_OK);
@@ -1132,6 +1295,7 @@ int main() {
   TestOverlaysAndFocus();
   TestAnimation();
   TestTypedComponentEvents();
+  TestPointerFocusStateStyles();
   TestRegistryMetadata();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi family failures: %d\n", wenyi_test::Failures());

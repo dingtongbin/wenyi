@@ -731,20 +731,24 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       if (!ValidBoolValue(value, &parsed)) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "focused expects bool", 10, operation);
       }
-      if (parsed && !node->focused) {
+      if (parsed) {
         wenyi::FocusNode(lookup.ctx, lookup.id);
-        wy_value payload = MakeBool(true);
-        wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_FOCUS_CHANGED, &payload,
-                                      nullptr, nullptr, 0, 0);
-      } else if (!parsed && node->focused) {
-        node->focused = false;
-        wenyi::A11yNotifyFocus(lookup.ctx, lookup.id);
-        wy_value payload = MakeBool(false);
-        wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_FOCUS_CHANGED, &payload,
-                                      nullptr, nullptr, 0, 0);
-      }
-      if (data != nullptr) {
-        wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+      } else if (node->focused) {
+        if (lookup.ctx != nullptr && lookup.ctx->focused == lookup.id) {
+          wenyi::FocusNode(lookup.ctx, 0);
+        } else {
+          node->focused = false;
+          if (data != nullptr) {
+            data->focus_visible = false;
+          }
+          wenyi::A11yNotifyFocus(lookup.ctx, lookup.id);
+          wy_value payload = MakeBool(false);
+          wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_FOCUS_CHANGED, &payload,
+                                        nullptr, nullptr, 0, 0);
+          if (data != nullptr) {
+            wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+          }
+        }
       }
       return WY_OK;
     }
@@ -2584,20 +2588,10 @@ void FocusComponent(wy_context* ctx, wy_node target) {
   if (ctx == nullptr || wenyi::FindNode(ctx, target) == nullptr) {
     return;
   }
-  const wy_node previous = ctx->focused;
-  // FocusNode -> SetFocus emits WY_EVENT_FOCUS_CHANGED for both endpoints so
-  // pointer, keyboard, a11y and programmatic focus share one event path.
+  // FocusNode -> SetFocus emits WY_EVENT_FOCUS_CHANGED for both endpoints and
+  // updates state styles, so pointer, keyboard, a11y and programmatic focus
+  // share one path.
   wenyi::FocusNode(ctx, target);
-  if (previous != 0 && previous != target) {
-    wenyi::ComponentData* data = wenyi::DataFor(ctx, previous);
-    if (data != nullptr) {
-      wenyi::ApplyStateStyle(ctx, previous, *data);
-    }
-  }
-  wenyi::ComponentData* target_data = wenyi::DataFor(ctx, target);
-  if (target_data != nullptr) {
-    wenyi::ApplyStateStyle(ctx, target, *target_data);
-  }
 }
 
 }  // namespace
@@ -4714,13 +4708,20 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_BLUR: {
-      lookup.node->focused = false;
-      wenyi::A11yNotifyFocus(ctx, component);
-      wy_value payload = MakeBool(false);
-      wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_FOCUS_CHANGED, &payload, nullptr,
-                                    nullptr, 0, 0);
-      if (lookup.data != nullptr) {
-        wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+      if (ctx != nullptr && ctx->focused == component) {
+        wenyi::FocusNode(ctx, 0);
+      } else if (lookup.node->focused) {
+        lookup.node->focused = false;
+        if (lookup.data != nullptr) {
+          lookup.data->focus_visible = false;
+        }
+        wenyi::A11yNotifyFocus(ctx, component);
+        wy_value payload = MakeBool(false);
+        wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_FOCUS_CHANGED, &payload, nullptr,
+                                      nullptr, 0, 0);
+        if (lookup.data != nullptr) {
+          wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+        }
       }
       return WY_OK;
     }

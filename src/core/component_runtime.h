@@ -128,6 +128,10 @@ void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered);
 // once by the raw event dispatcher for the event target.
 void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, bool stopped);
 
+// Routes pointer-down focus to the nearest focusable ancestor with pointer
+// modality, or clears focus when the target is non-focusable scene content.
+void FocusPointerTarget(wy_context* ctx, wy_node target);
+
 // Recomputes the focused text input's caret rectangle and IME candidate area
 // after layout, so caret queries/painting and the platform IME window agree.
 void SyncInputCaretMetrics(wy_context* ctx);

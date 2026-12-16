@@ -3161,6 +3161,116 @@ void TestDiagnosticsWrapper() {
         "diagnostics debug command response");
 }
 
+void TestButtonPointerFeedback() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 640;
+  app_options.height = 480;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "button feedback application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 640;
+  window_options.native.height = 480;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "button feedback window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f).gap(6.0f);
+  wenyi::ui::Button button(page, "Click me");
+  button.width(140.0f).height(38.0f);
+  int activations = 0;
+  CheckOk(
+      button.on_activate([&activations](const wenyi::client::ComponentEvent&) { ++activations; }),
+      "button feedback activation subscription");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "button feedback initial commit");
+  Check(button.component().get_bool(WY_PROP_FOCUSABLE).value_or(false),
+        "client button remains focusable after a11y label setup");
+
+  const auto layout = button.layout();
+  CheckOk(layout, "button feedback layout");
+  if (!layout.ok()) {
+    return;
+  }
+  const float cx = layout.value().x + layout.value().w * 0.5f;
+  const float cy = layout.value().y + layout.value().h * 0.5f;
+  auto computed = [&]() {
+    wy_style style = {};
+    wy_style_init(&style);
+    const wy_status status = wy_component_query(
+        window->context().native_handle(), button.handle(), WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+            *static_cast<wy_style*>(user) = *static_cast<const wy_style*>(item->data);
+          }
+          return WY_QUERY_STOP;
+        },
+        &style);
+    Check(status == WY_OK, "button feedback computed style");
+    return style;
+  };
+  auto pointer = [&](int32_t type, float x, float y, uint32_t pointer_button = 0) {
+    Check(wy_context_inject_pointer(window->context().native_handle(), type, x, y,
+                                    pointer_button) == WY_OK,
+          "button feedback pointer injection");
+  };
+
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  wy_style style = computed();
+  Check(style.background.r == 0xE4 && style.border_color.r == 0x76,
+        "button hover uses hover style");
+
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  style = computed();
+  Check(style.background.r == 0xD4 && style.border_color.r == 0x76,
+        "button press shows pressed style instead of focus ring");
+  Check(button.component().get_bool(WY_PROP_FOCUSED).value_or(false),
+        "button click sets logical focus");
+  pointer(WY_EVENT_POINTER_UP, cx, cy, 1);
+  style = computed();
+  Check(style.background.r == 0xE4 && style.border_color.r == 0x76,
+        "button release returns to hover style");
+  Check(activations == 1, "first button click activates");
+
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  style = computed();
+  Check(style.background.r == 0xD4 && style.border_color.r == 0x76,
+        "repeated button press shows pressed style");
+  pointer(WY_EVENT_POINTER_UP, cx, cy, 1);
+  Check(activations == 2, "repeated button click activates");
+
+  pointer(WY_EVENT_POINTER_MOVE, 620.0f, 440.0f);
+  style = computed();
+  Check(style.background.r == 0xEF && style.border_color.r == 0x76,
+        "pointer click does not leave a persistent focus border");
+  Check(button.component().get_bool(WY_PROP_FOCUSED).value_or(false),
+        "button keeps logical focus after pointer leave");
+
+  button.focus(true);
+  style = computed();
+  Check(style.border_color.r == 0x00, "programmatic focus shows focus ring");
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  style = computed();
+  Check(style.background.r == 0xD4 && style.border_color.r == 0x76,
+        "clicking a focused button hides the focus ring while pressed");
+  pointer(WY_EVENT_POINTER_UP, cx, cy, 1);
+  Check(activations == 3, "focused button click activates");
+  pointer(WY_EVENT_POINTER_MOVE, 620.0f, 440.0f);
+  style = computed();
+  Check(style.background.r == 0xEF && style.border_color.r == 0x76,
+        "clicking a focused button clears the focus ring on leave");
+
+  button.blur();
+  Check(!button.component().get_bool(WY_PROP_FOCUSED).value_or(true), "button blur clears focus");
+}
+
 void TestVariantSizeStateContract() {
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 800;
@@ -3309,6 +3419,7 @@ int main() {
   TestClientScrollInteraction();
   TestScrollViewHoverAfterWheel();
   TestDefaultStyleContract();
+  TestButtonPointerFeedback();
   TestCoreBlockerClientWrappers();
   TestStoreRuntimeWrappers();
   TestTasksWindowsAndMessages();

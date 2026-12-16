@@ -80,22 +80,53 @@ uint64_t TimestampMicros() {
 }
 
 uint32_t ActiveStyleState(const Node& node, const ComponentData& data) {
-  if (data.selected_candidate >= 0) {
-    return 6;
-  }
-  if (node.focused) {
-    return 5;
-  }
   if (!node.enabled) {
-    return 4;
+    return WY_STYLE_STATE_DISABLED;
+  }
+  if (data.selected_candidate >= 0) {
+    return WY_STYLE_STATE_SELECTED;
   }
   if (data.pressed) {
-    return 3;
+    return WY_STYLE_STATE_PRESSED;
   }
   if (data.hovered) {
-    return 2;
+    return WY_STYLE_STATE_HOVER;
   }
-  return 1;
+  if (node.focused && data.focus_visible) {
+    return WY_STYLE_STATE_FOCUS;
+  }
+  return WY_STYLE_STATE_NORMAL;
+}
+
+const wy_style* StateStyle(const ComponentData& data, uint32_t state) {
+  if (state < WY_STYLE_STATE_NORMAL || state > WY_STYLE_STATE_ERROR) {
+    return nullptr;
+  }
+  return data.state_styles[state].has_value() ? &*data.state_styles[state] : nullptr;
+}
+
+const wy_style* SelectStateStyle(const Node& node, const ComponentData& data) {
+  const wy_style* chosen = nullptr;
+  if (!node.enabled) {
+    chosen = StateStyle(data, WY_STYLE_STATE_DISABLED);
+  } else {
+    if (data.selected_candidate >= 0) {
+      chosen = StateStyle(data, WY_STYLE_STATE_SELECTED);
+    }
+    if (chosen == nullptr && data.pressed) {
+      chosen = StateStyle(data, WY_STYLE_STATE_PRESSED);
+    }
+    if (chosen == nullptr && data.hovered) {
+      chosen = StateStyle(data, WY_STYLE_STATE_HOVER);
+    }
+    if (chosen == nullptr && node.focused && data.focus_visible) {
+      chosen = StateStyle(data, WY_STYLE_STATE_FOCUS);
+    }
+  }
+  if (chosen == nullptr) {
+    chosen = StateStyle(data, WY_STYLE_STATE_NORMAL);
+  }
+  return chosen;
 }
 
 }  // namespace
@@ -639,13 +670,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   }
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
-  const wy_style* chosen = nullptr;
-  for (uint32_t state = selected; state >= 1; --state) {
-    if (data.state_styles[state].has_value()) {
-      chosen = &*data.state_styles[state];
-      break;
-    }
-  }
+  const wy_style* chosen = SelectStateStyle(*node, data);
   if (chosen != nullptr) {
     node->style = *chosen;
     node->style.struct_size = sizeof(node->style);
@@ -1334,6 +1359,25 @@ void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& eve
 
 }  // namespace
 
+void FocusPointerTarget(wy_context* ctx, wy_node target) {
+  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+    return;
+  }
+  const wy_node focusable = NearestFocusableNode(ctx, target);
+  if (focusable != 0) {
+    FocusNodeFromPointer(ctx, focusable);
+    return;
+  }
+  // Legacy raw scene nodes remain focus targets for node event hooks. A
+  // non-focusable component subtree, however, must not trap focus on its
+  // internal paint children.
+  if (NearestComponentNode(ctx, target) == 0) {
+    FocusNodeFromPointer(ctx, target);
+    return;
+  }
+  FocusNodeFromPointer(ctx, 0);
+}
+
 void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (ctx == nullptr || !IsOwnerThread(ctx)) {
     return;
@@ -1350,7 +1394,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       HandleModalBackdrop(ctx, event.target);
       const wy_node focusable = NearestFocusableNode(ctx, event.target);
       if (focusable != 0) {
-        wy_node_set_focus(ctx, focusable, 1);
+        FocusNodeFromPointer(ctx, focusable);
       }
       const wy_node component = NearestComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
@@ -1774,6 +1818,7 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
   node->visible = true;
   node->enabled = true;
   node->focused = false;
+  data.focus_visible = false;
   node->ClearColdStrings();
   node->a11y_role = WY_A11Y_ROLE_NONE;
   node->a11y_flags = 0;

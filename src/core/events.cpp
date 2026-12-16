@@ -568,12 +568,34 @@ bool ParseStringArray(const std::string& line, const char* key, std::vector<std:
   }
 }
 
-void SetFocus(wy_context* ctx, wy_node next) {
-  if (ctx == nullptr || ctx->focused == next) {
+bool FocusRingVisibleFor(const Node& node, const ComponentData* data) {
+  if (node.a11y_role == WY_A11Y_ROLE_TEXT_INPUT) {
+    return true;
+  }
+  return data != nullptr && (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA);
+}
+
+void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) {
+  if (ctx == nullptr) {
+    return;
+  }
+  Node* upcoming = FindNode(ctx, next);
+  ComponentData* upcoming_data = DataFor(ctx, next);
+  const bool next_visible =
+      !pointer_origin || (upcoming != nullptr && FocusRingVisibleFor(*upcoming, upcoming_data));
+  if (ctx->focused == next) {
+    if (next != 0) {
+      if (upcoming != nullptr) {
+        upcoming->focused = true;
+      }
+      if (upcoming_data != nullptr && upcoming_data->focus_visible != next_visible) {
+        upcoming_data->focus_visible = next_visible;
+        ApplyStateStyle(ctx, next, *upcoming_data);
+      }
+    }
     return;
   }
   const Node* previous = FindNode(ctx, ctx->focused);
-  const Node* upcoming = FindNode(ctx, next);
   const bool previous_text = previous != nullptr && previous->a11y_role == WY_A11Y_ROLE_TEXT_INPUT;
   const bool next_text = upcoming != nullptr && upcoming->a11y_role == WY_A11Y_ROLE_TEXT_INPUT;
   if (previous_text) {
@@ -585,6 +607,11 @@ void SetFocus(wy_context* ctx, wy_node next) {
     if (node != nullptr) {
       node->focused = false;
     }
+    ComponentData* previous_data = DataFor(ctx, previous_focus);
+    if (previous_data != nullptr) {
+      previous_data->focus_visible = false;
+      ApplyStateStyle(ctx, previous_focus, *previous_data);
+    }
     DebugEvent out;
     out.type = WY_EVENT_FOCUS_OUT;
     out.target = previous_focus;
@@ -595,9 +622,12 @@ void SetFocus(wy_context* ctx, wy_node next) {
   }
   ctx->focused = next;
   if (next != 0) {
-    Node* node = FindNode(ctx, next);
-    if (node != nullptr) {
-      node->focused = true;
+    if (upcoming != nullptr) {
+      upcoming->focused = true;
+    }
+    if (upcoming_data != nullptr) {
+      upcoming_data->focus_visible = next_visible;
+      ApplyStateStyle(ctx, next, *upcoming_data);
     }
     if (next_text) {
       SetPlatformTextInputFocus(ctx, true);
@@ -757,13 +787,13 @@ void RefreshHoverCursor(wy_context* ctx) {
   }
 }
 
-void FocusNode(wy_context* ctx, wy_node id) {
+void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   if (ctx == nullptr) {
     return;
   }
   Node* previous = FindNode(ctx, ctx->focused);
   Node* next = FindNode(ctx, id);
-  SetFocus(ctx, id);
+  SetFocusWithVisibility(ctx, id, pointer_origin);
   if (previous != nullptr) {
     MarkNodeDirty(ctx, previous);
   }
@@ -773,6 +803,10 @@ void FocusNode(wy_context* ctx, wy_node id) {
   ctx->dirty = true;
   A11yNotifyFocus(ctx, id);
 }
+
+void FocusNode(wy_context* ctx, wy_node id) { FocusNodeWithModality(ctx, id, false); }
+
+void FocusNodeFromPointer(wy_context* ctx, wy_node id) { FocusNodeWithModality(ctx, id, true); }
 
 int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_event) {
   if (ctx == nullptr) {
@@ -848,7 +882,7 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     }
     event.target = hit;
     if (type == WY_EVENT_POINTER_DOWN) {
-      SetFocus(ctx, hit);
+      wenyi::FocusPointerTarget(ctx, hit);
     }
   } else if (type == WY_EVENT_POINTER_ENTER) {
     ctx->pointer_id = event.pointer_id;
@@ -960,7 +994,7 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
           DispatchHoverTransition(ctx, hit, input.x, input.y);
           event.target = hit;
           if (input.event_type == WY_EVENT_POINTER_DOWN) {
-            SetFocus(ctx, hit);
+            wenyi::FocusPointerTarget(ctx, hit);
           }
         }
         ctx->events.push_back(event);

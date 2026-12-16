@@ -309,7 +309,13 @@ class Element {
   Element& a11y(client::A11yRole role, std::string_view name = {},
                 std::string_view description = {}) {
     if (valid()) {
-      ui_->report(component_.set_a11y(role, name, description), "component.a11y");
+      uint32_t flags = 0;
+      wy_a11y_info existing = {};
+      existing.struct_size = sizeof(existing);
+      if (wy_component_get_a11y(ui_->context().native_handle(), handle(), &existing) == WY_OK) {
+        flags = existing.flags;
+      }
+      ui_->report(component_.set_a11y(role, name, description, flags), "component.a11y");
     }
     return *this;
   }

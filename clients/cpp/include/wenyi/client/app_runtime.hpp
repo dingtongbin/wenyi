@@ -649,6 +649,7 @@ class StoreSubscription {
     other.store_ = nullptr;
     other.id_ = 0;
     other.user_ = nullptr;
+    other.cleanup_ = nullptr;
   }
 
   StoreSubscription& operator=(StoreSubscription&& other) noexcept {
@@ -665,6 +666,7 @@ class StoreSubscription {
       other.store_ = nullptr;
       other.id_ = 0;
       other.user_ = nullptr;
+      other.cleanup_ = nullptr;
     }
     return *this;
   }
@@ -715,6 +717,7 @@ class SelectorSubscription {
     other.store_ = nullptr;
     other.id_ = 0;
     other.user_ = nullptr;
+    other.cleanup_ = nullptr;
   }
 
   SelectorSubscription& operator=(SelectorSubscription&& other) noexcept {
@@ -731,6 +734,7 @@ class SelectorSubscription {
       other.store_ = nullptr;
       other.id_ = 0;
       other.user_ = nullptr;
+      other.cleanup_ = nullptr;
     }
     return *this;
   }

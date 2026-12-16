@@ -157,6 +157,7 @@ class MessageSubscription {
     other.app_ = nullptr;
     other.id_ = 0;
     other.user_ = nullptr;
+    other.cleanup_ = nullptr;
   }
 
   MessageSubscription& operator=(MessageSubscription&& other) noexcept {
@@ -171,6 +172,7 @@ class MessageSubscription {
       other.app_ = nullptr;
       other.id_ = 0;
       other.user_ = nullptr;
+      other.cleanup_ = nullptr;
     }
     return *this;
   }

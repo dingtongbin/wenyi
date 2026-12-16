@@ -3444,6 +3444,15 @@ wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window, wy_app_page 
     app->runtime.task_queue.push_back(task.id);
     ++app->runtime.task_counters.posted;
     RecordTaskHistoryLocked(app->runtime, TaskHistoryEvent::kPosted, task, WY_OK, posted_now);
+    if (!timed && app->runtime.context != nullptr &&
+        std::this_thread::get_id() != app->runtime.owner) {
+      // Thread-safe immediate posting can arrive while the owner is blocked in
+      // a native idle wait. The foreign-thread request-frame path is a
+      // wake-only hint, so it wakes that wait without committing a frame or
+      // running the task on the posting thread. Keep it under task_mutex so
+      // the owner cannot destroy the context before the hint is issued.
+      wy_context_request_frame(app->runtime.context);
+    }
     *out_task = task.id;
     return WY_OK;
   } catch (...) {

@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_components.h"
 
 namespace {
@@ -52,6 +53,12 @@ struct Probe {
   float gesture_scale = 0.0f;
   wy_node focus_target = 0;
 };
+
+void RunPostedTask(void* user) {
+  if (user != nullptr) {
+    ++*static_cast<int*>(user);
+  }
+}
 
 int RecordEvent(void* user, const wy_event* event) {
   if (user == nullptr || event == nullptr) {
@@ -331,6 +338,41 @@ int main() {
     if (wake_status != WY_OK || wake_ms >= 500) {
       return Fail("wait_idle cross-thread wake");
     }
+  }
+
+  // A thread-safe immediate app task post also wakes the owner's idle wait;
+  // the task itself still runs only from the owner-thread pump.
+  {
+    wy_app_config app_config = {};
+    wy_app_config_init(&app_config);
+    app_config.context = ctx;
+    wy_app* app = nullptr;
+    if (wy_app_create(&app_config, &app) != WY_OK || app == nullptr) {
+      return Fail("app create for task wake");
+    }
+    int ran = 0;
+    wy_status post_status = WY_ERR_INVALID_STATE;
+    const auto wake_begin = std::chrono::steady_clock::now();
+    std::thread poster([&]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      wy_app_task task = 0;
+      post_status = wy_app_post_task(app, &RunPostedTask, &ran, &task);
+    });
+    const wy_status wake_status = wy_context_wait_idle(ctx, 1000);
+    const auto wake_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - wake_begin)
+                             .count();
+    poster.join();
+    if (wake_status != WY_OK || wake_ms >= 500 || post_status != WY_OK || ran != 0) {
+      wy_app_destroy(app);
+      return Fail("wait_idle cross-thread app task wake");
+    }
+    uint32_t pumped = 0;
+    if (wy_app_pump_tasks(app, 1, &pumped) != WY_OK || pumped != 1 || ran != 1) {
+      wy_app_destroy(app);
+      return Fail("wait_idle cross-thread app task pump");
+    }
+    wy_app_destroy(app);
   }
 
   Probe pointer_probe;

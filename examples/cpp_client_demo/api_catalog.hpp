@@ -2518,11 +2518,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      ")",
      false},
     {"wenyi::ui::ApplicationOptions", "C++ UI · App", "ApplicationOptions",
-     "Application creation options: size, headless flag, renderer, scale, FPS, platform/backend "
-     "and font directory.",
-     "应用创建选项：尺寸、无头标志、渲染器、缩放、帧率、平台/后端与字体目录。",
+     "Application creation options: size, headless flag, renderer, driver, scale, FPS, "
+     "platform/backend and font directory.",
+     "应用创建选项：尺寸、无头标志、渲染器、驱动、缩放、帧率、平台/后端与字体目录。",
      "int width, height\nbool headless\nfloat content_scale\nwy_renderer renderer\nuint32_t "
-     "max_fps\nstd::string platform_id, backend_id, font_dir",
+     "max_fps\nstd::string gpu_driver, platform_id, backend_id, font_dir",
      false},
     {"wenyi::ui::WindowOptions", "C++ UI · App", "WindowOptions",
      "Composable window options: native window description plus show/focus flags.",

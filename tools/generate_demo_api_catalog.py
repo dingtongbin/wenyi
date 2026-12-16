@@ -1656,10 +1656,10 @@ CLASSES = [
          api=["constexpr Color transparent()"]),
     # C++ UI · App
     dict(id="wenyi::ui::ApplicationOptions", cat="C++ UI · App", display="ApplicationOptions",
-         en="Application creation options: size, headless flag, renderer, scale, FPS, platform/backend and font directory.",
-         zh="应用创建选项：尺寸、无头标志、渲染器、缩放、帧率、平台/后端与字体目录。",
+         en="Application creation options: size, headless flag, renderer, driver, scale, FPS, platform/backend and font directory.",
+         zh="应用创建选项：尺寸、无头标志、渲染器、驱动、缩放、帧率、平台/后端与字体目录。",
          api=["int width, height", "bool headless", "float content_scale", "wy_renderer renderer",
-              "uint32_t max_fps", "std::string platform_id, backend_id, font_dir"]),
+              "uint32_t max_fps", "std::string gpu_driver, platform_id, backend_id, font_dir"]),
     dict(id="wenyi::ui::WindowOptions", cat="C++ UI · App", display="WindowOptions",
          en="Composable window options: native window description plus show/focus flags.",
          zh="可组合窗口选项：原生窗口描述以及显示/聚焦标志。",

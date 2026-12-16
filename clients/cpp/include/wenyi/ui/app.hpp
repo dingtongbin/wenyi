@@ -30,6 +30,7 @@ struct ApplicationOptions {
   float content_scale = 0.0f;
   wy_renderer renderer = WY_RENDERER_AUTO;
   uint32_t max_fps = 0;
+  std::string gpu_driver;
   std::string platform_id;
   std::string backend_id;
   std::string font_dir;
@@ -55,6 +56,7 @@ class Application {
     config.content_scale = options.content_scale;
     config.renderer = options.renderer;
     config.max_fps = options.max_fps;
+    config.gpu_driver = options.gpu_driver;
     config.platform_id = options.platform_id;
     config.backend_id = options.backend_id;
     config.font_dir = options.font_dir;

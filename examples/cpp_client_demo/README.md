@@ -57,6 +57,9 @@ build/dev/wenyi_cpp_client_demo --headless --frames 3 --scroll 600
 `--scale` sets physical pixels per logical unit (`0` keeps the default;
 headless captures use `1.0`/`1.5`). `--renderer auto|gpu|software` selects the
 renderer for a headless run; an interactive run still defaults to the GPU.
+`--gpu-driver <name>` selects the GPU backend (for example `d3d12` or `vulkan`);
+Windows interactive runs prefer `d3d12` by default to avoid Vulkan driver
+runtime memory overhead, and `--renderer software` uses the CPU backend.
 `--category <name-or-entry-id>` opens a category page; an ASCII entry id is the
 portable key when the Windows command-line code page cannot carry the category
 name's middle dot. `--language en|zh` selects the initial page language

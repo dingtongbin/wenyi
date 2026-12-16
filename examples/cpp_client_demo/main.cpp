@@ -62,6 +62,7 @@ struct Options {
   float scale = 0.0f;
   float scroll = 0.0f;
   std::string renderer = "auto";
+  std::string gpu_driver;
 };
 
 Options ParseOptions(int argc, char** argv) {
@@ -96,6 +97,8 @@ Options ParseOptions(int argc, char** argv) {
       options.scroll = std::max(0.0f, static_cast<float>(std::atof(next("0").c_str())));
     } else if (arg == "--renderer") {
       options.renderer = next("auto");
+    } else if (arg == "--gpu-driver") {
+      options.gpu_driver = next("");
     }
   }
   return options;
@@ -1294,6 +1297,7 @@ int main(int argc, char** argv) {
   app_options.headless = options.headless;
   app_options.max_fps = 60;
   app_options.content_scale = options.scale;
+  app_options.gpu_driver = options.gpu_driver;
   if (options.renderer == "gpu") {
     app_options.renderer = WY_RENDERER_GPU;
   } else if (options.renderer == "software") {
@@ -1307,6 +1311,14 @@ int main(int argc, char** argv) {
   if (!options.headless && options.renderer == "auto") {
     app_options.renderer = WY_RENDERER_GPU;
   }
+#if defined(_WIN32)
+  if (!options.headless && app_options.renderer != WY_RENDERER_SOFTWARE &&
+      app_options.gpu_driver.empty()) {
+    // Native D3D12 avoids the large private driver/runtime residency that the
+    // Vulkan path allocates on Windows while keeping the same 2D output.
+    app_options.gpu_driver = "d3d12";
+  }
+#endif
 
   auto app = wenyi::ui::Application::create(app_options);
   if (!app) {

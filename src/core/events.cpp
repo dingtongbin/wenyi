@@ -130,21 +130,45 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
     if (node == nullptr) {
       break;
     }
-    const std::vector<EventHook>& hooks = node->Extras().event_hooks;
     bool stopped = false;
-    for (const EventHook& hook : hooks) {
-      if (hook.fn == nullptr || (hook.mask & WY_EVENT_MASK(debug_event.type)) == 0) {
-        continue;
+    const std::vector<EventHook>* source_hooks =
+        node->extras != nullptr ? &node->extras->event_hooks : nullptr;
+    if (source_hooks != nullptr && !source_hooks->empty()) {
+      // Snapshot hooks before dispatch so callbacks may register new hooks on
+      // this node without invalidating the active iteration. Small hook lists
+      // stay on the stack and nodes without extras avoid allocation.
+      constexpr size_t kInlineHooks = 8;
+      EventHook inline_hooks[kInlineHooks];
+      std::vector<EventHook> heap_hooks;
+      const size_t hook_count = source_hooks->size();
+      const EventHook* hooks = nullptr;
+      if (hook_count <= kInlineHooks) {
+        std::copy_n(source_hooks->data(), hook_count, inline_hooks);
+        hooks = inline_hooks;
+      } else {
+        try {
+          heap_hooks = *source_hooks;
+        } catch (...) {
+          SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to snapshot event hooks");
+          return false;
+        }
+        hooks = heap_hooks.data();
       }
-      try {
-        if (hook.fn(hook.user, &event) != 0) {
+      for (size_t hook_index = 0; hook_index < hook_count; ++hook_index) {
+        const EventHook& hook = hooks[hook_index];
+        if (hook.fn == nullptr || (hook.mask & WY_EVENT_MASK(debug_event.type)) == 0) {
+          continue;
+        }
+        try {
+          if (hook.fn(hook.user, &event) != 0) {
+            stopped = true;
+            break;
+          }
+        } catch (...) {
+          SetError(ctx, WY_ERR_INVALID_STATE, "event callback threw");
           stopped = true;
           break;
         }
-      } catch (...) {
-        SetError(ctx, WY_ERR_INVALID_STATE, "event callback threw");
-        stopped = true;
-        break;
       }
     }
     if (stopped) {

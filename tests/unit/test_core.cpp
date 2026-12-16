@@ -1910,6 +1910,70 @@ void TestDebugEventsAndFlags() {
   wy_context_destroy(ctx);
 }
 
+struct ReentrantHookState {
+  wy_context* ctx = nullptr;
+  wy_node node = 0;
+  int primary_calls = 0;
+  int secondary_calls = 0;
+  int added = 0;
+};
+
+int CountReentrantSecondaryHook(void* user, const wy_event*) {
+  auto* state = static_cast<ReentrantHookState*>(user);
+  if (state != nullptr) {
+    ++state->secondary_calls;
+  }
+  return 0;
+}
+
+int AddReentrantSecondaryHook(void* user, const wy_event*) {
+  auto* state = static_cast<ReentrantHookState*>(user);
+  if (state == nullptr) {
+    return 0;
+  }
+  ++state->primary_calls;
+  if (state->added == 0) {
+    state->added = 1;
+    WY_TEST_CHECK(wy_node_on_event(state->ctx, state->node, WY_EVENT_MASK(WY_EVENT_POINTER_DOWN),
+                                   CountReentrantSecondaryHook, state) == WY_OK);
+  }
+  return 0;
+}
+
+void TestEventHookReentrancy() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 100.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 100.0f;
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &style);
+  WY_TEST_CHECK(box != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+  ReentrantHookState state;
+  state.ctx = ctx;
+  state.node = box;
+  WY_TEST_CHECK(wy_node_on_event(ctx, box, WY_EVENT_MASK(WY_EVENT_POINTER_DOWN),
+                                 AddReentrantSecondaryHook, &state) == WY_OK);
+  WY_TEST_CHECK(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 50.0f, 50.0f, 1) == WY_OK);
+  WY_TEST_CHECK_EQ(state.primary_calls, 1);
+  WY_TEST_CHECK_EQ(state.secondary_calls, 0);
+  WY_TEST_CHECK(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 50.0f, 50.0f, 1) == WY_OK);
+  WY_TEST_CHECK_EQ(state.primary_calls, 2);
+  WY_TEST_CHECK_EQ(state.secondary_calls, 1);
+  wy_context_destroy(ctx);
+}
+
 void TestDebugArtifacts() {
   wy_config config = {};
   wy_config_init(&config);
@@ -3511,6 +3575,7 @@ int main() {
   TestContextResizeAndLetterbox();
   TestRetainedSettersInvalidateOnlyWhatChanged();
   TestDebugEventsAndFlags();
+  TestEventHookReentrancy();
   TestDebugArtifacts();
   TestTextIntrinsicLayout();
   TestDefaultButtonVisualDefaults();

@@ -207,17 +207,22 @@ struct TileJob {
   std::vector<uint8_t> pixels;
 };
 
+struct TileScratch {
+  std::vector<PaintCommand> translated;
+  std::vector<uint8_t> expanded;
+};
+
 constexpr size_t kMaxRasterWorkers = 32;
 
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
-                   const std::vector<CommandInfo>& infos, Image* out,
-                   std::vector<uint8_t>* pixels) {
+                   const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels,
+                   TileScratch* scratch) {
   const int expanded_x = tile.x - margin;
   const int expanded_y = tile.y - margin;
   const int expanded_width = tile.width + margin * 2;
   const int expanded_height = tile.height + margin * 2;
   const size_t tile_bytes = static_cast<size_t>(tile.width) * static_cast<size_t>(tile.height) * 4;
-  thread_local std::vector<PaintCommand> translated;
+  std::vector<PaintCommand>& translated = scratch->translated;
   if (margin == 0) {
     // Without an effect margin the tile buffer is the final cache surface;
     // render directly into it instead of an extra expanded copy.
@@ -231,7 +236,7 @@ void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile
   } else {
     const size_t expanded_bytes =
         static_cast<size_t>(expanded_width) * static_cast<size_t>(expanded_height) * 4;
-    thread_local std::vector<uint8_t> expanded;
+    std::vector<uint8_t>& expanded = scratch->expanded;
     expanded.resize(expanded_bytes);
     Surface surface{expanded.data(), expanded_width, expanded_height, expanded_width * 4};
     Clear(surface, FromWyColor(frame.clear_color));
@@ -583,20 +588,6 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         }
       }
       std::atomic<size_t> next{0};
-      auto run_worker = [&]() {
-        while (true) {
-          const size_t work_index = next.fetch_add(1, std::memory_order_relaxed);
-          if (work_index >= jobs.size()) {
-            return;
-          }
-          TileJob& job = jobs[work_index];
-          try {
-            RenderTileJob(ctx, frame, *job.tile, margin, infos, out, &job.pixels);
-          } catch (...) {
-            job.pixels.clear();
-          }
-        }
-      };
       unsigned int hardware = std::thread::hardware_concurrency();
       if (hardware == 0) {
         hardware = 1;
@@ -604,18 +595,37 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       size_t workers = ctx->config.raster_threads > 0 ? ctx->config.raster_threads : hardware;
       workers = std::max<size_t>(1, std::min<size_t>(workers, kMaxRasterWorkers));
       workers = std::min(workers, jobs.size());
+      // Scratch storage belongs to a worker slot for the duration of this
+      // render call. Keeping it out of thread_local avoids per-thread
+      // destructor registration on every short-lived tile worker.
+      std::vector<TileScratch> scratches(workers);
+      auto run_worker = [&](size_t slot) {
+        TileScratch& scratch = scratches[slot];
+        while (true) {
+          const size_t work_index = next.fetch_add(1, std::memory_order_relaxed);
+          if (work_index >= jobs.size()) {
+            return;
+          }
+          TileJob& job = jobs[work_index];
+          try {
+            RenderTileJob(ctx, frame, *job.tile, margin, infos, out, &job.pixels, &scratch);
+          } catch (...) {
+            job.pixels.clear();
+          }
+        }
+      };
       if (workers > 1) {
         std::vector<std::thread> threads;
         threads.reserve(workers - 1);
         for (size_t index = 1; index < workers; ++index) {
-          threads.emplace_back(run_worker);
+          threads.emplace_back(run_worker, index);
         }
-        run_worker();
+        run_worker(0);
         for (std::thread& thread : threads) {
           thread.join();
         }
       } else if (!jobs.empty()) {
-        run_worker();
+        run_worker(0);
       }
       for (TileJob& job : jobs) {
         const Tile& tile = *job.tile;

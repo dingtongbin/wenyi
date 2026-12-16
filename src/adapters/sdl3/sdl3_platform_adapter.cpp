@@ -613,9 +613,11 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       dialog_queue_->shutdown = true;
       dialog_queue_->results.clear();
     }
-    present_modes_.clear();
+    for (auto& entry : software_present_) {
+      ReleaseSoftwareSource(entry.second);
+    }
+    software_present_.clear();
     high_dpi_windows_.clear();
-    applied_surface_vsync_.clear();
     minimized_states_.clear();
     for (auto& entry : cursors_) {
       if (entry.second != nullptr) {
@@ -674,9 +676,13 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       ApplyWindowsCustomChrome(window, true);
       SDL_SetWindowHitTest(window, &Sdl3PlatformAdapter::ChromeHitTestCallback, this);
     }
-    present_modes_.insert_or_assign(window, desc.present_mode);
+    auto [software_state, inserted] = software_present_.try_emplace(window);
+    if (!inserted) {
+      ReleaseSoftwareSource(software_state->second);
+      software_state->second = SoftwarePresentState{};
+    }
+    software_state->second.present_mode = desc.present_mode;
     high_dpi_windows_.insert_or_assign(window, desc.high_dpi);
-    applied_surface_vsync_.erase(window);
     minimized_states_.insert_or_assign(window, WindowMinimizedState{});
     windows_.push_back(window);
     return window;
@@ -693,8 +699,11 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       SDL_SetWindowHitTest(sdl_window, nullptr, nullptr);
     }
     chrome_.erase(sdl_window);
-    present_modes_.erase(sdl_window);
-    applied_surface_vsync_.erase(sdl_window);
+    auto software_state = software_present_.find(sdl_window);
+    if (software_state != software_present_.end()) {
+      ReleaseSoftwareSource(software_state->second);
+      software_present_.erase(software_state);
+    }
     high_dpi_windows_.erase(sdl_window);
     minimized_states_.erase(sdl_window);
     for (auto it = windows_.begin(); it != windows_.end(); ++it) {
@@ -877,8 +886,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     out->width = dpi.pixel_width;
     out->height = dpi.pixel_height;
     out->scale = dpi.scale;
-    auto it = present_modes_.find(static_cast<SDL_Window*>(window));
-    out->present_mode = it == present_modes_.end() ? WY_PRESENT_MODE_DEFAULT : it->second;
+    auto it = software_present_.find(static_cast<SDL_Window*>(window));
+    out->present_mode =
+        it == software_present_.end() ? WY_PRESENT_MODE_DEFAULT : it->second.present_mode;
     return true;
   }
 
@@ -1016,37 +1026,8 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (target == nullptr) {
       return false;
     }
-    const auto mode_it = present_modes_.find(window);
-    const int32_t present_mode =
-        mode_it == present_modes_.end() ? WY_PRESENT_MODE_DEFAULT : mode_it->second;
-    if (present_mode == WY_PRESENT_MODE_VSYNC || present_mode == WY_PRESENT_MODE_IMMEDIATE) {
-      const int desired_vsync = present_mode == WY_PRESENT_MODE_VSYNC ? 1 : 0;
-      const auto applied = applied_surface_vsync_.find(window);
-      if (applied == applied_surface_vsync_.end() || applied->second != desired_vsync) {
-        if (!SDL_SetWindowSurfaceVSync(window, desired_vsync)) {
-          return false;
-        }
-        applied_surface_vsync_.insert_or_assign(window, desired_vsync);
-      }
-    }
-    // Wrap the retained frame directly. Copying it into a second surface and
-    // then scaling it costs a full-frame memcpy plus a blit on every present.
-    // At 1:1 use the non-scaling blit; only a DPI/content-scale change needs the
-    // scaled path.
-    SDL_Surface* source = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
-                                                const_cast<uint8_t*>(pixels), stride);
-    if (source == nullptr) {
-      return false;
-    }
-    const bool blitted =
-        target->w == width && target->h == height
-            ? SDL_BlitSurface(source, nullptr, target, nullptr)
-            : SDL_BlitSurfaceScaled(source, nullptr, target, nullptr, SDL_SCALEMODE_LINEAR);
-    SDL_DestroySurface(source);
-    if (!blitted) {
-      return false;
-    }
-    return SDL_UpdateWindowSurface(window);
+    return PresentSoftwareSurface(window, target, FindSoftwarePresentState(window), pixels, width,
+                                  height, stride);
   }
 
   bool present_software_rects(void* native_window, const uint8_t* pixels, int32_t width,
@@ -1064,18 +1045,22 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (target == nullptr) {
       return false;
     }
+    SoftwarePresentState* state = FindSoftwarePresentState(window);
     // Scaled output still needs the full surface path; partial source rects do
     // not map linearly to the scaled destination without extra clipping work.
     if (target->w != width || target->h != height) {
-      return present_software(native_window, pixels, width, height, stride);
+      return PresentSoftwareSurface(window, target, state, pixels, width, height, stride);
     }
-    SDL_Surface* source = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
-                                                const_cast<uint8_t*>(pixels), stride);
+    SDL_Surface* source = AcquireSoftwareSource(state, pixels, width, height, stride);
     if (source == nullptr) {
       return false;
     }
-    std::vector<SDL_Rect> dirty;
-    dirty.reserve(count);
+    std::vector<SDL_Rect> local_dirty;
+    std::vector<SDL_Rect>& dirty = state != nullptr ? state->dirty_rects : local_dirty;
+    dirty.clear();
+    if (dirty.capacity() < count) {
+      dirty.reserve(count);
+    }
     for (uint32_t index = 0; index < count; ++index) {
       const wy_rect& rect = rects[index];
       if (!(rect.w > 0.0f) || !(rect.h > 0.0f)) {
@@ -1093,7 +1078,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
         dirty.push_back(dirty_rect);
       }
     }
-    SDL_DestroySurface(source);
+    if (state == nullptr) {
+      SDL_DestroySurface(source);
+    }
     if (dirty.empty()) {
       return true;
     }
@@ -1539,6 +1526,102 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     uint64_t state_changed_ns = 0;
   };
 
+  struct SoftwarePresentState {
+    int32_t present_mode = WY_PRESENT_MODE_DEFAULT;
+    bool vsync_applied = false;
+    int applied_vsync = 0;
+    const uint8_t* source_pixels = nullptr;
+    int32_t source_width = 0;
+    int32_t source_height = 0;
+    int32_t source_stride = 0;
+    SDL_Surface* source_surface = nullptr;
+    std::vector<SDL_Rect> dirty_rects;
+  };
+
+  SoftwarePresentState* FindSoftwarePresentState(SDL_Window* window) {
+    auto it = software_present_.find(window);
+    return it == software_present_.end() ? nullptr : &it->second;
+  }
+
+  static void ReleaseSoftwareSource(SoftwarePresentState& state) {
+    if (state.source_surface != nullptr) {
+      SDL_DestroySurface(state.source_surface);
+      state.source_surface = nullptr;
+    }
+    state.source_pixels = nullptr;
+    state.source_width = 0;
+    state.source_height = 0;
+    state.source_stride = 0;
+  }
+
+  // Wraps the retained RGBA8 frame without copying it. The wrapper only stores
+  // the caller's pointer, dimensions and pitch, so it can be reused while those
+  // match and is recreated before use whenever the buffer moves or changes
+  // shape (resize, scale or context change). Adapter teardown releases it.
+  static SDL_Surface* AcquireSoftwareSource(SoftwarePresentState* state, const uint8_t* pixels,
+                                            int32_t width, int32_t height, int32_t stride) {
+    if (state == nullptr) {
+      return SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+                                   const_cast<uint8_t*>(pixels), stride);
+    }
+    if (state->source_surface != nullptr && state->source_pixels == pixels &&
+        state->source_width == width && state->source_height == height &&
+        state->source_stride == stride) {
+      return state->source_surface;
+    }
+    ReleaseSoftwareSource(*state);
+    SDL_Surface* source = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+                                                const_cast<uint8_t*>(pixels), stride);
+    if (source == nullptr) {
+      return nullptr;
+    }
+    state->source_surface = source;
+    state->source_pixels = pixels;
+    state->source_width = width;
+    state->source_height = height;
+    state->source_stride = stride;
+    return source;
+  }
+
+  bool PresentSoftwareSurface(SDL_Window* window, SDL_Surface* target, SoftwarePresentState* state,
+                              const uint8_t* pixels, int32_t width, int32_t height,
+                              int32_t stride) {
+    const int32_t present_mode = state != nullptr ? state->present_mode : WY_PRESENT_MODE_DEFAULT;
+    if (present_mode == WY_PRESENT_MODE_VSYNC || present_mode == WY_PRESENT_MODE_IMMEDIATE) {
+      const int desired_vsync = present_mode == WY_PRESENT_MODE_VSYNC ? 1 : 0;
+      if (state != nullptr) {
+        if (!state->vsync_applied || state->applied_vsync != desired_vsync) {
+          if (!SDL_SetWindowSurfaceVSync(window, desired_vsync)) {
+            return false;
+          }
+          state->vsync_applied = true;
+          state->applied_vsync = desired_vsync;
+        }
+      } else if (!SDL_SetWindowSurfaceVSync(window, desired_vsync)) {
+        return false;
+      }
+    }
+    // Wrap the retained frame directly. Copying it into a second surface and
+    // then scaling it costs a full-frame memcpy plus a blit on every present.
+    // At 1:1 use the non-scaling blit; only a DPI/content-scale change needs the
+    // scaled path.
+    SDL_Surface* source = AcquireSoftwareSource(state, pixels, width, height, stride);
+    if (source == nullptr) {
+      return false;
+    }
+    const bool blitted =
+        target->w == width && target->h == height
+            ? SDL_BlitSurface(source, nullptr, target, nullptr)
+            : SDL_BlitSurfaceScaled(source, nullptr, target, nullptr, SDL_SCALEMODE_LINEAR);
+    if (state == nullptr) {
+      SDL_DestroySurface(source);
+    }
+    if (!blitted) {
+      return false;
+    }
+    return SDL_UpdateWindowSurface(window);
+  }
+
   void RecordMinimizeRequest(SDL_Window* window, bool minimized) {
     auto& state = minimized_states_[window];
     state.state_changed_ns = SDL_GetTicksNS();
@@ -1582,9 +1665,8 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   bool initialized_ = false;
-  std::unordered_map<SDL_Window*, int32_t> present_modes_;
   std::unordered_map<SDL_Window*, bool> high_dpi_windows_;
-  std::unordered_map<SDL_Window*, int> applied_surface_vsync_;
+  std::unordered_map<SDL_Window*, SoftwarePresentState> software_present_;
   std::unordered_map<SDL_Window*, WindowChromeState> chrome_;
   std::unordered_map<SDL_Window*, WindowMinimizedState> minimized_states_;
   std::vector<SDL_Window*> windows_;

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "adapters/platform_adapter.h"
 #include "adapters/platform_registry.h"
@@ -472,6 +474,116 @@ int TestSdl3Lifecycle() {
   check((input_caps & WY_INPUT_CAP_TOUCH) != 0 && (input_caps & WY_INPUT_CAP_PEN) != 0 &&
             (input_caps & WY_INPUT_CAP_GESTURE) != 0 && (input_caps & WY_INPUT_CAP_CURSOR) != 0,
         "input_capabilities");
+
+  // Software present reuses its source-surface wrapper only while the retained
+  // buffer pointer, dimensions and pitch stay identical. It must observe new
+  // pixels in the same buffer, rebuild on buffer/shape changes and keep the
+  // damage-rect path exact across calls.
+  SDL_Surface* present_target = SDL_GetWindowSurface(sdl_window);
+  check(present_target != nullptr, "present_window_surface");
+  if (present_target != nullptr) {
+    const int target_width = present_target->w;
+    const int target_height = present_target->h;
+    const int target_stride = target_width * 4;
+    std::vector<uint8_t> present_pixels(
+        static_cast<size_t>(target_stride) * static_cast<size_t>(target_height), 0);
+    auto set_present_pixel = [](std::vector<uint8_t>& buffer, int buffer_stride, int x, int y,
+                                uint8_t r, uint8_t g, uint8_t b) {
+      uint8_t* pixel = buffer.data() + static_cast<size_t>(y) * static_cast<size_t>(buffer_stride) +
+                       static_cast<size_t>(x) * 4;
+      pixel[0] = r;
+      pixel[1] = g;
+      pixel[2] = b;
+      pixel[3] = 255;
+    };
+    auto fill_present_pixels = [](std::vector<uint8_t>& buffer, uint8_t r, uint8_t g, uint8_t b) {
+      for (size_t index = 0; index + 3 < buffer.size(); index += 4) {
+        buffer[index] = r;
+        buffer[index + 1] = g;
+        buffer[index + 2] = b;
+        buffer[index + 3] = 255;
+      }
+    };
+    auto read_present_pixel = [&](int x, int y, uint8_t* r, uint8_t* g, uint8_t* b) {
+      uint8_t a = 0;
+      SDL_Surface* surface = SDL_GetWindowSurface(sdl_window);
+      return surface != nullptr && SDL_ReadSurfacePixel(surface, x, y, r, g, b, &a);
+    };
+    set_present_pixel(present_pixels, target_stride, 0, 0, 11, 22, 33);
+    set_present_pixel(present_pixels, target_stride, target_width - 1, target_height - 1, 44, 55,
+                      66);
+    check(adapter->present_software(window, present_pixels.data(), target_width, target_height,
+                                    target_stride),
+          "present_software_first");
+    uint8_t r = 0;
+    uint8_t g = 0;
+    uint8_t b = 0;
+    check(read_present_pixel(0, 0, &r, &g, &b) && r == 11 && g == 22 && b == 33,
+          "present_software_pixel_first");
+    set_present_pixel(present_pixels, target_stride, 0, 0, 77, 88, 99);
+    check(adapter->present_software(window, present_pixels.data(), target_width, target_height,
+                                    target_stride),
+          "present_software_reuse");
+    check(read_present_pixel(0, 0, &r, &g, &b) && r == 77 && g == 88 && b == 99,
+          "present_software_pixel_reuse");
+    std::vector<uint8_t> other_pixels(present_pixels.size(), 0);
+    set_present_pixel(other_pixels, target_stride, 0, 0, 101, 102, 103);
+    check(adapter->present_software(window, other_pixels.data(), target_width, target_height,
+                                    target_stride),
+          "present_software_new_buffer");
+    check(read_present_pixel(0, 0, &r, &g, &b) && r == 101 && g == 102 && b == 103,
+          "present_software_pixel_new_buffer");
+    const int padded_stride = target_stride + 16;
+    std::vector<uint8_t> padded_pixels(
+        static_cast<size_t>(padded_stride) * static_cast<size_t>(target_height), 0);
+    set_present_pixel(padded_pixels, padded_stride, 1, 1, 120, 121, 122);
+    check(adapter->present_software(window, padded_pixels.data(), target_width, target_height,
+                                    padded_stride),
+          "present_software_padded");
+    check(read_present_pixel(1, 1, &r, &g, &b) && r == 120 && g == 121 && b == 122,
+          "present_software_pixel_padded");
+    const int small_width = std::max(1, target_width / 2);
+    const int small_height = std::max(1, target_height / 2);
+    const int small_stride = small_width * 4;
+    std::vector<uint8_t> small_pixels(
+        static_cast<size_t>(small_stride) * static_cast<size_t>(small_height), 0);
+    fill_present_pixels(small_pixels, 150, 160, 170);
+    check(adapter->present_software(window, small_pixels.data(), small_width, small_height,
+                                    small_stride),
+          "present_software_scaled");
+    fill_present_pixels(present_pixels, 20, 30, 40);
+    check(adapter->present_software(window, present_pixels.data(), target_width, target_height,
+                                    target_stride),
+          "present_rects_base");
+    set_present_pixel(present_pixels, target_stride, 0, 0, 201, 202, 203);
+    set_present_pixel(present_pixels, target_stride, target_width - 1, target_height - 1, 211, 212,
+                      213);
+    const wy_rect damage{0.0f, 0.0f, static_cast<float>(std::max(1, target_width / 2)),
+                         static_cast<float>(std::max(1, target_height / 2))};
+    check(adapter->present_software_rects(window, present_pixels.data(), target_width,
+                                          target_height, target_stride, &damage, 1),
+          "present_rects_one");
+    check(read_present_pixel(0, 0, &r, &g, &b) && r == 201 && g == 202 && b == 203,
+          "present_rects_pixel_changed");
+    check(read_present_pixel(target_width - 1, target_height - 1, &r, &g, &b) && r == 20 &&
+              g == 30 && b == 40,
+          "present_rects_outside_unchanged");
+    const wy_rect two_rects[2] = {wy_rect{0.0f, 0.0f, 1.0f, 1.0f},
+                                  wy_rect{static_cast<float>(target_width - 1),
+                                          static_cast<float>(target_height - 1), 1.0f, 1.0f}};
+    set_present_pixel(present_pixels, target_stride, 0, 0, 221, 222, 223);
+    check(adapter->present_software_rects(window, present_pixels.data(), target_width,
+                                          target_height, target_stride, two_rects, 2),
+          "present_rects_two");
+    check(read_present_pixel(0, 0, &r, &g, &b) && r == 221 && g == 222 && b == 223,
+          "present_rects_two_first");
+    check(read_present_pixel(target_width - 1, target_height - 1, &r, &g, &b) && r == 211 &&
+              g == 212 && b == 213,
+          "present_rects_two_second");
+    check(adapter->present_software_rects(window, small_pixels.data(), small_width, small_height,
+                                          small_stride, &damage, 1),
+          "present_rects_scaled");
+  }
 
   adapter->destroy_window(window);
 

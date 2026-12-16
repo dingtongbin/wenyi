@@ -9,10 +9,12 @@
 
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_components.h"
@@ -268,6 +270,68 @@ int main() {
   focus_event.window.windowID = native;
   SDL_PushEvent(&focus_event);
   Drain(window);
+
+  // Public idle wait contract: timeout 0 returns immediately, a bounded idle
+  // wait blocks until its deadline, and a native event wakes the wait early
+  // without consuming the event before the next event pump.
+  {
+    const auto zero_begin = std::chrono::steady_clock::now();
+    if (wy_context_wait_idle(ctx, 0) != WY_OK) {
+      return Fail("wait_idle zero status");
+    }
+    const auto zero_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - zero_begin)
+                             .count();
+    if (zero_ms > 200) {
+      return Fail("wait_idle zero blocked");
+    }
+    const auto timeout_begin = std::chrono::steady_clock::now();
+    if (wy_context_wait_idle(ctx, 25) != WY_OK) {
+      return Fail("wait_idle timeout status");
+    }
+    const auto timeout_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - timeout_begin)
+                                .count();
+    if (timeout_ms < 10) {
+      return Fail("wait_idle timeout did not wait");
+    }
+    const auto wake_begin = std::chrono::steady_clock::now();
+    std::thread waker([native]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      SDL_Event wake_event = {};
+      wake_event.type = SDL_EVENT_TEXT_INPUT;
+      wake_event.text.windowID = native;
+      wake_event.text.text = "wake";
+      SDL_PushEvent(&wake_event);
+    });
+    const wy_status wake_status = wy_context_wait_idle(ctx, 1000);
+    const auto wake_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - wake_begin)
+                             .count();
+    waker.join();
+    if (wake_status != WY_OK || wake_ms >= 500) {
+      return Fail("wait_idle native event wake");
+    }
+    Drain(window);
+  }
+
+  // A foreign-thread context request wakes an idle owner wait promptly without
+  // running any scene work on the posting thread.
+  {
+    const auto wake_begin = std::chrono::steady_clock::now();
+    std::thread requester([ctx]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      wy_context_request_frame(ctx);
+    });
+    const wy_status wake_status = wy_context_wait_idle(ctx, 1000);
+    const auto wake_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - wake_begin)
+                             .count();
+    requester.join();
+    if (wake_status != WY_OK || wake_ms >= 500) {
+      return Fail("wait_idle cross-thread wake");
+    }
+  }
 
   Probe pointer_probe;
   Probe gesture_probe;

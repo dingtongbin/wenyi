@@ -830,9 +830,20 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
 }
 
 void wy_context_request_frame(wy_context* ctx) {
-  if (ctx != nullptr) {
-    ctx->frame_requested = true;
+  if (ctx == nullptr) {
+    return;
   }
+  if (!wenyi::IsOwnerThread(ctx)) {
+    // Retained scene state is owner-thread confined; a foreign-thread request
+    // only wakes an owner blocked in an idle native wait. Thin clients can use
+    // this path to make cooperative cross-thread work observable promptly
+    // without forcing a committed frame or adding a second wake export.
+    if (ctx->platform != nullptr) {
+      ctx->platform->wake_events();
+    }
+    return;
+  }
+  ctx->frame_requested = true;
 }
 
 wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms) {

@@ -8,6 +8,7 @@
 // Window API borrows the application context root, so tests and CI captures use
 // exactly the same component tree without a native window.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -279,12 +280,14 @@ class Window {
     if (!valid()) {
       return 1;
     }
+    using Clock = std::chrono::steady_clock;
     bool running = true;
     int frames = 0;
-    auto start = std::chrono::steady_clock::now();
+    const auto start = Clock::now();
     auto last = start;
 
     while (running) {
+      const auto iteration_start = Clock::now();
       const client::Result<void> pumped = pump_events([&](const client::WindowEvent& event) {
         if (event.quit()) {
           running = false;
@@ -306,12 +309,19 @@ class Window {
       }
 
       ui_->pump_posted();
+      bool pending_work = context_->has_pending_posts();
       if (runtime_ != nullptr) {
-        (void)runtime_->tasks().pump(64);
-        (void)runtime_->messages().pump(64);
+        const client::Result<uint32_t> tasks_ran = runtime_->tasks().pump(64);
+        if (tasks_ran.ok() && tasks_ran.value() >= 64) {
+          pending_work = true;
+        }
+        const client::Result<uint32_t> messages_delivered = runtime_->messages().pump(64);
+        if (messages_delivered.ok() && messages_delivered.value() >= 64) {
+          pending_work = true;
+        }
       }
 
-      const auto now = std::chrono::steady_clock::now();
+      const auto now = Clock::now();
       const double dt = std::chrono::duration<double>(now - last).count();
       last = now;
 
@@ -338,13 +348,34 @@ class Window {
           std::chrono::duration<double>(now - start).count() >= options.max_seconds) {
         break;
       }
-      if (!headless() && frame == 0) {
-        uint32_t idle_wait_ms = 16;
-        if (max_fps_ > 0) {
-          const uint64_t rounded = (UINT64_C(1000) + max_fps_ - 1u) / max_fps_;
-          idle_wait_ms = static_cast<uint32_t>(rounded == 0 ? 1 : rounded);
+      if (!headless() && frame == 0 && !(pending_work && !options.on_frame)) {
+        // Deadline-driven idle wait: wait only for the remaining part of the
+        // configured frame interval (16 ms unless max_fps is set), capped by the
+        // max_seconds deadline. Work already done in this iteration reduces the
+        // wait instead of being added on top of a full fixed timeout.
+        const int64_t period_ns =
+            max_fps_ > 0 ? std::max<int64_t>(INT64_C(1), INT64_C(1000000000) / max_fps_)
+                         : INT64_C(16000000);
+        auto wake_at = iteration_start + std::chrono::nanoseconds(period_ns);
+        if (options.max_seconds > 0.0) {
+          const auto end = start + std::chrono::duration_cast<Clock::duration>(
+                                       std::chrono::duration<double>(options.max_seconds));
+          if (end < wake_at) {
+            wake_at = end;
+          }
         }
-        (void)wy_context_wait_idle(context_->native_handle(), idle_wait_ms);
+        const auto after = Clock::now();
+        if (after < wake_at) {
+          const auto remaining_ns =
+              std::chrono::duration_cast<std::chrono::nanoseconds>(wake_at - after).count();
+          if (remaining_ns > 0) {
+            const uint64_t wait_ms =
+                (static_cast<uint64_t>(remaining_ns) + UINT64_C(999999)) / UINT64_C(1000000);
+            const uint32_t timeout_ms =
+                wait_ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(wait_ms);
+            (void)wy_context_wait_idle(context_->native_handle(), timeout_ms);
+          }
+        }
       }
     }
     return 0;

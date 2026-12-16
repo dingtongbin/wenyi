@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -646,6 +647,8 @@ class ScrollState final : public ScrollHook {
   float applied_offset_ = -1.0f;
   float applied_viewport_ = -1.0f;
   float applied_content_ = -1.0f;
+  uint64_t synced_layout_passes_ = 0;
+  bool synced_layout_valid_ = false;
 
   bool wheel(float delta_y) override {
     if (maximum <= 0.0f) {
@@ -845,11 +848,33 @@ class ScrollView {
     if (!viewport_.valid() || !content_->valid()) {
       return *this;
     }
-    state_->content_base = content_->style();
+    // Content style changes are not required to invalidate layout, so keep the
+    // base snapshot current without copying the whole style record when equal.
+    const client::Style& content_style = content_->style();
+    if (std::memcmp(&content_style.wy(), &state_->content_base.wy(), sizeof(wy_style)) != 0) {
+      state_->content_base = content_style;
+    }
+    // Node geometry only changes when a layout pass runs. Skip the two C ABI
+    // layout queries once this viewport's last layout pass is known to still be
+    // current; scroll offsets still apply immediately through apply().
+    uint64_t layout_passes = 0;
+    bool have_layout_passes = false;
+    const client::Result<wy_scale_info> scale = ui_->context().scale_info();
+    if (scale.ok()) {
+      layout_passes = scale.value().layout_passes;
+      have_layout_passes = true;
+      if (state_->synced_layout_valid_ && layout_passes == state_->synced_layout_passes_) {
+        return *this;
+      }
+    }
     const client::Result<wy_rect> viewport_rect = viewport_.layout();
     const client::Result<wy_rect> content_rect = content_->layout();
     if (viewport_rect.ok() && content_rect.ok()) {
       state_->sync_layout(viewport_rect.value().h, content_rect.value().h);
+      if (have_layout_passes) {
+        state_->synced_layout_passes_ = layout_passes;
+        state_->synced_layout_valid_ = true;
+      }
     }
     return *this;
   }

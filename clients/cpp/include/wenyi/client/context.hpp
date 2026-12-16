@@ -6,8 +6,10 @@
 //
 // This is a thin wrapper over wenyi.h. It does not create a second event loop:
 // posted tasks run only when the owner calls pump_posted() (the framework's
-// window loop does this once per frame). The current C ABI has no cross-thread
-// wakeup export, so Post is cooperative rather than a native async signal.
+// window loop does this once per frame). A cross-thread post also wakes the
+// context's idle native wait so the owner drains the task on its next loop
+// turn instead of waiting for the client loop's idle deadline; it still never
+// runs on the posting thread.
 
 #include <chrono>
 #include <cstdint>
@@ -175,8 +177,17 @@ class Context {
     if (context_ == nullptr || !post_queue_ || !task) {
       return false;
     }
-    std::lock_guard<std::mutex> lock(post_queue_->mutex);
-    post_queue_->tasks.push_back(std::move(task));
+    {
+      std::lock_guard<std::mutex> lock(post_queue_->mutex);
+      post_queue_->tasks.push_back(std::move(task));
+    }
+    if (std::this_thread::get_id() != owner_thread_) {
+      // The public request-frame call is owner-thread confined for state
+      // mutation; from a foreign thread core treats it as a wake-only hint for
+      // the context idle wait. This keeps the header-only client wakeable
+      // without adding a public ABI export or forcing an extra committed frame.
+      wy_context_request_frame(context_);
+    }
     return true;
   }
 
@@ -190,6 +201,17 @@ class Context {
     }
     run_task(task);
     return true;
+  }
+
+  // True when post() has queued work not yet drained by pump_posted(). Safe
+  // from any thread; the framework loop uses it to avoid sleeping on an idle
+  // wait while immediate owner-thread work is already queued.
+  bool has_pending_posts() const {
+    if (!post_queue_) {
+      return false;
+    }
+    std::lock_guard<std::mutex> lock(post_queue_->mutex);
+    return !post_queue_->tasks.empty();
   }
 
   // Runs queued tasks on the owner thread. Returns the number of completed

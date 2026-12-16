@@ -854,14 +854,30 @@ void TestClientScrollInteraction() {
   scroll.viewport().width(300.0f).height(240.0f);
   auto& content = scroll.content();
   content.gap(2.0f);
-  for (int index = 0; index < 24; ++index) {
+  auto first_row = std::make_unique<wenyi::ui::Text>(content, "Scroll interaction row 0");
+  first_row->height(20.0f);
+  for (int index = 1; index < 24; ++index) {
     wenyi::ui::Text(content, "Scroll interaction row " + std::to_string(index)).height(20.0f);
   }
 
   CheckOk(window->commit(WY_COMMIT_FORCE), "scroll interaction layout commit");
   scroll.sync();
-  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll interaction synced layout commit");
+  const float initial_synced_maximum = scroll.maximum();
   Check(scroll.maximum() > 100.0f, "scroll interaction range");
+  scroll.sync();
+  Check(scroll.maximum() == initial_synced_maximum, "scroll sync no-op preserves range");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll interaction synced layout commit");
+  Check(scroll.maximum() == initial_synced_maximum, "scroll sync no-op keeps committed range");
+  first_row->height(80.0f);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll interaction grow commit");
+  scroll.sync();
+  Check(scroll.maximum() > initial_synced_maximum + 50.0f,
+        "scroll sync refreshes changed geometry");
+  first_row->height(20.0f);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll interaction restore commit");
+  scroll.sync();
+  Check(std::fabs(scroll.maximum() - initial_synced_maximum) < 1.0f,
+        "scroll sync restores geometry range");
 
   const auto viewport_rect = scroll.viewport().layout();
   CheckOk(viewport_rect, "scroll viewport layout");
@@ -3750,6 +3766,95 @@ void TestIconButtonNativeIcon() {
   wy_texture_release(ctx, texture);
 }
 
+void TestClientRunLoopAndPostQueue() {
+  wenyi::client::Config config;
+  config.width = 240;
+  config.height = 160;
+  config.headless = true;
+  auto context = wenyi::client::Context::create(config);
+  CheckOk(context, "loop post context");
+  if (!context.ok()) {
+    return;
+  }
+  Check(!context->has_pending_posts(), "post queue starts empty");
+  int posted_order = 0;
+  Check(context->post([&posted_order] { posted_order = 1; }), "loop post queue");
+  Check(context->has_pending_posts(), "post queue reports pending work");
+  context->pump_posted();
+  Check(posted_order == 1 && !context->has_pending_posts(), "post queue drains");
+
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 240;
+  app_options.height = 160;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "loop application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 240;
+  window_options.native.height = 160;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "loop window");
+  if (!window.ok()) {
+    return;
+  }
+
+  std::vector<std::string> order;
+  wenyi::client::Context& context_ref = window->context();
+  Check(context_ref.post([&order] { order.push_back("post0"); }), "loop post0");
+  auto tasks = app->runtime().tasks();
+  uint64_t fake_now = 1000;
+  CheckOk(tasks.set_clock([&fake_now]() { return fake_now; }), "loop deterministic clock");
+  CheckOk(tasks.post([&order] { order.push_back("task0"); }), "loop task0");
+  CheckOk(tasks.post_after(0, 100, [&order] { order.push_back("timer"); }), "loop delayed task");
+  wenyi::client::AppWindowDesc window_desc;
+  window_desc.id = 9901;
+  auto app_window = app->runtime().windows().register_window(window_desc);
+  CheckOk(app_window, "loop message window");
+  if (!app_window.ok()) {
+    return;
+  }
+  auto bus = app->runtime().messages();
+  auto subscription = bus.subscribe(
+      9901, 4242,
+      [&order](wenyi::client::AppWindowId, wenyi::client::AppWindowId, wenyi::client::MessageId,
+               const wenyi::client::Value*) { order.push_back("message0"); });
+  CheckOk(subscription, "loop message subscription");
+  if (!subscription.ok()) {
+    return;
+  }
+  wenyi::client::Value payload = wenyi::client::Value::from_i64(5);
+  CheckOk(bus.send(9901, 9901, 4242, &payload), "loop message send");
+
+  int frames = 0;
+  wenyi::ui::RunOptions run;
+  run.max_frames = 3;
+  run.on_frame = [&](double dt) {
+    Check(dt >= 0.0, "loop frame dt non-negative");
+    if (frames == 0) {
+      order.push_back("frame0");
+      fake_now = 1100;
+      Check(context_ref.post([&order] { order.push_back("post1"); }), "loop post1");
+      CheckOk(app->runtime().tasks().post([&order] { order.push_back("task1"); }), "loop task1");
+    } else if (frames == 1) {
+      order.push_back("frame1");
+    } else {
+      order.push_back("frame2");
+    }
+    ++frames;
+  };
+  Check(window->run(run) == 0, "loop run returns zero");
+  Check(frames == 3, "loop runs max_frames iterations");
+  const std::vector<std::string> expected = {"post0", "task0", "message0", "frame0", "post1",
+                                             "timer", "task1", "frame1",   "frame2"};
+  Check(order == expected, "loop preserves deterministic task/timer/message/frame order");
+  CheckOk(tasks.clear_clock(), "loop clear deterministic clock");
+  CheckOk(app_window->unregister(), "loop message window unregister");
+}
+
 }  // namespace
 
 int main() {
@@ -3773,6 +3878,7 @@ int main() {
   TestDiagnosticsWrapper();
   TestVariantSizeStateContract();
   TestIconButtonNativeIcon();
+  TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {
     std::fprintf(stderr, "%d client checks failed\n", failures);

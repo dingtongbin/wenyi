@@ -2248,13 +2248,13 @@ inline constexpr ApiEntry kApiEntries[] = {
      "bool()\noperator=()\nvalid()\n~App()",
      false},
     {"wenyi::client::Value", "C++ Client · App Runtime", "Value",
-     "Move/copy-safe RAII wrapper for wy_value strings and scalar payloads.",
-     "wy_value 字符串与标量载荷的移动/复制安全 RAII 封装。",
+     "Move/copy-safe RAII wrapper for wy_value scalar, string and opaque payloads.",
+     "wy_value 标量、字符串与 opaque 载荷的移动/复制安全 RAII 封装。",
      "static adopt(raw)\nstatic borrowed(raw)\nstatic none()\nstatic from_i64()\nstatic "
      "from_u64()\nstatic from_f64()\nstatic from_bool()\nstatic from_handle()\nstatic "
      "from_color()\nstatic from_rect()\nstatic "
-     "from_string()\nkind()\nis_kind()\nis_none()\nraw()\nas_i64()\nas_f64()\nas_bool()\nas_string("
-     ")\nas_handle()\nValue()\noperator=()\n~Value()",
+     "from_string()\nstatic from_opaque()\nkind()\nis_kind()\nis_none()\nraw()\nas_i64()\n"
+     "as_f64()\nas_bool()\nas_string()\nas_handle()\nValue()\noperator=()\n~Value()",
      false},
     {"wenyi::client::StoreScope", "C++ Client · App Runtime", "StoreScope",
      "AppStore slice scope: app, window, page or component.",
@@ -2781,11 +2781,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      "queue_count()\ntick(seconds)\non_shown(), on_hidden(), on_dismissed()",
      true},
     {"wenyi::ui::State", "C++ UI · Reactive", "State<T>",
-     "Typed observable wrapper over the core AppStore for bool, integral, floating-point and "
-     "string values, with app/page/window scoped factories; arbitrary C++ types use a documented "
-     "observer compatibility bridge.",
-     "面向 bool、整数、浮点与字符串值的核心 AppStore "
-     "类型化可观察封装，支持应用/页面/窗口作用域工厂；任意 C++ 类型使用已文档化的观察者兼容桥。",
+     "Typed observable wrapper over the core AppStore for scalar and string values, plus opaque "
+     "codec-backed custom types via StateCodec<T>, with app/page/window scoped factories; "
+     "unspecialized types use a documented observer compatibility bridge.",
+     "面向标量与字符串值以及通过 StateCodec<T> 编码的自定义 opaque 类型的核心 AppStore "
+     "可观察封装，支持应用/页面/窗口作用域工厂；未特化类型使用已文档化的观察者兼容桥。",
      "State()\nState(T)\nstatic create(app, ...)\nstatic create(ui, ...)\nstatic attach(app, "
      "slice, key, "
      "fallback)\nget()\nset(value)\ntry_set(value)\nread()\nupdate(fn)\nsubscribe(listener)"

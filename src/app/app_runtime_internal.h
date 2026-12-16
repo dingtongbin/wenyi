@@ -30,6 +30,17 @@ namespace wenyi::app {
 constexpr uint64_t kAppMagic = UINT64_C(0x57454e5949415050);
 constexpr uint64_t kStoreMagic = UINT64_C(0x57454e5953544f52);
 
+inline bool ValidOpaqueValuePayload(const wy_value& value) noexcept {
+  return value.handle != 0 && value.u64 <= WY_VALUE_OPAQUE_MAX_BYTES &&
+         (value.u64 == 0 || value.ptr != nullptr);
+}
+
+inline bool ValidStoredValue(const wy_value& value) noexcept {
+  return value.struct_size >= WY_VALUE_MIN_SIZE && value.kind <= WY_VALUE_OPAQUE &&
+         (value.kind != WY_VALUE_OPAQUE || ValidOpaqueValuePayload(value)) &&
+         (value.kind != WY_VALUE_STR || value.str.data != nullptr || value.str.len == 0);
+}
+
 struct OwnedValue {
   wy_value value = wy_value_zero();
 
@@ -37,19 +48,13 @@ struct OwnedValue {
   OwnedValue(const OwnedValue&) = delete;
   OwnedValue& operator=(const OwnedValue&) = delete;
 
-  OwnedValue(OwnedValue&& other) noexcept : value(other.value) {
-    other.value.kind = WY_VALUE_NONE;
-    other.value.flags = 0;
-    other.value.str.flags = 0;
-  }
+  OwnedValue(OwnedValue&& other) noexcept : value(other.value) { other.value = wy_value_zero(); }
 
   OwnedValue& operator=(OwnedValue&& other) noexcept {
     if (this != &other) {
       ReleaseOwned();
       value = other.value;
-      other.value.kind = WY_VALUE_NONE;
-      other.value.flags = 0;
-      other.value.str.flags = 0;
+      other.value = wy_value_zero();
     }
     return *this;
   }
@@ -57,50 +62,49 @@ struct OwnedValue {
   ~OwnedValue() { ReleaseOwned(); }
 
   void Reset() noexcept {
-    if (IsOwnedString()) {
-      (void)wy_value_release(&value);
-    } else {
-      value = wy_value_zero();
-    }
+    ReleaseOwned();
+    value = wy_value_zero();
   }
 
   wy_status Set(const wy_value& source) {
-    if (source.struct_size < WY_VALUE_MIN_SIZE || source.kind > WY_VALUE_UNKNOWN) {
+    if (!ValidStoredValue(source)) {
       return WY_ERR_INVALID_ARGUMENT;
     }
-    if (source.kind != WY_VALUE_STR) {
+    if (source.kind == WY_VALUE_STR || source.kind == WY_VALUE_OPAQUE) {
+      wy_value copy = wy_value_zero();
+      const wy_status status = wy_value_copy(&copy, &source);
+      if (status != WY_OK) {
+        return status;
+      }
       ReleaseOwned();
-      value = source;
-      value.struct_size = WY_VALUE_MIN_SIZE;
-      value.flags &= ~(WY_VALUE_FLAG_BORROWED | WY_VALUE_FLAG_OWNED);
+      value = copy;
       return WY_OK;
     }
-    wy_value copy = wy_value_zero();
-    const wy_status status = wy_value_copy(&copy, &source);
-    if (status != WY_OK) {
-      return status;
-    }
     ReleaseOwned();
-    value = copy;
+    value = source;
+    value.struct_size = WY_VALUE_MIN_SIZE;
+    value.flags &= ~(WY_VALUE_FLAG_BORROWED | WY_VALUE_FLAG_OWNED);
     return WY_OK;
   }
 
   wy_status CloneFrom(const OwnedValue& source) { return Set(source.value); }
 
  private:
-  bool IsOwnedString() const noexcept {
-    return value.kind == WY_VALUE_STR && (value.flags & WY_VALUE_FLAG_OWNED) != 0 &&
-           (value.str.flags & WY_STR_OWNED) != 0;
+  bool IsOwnedValue() const noexcept {
+    if ((value.flags & WY_VALUE_FLAG_OWNED) == 0) {
+      return false;
+    }
+    if (value.kind == WY_VALUE_STR) {
+      return (value.str.flags & WY_STR_OWNED) != 0;
+    }
+    return value.kind == WY_VALUE_OPAQUE;
   }
 
   void ReleaseOwned() noexcept {
-    if (IsOwnedString()) {
+    if (IsOwnedValue()) {
       (void)wy_value_release(&value);
-    } else {
-      value.kind = WY_VALUE_NONE;
-      value.flags = 0;
-      value.str.flags = 0;
     }
+    value = wy_value_zero();
   }
 };
 

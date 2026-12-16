@@ -70,6 +70,16 @@ Descriptors and outputs start with `uint32_t struct_size`.
 - `wy_value` is the tagged value used by components, runtime stores,
   selectors, bindings and messages. Use the public value constructors and
   release APIs; do not assume a different layout.
+- `WY_VALUE_OPAQUE` carries arbitrary type-tagged immutable bytes. Construct it
+  with `wy_value_opaque(type_id, data, size)`: `type_id` is a stable nonzero
+  64-bit schema identifier, `u64` is the byte length (up to
+  `WY_VALUE_OPAQUE_MAX_BYTES`), and `ptr` references borrowed bytes on input.
+  `wy_value_copy` deep-copies the payload into an owned allocation;
+  `wy_value_release` frees it; `wy_value_equal` compares the type identifier and
+  bytes; pairing languages must agree on one canonical byte encoding per type.
+  Stores, selectors, transactions, messages and checkpoints preserve opaque
+  values. Diagnostics expose `{"kind":"opaque","type_id":"<decimal>",
+  "size":N,"data":"<hex>"}` in default mode and omit the payload when redacted.
 - Values returned from APIs that transfer ownership must be released with
   `wy_value_release`.
 - `wy_buffer` and `wy_image` outputs are library-owned and must be released by

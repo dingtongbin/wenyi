@@ -67,7 +67,7 @@ typedef struct wy_value {
   wy_color color;
   wy_rect rect;
   wy_insets insets;
-  void* ptr; /* borrowed, kind-specific, never retained */
+  void* ptr; /* kind-specific pointer; opaque payload is borrowed unless OWNED */
   uint64_t handle;
   uint64_t reserved[2];
 } wy_value;
@@ -88,7 +88,14 @@ enum {
   WY_VALUE_POINTER,
   WY_VALUE_DURATION_MS,
   WY_VALUE_INDEX,
-  WY_VALUE_UNKNOWN
+  WY_VALUE_UNKNOWN,
+  /* Additive value kind for type-tagged immutable byte payloads. */
+  WY_VALUE_OPAQUE
+};
+
+enum {
+  /* Maximum byte length accepted for one WY_VALUE_OPAQUE payload. */
+  WY_VALUE_OPAQUE_MAX_BYTES = 16 * 1024 * 1024
 };
 
 enum {
@@ -1097,6 +1104,23 @@ static inline wy_value wy_value_str(const char* utf8, uint32_t len) {
   return value;
 }
 
+/* Opaque values carry arbitrary type-tagged immutable bytes:
+ * - handle: stable nonzero 64-bit type/schema identifier shared by producers.
+ * - u64: byte length (0..WY_VALUE_OPAQUE_MAX_BYTES).
+ * - ptr: payload bytes; borrowed unless WY_VALUE_FLAG_OWNED is set.
+ * wy_value_copy deep-copies the bytes into an owned allocation; wy_value_release
+ * frees them; wy_value_equal compares type identifier and bytes. Encoders must
+ * use one canonical byte representation per value so equality is deterministic.
+ */
+static inline wy_value wy_value_opaque(uint64_t type_id, const void* data, uint64_t size) {
+  wy_value value = wy_value_zero();
+  value.kind = WY_VALUE_OPAQUE;
+  value.handle = type_id;
+  value.u64 = size;
+  value.ptr = (void*)data;
+  return value;
+}
+
 static inline int32_t wy_value_is_kind(const wy_value* value, uint32_t kind) {
   return value != NULL && value->kind == kind;
 }
@@ -1118,6 +1142,27 @@ static inline int32_t wy_value_equal(const wy_value* left, const wy_value* right
     }
     for (index = 0; index < left->str.len; ++index) {
       if (left->str.data[index] != right->str.data[index]) {
+        return 0;
+      }
+    }
+    return 1;
+  }
+  if (left->kind == WY_VALUE_OPAQUE) {
+    uint64_t byte_index;
+    const unsigned char* left_bytes = (const unsigned char*)left->ptr;
+    const unsigned char* right_bytes = (const unsigned char*)right->ptr;
+    if (left->handle != right->handle || left->u64 != right->u64 || left->handle == 0 ||
+        left->u64 > WY_VALUE_OPAQUE_MAX_BYTES) {
+      return 0;
+    }
+    if (left->u64 == 0) {
+      return 1;
+    }
+    if (left_bytes == NULL || right_bytes == NULL) {
+      return 0;
+    }
+    for (byte_index = 0; byte_index < left->u64; ++byte_index) {
+      if (left_bytes[byte_index] != right_bytes[byte_index]) {
         return 0;
       }
     }

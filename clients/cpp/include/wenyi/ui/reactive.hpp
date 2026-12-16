@@ -11,10 +11,14 @@
 // wy_store_bind so updates are applied by the runtime without a client-side
 // state tree or per-frame synchronization.
 //
-// Arbitrary user-defined T values cannot be represented by wy_value. For those
-// types State<T> keeps a small compatibility fallback (observer list only) and
-// bind helpers fall back to ordinary subscriptions. That bridge is documented
-// as a compatibility path, not a second runtime.
+// Arbitrary user-defined T values are runtime-backed when StateCodec<T> is
+// specialized with a stable nonzero type_id plus canonical encode/decode
+// functions. Core stores those bytes as WY_VALUE_OPAQUE and owns copying,
+// equality, transaction rollback, diagnostics/checkpoint serialization and
+// listener notification through the normal AppStore path. Unspecialized types
+// keep a small compatibility fallback (observer list only); bind helpers fall
+// back to ordinary subscriptions for that compatibility path, not as a second
+// runtime.
 //
 // State and bindings are owner-thread only, matching the core runtime.
 
@@ -37,6 +41,20 @@ namespace wenyi::ui {
 
 template <typename T>
 class State;
+
+// Customization point for runtime-backed State<T> values.
+//
+// Specialize StateCodec<T> before instantiating State<T>:
+//   template <> struct wenyi::ui::StateCodec<MyType> {
+//     static constexpr uint64_t type_id = 0x...; // stable nonzero schema id
+//     static bool encode(const MyType& value, std::string& bytes);
+//     static bool decode(std::string_view bytes, MyType* out);
+//   };
+// Encoding must be canonical (equal values produce identical bytes) because
+// core equality compares the type id and byte payload directly. Copies of the
+// bytes are owned by the AppStore and survive transactions and checkpoints.
+template <typename T>
+struct StateCodec;
 
 class Subscription {
  public:
@@ -76,14 +94,39 @@ class Subscription {
 
 namespace detail {
 
+template <typename T, typename = void>
+inline constexpr bool kHasStateCodec = false;
+
 template <typename T>
-inline constexpr bool kStateRuntimeCodec =
+inline constexpr bool kHasStateCodec<
+    T, std::void_t<
+           decltype(StateCodec<T>::type_id),
+           decltype(StateCodec<T>::encode(std::declval<const T&>(), std::declval<std::string&>())),
+           decltype(StateCodec<T>::decode(std::declval<std::string_view>(), std::declval<T*>()))>> =
+    std::is_convertible_v<decltype(StateCodec<T>::type_id), uint64_t> &&
+    std::is_convertible_v<decltype(StateCodec<T>::encode(std::declval<const T&>(),
+                                                         std::declval<std::string&>())),
+                          bool> &&
+    std::is_convertible_v<decltype(StateCodec<T>::decode(std::declval<std::string_view>(),
+                                                         std::declval<T*>())),
+                          bool>;
+
+template <typename T>
+inline constexpr bool kStateScalarCodec =
     std::is_same_v<T, bool> || std::is_same_v<T, std::string> || std::is_integral_v<T> ||
     std::is_floating_point_v<T>;
 
 template <typename T>
+inline constexpr bool kStateOpaqueCodec = !kStateScalarCodec<T> && kHasStateCodec<T>;
+
+template <typename T>
+inline constexpr bool kStateRuntimeCodec = kStateScalarCodec<T> || kStateOpaqueCodec<T>;
+
+template <typename T>
 inline constexpr uint32_t StateValueKind() {
-  if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (kStateOpaqueCodec<T>) {
+    return WY_VALUE_OPAQUE;
+  } else if constexpr (std::is_same_v<T, bool>) {
     return WY_VALUE_BOOL;
   } else if constexpr (std::is_same_v<T, std::string>) {
     return WY_VALUE_STR;
@@ -115,7 +158,23 @@ inline client::Value StateToValue(const T& value) {
 
 template <typename T>
 inline client::Result<T> StateFromValue(const client::Value& value) {
-  if constexpr (std::is_same_v<T, bool>) {
+  if constexpr (kStateOpaqueCodec<T>) {
+    const uint64_t type_id = static_cast<uint64_t>(StateCodec<T>::type_id);
+    const wy_value& raw = value.raw();
+    if (type_id == 0 || raw.kind != WY_VALUE_OPAQUE || raw.handle != type_id ||
+        raw.u64 > WY_VALUE_OPAQUE_MAX_BYTES || (raw.u64 != 0 && raw.ptr == nullptr)) {
+      return client::Result<T>(client::Status(WY_ERR_INVALID_ARGUMENT));
+    }
+    const std::string_view bytes =
+        raw.u64 == 0
+            ? std::string_view()
+            : std::string_view(static_cast<const char*>(raw.ptr), static_cast<size_t>(raw.u64));
+    T decoded{};
+    if (!static_cast<bool>(StateCodec<T>::decode(bytes, &decoded))) {
+      return client::Result<T>(client::Status(WY_ERR_INVALID_ARGUMENT));
+    }
+    return client::Result<T>(std::move(decoded));
+  } else if constexpr (std::is_same_v<T, bool>) {
     const client::Result<bool> parsed = value.as_bool();
     if (!parsed.ok()) {
       return client::Result<T>(parsed.status(), parsed.error());
@@ -179,8 +238,8 @@ inline bool AssignStateValue(const client::Value& value, T* out) {
   }
 }
 
-// Borrows the UTF-8 bytes of a runtime-representable value for the duration
-// of an ABI call; scalar values keep the compact by-value wrapper.
+// Borrows the UTF-8 bytes of a runtime-representable scalar/string value for
+// the duration of an ABI call; opaque values are encoded into a local Value.
 template <typename T>
 inline client::Value StateToBorrowedValue(const T& value) {
   if constexpr (std::is_same_v<T, std::string>) {
@@ -192,6 +251,28 @@ inline client::Value StateToBorrowedValue(const T& value) {
     return client::Value::borrowed(raw);
   } else {
     return StateToValue<T>(value);
+  }
+}
+
+template <typename T>
+inline client::Result<client::Value> EncodeStateValue(const T& value) {
+  if constexpr (kStateOpaqueCodec<T>) {
+    const uint64_t type_id = static_cast<uint64_t>(StateCodec<T>::type_id);
+    if (type_id == 0) {
+      return client::Result<client::Value>(client::Status(WY_ERR_INVALID_ARGUMENT));
+    }
+    std::string bytes;
+    if (!static_cast<bool>(StateCodec<T>::encode(value, bytes))) {
+      return client::Result<client::Value>(client::Status(WY_ERR_INVALID_ARGUMENT));
+    }
+    if (bytes.size() > static_cast<size_t>(WY_VALUE_OPAQUE_MAX_BYTES)) {
+      return client::Result<client::Value>(client::Status(WY_ERR_LIMIT));
+    }
+    return client::Result<client::Value>(client::Value::from_opaque(type_id, bytes));
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    return client::Result<client::Value>(StateToBorrowedValue<T>(value));
+  } else {
+    return client::Result<client::Value>(StateToValue<T>(value));
   }
 }
 
@@ -229,8 +310,9 @@ class State {
     void InitOwned(T initial) {
       cached_ = initial;
       if constexpr (detail::kStateRuntimeCodec<T>) {
+        client::Result<client::Value> initial_value = detail::EncodeStateValue<T>(initial);
         client::Result<client::App> created = client::App::create();
-        if (created.ok()) {
+        if (initial_value.ok() && created.ok()) {
           owned_app_ = std::make_shared<client::App>(std::move(created).value());
           store_ = owned_app_->store();
           client::SliceDesc desc;
@@ -247,8 +329,7 @@ class State {
             slice_id_ = slice_->id();
             key_ = 1;
             runtime_enabled_ = true;
-            const client::Result<void> stored =
-                store_.set(slice_id_, key_, detail::StateToValue<T>(initial));
+            const client::Result<void> stored = store_.set(slice_id_, key_, initial_value.value());
             if (!stored.ok()) {
               slice_.reset();
               slice_id_ = 0;
@@ -267,6 +348,10 @@ class State {
       } else {
         if (slice_id == 0 || key == 0 || key == WY_STORE_KEY_ANY) {
           return client::Result<void>(client::Status(WY_ERR_INVALID_ARGUMENT));
+        }
+        client::Result<client::Value> initial_value = detail::EncodeStateValue<T>(initial);
+        if (!initial_value.ok()) {
+          return client::Result<void>(initial_value.status(), initial_value.error());
         }
         external_app_ = &app;
         store_ = app.store();
@@ -288,7 +373,7 @@ class State {
         slice_id_ = slice_->id();
         key_ = key;
         runtime_enabled_ = true;
-        client::Result<void> stored = store_.set(slice_id_, key_, detail::StateToValue<T>(initial));
+        client::Result<void> stored = store_.set(slice_id_, key_, initial_value.value());
         if (!stored.ok()) {
           slice_.reset();
           slice_id_ = 0;
@@ -327,7 +412,12 @@ class State {
           runtime_enabled_ = false;
           return client::Result<void>(existing.status(), existing.error());
         }
-        client::Result<void> stored = store_.set(slice, key, detail::StateToValue<T>(fallback));
+        client::Result<client::Value> fallback_value = detail::EncodeStateValue<T>(fallback);
+        if (!fallback_value.ok()) {
+          runtime_enabled_ = false;
+          return client::Result<void>(fallback_value.status(), fallback_value.error());
+        }
+        client::Result<void> stored = store_.set(slice, key, fallback_value.value());
         if (!stored.ok()) {
           runtime_enabled_ = false;
           return stored;
@@ -367,8 +457,11 @@ class State {
     client::Result<void> TrySet(const T& value) {
       if constexpr (detail::kStateRuntimeCodec<T>) {
         if (runtime_enabled_) {
-          const client::Result<void> stored =
-              store_.set(slice_id_, key_, detail::StateToBorrowedValue<T>(value));
+          client::Result<client::Value> encoded = detail::EncodeStateValue<T>(value);
+          if (!encoded.ok()) {
+            return client::Result<void>(encoded.status(), encoded.error());
+          }
+          const client::Result<void> stored = store_.set(slice_id_, key_, encoded.value());
           if (!stored.ok()) {
             return stored;
           }

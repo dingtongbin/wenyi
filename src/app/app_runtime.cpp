@@ -252,21 +252,27 @@ std::string CopyName(const wy_str& name) {
 }
 
 bool ValidFieldKind(uint32_t kind) {
-  return kind == WY_VALUE_UNKNOWN || (kind > WY_VALUE_NONE && kind <= WY_VALUE_UNKNOWN);
+  return kind == WY_VALUE_UNKNOWN || (kind > WY_VALUE_NONE && kind <= WY_VALUE_OPAQUE);
+}
+
+void ReleaseReturnedOwnedValue(wy_value* value) {
+  if (value == nullptr || (value->flags & WY_VALUE_FLAG_OWNED) == 0) {
+    return;
+  }
+  if (value->kind == WY_VALUE_OPAQUE ||
+      (value->kind == WY_VALUE_STR && (value->str.flags & WY_STR_OWNED) != 0)) {
+    (void)wy_value_release(value);
+  }
 }
 
 wy_status ValidateValueForField(const wy_value& value, const Field& field) {
-  if (value.struct_size < WY_VALUE_MIN_SIZE || value.kind <= WY_VALUE_NONE ||
-      value.kind > WY_VALUE_UNKNOWN) {
+  if (value.kind <= WY_VALUE_NONE || !ValidStoredValue(value)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if ((field.flags & WY_STORE_FIELD_READ_ONLY) != 0) {
     return WY_ERR_READ_ONLY;
   }
   if (field.kind != WY_VALUE_UNKNOWN && field.kind != value.kind) {
-    return WY_ERR_INVALID_ARGUMENT;
-  }
-  if (value.kind == WY_VALUE_STR && value.str.data == nullptr && value.str.len != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   return WY_OK;
@@ -325,13 +331,8 @@ wy_status ValidateValuesAgainstSchema(const Schema& schema, const wy_app_value* 
     if (!allow_read_only && (field->flags & WY_STORE_FIELD_READ_ONLY) != 0) {
       return WY_ERR_READ_ONLY;
     }
-    if (entry.value.struct_size < WY_VALUE_MIN_SIZE || entry.value.kind <= WY_VALUE_NONE ||
-        entry.value.kind > WY_VALUE_UNKNOWN ||
+    if (entry.value.kind <= WY_VALUE_NONE || !ValidStoredValue(entry.value) ||
         (field->kind != WY_VALUE_UNKNOWN && field->kind != entry.value.kind)) {
-      return WY_ERR_INVALID_ARGUMENT;
-    }
-    if (entry.value.kind == WY_VALUE_STR && entry.value.str.data == nullptr &&
-        entry.value.str.len != 0) {
       return WY_ERR_INVALID_ARGUMENT;
     }
     if (use_set) {
@@ -522,8 +523,7 @@ wy_status ComputeSelector(wy_app* app, Selector& selector, bool* out_changed = n
   if (status != WY_OK) {
     return Fail(app, status, "selector.get", "selector compute failed");
   }
-  if (result.struct_size < WY_VALUE_MIN_SIZE || result.kind == WY_VALUE_NONE ||
-      result.kind > WY_VALUE_UNKNOWN) {
+  if (result.kind == WY_VALUE_NONE || !ValidStoredValue(result)) {
     return Fail(app, WY_ERR_INVALID_STATE, "selector.get", "selector returned an invalid value");
   }
   OwnedValue next;
@@ -535,10 +535,7 @@ wy_status ComputeSelector(wy_app* app, Selector& selector, bool* out_changed = n
   if (out_changed != nullptr) {
     *out_changed = changed;
   }
-  if (result.kind == WY_VALUE_STR && (result.flags & WY_VALUE_FLAG_OWNED) != 0 &&
-      (result.str.flags & WY_STR_OWNED) != 0) {
-    wy_value_release(&result);
-  }
+  ReleaseReturnedOwnedValue(&result);
   selector.value = std::move(next);
   selector.has_value = true;
   selector.dirty = false;
@@ -3025,17 +3022,11 @@ wy_status ValidateMessagePayload(const wy_value* payload) {
   if (payload == nullptr) {
     return WY_OK;
   }
-  if (payload->struct_size < WY_VALUE_MIN_SIZE || payload->kind > WY_VALUE_UNKNOWN) {
-    return WY_ERR_INVALID_ARGUMENT;
-  }
-  if (payload->kind == WY_VALUE_UNKNOWN) {
+  if (!ValidStoredValue(*payload) || payload->kind == WY_VALUE_UNKNOWN) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if (payload->kind == WY_VALUE_HANDLE || payload->kind == WY_VALUE_POINTER) {
     return WY_ERR_UNSUPPORTED;
-  }
-  if (payload->kind == WY_VALUE_STR && payload->str.data == nullptr && payload->str.len != 0) {
-    return WY_ERR_INVALID_ARGUMENT;
   }
   return WY_OK;
 }
@@ -4707,8 +4698,8 @@ wy_status WY_CALL wy_store_set(wy_store* store, wy_store_slice slice_id, uint64_
       return wenyi::app::Fail(app, WY_ERR_REENTRANT, "store.set",
                               "store mutation is not allowed during notification");
     }
-    if (value == nullptr || key == WY_STORE_KEY_ANY || value->struct_size < WY_VALUE_MIN_SIZE ||
-        value->kind <= WY_VALUE_NONE || value->kind > WY_VALUE_UNKNOWN) {
+    if (value == nullptr || key == WY_STORE_KEY_ANY || value->kind <= WY_VALUE_NONE ||
+        !wenyi::app::ValidStoredValue(*value)) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "store.set",
                               "missing, invalid or reserved value");
     }
@@ -5500,9 +5491,7 @@ wy_status WY_CALL wy_app_component_get_props(wy_app* app, wy_app_component_insta
           wenyi::app::CopyValue(instance->props.at(keys[index]).value, &out[index].value);
       if (status != WY_OK) {
         for (size_t cleanup = 0; cleanup < index; ++cleanup) {
-          if (out[cleanup].value.kind == WY_VALUE_STR) {
-            wy_value_release(&out[cleanup].value);
-          }
+          wenyi::app::ReleaseReturnedOwnedValue(&out[cleanup].value);
         }
         return status;
       }
@@ -6066,10 +6055,8 @@ wy_status WY_CALL wy_app_component_set_context(wy_app* app, wy_app_component_ins
     if (instance == nullptr) {
       return WY_ERR_INVALID_HANDLE;
     }
-    if (value == nullptr || key == 0 || key == WY_STORE_KEY_ANY ||
-        value->struct_size < WY_VALUE_MIN_SIZE || value->kind <= WY_VALUE_NONE ||
-        value->kind > WY_VALUE_UNKNOWN ||
-        (value->kind == WY_VALUE_STR && value->str.data == nullptr && value->str.len != 0)) {
+    if (value == nullptr || key == 0 || key == WY_STORE_KEY_ANY || value->kind <= WY_VALUE_NONE ||
+        !wenyi::app::ValidStoredValue(*value)) {
       return wenyi::app::Fail(app, WY_ERR_INVALID_ARGUMENT, "component.set_context",
                               "invalid context value");
     }

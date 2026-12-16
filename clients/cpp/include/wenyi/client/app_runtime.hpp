@@ -154,11 +154,11 @@ class Value {
       : raw_(other.raw_),
         storage_(std::move(other.storage_)),
         owned_(other.owned_),
-        local_string_(other.local_string_) {
+        local_storage_(other.local_storage_) {
     other.raw_ = wy_value_zero();
     other.owned_ = false;
-    other.local_string_ = false;
-    fix_local_string();
+    other.local_storage_ = false;
+    fix_local_storage();
   }
 
   Value& operator=(Value&& other) noexcept {
@@ -167,12 +167,12 @@ class Value {
       raw_ = other.raw_;
       storage_ = std::move(other.storage_);
       owned_ = other.owned_;
-      local_string_ = other.local_string_;
+      local_storage_ = other.local_storage_;
       other.raw_ = wy_value_zero();
       other.owned_ = false;
-      other.local_string_ = false;
+      other.local_storage_ = false;
       other.storage_.clear();
-      fix_local_string();
+      fix_local_storage();
     }
     return *this;
   }
@@ -182,9 +182,11 @@ class Value {
   static Value adopt(wy_value raw) {
     Value result;
     result.raw_ = raw;
-    result.owned_ = raw.kind == WY_VALUE_STR && (raw.flags & WY_VALUE_FLAG_OWNED) != 0 &&
-                    (raw.str.flags & WY_STR_OWNED) != 0;
-    result.local_string_ = false;
+    const bool owned_string = raw.kind == WY_VALUE_STR && (raw.flags & WY_VALUE_FLAG_OWNED) != 0 &&
+                              (raw.str.flags & WY_STR_OWNED) != 0;
+    const bool owned_opaque = raw.kind == WY_VALUE_OPAQUE && (raw.flags & WY_VALUE_FLAG_OWNED) != 0;
+    result.owned_ = owned_string || owned_opaque;
+    result.local_storage_ = false;
     return result;
   }
 
@@ -192,7 +194,7 @@ class Value {
     Value result;
     result.raw_ = raw;
     result.owned_ = false;
-    result.local_string_ = false;
+    result.local_storage_ = false;
     return result;
   }
 
@@ -227,7 +229,23 @@ class Value {
     result.raw_.str.len = static_cast<uint32_t>(result.storage_.size());
     result.raw_.str.flags = WY_STR_BORROWED;
     result.raw_.str.data = result.storage_.empty() ? nullptr : result.storage_.data();
-    result.local_string_ = true;
+    result.local_storage_ = true;
+    return result;
+  }
+
+  static Value from_opaque(uint64_t type_id, std::string_view bytes) {
+    Value result;
+    if (!bytes.empty() && bytes.data() != nullptr) {
+      result.storage_.assign(bytes.data(), bytes.size());
+    } else {
+      result.storage_.clear();
+    }
+    result.raw_.kind = WY_VALUE_OPAQUE;
+    result.raw_.handle = type_id;
+    result.raw_.u64 = static_cast<uint64_t>(result.storage_.size());
+    result.raw_.ptr = result.storage_.empty() ? nullptr : result.storage_.data();
+    result.raw_.flags = 0;
+    result.local_storage_ = true;
     return result;
   }
 
@@ -297,20 +315,20 @@ class Value {
 
  private:
   void reset() {
-    if (owned_ && raw_.kind == WY_VALUE_STR) {
+    if (owned_) {
       (void)wy_value_release(&raw_);
     }
     raw_ = wy_value_zero();
     storage_.clear();
     owned_ = false;
-    local_string_ = false;
+    local_storage_ = false;
   }
 
   void copy_from(const Value& other) {
     raw_ = wy_value_zero();
     storage_.clear();
     owned_ = false;
-    local_string_ = false;
+    local_storage_ = false;
     if (other.raw_.kind == WY_VALUE_STR) {
       const std::string_view text = other.raw_.str.data == nullptr || other.raw_.str.len == 0
                                         ? std::string_view()
@@ -321,25 +339,45 @@ class Value {
       raw_.str.data = storage_.empty() ? nullptr : storage_.data();
       raw_.str.len = static_cast<uint32_t>(storage_.size());
       raw_.str.flags = WY_STR_BORROWED;
-      local_string_ = true;
+      local_storage_ = true;
+      return;
+    }
+    if (other.raw_.kind == WY_VALUE_OPAQUE) {
+      const std::string_view bytes =
+          other.raw_.ptr == nullptr || other.raw_.u64 == 0
+              ? std::string_view()
+              : std::string_view(static_cast<const char*>(other.raw_.ptr),
+                                 static_cast<size_t>(other.raw_.u64));
+      storage_.assign(bytes.begin(), bytes.end());
+      raw_ = other.raw_;
+      raw_.flags &= ~(WY_VALUE_FLAG_OWNED | WY_VALUE_FLAG_BORROWED);
+      raw_.ptr = storage_.empty() ? nullptr : storage_.data();
+      raw_.u64 = static_cast<uint64_t>(storage_.size());
+      local_storage_ = true;
       return;
     }
     raw_ = other.raw_;
   }
 
-  void fix_local_string() {
-    if (local_string_ && raw_.kind == WY_VALUE_STR) {
+  void fix_local_storage() {
+    if (!local_storage_) {
+      return;
+    }
+    raw_.flags &= ~(WY_VALUE_FLAG_OWNED | WY_VALUE_FLAG_BORROWED);
+    if (raw_.kind == WY_VALUE_STR) {
       raw_.str.data = storage_.empty() ? nullptr : storage_.data();
       raw_.str.len = static_cast<uint32_t>(storage_.size());
       raw_.str.flags = WY_STR_BORROWED;
-      raw_.flags &= ~(WY_VALUE_FLAG_OWNED | WY_VALUE_FLAG_BORROWED);
+    } else if (raw_.kind == WY_VALUE_OPAQUE) {
+      raw_.ptr = storage_.empty() ? nullptr : storage_.data();
+      raw_.u64 = static_cast<uint64_t>(storage_.size());
     }
   }
 
   wy_value raw_;
   std::string storage_;
   bool owned_ = false;
-  bool local_string_ = false;
+  bool local_storage_ = false;
 };
 
 using StoreChangeCallback =

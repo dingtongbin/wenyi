@@ -802,11 +802,15 @@ wy_status WY_CALL wy_registry_get(uint32_t kind, uint32_t owner, uint32_t id, wy
 
 wy_status WY_CALL wy_value_copy(wy_value* dst, const wy_value* src) {
   if (dst == nullptr || src == nullptr || src->struct_size < WY_VALUE_MIN_SIZE ||
-      src->kind > WY_VALUE_UNKNOWN) {
+      src->kind > WY_VALUE_OPAQUE) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   if (dst->kind != WY_VALUE_NONE) {
     return WY_ERR_INVALID_STATE;
+  }
+  if (src->kind == WY_VALUE_OPAQUE && (src->handle == 0 || src->u64 > WY_VALUE_OPAQUE_MAX_BYTES ||
+                                       (src->u64 != 0 && src->ptr == nullptr))) {
+    return WY_ERR_INVALID_ARGUMENT;
   }
   wy_value copy = *src;
   copy.struct_size = WY_VALUE_MIN_SIZE;
@@ -827,6 +831,19 @@ wy_status WY_CALL wy_value_copy(wy_value* dst, const wy_value* src) {
     copy.str.len = src->str.len;
     copy.str.flags = WY_STR_OWNED;
     copy.flags |= WY_VALUE_FLAG_OWNED;
+  } else if (src->kind == WY_VALUE_OPAQUE) {
+    void* data = nullptr;
+    if (src->u64 != 0) {
+      data = std::malloc(static_cast<size_t>(src->u64));
+      if (data == nullptr) {
+        return WY_ERR_OUT_OF_MEMORY;
+      }
+      std::memcpy(data, src->ptr, static_cast<size_t>(src->u64));
+    }
+    copy.ptr = data;
+    copy.u64 = src->u64;
+    copy.handle = src->handle;
+    copy.flags |= WY_VALUE_FLAG_OWNED;
   }
   *dst = copy;
   return WY_OK;
@@ -836,11 +853,19 @@ wy_status WY_CALL wy_value_release(wy_value* value) {
   if (value == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  if ((value->flags & WY_VALUE_FLAG_OWNED) == 0 || value->kind != WY_VALUE_STR ||
-      (value->str.flags & WY_STR_OWNED) == 0) {
+  if ((value->flags & WY_VALUE_FLAG_OWNED) == 0) {
     return WY_ERR_INVALID_STATE;
   }
-  std::free(const_cast<char*>(value->str.data));
+  if (value->kind == WY_VALUE_STR) {
+    if ((value->str.flags & WY_STR_OWNED) == 0) {
+      return WY_ERR_INVALID_STATE;
+    }
+    std::free(const_cast<char*>(value->str.data));
+  } else if (value->kind == WY_VALUE_OPAQUE) {
+    std::free(value->ptr);
+  } else {
+    return WY_ERR_INVALID_STATE;
+  }
   std::memset(value, 0, sizeof(*value));
   value->struct_size = WY_VALUE_MIN_SIZE;
   value->kind = WY_VALUE_NONE;

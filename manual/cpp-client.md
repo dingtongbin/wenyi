@@ -121,9 +121,26 @@ auto binding = wenyi::ui::bind(count, [&label](int value) {
 count.set(1);
 ```
 
-Arbitrary user-defined C++ types that cannot be represented by `wy_value` use
-a documented observer compatibility bridge. There is no hidden second state
-tree.
+Arbitrary user-defined C++ types are runtime-backed when `StateCodec<T>`
+is specialized before `State<T>` is instantiated:
+
+```cpp
+struct Point { int x; int y; };
+
+template <>
+struct wenyi::ui::StateCodec<Point> {
+  static constexpr uint64_t type_id = 0x504F494E54535431ULL;  // stable, nonzero
+  static bool encode(const Point& value, std::string& bytes);
+  static bool decode(std::string_view bytes, Point* out);
+};
+
+wenyi::ui::State<Point> point{Point{1, 2}};
+```
+
+The codec must emit one canonical byte representation per value because core
+store equality, change suppression, transactions and checkpoints operate on the
+type id and opaque bytes directly. Unspecialized C++ types keep a documented
+observer compatibility bridge. There is no hidden second state tree.
 
 ## Runtime wrappers
 

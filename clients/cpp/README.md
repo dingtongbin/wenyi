@@ -54,9 +54,25 @@ typed wrapper over a core AppStore slice (`wy_store_get/set/subscribe`) and the
 `bind_*` helpers use `wy_store_bind` on the target component. `State<T>::create`
 creates app/window/page/component-scoped store slices in a shared application
 runtime (including `UiContext`/`Application`). Arbitrary user-defined C++ types
-keep a documented observer compatibility bridge because they cannot be
-represented by `wy_value`. There is no VDOM, stylesheet parser, template
+are runtime-backed when `StateCodec<T>` supplies a stable nonzero `type_id` and
+canonical encode/decode functions; the core stores those bytes as
+`WY_VALUE_OPAQUE` with store ownership, equality, transaction rollback and
+diagnostics/checkpoint serialization. Unspecialized types keep the documented
+observer compatibility bridge. There is no VDOM, stylesheet parser, template
 language, hidden scene model or second state tree.
+
+```cpp
+struct Point { int x; int y; };
+
+template <>
+struct wenyi::ui::StateCodec<Point> {
+  static constexpr uint64_t type_id = 0x504F494E54535431ULL;
+  static bool encode(const Point& value, std::string& bytes);
+  static bool decode(std::string_view bytes, Point* out);
+};
+
+wenyi::ui::State<Point> point{Point{1, 2}};  // backing AppStore field is opaque
+```
 
 ## Standalone build
 

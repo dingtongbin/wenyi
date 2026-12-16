@@ -282,9 +282,46 @@ inline const char* ValueKindName(uint32_t kind) {
       return "duration_ms";
     case WY_VALUE_INDEX:
       return "index";
+    case WY_VALUE_OPAQUE:
+      return "opaque";
     default:
       return "unknown";
   }
+}
+
+inline std::string EncodeHex(std::string_view bytes) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(bytes.size() * 2);
+  for (unsigned char byte : bytes) {
+    out.push_back(kHex[byte >> 4]);
+    out.push_back(kHex[byte & 0x0Fu]);
+  }
+  return out;
+}
+
+inline bool DecodeHex(std::string_view hex, std::string* out) {
+  if (out == nullptr || (hex.size() % 2) != 0 || hex.size() > WY_VALUE_OPAQUE_MAX_BYTES * 2) {
+    return false;
+  }
+  auto nibble = [](char ch) -> int {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    return -1;
+  };
+  std::string decoded;
+  decoded.resize(hex.size() / 2);
+  for (size_t index = 0; index < decoded.size(); ++index) {
+    const int high = nibble(hex[index * 2]);
+    const int low = nibble(hex[index * 2 + 1]);
+    if (high < 0 || low < 0) {
+      return false;
+    }
+    decoded[index] = static_cast<char>((high << 4) | low);
+  }
+  *out = std::move(decoded);
+  return true;
 }
 
 inline void AppendColorJson(JsonWriter& out, const wy_color& color) {
@@ -377,6 +414,20 @@ inline void AppendValueJson(JsonWriter& out, const wy_value& value) {
       out.Key("present");
       out.Bool(value.ptr != nullptr);
       break;
+    case WY_VALUE_OPAQUE: {
+      out.Key("type_id");
+      out.String(std::to_string(value.handle), 32);
+      out.Key("size");
+      out.UInt(value.u64);
+      out.Key("data");
+      std::string hex;
+      if (value.ptr != nullptr && value.u64 != 0 && value.u64 <= WY_VALUE_OPAQUE_MAX_BYTES) {
+        hex = EncodeHex(
+            std::string_view(static_cast<const char*>(value.ptr), static_cast<size_t>(value.u64)));
+      }
+      out.String(hex, hex.size());
+      break;
+    }
     default:
       out.Key("kind_id");
       out.UInt(value.kind);

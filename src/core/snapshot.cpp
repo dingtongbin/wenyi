@@ -2645,8 +2645,9 @@ wy_status wy_context_automation_invoke_json(wy_context* ctx, const char* automat
   out_json.Key("truncated");
   out_json.Bool(out_json.truncated());
   out_json.EndObject();
-  if ((result.flags & WY_VALUE_FLAG_OWNED) != 0 && result.kind == WY_VALUE_STR &&
-      (result.str.flags & WY_STR_OWNED) != 0) {
+  if ((result.flags & WY_VALUE_FLAG_OWNED) != 0 &&
+      (result.kind == WY_VALUE_OPAQUE ||
+       (result.kind == WY_VALUE_STR && (result.str.flags & WY_STR_OWNED) != 0))) {
     wy_value_release(&result);
   }
   const wy_status write_status = wenyi::MakeDiagnosticBuffer(out_json.Take(), out);

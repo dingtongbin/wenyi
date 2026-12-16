@@ -153,7 +153,7 @@ def check_schema(schema: dict, errors: list[str]) -> None:
     value_kinds = schema.get("value_kinds", {})
     for kind in ("none", "i64", "u64", "f64", "bool", "str", "color", "rect",
                  "insets", "size", "corners", "handle", "pointer", "duration_ms",
-                 "index", "unknown"):
+                 "index", "unknown", "opaque"):
         if kind not in value_kinds:
             errors.append(f"value_kinds is missing {kind}")
 

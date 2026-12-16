@@ -557,6 +557,49 @@ void TestCheckpointRestore() {
   wy_value label = wy_value_zero();
   WY_TEST_CHECK_EQ(wy_component_get(runtime.ctx, runtime.text, WY_PROP_TEXT, &label), WY_OK);
   WY_TEST_CHECK(label.kind == WY_VALUE_STR);
+
+  // Opaque type-tagged payloads serialize into checkpoints and restore exactly.
+  wy_store_field_desc opaque_field = {};
+  opaque_field.struct_size = WY_STORE_FIELD_DESC_MIN_SIZE;
+  opaque_field.key = 1;
+  opaque_field.value_kind = WY_VALUE_OPAQUE;
+  opaque_field.name = MakeStr("opaque");
+  wy_store_slice_desc opaque_desc = {};
+  opaque_desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
+  opaque_desc.id = 0x112;
+  opaque_desc.scope = WY_STORE_SCOPE_APP;
+  opaque_desc.name = MakeStr("app.opaque");
+  opaque_desc.fields = &opaque_field;
+  opaque_desc.field_count = 1;
+  wy_store_slice opaque_slice = 0;
+  WY_TEST_CHECK_EQ(wy_store_slice_create(runtime.store, &opaque_desc, &opaque_slice), WY_OK);
+  const uint64_t opaque_type = UINT64_C(0x4F50415155455459);
+  std::string opaque_payload("\x00\x01\x02\xfe\xff", 5);
+  const wy_value opaque_initial =
+      wy_value_opaque(opaque_type, opaque_payload.data(), opaque_payload.size());
+  WY_TEST_CHECK_EQ(wy_store_set(runtime.store, opaque_slice, 1, &opaque_initial), WY_OK);
+  const std::string opaque_checkpoint =
+      ExtractResult(Command(runtime.ctx, "{\"command\":\"debug.checkpoint\"}"));
+  WY_TEST_CHECK(Has(opaque_checkpoint, "\"kind\":\"opaque\""));
+  WY_TEST_CHECK(Has(opaque_checkpoint, "\"type_id\":\"5715139744711922777\""));
+  WY_TEST_CHECK(Has(opaque_checkpoint, "\"data\":\"000102feff\""));
+  std::string opaque_changed("\x10\x20\x30\x40\x50", 5);
+  const wy_value opaque_next =
+      wy_value_opaque(opaque_type + 1, opaque_changed.data(), opaque_changed.size());
+  WY_TEST_CHECK_EQ(wy_store_set(runtime.store, opaque_slice, 1, &opaque_next), WY_OK);
+  const std::string opaque_restore = Command(
+      runtime.ctx, "{\"command\":\"debug.restore\",\"checkpoint\":" + opaque_checkpoint + "}");
+  WY_TEST_CHECK(Has(opaque_restore, "\"restored\":"));
+  wy_value opaque_result = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_store_get(runtime.store, opaque_slice, 1, &opaque_result), WY_OK);
+  WY_TEST_CHECK_EQ(opaque_result.kind, WY_VALUE_OPAQUE);
+  WY_TEST_CHECK_EQ(opaque_result.handle, opaque_type);
+  WY_TEST_CHECK_EQ(opaque_result.u64, 5u);
+  WY_TEST_CHECK(opaque_result.ptr != nullptr);
+  if (opaque_result.ptr != nullptr) {
+    WY_TEST_CHECK_EQ(std::string(static_cast<const char*>(opaque_result.ptr), 5), opaque_payload);
+  }
+  WY_TEST_CHECK_EQ(wy_value_release(&opaque_result), WY_OK);
   DestroyRuntime(&runtime);
 }
 

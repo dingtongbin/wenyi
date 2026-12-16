@@ -21,6 +21,64 @@
 #include "wenyi/ui/ui.hpp"
 #include "wenyi/wenyi_diagnostics.h"
 
+namespace test_state_codec {
+
+struct Point {
+  int32_t x = 0;
+  int32_t y = 0;
+};
+
+inline bool EncodePoint(const Point& value, std::string& bytes) {
+  if (value.x < 0 || value.y < 0) {
+    return false;
+  }
+  const int32_t fields[2] = {value.x, value.y};
+  bytes.clear();
+  for (int32_t field : fields) {
+    const uint32_t bits = static_cast<uint32_t>(field);
+    for (int shift = 0; shift < 32; shift += 8) {
+      bytes.push_back(static_cast<char>((bits >> shift) & 0xFFu));
+    }
+  }
+  return true;
+}
+
+inline bool DecodePoint(std::string_view bytes, Point* out) {
+  if (out == nullptr || bytes.size() != 8) {
+    return false;
+  }
+  int32_t fields[2] = {0, 0};
+  for (size_t index = 0; index < 2; ++index) {
+    uint32_t bits = 0;
+    for (int byte_index = 0; byte_index < 4; ++byte_index) {
+      const unsigned char byte =
+          static_cast<unsigned char>(bytes[index * 4 + static_cast<size_t>(byte_index)]);
+      bits |= static_cast<uint32_t>(byte) << (byte_index * 8);
+    }
+    fields[index] = static_cast<int32_t>(bits);
+  }
+  out->x = fields[0];
+  out->y = fields[1];
+  return true;
+}
+
+}  // namespace test_state_codec
+
+namespace wenyi::ui {
+
+template <>
+struct StateCodec<test_state_codec::Point> {
+  static constexpr uint64_t type_id = UINT64_C(0x504F494E54535431);
+  static bool encode(const test_state_codec::Point& value, std::string& bytes) {
+    return test_state_codec::EncodePoint(value, bytes);
+  }
+  static bool decode(std::string_view bytes, test_state_codec::Point* out) {
+    return test_state_codec::DecodePoint(bytes, out);
+  }
+};
+
+}  // namespace wenyi::ui
+
 namespace {
 
 int failures = 0;
@@ -2941,6 +2999,58 @@ void TestReactiveRuntimeBacking() {
   Check(custom.get().value == 11 && custom_seen == 11, "custom state compatibility listeners work");
   custom_sub.reset();
 
+  // StateCodec<T> makes custom C++ values runtime-backed through WY_VALUE_OPAQUE.
+  {
+    constexpr uint64_t point_type_id = wenyi::ui::StateCodec<test_state_codec::Point>::type_id;
+    wenyi::ui::State<test_state_codec::Point> point{test_state_codec::Point{1, 2}};
+    Check(point.runtime_backed(), "codec state is runtime backed");
+    auto point_value = point.native_store().get(point.store_slice(), point.store_key());
+    Check(point_value.ok() && point_value->kind() == WY_VALUE_OPAQUE,
+          "codec state stores an opaque value");
+    if (point_value.ok()) {
+      Check(point_value->raw().handle == point_type_id, "codec state stores type id");
+      Check(point_value->raw().u64 == 8, "codec state stores canonical bytes");
+      std::string bytes;
+      if (point_value->raw().ptr != nullptr && point_value->raw().u64 == 8) {
+        bytes.assign(static_cast<const char*>(point_value->raw().ptr), 8);
+      }
+      test_state_codec::Point decoded;
+      Check(test_state_codec::DecodePoint(bytes, &decoded) && decoded.x == 1 && decoded.y == 2,
+            "codec state bytes decode to initial value");
+    }
+    point.set(test_state_codec::Point{3, 4});
+    Check(point.get().x == 3 && point.get().y == 4, "codec state set/get");
+    auto point_read = point.read();
+    Check(point_read.ok() && point_read.value().x == 3 && point_read.value().y == 4,
+          "codec state read");
+    int point_seen = 0;
+    {
+      wenyi::ui::Subscription point_subscription =
+          point.subscribe([&point_seen](const test_state_codec::Point& value) {
+            point_seen = value.x * 10 + value.y;
+          });
+      point.set(test_state_codec::Point{5, 6});
+      Check(point_seen == 56, "codec state subscription receives decoded value");
+      point_subscription.reset();
+      point.set(test_state_codec::Point{7, 8});
+      Check(point_seen == 56, "codec state subscription detaches");
+    }
+    auto rejected = point.try_set(test_state_codec::Point{-1, 0});
+    Check(!rejected.ok() && rejected.status().is(WY_ERR_INVALID_ARGUMENT),
+          "codec encode failure reports invalid argument");
+    Check(point.get().x == 7 && point.get().y == 8, "codec encode failure leaves state unchanged");
+
+    auto wrong_type = point.native_store().set(
+        point.store_slice(), point.store_key(),
+        wenyi::client::Value::from_opaque(point_type_id + 1, std::string_view("\x01\x02", 2)));
+    Check(wrong_type.ok(), "store accepts another opaque type id");
+    Check(!point.read().ok(), "codec decode rejects mismatched opaque type id");
+    point.set(test_state_codec::Point{9, 10});
+    Check(point.get().x == 9 && point.get().y == 10,
+          "codec state recovers after invalid store data");
+    Check(point.store_slice() != 0 && point.store_key() == 1, "codec state runtime identity");
+  }
+
   // Application runtime integration and core property bindings.
   wenyi::ui::ApplicationOptions options;
   options.width = 640;
@@ -3053,6 +3163,38 @@ void TestReactiveRuntimeBacking() {
         application->runtime().store().get(wired_state.store_slice(), wired_state.store_key());
     Check(stored.ok() && stored->as_i64().value_or(0) == 15,
           "wired state stored in application AppStore");
+  }
+
+  // Codec-backed state participates in application transactions and attach.
+  auto wired_point = wenyi::ui::State<test_state_codec::Point>::create(
+      application->runtime(), 0x9401, test_state_codec::Point{11, 12});
+  CheckOk(wired_point, "codec state create on application runtime");
+  if (wired_point.ok()) {
+    auto point_state = std::move(wired_point).value();
+    Check(point_state.runtime_backed(), "wired codec state runtime backed");
+    auto transaction_result = application->runtime().store().begin_transaction();
+    CheckOk(transaction_result, "codec transaction begin");
+    if (transaction_result.ok()) {
+      auto transaction = std::move(transaction_result).value();
+      CheckOk(point_state.try_set(test_state_codec::Point{21, 22}), "codec transaction set");
+      Check(point_state.get().x == 21 && point_state.get().y == 22,
+            "codec state sees transaction value");
+      CheckOk(transaction.rollback(), "codec transaction rollback");
+      Check(point_state.get().x == 11 && point_state.get().y == 12,
+            "codec state restored by transaction rollback");
+    }
+    auto attached = wenyi::ui::State<test_state_codec::Point>::attach(
+        application->runtime(), point_state.store_slice(), point_state.store_key(),
+        test_state_codec::Point{0, 0});
+    CheckOk(attached, "codec state attach existing slice");
+    if (attached.ok()) {
+      auto attached_state = std::move(attached).value();
+      Check(attached_state.get().x == 11 && attached_state.get().y == 12,
+            "attached codec state reads existing value");
+      attached_state.set(test_state_codec::Point{31, 32});
+      Check(point_state.get().x == 31 && point_state.get().y == 32,
+            "attached codec state updates shared slice");
+    }
   }
 
   // Window-scoped state is destroyed with window unregister.

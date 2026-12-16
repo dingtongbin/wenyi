@@ -1120,6 +1120,216 @@ void TestPagesAndRouter() {
   wy_context_destroy(ctx);
 }
 
+struct OpaqueChangeLog {
+  int count = 0;
+  uint64_t type_id = 0;
+  std::string bytes;
+};
+
+void WY_CALL OnOpaqueStoreChange(void* user, wy_store_slice slice, uint64_t key,
+                                 const wy_value* old_value, const wy_value* new_value) {
+  (void)slice;
+  (void)key;
+  (void)old_value;
+  OpaqueChangeLog* log = static_cast<OpaqueChangeLog*>(user);
+  if (log == nullptr) {
+    return;
+  }
+  ++log->count;
+  log->type_id = 0;
+  log->bytes.clear();
+  if (new_value != nullptr && new_value->kind == WY_VALUE_OPAQUE) {
+    log->type_id = new_value->handle;
+    if (new_value->ptr != nullptr && new_value->u64 != 0) {
+      log->bytes.assign(static_cast<const char*>(new_value->ptr),
+                        static_cast<size_t>(new_value->u64));
+    }
+  }
+}
+
+struct OpaqueSelectorResult {
+  uint64_t type_id = 0;
+  const char* data = nullptr;
+  uint64_t size = 0;
+};
+
+wy_status WY_CALL ComputeOpaqueSelector(void* user, wy_value* out) {
+  const auto* result = static_cast<const OpaqueSelectorResult*>(user);
+  if (result == nullptr || out == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out = wy_value_opaque(result->type_id, result->data, result->size);
+  return WY_OK;
+}
+
+std::string ReadOpaque(wy_store* store, wy_store_slice slice, uint64_t key, uint64_t* type_id) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_store_get(store, slice, key, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.kind, WY_VALUE_OPAQUE);
+  WY_TEST_CHECK((value.flags & WY_VALUE_FLAG_OWNED) != 0);
+  if (type_id != nullptr) {
+    *type_id = value.handle;
+  }
+  std::string bytes;
+  if (value.ptr != nullptr && value.u64 != 0) {
+    bytes.assign(static_cast<const char*>(value.ptr), static_cast<size_t>(value.u64));
+  }
+  WY_TEST_CHECK_EQ(wy_value_release(&value), WY_OK);
+  return bytes;
+}
+
+void TestOpaqueValues() {
+  const uint64_t type_id = UINT64_C(0x1122334455667788);
+  std::string payload("\x00\x01\x02\xfe", 4);
+
+  // Value ownership, equality and validation.
+  wy_value borrowed = wy_value_opaque(type_id, payload.data(), payload.size());
+  wy_value copied = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_value_copy(&copied, &borrowed), WY_OK);
+  WY_TEST_CHECK_EQ(copied.kind, WY_VALUE_OPAQUE);
+  WY_TEST_CHECK((copied.flags & WY_VALUE_FLAG_OWNED) != 0);
+  WY_TEST_CHECK_EQ(copied.handle, type_id);
+  WY_TEST_CHECK_EQ(copied.u64, payload.size());
+  WY_TEST_CHECK(wy_value_equal(&borrowed, &copied) == 1);
+  payload[3] = '\x00';
+  WY_TEST_CHECK(wy_value_equal(&borrowed, &copied) == 0);
+  WY_TEST_CHECK_EQ(wy_value_release(&copied), WY_OK);
+  WY_TEST_CHECK_EQ(copied.kind, WY_VALUE_NONE);
+  WY_TEST_CHECK_EQ(wy_value_release(&copied), WY_ERR_INVALID_STATE);
+
+  wy_value invalid = wy_value_zero();
+  const wy_value zero_type = wy_value_opaque(0, payload.data(), payload.size());
+  WY_TEST_CHECK_EQ(wy_value_copy(&invalid, &zero_type), WY_ERR_INVALID_ARGUMENT);
+  const wy_value oversized = wy_value_opaque(type_id, payload.data(),
+                                             static_cast<uint64_t>(WY_VALUE_OPAQUE_MAX_BYTES) + 1);
+  WY_TEST_CHECK_EQ(wy_value_copy(&invalid, &oversized), WY_ERR_INVALID_ARGUMENT);
+  const wy_value missing_data = wy_value_opaque(type_id, nullptr, 3);
+  WY_TEST_CHECK_EQ(wy_value_copy(&invalid, &missing_data), WY_ERR_INVALID_ARGUMENT);
+  const wy_value empty = wy_value_opaque(type_id, nullptr, 0);
+  WY_TEST_CHECK_EQ(wy_value_copy(&invalid, &empty), WY_OK);
+  WY_TEST_CHECK(wy_value_equal(&empty, &invalid) == 1);
+  WY_TEST_CHECK_EQ(wy_value_release(&invalid), WY_OK);
+
+  // Store schema validation, copies, equality suppression and transactions.
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_app* app = MakeApp(ctx);
+  WY_TEST_CHECK(app != nullptr);
+  if (app == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  wy_store* store = wy_app_store(app);
+  wy_store_field_desc field = {};
+  field.struct_size = WY_STORE_FIELD_DESC_MIN_SIZE;
+  field.key = 1;
+  field.value_kind = WY_VALUE_OPAQUE;
+  field.name = wy_str{6, WY_STR_STATIC, "opaque"};
+  wy_store_slice_desc desc = {};
+  desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
+  desc.id = 70;
+  desc.scope = WY_STORE_SCOPE_APP;
+  desc.name = wy_str{12, WY_STR_STATIC, "opaque.store"};
+  desc.fields = &field;
+  desc.field_count = 1;
+  wy_store_slice slice = 0;
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &desc, &slice), WY_OK);
+
+  std::string first("\x00\x01\x02\xfd", 4);
+  const wy_value first_value = wy_value_opaque(type_id, first.data(), first.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &first_value), WY_OK);
+  first[0] = '\x7f';
+  uint64_t read_type_id = 0;
+  const std::string read_first = ReadOpaque(store, slice, 1, &read_type_id);
+  WY_TEST_CHECK_EQ(read_type_id, type_id);
+  WY_TEST_CHECK_EQ(read_first, std::string("\x00\x01\x02\xfd", 4));
+
+  OpaqueChangeLog log;
+  wy_store_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_store_subscribe(store, slice, 1, OnOpaqueStoreChange, &log, &subscription),
+                   WY_OK);
+  std::string first_again("\x00\x01\x02\xfd", 4);
+  const wy_value equal_value = wy_value_opaque(type_id, first_again.data(), first_again.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &equal_value), WY_OK);
+  WY_TEST_CHECK_EQ(log.count, 0);
+
+  std::string second("\x00\x02\x03\xfc", 4);
+  const wy_value second_value = wy_value_opaque(type_id + 1, second.data(), second.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &second_value), WY_OK);
+  WY_TEST_CHECK_EQ(log.count, 1);
+  WY_TEST_CHECK_EQ(log.type_id, type_id + 1);
+  WY_TEST_CHECK_EQ(log.bytes, second);
+
+  wy_store_transaction tx = 0;
+  WY_TEST_CHECK_EQ(wy_store_transaction_begin(store, &tx), WY_OK);
+  std::string third("\x00\x03\x04\xfb", 4);
+  const wy_value third_value = wy_value_opaque(type_id + 2, third.data(), third.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &third_value), WY_OK);
+  WY_TEST_CHECK_EQ(ReadOpaque(store, slice, 1, nullptr), third);
+  WY_TEST_CHECK_EQ(wy_store_transaction_rollback(store, tx), WY_OK);
+  WY_TEST_CHECK_EQ(ReadOpaque(store, slice, 1, nullptr), second);
+  WY_TEST_CHECK_EQ(log.count, 1);
+
+  WY_TEST_CHECK_EQ(wy_store_transaction_begin(store, &tx), WY_OK);
+  std::string fourth("\x00\x04\x05\xfa", 4);
+  const wy_value fourth_value = wy_value_opaque(type_id + 3, fourth.data(), fourth.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &fourth_value), WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_transaction_commit(store, tx), WY_OK);
+  WY_TEST_CHECK_EQ(ReadOpaque(store, slice, 1, nullptr), fourth);
+  WY_TEST_CHECK_EQ(log.count, 2);
+  WY_TEST_CHECK_EQ(wy_store_unsubscribe(store, subscription), WY_OK);
+
+  const wy_value invalid_zero = wy_value_opaque(0, fourth.data(), fourth.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &invalid_zero), WY_ERR_INVALID_ARGUMENT);
+  const wy_value invalid_size =
+      wy_value_opaque(type_id, fourth.data(), static_cast<uint64_t>(WY_VALUE_OPAQUE_MAX_BYTES) + 1);
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &invalid_size), WY_ERR_INVALID_ARGUMENT);
+  const wy_value invalid_ptr = wy_value_opaque(type_id, nullptr, 2);
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &invalid_ptr), WY_ERR_INVALID_ARGUMENT);
+  const wy_value wrong_kind = wy_value_i64(1);
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &wrong_kind), WY_ERR_INVALID_ARGUMENT);
+
+  // Untyped slices still validate opaque payload structure.
+  wy_store_slice_desc untyped_desc = {};
+  untyped_desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
+  untyped_desc.id = 71;
+  untyped_desc.scope = WY_STORE_SCOPE_APP;
+  untyped_desc.name = wy_str{11, WY_STR_STATIC, "untyped.raw"};
+  wy_store_slice untyped = 0;
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &untyped_desc, &untyped), WY_OK);
+  WY_TEST_CHECK_EQ(wy_store_set(store, untyped, 9, &invalid_zero), WY_ERR_INVALID_ARGUMENT);
+  const wy_value valid_untyped = wy_value_opaque(type_id, fourth.data(), fourth.size());
+  WY_TEST_CHECK_EQ(wy_store_set(store, untyped, 9, &valid_untyped), WY_OK);
+  WY_TEST_CHECK_EQ(ReadOpaque(store, untyped, 9, nullptr), fourth);
+
+  // Selectors can return opaque values and their owned copies release cleanly.
+  OpaqueSelectorResult selector_result;
+  selector_result.type_id = type_id;
+  selector_result.data = fourth.data();
+  selector_result.size = fourth.size();
+  wy_selector_desc selector_desc = {};
+  selector_desc.struct_size = WY_SELECTOR_DESC_MIN_SIZE;
+  selector_desc.id = 72;
+  selector_desc.name = wy_str{6, WY_STR_STATIC, "opaque"};
+  selector_desc.compute = ComputeOpaqueSelector;
+  selector_desc.user = &selector_result;
+  wy_selector selector = 0;
+  WY_TEST_CHECK_EQ(wy_selector_create(store, &selector_desc, &selector), WY_OK);
+  wy_value selected = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_selector_get(store, selector, &selected), WY_OK);
+  WY_TEST_CHECK_EQ(selected.kind, WY_VALUE_OPAQUE);
+  WY_TEST_CHECK_EQ(selected.handle, type_id);
+  WY_TEST_CHECK(wy_value_equal(&selected, &valid_untyped) == 1);
+  WY_TEST_CHECK_EQ(wy_value_release(&selected), WY_OK);
+  WY_TEST_CHECK_EQ(wy_selector_destroy(store, selector), WY_OK);
+
+  wy_app_destroy(app);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -1131,5 +1341,6 @@ int main() {
   TestComponents();
   TestPagesAndRouter();
   TestThreadConfinedAndReentrantCalls();
+  TestOpaqueValues();
   return wenyi_test::Failures() == 0 ? 0 : 1;
 }

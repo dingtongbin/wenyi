@@ -1864,6 +1864,35 @@ bool JsonToWyValue(const JsonValue& value, wy_value* out, std::string* text_stor
       *out = wy_value_str(text_storage->c_str(), static_cast<uint32_t>(text_storage->size()));
       return true;
     }
+    if (name == "opaque") {
+      const JsonValue* type = value.Find("type_id");
+      const JsonValue* size = value.Find("size");
+      const JsonValue* data = value.Find("data");
+      if (type == nullptr || !type->IsString() || size == nullptr || !size->IsNumber() ||
+          !std::isfinite(size->number) || size->number < 0.0 ||
+          size->number > static_cast<double>(WY_VALUE_OPAQUE_MAX_BYTES) ||
+          std::floor(size->number) != size->number || data == nullptr || !data->IsString()) {
+        return false;
+      }
+      uint64_t type_id = 0;
+      const std::string& type_text = type->string;
+      const auto parsed =
+          std::from_chars(type_text.data(), type_text.data() + type_text.size(), type_id);
+      if (type_text.empty() || parsed.ec != std::errc() ||
+          parsed.ptr != type_text.data() + type_text.size() || type_id == 0) {
+        return false;
+      }
+      const uint64_t size_value = static_cast<uint64_t>(size->number);
+      std::string decoded;
+      if (!diag::DecodeHex(data->string, &decoded) || decoded.size() != size_value) {
+        return false;
+      }
+      *text_storage = std::move(decoded);
+      *out = wy_value_opaque(type_id, text_storage->empty() ? nullptr : &(*text_storage)[0],
+                             size_value);
+      out->flags = 0;
+      return true;
+    }
     const JsonValue* number = value.Find("number");
     if (name == "i64" || name == "index" || name == "duration_ms") {
       if (number == nullptr || !number->IsNumber()) return false;
@@ -4201,6 +4230,8 @@ bool ParseCheckpointOwnedValue(const JsonValue& value, const app::Schema* schema
           parsed = WY_VALUE_INDEX;
         else if (text == "duration_ms")
           parsed = WY_VALUE_DURATION_MS;
+        else if (text == "opaque")
+          parsed = WY_VALUE_OPAQUE;
         if (parsed != WY_VALUE_UNKNOWN && parsed != field->kind) {
           *status = WY_ERR_INVALID_ARGUMENT;
           return false;
@@ -4287,6 +4318,17 @@ bool WyValuesEqual(const wy_value& a, const wy_value& b) {
       }
       return a_len == 0 || std::memcmp(a.str.data, b.str.data, a_len) == 0;
     }
+    case WY_VALUE_OPAQUE:
+      if (a.handle != b.handle || a.u64 != b.u64) {
+        return false;
+      }
+      if (a.u64 == 0) {
+        return true;
+      }
+      if (a.ptr == nullptr || b.ptr == nullptr) {
+        return false;
+      }
+      return std::memcmp(a.ptr, b.ptr, static_cast<size_t>(a.u64)) == 0;
     default:
       return false;
   }

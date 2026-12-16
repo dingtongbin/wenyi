@@ -239,8 +239,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Requests a future commit opportunity; does not render by itself.", "请求帧。",
      "WY_API void wy_context_request_frame(wy_context* ctx);", false},
     {"wy_context_wait_idle", "C ABI · Core Runtime", "wy_context_wait_idle",
-     "Waits up to timeout_ms for native owner-thread events or other pending work.",
-     "最多等待 timeout_ms 以接收所有者线程原生事件或其他待处理工作。",
+     "Waits up to timeout_ms for native owner-thread events or other pending work. Returns WY_OK "
+     "when an event arrives, the wait times out, or the context has no native window wait route.",
+     "最多等待 timeout_ms "
+     "以接收所有者线程原生事件或其他待处理工作。事件到达、等待超时或上下文没有原生窗口等待路径时返"
+     "回 WY_OK。",
      "WY_API wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms);", false},
     {"wy_context_last_error", "C ABI · Core Runtime", "wy_context_last_error",
      "Returns the last error text owned by the context (valid until the next error).",
@@ -1176,165 +1179,165 @@ inline constexpr ApiEntry kApiEntries[] = {
      "wy_app_component_def_register",
      "Registers an immutable runtime component definition with props, state, slots and builder.",
      "注册不可变的运行时组件定义，包含属性、状态、插槽与构建器。",
-     "WY_API wy_status WY_CALL wy_app_component_def_register( wy_app* app, const "
+     "WY_API wy_status WY_CALL wy_app_component_def_register(wy_app* app, const "
      "wy_app_component_def_desc* desc, wy_app_component_def* out_definition);",
      false},
     {"wy_app_component_def_unregister", "C ABI · App Components & Pages",
      "wy_app_component_def_unregister",
      "Unregisters a component definition when no instances remain.", "在无实例残留时注销组件定义。",
-     "WY_API wy_status WY_CALL wy_app_component_def_unregister( wy_app* app, wy_app_component_def "
+     "WY_API wy_status WY_CALL wy_app_component_def_unregister(wy_app* app, wy_app_component_def "
      "definition);",
      false},
     {"wy_app_component_create", "C ABI · App Components & Pages", "wy_app_component_create",
      "Creates a component instance from a definition and mounts its builder root.",
      "由定义创建组件实例并挂载其构建器根节点。",
-     "WY_API wy_status WY_CALL wy_app_component_create( wy_app* app, const "
+     "WY_API wy_status WY_CALL wy_app_component_create(wy_app* app, const "
      "wy_app_component_instance_desc* desc, wy_app_component_instance* out_instance);",
      false},
     {"wy_app_component_destroy", "C ABI · App Components & Pages", "wy_app_component_destroy",
      "Destroys a component instance, its root, slots, state, effects and keyed children.",
      "销毁组件实例及其根节点、插槽、状态、副作用与键控子实例。",
-     "WY_API wy_status WY_CALL wy_app_component_destroy( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_destroy(wy_app* app, wy_app_component_instance "
      "instance);",
      false},
     {"wy_app_component_set_props", "C ABI · App Components & Pages", "wy_app_component_set_props",
      "Updates one or more component instance properties.", "更新组件实例的一个或多个属性。",
-     "WY_API wy_status WY_CALL wy_app_component_set_props( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_set_props(wy_app* app, wy_app_component_instance "
      "instance, const wy_app_value* props, uint32_t prop_count);",
      false},
     {"wy_app_component_get_prop", "C ABI · App Components & Pages", "wy_app_component_get_prop",
      "Reads one component instance property value.", "读取组件实例的单个属性值。",
-     "WY_API wy_status WY_CALL wy_app_component_get_prop( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_get_prop(wy_app* app, wy_app_component_instance "
      "instance, uint64_t key, wy_value* out);",
      false},
     {"wy_app_component_get_props", "C ABI · App Components & Pages", "wy_app_component_get_props",
      "Reads multiple component instance properties into a caller buffer.",
      "将多个组件实例属性读取到调用方缓冲区。",
-     "WY_API wy_status WY_CALL wy_app_component_get_props( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_get_props(wy_app* app, wy_app_component_instance "
      "instance, wy_app_value* out, uint32_t capacity, uint32_t* out_count);",
      false},
     {"wy_app_component_set_key", "C ABI · App Components & Pages", "wy_app_component_set_key",
      "Changes the stable sibling key of a component instance.", "更改组件实例的稳定同级键。",
-     "WY_API wy_status WY_CALL wy_app_component_set_key( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_set_key(wy_app* app, wy_app_component_instance "
      "instance, uint64_t key);",
      false},
     {"wy_app_component_find", "C ABI · App Components & Pages", "wy_app_component_find",
      "Finds a child component instance by key under a parent.", "在父实例下按键查找子组件实例。",
-     "WY_API wy_status WY_CALL wy_app_component_find( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_find(wy_app* app, wy_app_component_instance "
      "parent, uint64_t key, wy_app_component_instance* out_instance);",
      false},
     {"wy_app_component_get_state", "C ABI · App Components & Pages", "wy_app_component_get_state",
      "Reads one local state value of a component instance.", "读取组件实例的一个本地状态值。",
-     "WY_API wy_status WY_CALL wy_app_component_get_state( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_get_state(wy_app* app, wy_app_component_instance "
      "instance, uint64_t key, wy_value* out);",
      false},
     {"wy_app_component_set_state", "C ABI · App Components & Pages", "wy_app_component_set_state",
      "Sets one local state value and schedules dependent effects or rebuild.",
      "设置组件实例本地状态值并调度相关副作用或重建。",
-     "WY_API wy_status WY_CALL wy_app_component_set_state( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_set_state(wy_app* app, wy_app_component_instance "
      "instance, uint64_t key, const wy_value* value);",
      false},
     {"wy_app_component_request_rebuild", "C ABI · App Components & Pages",
      "wy_app_component_request_rebuild",
      "Requests a rebuild of a component instance according to its update policy.",
      "按更新策略请求重建组件实例。",
-     "WY_API wy_status WY_CALL wy_app_component_request_rebuild( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_request_rebuild(wy_app* app, "
      "wy_app_component_instance instance);",
      false},
     {"wy_app_component_get_root", "C ABI · App Components & Pages", "wy_app_component_get_root",
      "Returns the native component root owned by a component instance.",
      "返回组件实例拥有的原生组件根句柄。",
-     "WY_API wy_status WY_CALL wy_app_component_get_root( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_get_root(wy_app* app, wy_app_component_instance "
      "instance, wy_component* out_root);",
      false},
     {"wy_app_component_slot_attach", "C ABI · App Components & Pages",
      "wy_app_component_slot_attach",
      "Attaches a native component into a named component instance slot.",
      "将原生组件附加到组件实例的具名插槽。",
-     "WY_API wy_status WY_CALL wy_app_component_slot_attach( wy_app* app, "
-     "wy_app_component_instance instance, uint64_t slot_key, wy_component native_component);",
+     "WY_API wy_status WY_CALL wy_app_component_slot_attach(wy_app* app, wy_app_component_instance "
+     "instance, uint64_t slot_key, wy_component native_component);",
      false},
     {"wy_app_component_slot_get", "C ABI · App Components & Pages", "wy_app_component_slot_get",
      "Reads the native component currently attached to a slot.", "读取当前附加到插槽的原生组件。",
-     "WY_API wy_status WY_CALL wy_app_component_slot_get( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_slot_get(wy_app* app, wy_app_component_instance "
      "instance, uint64_t slot_key, wy_component* out_native_component);",
      false},
     {"wy_app_component_slot_detach", "C ABI · App Components & Pages",
      "wy_app_component_slot_detach",
      "Detaches the native component from a component instance slot.",
      "从组件实例插槽分离原生组件。",
-     "WY_API wy_status WY_CALL wy_app_component_slot_detach( wy_app* app, "
-     "wy_app_component_instance instance, uint64_t slot_key);",
+     "WY_API wy_status WY_CALL wy_app_component_slot_detach(wy_app* app, wy_app_component_instance "
+     "instance, uint64_t slot_key);",
      false},
     {"wy_app_component_effect_add", "C ABI · App Components & Pages", "wy_app_component_effect_add",
      "Adds a local-state-dependent effect to a component instance.",
      "向组件实例添加依赖本地状态的副作用。",
-     "WY_API wy_status WY_CALL wy_app_component_effect_add( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_effect_add(wy_app* app, wy_app_component_instance "
      "instance, const wy_app_effect_desc* desc, wy_app_effect* out_effect);",
      false},
     {"wy_app_component_effect_remove", "C ABI · App Components & Pages",
      "wy_app_component_effect_remove", "Removes an effect from a component instance.",
      "从组件实例移除副作用。",
-     "WY_API wy_status WY_CALL wy_app_component_effect_remove( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_effect_remove(wy_app* app, "
      "wy_app_component_instance instance, wy_app_effect effect);",
      false},
     {"wy_app_component_run_effects", "C ABI · App Components & Pages",
      "wy_app_component_run_effects",
      "Runs due mount, update or cleanup effects for a component instance.",
      "运行组件实例到期的挂载、更新或清理副作用。",
-     "WY_API wy_status WY_CALL wy_app_component_run_effects( wy_app* app, "
-     "wy_app_component_instance instance, uint32_t* out_ran);",
+     "WY_API wy_status WY_CALL wy_app_component_run_effects(wy_app* app, wy_app_component_instance "
+     "instance, uint32_t* out_ran);",
      false},
     {"wy_app_component_set_error_handler", "C ABI · App Components & Pages",
      "wy_app_component_set_error_handler", "Installs a component instance error callback.",
      "安装组件实例错误回调。",
-     "WY_API wy_status WY_CALL wy_app_component_set_error_handler( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_set_error_handler(wy_app* app, "
      "wy_app_component_instance instance, wy_app_component_error_fn callback, void* user);",
      false},
     {"wy_app_component_get_error", "C ABI · App Components & Pages", "wy_app_component_get_error",
      "Reads the last structured error for a component instance.", "读取组件实例最近的结构化错误。",
-     "WY_API wy_status WY_CALL wy_app_component_get_error( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_get_error(wy_app* app, wy_app_component_instance "
      "instance, wy_error* out);",
      false},
     {"wy_app_component_set_error_boundary", "C ABI · App Components & Pages",
      "wy_app_component_set_error_boundary",
      "Configures a component error boundary with a fallback builder and retry cap.",
      "为组件配置带备用构建器与重试上限的错误边界。",
-     "WY_API wy_status WY_CALL wy_app_component_set_error_boundary( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_set_error_boundary(wy_app* app, "
      "wy_app_component_instance instance, const wy_app_component_error_boundary_desc* desc);",
      false},
     {"wy_app_component_retry", "C ABI · App Components & Pages", "wy_app_component_retry",
      "Retries the original build after a component error boundary fallback.",
      "组件错误边界备用构建后重试原始构建。",
-     "WY_API wy_status WY_CALL wy_app_component_retry( wy_app* app, wy_app_component_instance "
+     "WY_API wy_status WY_CALL wy_app_component_retry(wy_app* app, wy_app_component_instance "
      "instance);",
      false},
     {"wy_app_component_get_boundary_info", "C ABI · App Components & Pages",
      "wy_app_component_get_boundary_info",
      "Reads component error-boundary status, retry count and origin.",
      "读取组件错误边界状态、重试次数与错误来源。",
-     "WY_API wy_status WY_CALL wy_app_component_get_boundary_info( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_get_boundary_info(wy_app* app, "
      "wy_app_component_instance instance, wy_app_boundary_info* out);",
      false},
     {"wy_app_component_def_require_context", "C ABI · App Components & Pages",
      "wy_app_component_def_require_context",
      "Declares required ancestor-scoped context keys for a component definition.",
      "为组件定义声明必需的祖先作用域上下文键。",
-     "WY_API wy_status WY_CALL wy_app_component_def_require_context( wy_app* app, "
+     "WY_API wy_status WY_CALL wy_app_component_def_require_context(wy_app* app, "
      "wy_app_component_def definition, const wy_store_field_desc* context, uint32_t "
      "context_count);",
      false},
     {"wy_app_component_set_context", "C ABI · App Components & Pages",
      "wy_app_component_set_context", "Sets or updates a provider-local component context value.",
      "设置或更新提供者本地的组件上下文值。",
-     "WY_API wy_status WY_CALL wy_app_component_set_context( wy_app* app, "
-     "wy_app_component_instance instance, uint64_t key, const wy_value* value);",
+     "WY_API wy_status WY_CALL wy_app_component_set_context(wy_app* app, wy_app_component_instance "
+     "instance, uint64_t key, const wy_value* value);",
      false},
     {"wy_app_component_get_context", "C ABI · App Components & Pages",
      "wy_app_component_get_context", "Reads an inherited context value for a component instance.",
      "读取组件实例继承的上下文值。",
-     "WY_API wy_status WY_CALL wy_app_component_get_context( wy_app* app, "
-     "wy_app_component_instance instance, uint64_t key, wy_value* out);",
+     "WY_API wy_status WY_CALL wy_app_component_get_context(wy_app* app, wy_app_component_instance "
+     "instance, uint64_t key, wy_value* out);",
      false},
     {"wy_app_component_reconcile_children", "C ABI · App Components & Pages",
      "wy_app_component_reconcile_children",
@@ -1347,7 +1350,7 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_route_register", "C ABI · App Components & Pages", "wy_app_route_register",
      "Registers a route with path pattern, parameter schema, page operations and cache policy.",
      "注册包含路径模式、参数模式、页面操作与缓存策略的路由。",
-     "WY_API wy_status WY_CALL wy_app_route_register( wy_app* app, const wy_app_route_desc* desc, "
+     "WY_API wy_status WY_CALL wy_app_route_register(wy_app* app, const wy_app_route_desc* desc, "
      "wy_app_route* out_route);",
      false},
     {"wy_app_route_unregister", "C ABI · App Components & Pages", "wy_app_route_unregister",
@@ -1357,24 +1360,24 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_router_navigate", "C ABI · App Components & Pages", "wy_app_router_navigate",
      "Navigates the app-level router to a registered route with parameters.",
      "使用参数将应用级路由器导航到已注册路由。",
-     "WY_API wy_status WY_CALL wy_app_router_navigate( wy_app* app, wy_app_route route, const "
+     "WY_API wy_status WY_CALL wy_app_router_navigate(wy_app* app, wy_app_route route, const "
      "wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_router_navigate_path", "C ABI · App Components & Pages", "wy_app_router_navigate_path",
      "Navigates the app-level router by resolving a path expression.",
      "通过解析路径表达式导航应用级路由器。",
-     "WY_API wy_status WY_CALL wy_app_router_navigate_path( wy_app* app, wy_str path, const "
+     "WY_API wy_status WY_CALL wy_app_router_navigate_path(wy_app* app, wy_str path, const "
      "wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_router_replace", "C ABI · App Components & Pages", "wy_app_router_replace",
      "Replaces the current app-level route without growing history.",
      "替换当前应用级路由且不增加历史记录。",
-     "WY_API wy_status WY_CALL wy_app_router_replace( wy_app* app, wy_app_route route, const "
+     "WY_API wy_status WY_CALL wy_app_router_replace(wy_app* app, wy_app_route route, const "
      "wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_router_push_modal", "C ABI · App Components & Pages", "wy_app_router_push_modal",
      "Pushes a modal route onto the app-level modal stack.", "将模态路由压入应用级模态栈。",
-     "WY_API wy_status WY_CALL wy_app_router_push_modal( wy_app* app, wy_app_route route, const "
+     "WY_API wy_status WY_CALL wy_app_router_push_modal(wy_app* app, wy_app_route route, const "
      "wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_router_pop_modal", "C ABI · App Components & Pages", "wy_app_router_pop_modal",
@@ -1388,7 +1391,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "WY_API wy_status WY_CALL wy_app_router_forward(wy_app* app);", false},
     {"wy_app_router_current", "C ABI · App Components & Pages", "wy_app_router_current",
      "Reads the active app-level page and route handles.", "读取当前应用级页面与路由句柄。",
-     "WY_API wy_status WY_CALL wy_app_router_current( wy_app* app, wy_app_page* out_page, "
+     "WY_API wy_status WY_CALL wy_app_router_current(wy_app* app, wy_app_page* out_page, "
      "wy_app_route* out_route);",
      false},
     {"wy_app_router_stack_size", "C ABI · App Components & Pages", "wy_app_router_stack_size",
@@ -1397,124 +1400,124 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_router_stack_at", "C ABI · App Components & Pages", "wy_app_router_stack_at",
      "Reads a page and route at an app-level navigation stack index.",
      "按应用级导航栈索引读取页面与路由。",
-     "WY_API wy_status WY_CALL wy_app_router_stack_at( wy_app* app, uint32_t index, wy_app_page* "
+     "WY_API wy_status WY_CALL wy_app_router_stack_at(wy_app* app, uint32_t index, wy_app_page* "
      "out_page, wy_app_route* out_route);",
      false},
     {"wy_app_window_router_navigate", "C ABI · App Components & Pages",
      "wy_app_window_router_navigate",
      "Navigates a runtime window's independent router to a registered route.",
      "将独立运行时窗口路由器导航到已注册路由。",
-     "WY_API wy_status WY_CALL wy_app_window_router_navigate( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_navigate(wy_app* app, wy_app_window window, "
      "wy_app_route route, const wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_window_router_navigate_path", "C ABI · App Components & Pages",
      "wy_app_window_router_navigate_path",
      "Navigates a runtime window's router by resolving a path expression.",
      "通过解析路径表达式导航运行时窗口路由器。",
-     "WY_API wy_status WY_CALL wy_app_window_router_navigate_path( wy_app* app, wy_app_window "
+     "WY_API wy_status WY_CALL wy_app_window_router_navigate_path(wy_app* app, wy_app_window "
      "window, wy_str path, const wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_window_router_replace", "C ABI · App Components & Pages",
      "wy_app_window_router_replace",
      "Replaces the current route in a runtime window's navigation stack.",
      "替换运行时窗口导航栈中的当前路由。",
-     "WY_API wy_status WY_CALL wy_app_window_router_replace( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_replace(wy_app* app, wy_app_window window, "
      "wy_app_route route, const wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_window_router_push_modal", "C ABI · App Components & Pages",
      "wy_app_window_router_push_modal", "Pushes a modal route onto a runtime window's modal stack.",
      "将模态路由压入运行时窗口模态栈。",
-     "WY_API wy_status WY_CALL wy_app_window_router_push_modal( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_push_modal(wy_app* app, wy_app_window window, "
      "wy_app_route route, const wy_app_value* params, uint32_t param_count);",
      false},
     {"wy_app_window_router_pop_modal", "C ABI · App Components & Pages",
      "wy_app_window_router_pop_modal",
      "Pops the current modal route from a runtime window's modal stack.",
      "从运行时窗口模态栈弹出当前模态路由。",
-     "WY_API wy_status WY_CALL wy_app_window_router_pop_modal( wy_app* app, wy_app_window window);",
+     "WY_API wy_status WY_CALL wy_app_window_router_pop_modal(wy_app* app, wy_app_window window);",
      false},
     {"wy_app_window_router_back", "C ABI · App Components & Pages", "wy_app_window_router_back",
      "Navigates a runtime window's router back in history.", "在运行时窗口路由器历史中后退。",
-     "WY_API wy_status WY_CALL wy_app_window_router_back( wy_app* app, wy_app_window window);",
+     "WY_API wy_status WY_CALL wy_app_window_router_back(wy_app* app, wy_app_window window);",
      false},
     {"wy_app_window_router_forward", "C ABI · App Components & Pages",
      "wy_app_window_router_forward", "Navigates a runtime window's router forward in history.",
      "在运行时窗口路由器历史中前进。",
-     "WY_API wy_status WY_CALL wy_app_window_router_forward( wy_app* app, wy_app_window window);",
+     "WY_API wy_status WY_CALL wy_app_window_router_forward(wy_app* app, wy_app_window window);",
      false},
     {"wy_app_window_router_current", "C ABI · App Components & Pages",
      "wy_app_window_router_current", "Reads the active page and route for a runtime window.",
      "读取运行时窗口当前活动页面与路由。",
-     "WY_API wy_status WY_CALL wy_app_window_router_current( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_current(wy_app* app, wy_app_window window, "
      "wy_app_page* out_page, wy_app_route* out_route);",
      false},
     {"wy_app_window_router_stack_size", "C ABI · App Components & Pages",
      "wy_app_window_router_stack_size", "Returns the navigation stack size for a runtime window.",
      "返回运行时窗口导航栈长度。",
-     "WY_API wy_status WY_CALL wy_app_window_router_stack_size( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_stack_size(wy_app* app, wy_app_window window, "
      "uint32_t* out_size);",
      false},
     {"wy_app_window_router_stack_at", "C ABI · App Components & Pages",
      "wy_app_window_router_stack_at",
      "Reads a page and route at an index in a runtime window's stack.",
      "按运行时窗口栈索引读取页面与路由。",
-     "WY_API wy_status WY_CALL wy_app_window_router_stack_at( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_stack_at(wy_app* app, wy_app_window window, "
      "uint32_t index, wy_app_page* out_page, wy_app_route* out_route);",
      false},
     {"wy_app_router_restore", "C ABI · App Components & Pages", "wy_app_router_restore",
      "Replaces the app-level navigation stack from validated entries and active index.",
      "根据已验证条目与活动索引恢复应用级导航栈。",
-     "WY_API wy_status WY_CALL wy_app_router_restore( wy_app* app, const wy_app_route_entry* "
+     "WY_API wy_status WY_CALL wy_app_router_restore(wy_app* app, const wy_app_route_entry* "
      "entries, uint32_t count, uint32_t active_index);",
      false},
     {"wy_app_window_router_restore", "C ABI · App Components & Pages",
      "wy_app_window_router_restore",
      "Replaces a runtime window's navigation stack from validated entries and active index.",
      "根据已验证条目与活动索引恢复运行时窗口导航栈。",
-     "WY_API wy_status WY_CALL wy_app_window_router_restore( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_router_restore(wy_app* app, wy_app_window window, "
      "const wy_app_route_entry* entries, uint32_t count, uint32_t active_index);",
      false},
     {"wy_app_page_get_root", "C ABI · App Components & Pages", "wy_app_page_get_root",
      "Returns the native component root of an active page.", "返回活动页面的原生组件根句柄。",
-     "WY_API wy_status WY_CALL wy_app_page_get_root( wy_app* app, wy_app_page page, wy_component* "
+     "WY_API wy_status WY_CALL wy_app_page_get_root(wy_app* app, wy_app_page page, wy_component* "
      "out_root);",
      false},
     {"wy_app_page_get_route", "C ABI · App Components & Pages", "wy_app_page_get_route",
      "Returns the route handle of a page.", "返回页面对应的路由句柄。",
-     "WY_API wy_status WY_CALL wy_app_page_get_route( wy_app* app, wy_app_page page, wy_app_route* "
+     "WY_API wy_status WY_CALL wy_app_page_get_route(wy_app* app, wy_app_page page, wy_app_route* "
      "out_route);",
      false},
     {"wy_app_page_get_param", "C ABI · App Components & Pages", "wy_app_page_get_param",
      "Reads a typed parameter value from a page.", "读取页面的类型化参数值。",
-     "WY_API wy_status WY_CALL wy_app_page_get_param( wy_app* app, wy_app_page page, uint64_t key, "
+     "WY_API wy_status WY_CALL wy_app_page_get_param(wy_app* app, wy_app_page page, uint64_t key, "
      "wy_value* out);",
      false},
     {"wy_app_page_get_window", "C ABI · App Components & Pages", "wy_app_page_get_window",
      "Returns the runtime window that owns a page.", "返回拥有该页面的运行时窗口。",
-     "WY_API wy_status WY_CALL wy_app_page_get_window( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_get_window(wy_app* app, wy_app_page page, "
      "wy_app_window* out_window);",
      false},
     {"wy_app_route_set_loader", "C ABI · App Components & Pages", "wy_app_route_set_loader",
      "Registers an asynchronous page loader for a route.", "为路由注册异步页面加载器。",
-     "WY_API wy_status WY_CALL wy_app_route_set_loader( wy_app* app, wy_app_route route, const "
+     "WY_API wy_status WY_CALL wy_app_route_set_loader(wy_app* app, wy_app_route route, const "
      "wy_app_page_loader_desc* desc);",
      false},
     {"wy_app_page_load_complete", "C ABI · App Components & Pages", "wy_app_page_load_complete",
      "Completes an in-flight page load with status and optional value.",
      "以状态和可选值完成进行中的页面加载。",
-     "WY_API wy_status WY_CALL wy_app_page_load_complete( wy_app* app, wy_app_page_load load, "
+     "WY_API wy_status WY_CALL wy_app_page_load_complete(wy_app* app, wy_app_page_load load, "
      "wy_status status, const wy_value* value);",
      false},
     {"wy_app_page_load_retry", "C ABI · App Components & Pages", "wy_app_page_load_retry",
      "Starts a new load attempt for a page in the error state.",
      "为处于错误状态的页面开始新的加载尝试。",
-     "WY_API wy_status WY_CALL wy_app_page_load_retry( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_load_retry(wy_app* app, wy_app_page page, "
      "wy_app_page_load* out_load);",
      false},
     {"wy_app_page_get_load_state", "C ABI · App Components & Pages", "wy_app_page_get_load_state",
      "Reads the page loader state, attempt count, status and value.",
      "读取页面加载器状态、尝试次数、状态与值。",
-     "WY_API wy_status WY_CALL wy_app_page_get_load_state( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_get_load_state(wy_app* app, wy_app_page page, "
      "wy_app_page_load_info* out);",
      false},
     {"wy_app_route_set_error_boundary", "C ABI · App Components & Pages",
@@ -1532,30 +1535,30 @@ inline constexpr ApiEntry kApiEntries[] = {
      "wy_app_page_get_boundary_info",
      "Reads page error-boundary status, retry count and error origin.",
      "读取页面错误边界状态、重试次数与错误来源。",
-     "WY_API wy_status WY_CALL wy_app_page_get_boundary_info( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_get_boundary_info(wy_app* app, wy_app_page page, "
      "wy_app_boundary_info* out);",
      false},
     {"wy_app_page_capture_view_state", "C ABI · App Components & Pages",
      "wy_app_page_capture_view_state",
      "Captures page focus and scroll offsets keyed by debug name or path.",
      "按调试名称或路径捕获页面焦点与滚动偏移。",
-     "WY_API wy_status WY_CALL wy_app_page_capture_view_state( wy_app* app, wy_app_page page);",
+     "WY_API wy_status WY_CALL wy_app_page_capture_view_state(wy_app* app, wy_app_page page);",
      false},
     {"wy_app_page_restore_view_state", "C ABI · App Components & Pages",
      "wy_app_page_restore_view_state",
      "Restores captured page focus and scroll offsets to live components.",
      "将捕获的页面焦点与滚动偏移恢复到活动组件。",
-     "WY_API wy_status WY_CALL wy_app_page_restore_view_state( wy_app* app, wy_app_page page);",
+     "WY_API wy_status WY_CALL wy_app_page_restore_view_state(wy_app* app, wy_app_page page);",
      false},
     {"wy_app_page_get_view_state", "C ABI · App Components & Pages", "wy_app_page_get_view_state",
      "Reads the page's captured view-state summary.", "读取页面已捕获的视图状态摘要。",
-     "WY_API wy_status WY_CALL wy_app_page_get_view_state( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_get_view_state(wy_app* app, wy_app_page page, "
      "wy_app_page_view_state* out);",
      false},
     {"wy_app_page_get_scroll_state", "C ABI · App Components & Pages",
      "wy_app_page_get_scroll_state", "Reads one captured page scroll-state record by index.",
      "按索引读取一条已捕获的页面滚动状态记录。",
-     "WY_API wy_status WY_CALL wy_app_page_get_scroll_state( wy_app* app, wy_app_page page, "
+     "WY_API wy_status WY_CALL wy_app_page_get_scroll_state(wy_app* app, wy_app_page page, "
      "uint32_t index, wy_app_page_scroll_state* out);",
      false},
     {"wy_app_post_task", "C ABI · App Windows & Tasks", "wy_app_post_task",
@@ -1566,7 +1569,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      false},
     {"wy_app_post_task_for_window", "C ABI · App Windows & Tasks", "wy_app_post_task_for_window",
      "Posts a task owned by a registered runtime window.", "投递由已注册运行时窗口拥有的任务。",
-     "WY_API wy_status WY_CALL wy_app_post_task_for_window( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_post_task_for_window(wy_app* app, wy_app_window window, "
      "wy_app_task_fn callback, void* user, wy_app_task* out_task);",
      false},
     {"wy_app_cancel_task", "C ABI · App Windows & Tasks", "wy_app_cancel_task",
@@ -1591,21 +1594,21 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_post_task_after", "C ABI · App Windows & Tasks", "wy_app_post_task_after",
      "Posts a delayed owner-thread task owned by the app, window or page scope.",
      "投递由应用、窗口或页面作用域拥有的延迟所有者线程任务。",
-     "WY_API wy_status WY_CALL wy_app_post_task_after( wy_app* app, wy_app_window window, uint64_t "
+     "WY_API wy_status WY_CALL wy_app_post_task_after(wy_app* app, wy_app_window window, uint64_t "
      "delay_ns, wy_app_task_fn callback, void* user, wy_app_task* out_task);",
      false},
     {"wy_app_post_task_for_page", "C ABI · App Windows & Tasks", "wy_app_post_task_for_page",
      "Posts a task owned by a page; page teardown cancels queued page tasks.",
      "投递由页面拥有的任务；页面销毁时取消排队的页面任务。",
-     "WY_API wy_status WY_CALL wy_app_post_task_for_page( wy_app* app, wy_app_page page, uint64_t "
+     "WY_API wy_status WY_CALL wy_app_post_task_for_page(wy_app* app, wy_app_page page, uint64_t "
      "delay_ns, wy_app_task_fn callback, void* user, wy_app_task* out_task);",
      false},
     {"wy_app_window_register", "C ABI · App Windows & Tasks", "wy_app_window_register",
      "Registers an application runtime window record with optional parent, modal and native "
      "association.",
      "注册应用运行时窗口记录，可选父窗口、模态标志与原生窗口关联。",
-     "WY_API wy_status WY_CALL wy_app_window_register( wy_app* app, const wy_app_window_desc* "
-     "desc, wy_app_window* out_window);",
+     "WY_API wy_status WY_CALL wy_app_window_register(wy_app* app, const wy_app_window_desc* desc, "
+     "wy_app_window* out_window);",
      false},
     {"wy_app_window_unregister", "C ABI · App Windows & Tasks", "wy_app_window_unregister",
      "Unregisters a runtime window and disposes its pages, tasks, slices and subscriptions.",
@@ -1615,7 +1618,7 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_window_get_info", "C ABI · App Windows & Tasks", "wy_app_window_get_info",
      "Reads runtime window state, parent, modal, counters and page stack information.",
      "读取运行时窗口状态、父窗口、模态、计数与页面栈信息。",
-     "WY_API wy_status WY_CALL wy_app_window_get_info( wy_app* app, wy_app_window window, "
+     "WY_API wy_status WY_CALL wy_app_window_get_info(wy_app* app, wy_app_window window, "
      "wy_app_window_info* out);",
      false},
     {"wy_app_window_count", "C ABI · App Windows & Tasks", "wy_app_window_count",
@@ -1660,25 +1663,25 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_message_send", "C ABI · App Windows & Tasks", "wy_app_message_send",
      "Queues a typed in-process message for one target runtime window or app scope.",
      "为一个目标运行时窗口或应用作用域排队一条类型化进程内消息。",
-     "WY_API wy_status WY_CALL wy_app_message_send( wy_app* app, wy_app_window sender, "
+     "WY_API wy_status WY_CALL wy_app_message_send(wy_app* app, wy_app_window sender, "
      "wy_app_window target, wy_app_message message, const wy_value* payload);",
      false},
     {"wy_app_message_broadcast", "C ABI · App Windows & Tasks", "wy_app_message_broadcast",
      "Queues a typed in-process broadcast for all matching live subscriptions.",
      "排队一条面向所有匹配活跃订阅的类型化进程内广播。",
-     "WY_API wy_status WY_CALL wy_app_message_broadcast( wy_app* app, wy_app_window sender, "
+     "WY_API wy_status WY_CALL wy_app_message_broadcast(wy_app* app, wy_app_window sender, "
      "wy_app_message message, const wy_value* payload);",
      false},
     {"wy_app_message_subscribe", "C ABI · App Windows & Tasks", "wy_app_message_subscribe",
      "Registers an ordinary in-process message subscription for the app or a window.",
      "为应用或窗口注册普通进程内消息订阅。",
-     "WY_API wy_status WY_CALL wy_app_message_subscribe( wy_app* app, const "
+     "WY_API wy_status WY_CALL wy_app_message_subscribe(wy_app* app, const "
      "wy_app_message_subscription_desc* desc, wy_app_message_subscription* out_subscription);",
      false},
     {"wy_app_message_unsubscribe", "C ABI · App Windows & Tasks", "wy_app_message_unsubscribe",
      "Cancels an in-process message subscription.", "取消进程内消息订阅。",
-     "WY_API wy_status WY_CALL wy_app_message_unsubscribe( wy_app* app, "
-     "wy_app_message_subscription subscription);",
+     "WY_API wy_status WY_CALL wy_app_message_unsubscribe(wy_app* app, wy_app_message_subscription "
+     "subscription);",
      false},
     {"wy_app_pump_messages", "C ABI · App Windows & Tasks", "wy_app_pump_messages",
      "Delivers at most max_messages queued messages, requests and replies on the owner thread.",
@@ -1689,7 +1692,7 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_app_message_request", "C ABI · App Windows & Tasks", "wy_app_message_request",
      "Queues an asynchronous request/reply message with a correlation handle.",
      "排队一条带关联句柄的异步请求/回复消息。",
-     "WY_API wy_status WY_CALL wy_app_message_request( wy_app* app, const "
+     "WY_API wy_status WY_CALL wy_app_message_request(wy_app* app, const "
      "wy_app_message_request_desc* desc, wy_app_request* out_request);",
      false},
     {"wy_app_message_reply", "C ABI · App Windows & Tasks", "wy_app_message_reply",
@@ -1707,7 +1710,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "wy_app_message_subscribe_requests",
      "Registers a request handler subscription separate from ordinary messages.",
      "注册独立于普通消息的请求处理器订阅。",
-     "WY_API wy_status WY_CALL wy_app_message_subscribe_requests( wy_app* app, const "
+     "WY_API wy_status WY_CALL wy_app_message_subscribe_requests(wy_app* app, const "
      "wy_app_message_request_subscription_desc* desc, wy_app_message_subscription* "
      "out_subscription);",
      false},
@@ -1864,14 +1867,14 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_context_debug_command_json", "C ABI · Diagnostics", "wy_context_debug_command_json",
      "Executes one versioned debug control JSON command and returns one JSON response document.",
      "执行一条版本化调试控制 JSON 命令并返回单个 JSON 响应文档。",
-     "WY_API wy_status wy_context_debug_command_json( wy_context* ctx, const char* command_json, "
+     "WY_API wy_status wy_context_debug_command_json(wy_context* ctx, const char* command_json, "
      "uint32_t size, wy_buffer** out);",
      false},
     {"wy_app_debug_command_json", "C ABI · Diagnostics", "wy_app_debug_command_json",
      "Executes a versioned debug control command rooted at an application runtime and returns one "
      "JSON response.",
      "以应用运行时为根执行版本化调试控制命令并返回单个 JSON 响应。",
-     "WY_API wy_status wy_app_debug_command_json( struct wy_app* app, const char* command_json, "
+     "WY_API wy_status wy_app_debug_command_json(struct wy_app* app, const char* command_json, "
      "uint32_t size, wy_buffer** out);",
      false},
     {"wy_context_replay_jsonl", "C ABI · Diagnostics", "wy_context_replay_jsonl",
@@ -2065,7 +2068,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "static create(Config)\nstatic "
      "borrow(wy_context*)\nnative_handle()\nerror()\nowner_thread()\nis_owner_thread()\nrequest_"
      "frame()\nrequest_quit()\nshould_quit()\ncommit(flags)\nframe(dt)\npresent()\npump_posted()"
-     "\npost(task)\nwait_idle(timeout_ms)\nresize(w, h, "
+     "\nhas_pending_posts()\npost(task)\nwait_idle(timeout_ms)\nresize(w, h, "
      "scale)\nroot()\nversion()\nabi()\nContext()\nclear_error()\nclipboard_read_text()\nclipboard_"
      "write_text()\noperator "
      "bool()\noperator=()\nowner_thread_id()\npost_error()\nroot_handle()\nscale_info()\nset_ime_"
@@ -2253,9 +2256,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      "wy_value 标量、字符串与 opaque 载荷的移动/复制安全 RAII 封装。",
      "static adopt(raw)\nstatic borrowed(raw)\nstatic none()\nstatic from_i64()\nstatic "
      "from_u64()\nstatic from_f64()\nstatic from_bool()\nstatic from_handle()\nstatic "
-     "from_color()\nstatic from_rect()\nstatic "
-     "from_string()\nstatic from_opaque()\nkind()\nis_kind()\nis_none()\nraw()\nas_i64()\n"
-     "as_f64()\nas_bool()\nas_string()\nas_handle()\nValue()\noperator=()\n~Value()",
+     "from_color()\nstatic from_rect()\nstatic from_string()\nstatic "
+     "from_opaque()\nkind()\nis_kind()\nis_none()\nraw()\nas_i64()\nas_f64()\nas_bool()\nas_string("
+     ")\nas_handle()\nValue()\noperator=\n~Value()",
      false},
     {"wenyi::client::StoreScope", "C++ Client · App Runtime", "StoreScope",
      "AppStore slice scope: app, window, page or component.",

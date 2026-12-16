@@ -699,6 +699,12 @@ SPECIAL_ZH = {
 # diagnostics ABI 0.1.0 additions. These entries never fall back to generated
 # placeholder text.
 ABI_SUMMARIES = {
+    "wy_context_wait_idle": (
+        "Waits up to timeout_ms for native owner-thread events or other pending work. Returns "
+        "WY_OK when an event arrives, the wait times out, or the context has no native window "
+        "wait route.",
+        "最多等待 timeout_ms 以接收所有者线程原生事件或其他待处理工作。事件到达、等待超时或上下文没有原生窗口等待路径时返回 WY_OK。",
+    ),
     # Application runtime
     "wy_app_supports": (
         "Reports whether one application runtime feature bit is supported.",
@@ -1512,7 +1518,8 @@ CLASSES = [
          api=["static create(Config)", "static borrow(wy_context*)", "native_handle()", "error()",
               "owner_thread()", "is_owner_thread()", "request_frame()", "request_quit()",
               "should_quit()", "commit(flags)", "frame(dt)", "present()", "pump_posted()",
-              "post(task)", "wait_idle(timeout_ms)", "resize(w, h, scale)", "root()",
+              "has_pending_posts()", "post(task)", "wait_idle(timeout_ms)", "resize(w, h, scale)",
+              "root()",
               "version()", "abi()"]),
     dict(id="wenyi::client::Scene", cat="C++ Client · Runtime", display="Scene",
          en="Thin facade over a scene root for root style, focus and typed root event subscriptions.",

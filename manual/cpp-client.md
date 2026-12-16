@@ -42,7 +42,10 @@ wenyi/ui/reactive.hpp            State<T> and bind_* helpers
 
 `wenyi::client` is the thin RAII layer over public C ABI handles.
 
-- `client::Context` owns or wraps a `wy_context`.
+- `client::Context` owns or wraps a `wy_context`. `Context::post` is
+  cooperative: a cross-thread post wakes an owner blocked in an idle native
+  wait, `has_pending_posts()` reports queued work, and tasks still execute only
+  on the owner thread from `pump_posted()`.
 - `client::Component` owns a component handle and exposes typed get/set,
   invoke/query and subscription helpers.
 - `client::Window` wraps a native window and commit/present/capture operations.

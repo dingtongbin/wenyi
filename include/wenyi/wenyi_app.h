@@ -694,7 +694,9 @@ WY_API void WY_CALL wy_app_request_frame(wy_app* app);
 
 /* Task posting is thread-safe. Pumping and cancellation of a running task are
  * owner-thread operations. Cancellation of a queued task is immediate and
- * idempotent; a task that is already running returns WY_ERR_BUSY.
+ * idempotent; a task that is already running returns WY_ERR_BUSY. An immediate
+ * task posted from another thread also wakes an owner blocked in
+ * wy_context_wait_idle; callbacks still run only on the owner-thread pump.
  * wy_app_post_task_for_window is also thread-safe, but the window must still be
  * registered; the runtime cancels every queued task owned by a window when the
  * window is unregistered. Window unregister returns WY_ERR_BUSY while one of

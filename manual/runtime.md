@@ -164,10 +164,13 @@ wy_app_now_ns
 wy_app_set_clock
 ```
 
-Tasks execute on the owner thread when pumped. Window- and page-owned tasks
-are cancelled when the owner is unregistered/disposed. Delayed tasks use the
-runtime monotonic clock; applications and deterministic tests can install a
-clock callback to control time without sleeps.
+Tasks execute on the owner thread when pumped. Thread-safe immediate posting
+(`wy_app_post_task`, `wy_app_post_task_for_window`) also wakes an owner blocked
+in `wy_context_wait_idle`; callbacks still run only from the owner-thread pump.
+Window- and page-owned tasks are cancelled when the owner is
+unregistered/disposed. Delayed tasks use the runtime monotonic clock;
+applications and deterministic tests can install a clock callback to control
+time without sleeps.
 
 Cancellation is best effort for queued work. A currently running callback is
 not forcibly interrupted; teardown can report a busy status and the callback
@@ -185,6 +188,9 @@ for values explicitly marked sensitive.
 
 - All runtime calls and callbacks are owner-thread confined unless explicitly
   documented.
+- An owner-thread `wy_context_request_frame` call sets the pending frame
+  request; a foreign-thread call only wakes an owner blocked in
+  `wy_context_wait_idle` and never mutates scene state or requests a commit.
 - A borrowed `wy_context` must outlive the app runtime.
 - Handles are never reused within one app lifetime and invalid handles are
   rejected without dereference.

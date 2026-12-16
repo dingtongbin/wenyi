@@ -1511,7 +1511,10 @@ WY_API float wy_context_get_pinch_zoom(wy_context* ctx);
 /// Fills the independent layout/device/page/pinch scale snapshot plus cumulative
 /// layout-pass and tile-cache-reset evidence counters.
 WY_API wy_status wy_context_get_scale_info(wy_context* ctx, wy_scale_info* out);
-/// Requests a future commit opportunity; does not render by itself.
+/// Requests a future commit opportunity; does not render by itself. An
+/// owner-thread call sets the pending frame request. A call from another thread
+/// only wakes an owner blocked in wy_context_wait_idle and never mutates scene
+/// state or requests a commit.
 WY_API void wy_context_request_frame(wy_context* ctx);
 /// Waits up to timeout_ms for native owner-thread events or other pending work.
 /// Returns WY_OK when an event arrives, the wait times out, or the context has

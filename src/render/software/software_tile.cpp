@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -109,36 +110,6 @@ int ComputeEffectMargin(const FrameSnapshot& frame) {
   return static_cast<int>(std::ceil(effect + 2.0f));
 }
 
-void TranslateState(PaintState* state, float dx, float dy) {
-  state->transform = AffineMultiply(AffineTranslate(dx, dy), state->transform);
-}
-
-void TranslateCommand(PaintCommand* command, float dx, float dy) {
-  switch (command->kind) {
-    case PaintCommandKind::kRect:
-      TranslateState(&command->rect.state, dx, dy);
-      break;
-    case PaintCommandKind::kPath:
-      TranslateState(&command->path.state, dx, dy);
-      break;
-    case PaintCommandKind::kImage:
-      TranslateState(&command->image.state, dx, dy);
-      break;
-    case PaintCommandKind::kText:
-      TranslateState(&command->text.state, dx, dy);
-      break;
-    case PaintCommandKind::kView3D:
-      TranslateState(&command->view3d.state, dx, dy);
-      break;
-    case PaintCommandKind::kPushClipRect:
-    case PaintCommandKind::kPushClipPath:
-      command->clip.transform = AffineMultiply(AffineTranslate(dx, dy), command->clip.transform);
-      break;
-    default:
-      break;
-  }
-}
-
 uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
                          const std::vector<CommandInfo>& infos, const Tile& tile, int margin) {
   Hasher hash;
@@ -166,44 +137,14 @@ uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
   return hash.value();
 }
 
-bool TileHasPaint(const std::vector<CommandInfo>& infos, const Tile& tile, int margin) {
-  const wy_rect expanded{static_cast<float>(tile.x - margin), static_cast<float>(tile.y - margin),
-                         static_cast<float>(tile.width + margin * 2),
-                         static_cast<float>(tile.height + margin * 2)};
-  for (const CommandInfo& info : infos) {
-    if (info.control) {
-      continue;
-    }
-    if (!info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
+bool TileIndicesHavePaint(const std::vector<CommandInfo>& infos, const uint32_t* command_indices,
+                          size_t command_count) {
+  for (size_t position = 0; position < command_count; ++position) {
+    if (!infos[command_indices[position]].control) {
       return true;
     }
   }
   return false;
-}
-
-void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
-                                    const std::vector<CommandInfo>& infos, const wy_rect& expanded,
-                                    int origin_x, int origin_y,
-                                    std::vector<PaintCommand>* translated) {
-  translated->clear();
-  size_t visible_count = 0;
-  for (size_t index = 0; index < frame.commands.size(); ++index) {
-    const CommandInfo& info = infos[index];
-    if (info.control || !info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
-      ++visible_count;
-    }
-  }
-  translated->reserve(visible_count);
-  const float dx = -static_cast<float>(origin_x);
-  const float dy = -static_cast<float>(origin_y);
-  for (size_t index = 0; index < frame.commands.size(); ++index) {
-    const CommandInfo& info = infos[index];
-    if (!info.control && info.has_bounds && !BoundsIntersect(info.bounds, expanded)) {
-      continue;
-    }
-    translated->push_back(frame.commands[index]);
-    TranslateCommand(&translated->back(), dx, dy);
-  }
 }
 
 constexpr size_t kMaxRasterWorkers = 32;
@@ -237,29 +178,41 @@ bool FrameStartsWithOpaqueCover(const FrameSnapshot& frame) {
 
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
                    const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels,
-                   SoftwareTextCache* text_cache, bool first_command_opaque_cover) {
+                   SoftwareTextCache* text_cache, bool first_command_opaque_cover,
+                   const uint32_t* command_indices, size_t command_count) {
   SetSoftwareTextCache(text_cache);
   const int expanded_x = tile.x - margin;
   const int expanded_y = tile.y - margin;
   const int expanded_width = tile.width + margin * 2;
   const int expanded_height = tile.height + margin * 2;
   const size_t tile_bytes = static_cast<size_t>(tile.width) * static_cast<size_t>(tile.height) * 4;
-  SoftwareScratch local_scratch;
-  SoftwareScratch* bound_scratch = CurrentSoftwareScratch();
-  SoftwareScratch* scratch = bound_scratch != nullptr ? bound_scratch : &local_scratch;
-  std::vector<PaintCommand>& translated = scratch->translated;
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
+  if (scratch == nullptr) {
+    local_scratch.emplace();
+    scratch = &*local_scratch;
+  }
+  std::vector<uint32_t>& visible_commands = scratch->visible_commands;
+  const uint32_t* indices = command_indices;
+  size_t index_count = command_count;
+  if (indices == nullptr) {
+    // The damage path builds its own visible list for its arbitrary rectangle.
+    const wy_rect expanded_rect{static_cast<float>(expanded_x), static_cast<float>(expanded_y),
+                                static_cast<float>(expanded_width),
+                                static_cast<float>(expanded_height)};
+    BuildVisibleCommandIndices(frame, infos, expanded_rect, &visible_commands);
+    indices = visible_commands.data();
+    index_count = visible_commands.size();
+  }
+  const size_t row_bytes = static_cast<size_t>(tile.width) * 4;
   if (margin == 0) {
-    // Without an effect margin the tile buffer is the final cache surface;
-    // render directly into it instead of an extra expanded copy.
     pixels->resize(tile_bytes);
     Surface surface{pixels->data(), tile.width, tile.height, tile.width * 4};
-    const wy_rect expanded_rect{static_cast<float>(tile.x), static_cast<float>(tile.y),
-                                static_cast<float>(tile.width), static_cast<float>(tile.height)};
-    BuildVisibleTranslatedCommands(frame, infos, expanded_rect, tile.x, tile.y, &translated);
     if (!first_command_opaque_cover) {
       Clear(surface, FromWyColor(frame.clear_color));
     }
-    RenderRange(ctx, translated, 0, translated.size(), surface, {});
+    RenderIndexedCommands(ctx, frame.commands, indices, index_count, surface, {},
+                          -static_cast<float>(tile.x), -static_cast<float>(tile.y));
   } else {
     const size_t expanded_bytes =
         static_cast<size_t>(expanded_width) * static_cast<size_t>(expanded_height) * 4;
@@ -267,22 +220,16 @@ void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile
     expanded.resize(expanded_bytes);
     Surface surface{expanded.data(), expanded_width, expanded_height, expanded_width * 4};
     Clear(surface, FromWyColor(frame.clear_color));
-    const wy_rect expanded_rect{static_cast<float>(expanded_x), static_cast<float>(expanded_y),
-                                static_cast<float>(expanded_width),
-                                static_cast<float>(expanded_height)};
-    BuildVisibleTranslatedCommands(frame, infos, expanded_rect, expanded_x, expanded_y,
-                                   &translated);
-    RenderRange(ctx, translated, 0, translated.size(), surface, {});
+    RenderIndexedCommands(ctx, frame.commands, indices, index_count, surface, {},
+                          -static_cast<float>(expanded_x), -static_cast<float>(expanded_y));
     pixels->resize(tile_bytes);
     for (int row = 0; row < tile.height; ++row) {
       const uint8_t* source = expanded.data() +
                               static_cast<size_t>(row + margin) * expanded_width * 4 +
                               static_cast<size_t>(margin) * 4;
-      std::memcpy(pixels->data() + static_cast<size_t>(row) * tile.width * 4, source,
-                  static_cast<size_t>(tile.width) * 4);
+      std::memcpy(pixels->data() + static_cast<size_t>(row) * row_bytes, source, row_bytes);
     }
   }
-  const size_t row_bytes = static_cast<size_t>(tile.width) * 4;
   for (int row = 0; row < tile.height; ++row) {
     std::memcpy(out->rgba.data() + static_cast<size_t>(tile.y + row) * out->stride +
                     static_cast<size_t>(tile.x) * 4,
@@ -628,7 +575,9 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       exact_damage = !damage_pixels.empty();
     }
     if (exact_damage) {
-      text_cache = BuildSoftwareTextCache(ctx, frame, out->width, out->height, margin);
+      if (DamageTouchesText(frame, infos, damage_pixels, margin)) {
+        text_cache = BuildSoftwareTextCache(ctx, frame, out->width, out->height, margin);
+      }
       SetSoftwareTextCache(text_cache.get());
       for (const PixelRect& rect : damage_pixels) {
         RenderDamageRect(ctx, frame, infos, rect, margin, out, &damage_draws, &damage_texts);
@@ -648,8 +597,12 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
     } else {
       TileCache& tile_cache = *cache;
       std::vector<bool> damaged(tiles.size(), false);
-      std::vector<TileJob> jobs;
-      jobs.reserve(tiles.size());
+      struct MissedTile {
+        size_t index = 0;
+        size_t begin = 0;
+        size_t count = 0;
+      };
+      std::vector<MissedTile> missed;
       for (size_t index = 0; index < tiles.size(); ++index) {
         const Tile& tile = tiles[index];
         CachedTile& entry = tile_cache.entries[index];
@@ -674,14 +627,48 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         }
         ++misses;
         damaged[index] = true;
-        const bool has_paint = TileHasPaint(infos, tile, margin);
         entry.hash = hash;
+        missed.push_back(MissedTile{index, 0, 0});
+      }
+      // Build one flat visible-command array for the missed tiles only. The
+      // tile hashes above already proved hits do not need it; misses reuse the
+      // same index list for paint classification and worker rendering instead
+      // of rescanning every command per tile three times.
+      std::vector<uint32_t> tile_commands;
+      if (!missed.empty()) {
+        for (MissedTile& tile_info : missed) {
+          const Tile& tile = tiles[tile_info.index];
+          const wy_rect expanded{static_cast<float>(tile.x - margin),
+                                 static_cast<float>(tile.y - margin),
+                                 static_cast<float>(tile.width + margin * 2),
+                                 static_cast<float>(tile.height + margin * 2)};
+          tile_info.begin = tile_commands.size();
+          for (size_t index = 0; index < frame.commands.size(); ++index) {
+            const CommandInfo& info = infos[index];
+            if (info.control || !info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
+              tile_commands.push_back(static_cast<uint32_t>(index));
+            }
+          }
+          tile_info.count = tile_commands.size() - tile_info.begin;
+        }
+      }
+      std::vector<TileJob> jobs;
+      jobs.reserve(missed.size());
+      for (const MissedTile& tile_info : missed) {
+        const size_t index = tile_info.index;
+        const Tile& tile = tiles[index];
+        CachedTile& entry = tile_cache.entries[index];
+        const uint32_t* command_indices =
+            tile_info.count == 0 ? nullptr : tile_commands.data() + tile_info.begin;
+        const bool has_paint = TileIndicesHavePaint(infos, command_indices, tile_info.count);
         entry.valid = !has_paint;
         entry.empty = !has_paint;
         if (has_paint) {
           TileJob job;
           job.index = index;
           job.tile = &tiles[index];
+          job.command_indices = command_indices;
+          job.command_count = tile_info.count;
           job.pixels = std::move(entry.rgba);
           entry.rgba.clear();
           jobs.push_back(std::move(job));

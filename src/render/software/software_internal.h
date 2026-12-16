@@ -91,9 +91,17 @@ struct EdgeEntry {
 // pointer, avoiding thread-local destructor registration on short-lived or
 // pooled worker threads.
 struct SoftwareScratch {
-  std::vector<PaintCommand> translated;
+  std::vector<uint32_t> visible_commands;
+  std::vector<Segment> flatten_segments;
+  std::vector<Segment> world_segments;
+  std::vector<Circle> stroke_circles;
+  std::vector<Triangle> stroke_triangles;
+  std::vector<EdgeEntry> edge_entries;
+  std::vector<const EdgeEntry*> active_edges;
   std::vector<uint8_t> expanded;
   std::vector<uint8_t> effect_temp;
+  std::vector<uint8_t> damage_pixels;
+  std::vector<uint32_t> damage_commands;
   std::vector<uint64_t> stroke_bits;
   std::vector<TouchedPixel> stroke_touched;
   std::vector<std::pair<float, int>> crossings;
@@ -106,6 +114,16 @@ struct SoftwareScratch {
   std::array<std::vector<std::pair<float, int>>, 16> sub_crossings;
   std::vector<std::shared_ptr<const GlyphBitmap>> glyph_keepalive;
   std::vector<std::shared_ptr<const TextLayout>> layout_keepalive;
+  // Per-worker coverage blend table keyed by text color and opacity. Text
+  // runs commonly share one style across many glyphs and tiles; reusing the
+  // precomputed table avoids rebuilding five 256-entry float tables per draw.
+  uint64_t text_table_key = 0;
+  bool text_table_valid = false;
+  std::array<float, 256> text_source_alpha;
+  std::array<float, 256> text_inverse_alpha;
+  std::array<float, 256> text_scale_r;
+  std::array<float, 256> text_scale_g;
+  std::array<float, 256> text_scale_b;
 };
 
 inline thread_local SoftwareScratch* g_current_software_scratch = nullptr;
@@ -130,10 +148,10 @@ uint64_t ComputeTileHash(wy_context* ctx, const FrameSnapshot& frame,
                          const std::vector<CommandInfo>& infos, const Tile& tile, int margin);
 std::vector<CommandInfo> BuildCommandInfos(const FrameSnapshot& frame,
                                            const std::vector<CommandAnalysis>& analysis);
-void BuildVisibleTranslatedCommands(const FrameSnapshot& frame,
-                                    const std::vector<CommandInfo>& infos, const wy_rect& expanded,
-                                    int origin_x, int origin_y,
-                                    std::vector<PaintCommand>* translated);
+void BuildVisibleCommandIndices(const FrameSnapshot& frame, const std::vector<CommandInfo>& infos,
+                                const wy_rect& expanded, std::vector<uint32_t>* indices);
+bool DamageTouchesText(const FrameSnapshot& frame, const std::vector<CommandInfo>& infos,
+                       const std::vector<PixelRect>& damage_pixels, int margin);
 PixelRect ToPixelRect(const wy_rect& rect, uint32_t width, uint32_t height);
 bool ExactDamageSafe(const std::vector<CommandAnalysis>& previous,
                      const std::vector<CommandAnalysis>& current, const FrameSnapshot& frame);
@@ -172,6 +190,12 @@ bool RenderView3DImage(wy_context* ctx, const PaintView3D& view, Image* out);
 
 void RenderRange(wy_context* ctx, const std::vector<PaintCommand>& commands, size_t begin,
                  size_t end, Surface& surface, std::vector<Clip> clips);
+void RenderIndexedCommands(wy_context* ctx, const std::vector<PaintCommand>& commands,
+                           const std::vector<uint32_t>& indices, Surface& surface,
+                           std::vector<Clip> clips, float translate_x, float translate_y);
+void RenderIndexedCommands(wy_context* ctx, const std::vector<PaintCommand>& commands,
+                           const uint32_t* indices, size_t index_count, Surface& surface,
+                           std::vector<Clip> clips, float translate_x, float translate_y);
 int ComputeEffectMargin(const FrameSnapshot& frame);
 void CoalesceDamage(const std::vector<Tile>& tiles, const std::vector<bool>& damaged,
                     uint32_t width, uint32_t height, std::vector<wy_rect>* out);
@@ -183,19 +207,22 @@ using SoftwareTextCachePtr = std::unique_ptr<SoftwareTextCache, SoftwareTextCach
 struct TileJob {
   size_t index = 0;
   const Tile* tile = nullptr;
+  const uint32_t* command_indices = nullptr;
+  size_t command_count = 0;
   std::vector<uint8_t> pixels;
 };
 
 void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile, int margin,
                    const std::vector<CommandInfo>& infos, Image* out, std::vector<uint8_t>* pixels,
-                   SoftwareTextCache* text_cache, bool first_command_opaque_cover);
+                   SoftwareTextCache* text_cache, bool first_command_opaque_cover,
+                   const uint32_t* command_indices, size_t command_count);
 bool FrameStartsWithOpaqueCover(const FrameSnapshot& frame);
 void RunSoftwareTileJobs(size_t workers, wy_context* ctx, const FrameSnapshot& frame, int margin,
                          const std::vector<CommandInfo>& infos, Image* out,
                          SoftwareTextCache* text_cache, bool first_command_opaque_cover,
                          std::vector<TileJob>* jobs);
 void DrawDebugOverlays(wy_context* ctx, const FrameSnapshot& frame, Surface& surface);
-bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
+bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintState& state,
                            const std::vector<Segment>& world_segments, const Affine2D& inverse,
                            const std::vector<Clip>& clips);
 
@@ -228,7 +255,8 @@ void TransformBounds(const Affine2D& transform, const Bounds& local, Bounds* out
 void AddSegment(std::vector<Segment>& segments, float ax, float ay, float bx, float by);
 void Include(Bounds* bounds, float x, float y);
 bool InsideClips(const std::vector<Clip>& clips, float x, float y);
-void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<Clip>& clips);
+void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& state,
+                    const std::vector<Clip>& clips);
 void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
                      const std::vector<Clip>& clips);
 
@@ -248,16 +276,17 @@ float RoundedRectDistance(float x, float y, const wy_rect& rect, const float rad
 void BlurImage(Image* image, float radius);
 void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
                     int32_t blend, const std::vector<Clip>& clips);
-void DrawPath(Surface& surface, const PaintPath& path, const std::vector<Clip>& clips);
-bool RasterizeShapeSdf(Surface& surface, const PaintPath& path);
+void DrawPath(Surface& surface, const PaintPath& path, const PaintState& state,
+              const std::vector<Clip>& clips);
+bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState& state);
 void DrawRect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips);
 void DrawImage(wy_context* ctx, Surface& surface, const PaintImage& image,
                const std::vector<Clip>& clips);
 void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const PaintState& state,
                   const std::vector<Clip>& clips);
-void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
+void DrawText(wy_context* ctx, Surface& surface, const PaintText& text, const PaintState& state,
               const std::vector<Clip>& clips);
 void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
-                    const std::vector<Clip>& clips);
+                    const PaintState& state, const std::vector<Clip>& clips);
 
 }  // namespace wenyi::software

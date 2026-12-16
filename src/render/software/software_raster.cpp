@@ -6,16 +6,17 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace wenyi::software {
 
-bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGeometry& geometry,
-                         const Affine2D& inverse) {
-  if (!path.state.antialias) {
+bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const PaintState& state,
+                         const StrokeGeometry& geometry, const Affine2D& inverse) {
+  if (!state.antialias) {
     return false;
   }
-  const Affine2D& transform = path.state.transform;
+  const Affine2D& transform = state.transform;
   const float scale_x = std::hypot(transform.m[0], transform.m[1]);
   const float scale_y = std::hypot(transform.m[2], transform.m[3]);
   const float axis_dot = transform.m[0] * transform.m[2] + transform.m[1] * transform.m[3];
@@ -25,8 +26,15 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
   if (geometry.segments.empty() && geometry.circles.empty() && geometry.triangles.empty()) {
     return true;
   }
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
+  if (scratch == nullptr) {
+    local_scratch.emplace();
+    scratch = &*local_scratch;
+  }
   const float half = std::max(0.25f, path.stroke_width * 0.5f) * scale_x;
-  std::vector<Segment> segments;
+  std::vector<Segment>& segments = scratch->world_segments;
+  segments.clear();
   segments.reserve(geometry.segments.size());
   Bounds bounds;
   auto include_world = [&](float x, float y, float padding) {
@@ -41,7 +49,8 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
     include_world(world.ax, world.ay, half);
     include_world(world.bx, world.by, half);
   }
-  std::vector<Circle> circles;
+  std::vector<Circle>& circles = scratch->stroke_circles;
+  circles.clear();
   circles.reserve(geometry.circles.size());
   for (const Circle& circle : geometry.circles) {
     Circle world;
@@ -50,7 +59,8 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
     circles.push_back(world);
     include_world(world.x, world.y, world.r);
   }
-  std::vector<Triangle> triangles;
+  std::vector<Triangle>& triangles = scratch->stroke_triangles;
+  triangles.clear();
   triangles.reserve(geometry.triangles.size());
   for (const Triangle& triangle : geometry.triangles) {
     Triangle world;
@@ -75,11 +85,6 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
       (4.5f) / kSubSamples, (5.5f) / kSubSamples, (6.5f) / kSubSamples, (7.5f) / kSubSamples};
   // Scratch bitsets persist on the bound worker scratch so clearing only
   // touched pixels avoids zeroing the whole bounding box on every stroke.
-  SoftwareScratch local_scratch;
-  SoftwareScratch* scratch = CurrentSoftwareScratch();
-  if (scratch == nullptr) {
-    scratch = &local_scratch;
-  }
   std::vector<uint64_t>& bits = scratch->stroke_bits;
   std::vector<TouchedPixel>& touched = scratch->stroke_touched;
   const int columns = x1 - x0;
@@ -233,26 +238,34 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const StrokeGe
     Color color =
         path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
     color.a *= static_cast<float>(covered) / (kSubSamples * kSubSamples);
-    BlendCoverage(surface, pixel.x, pixel.y, color, 1.0f, path.state.opacity, path.state.blend);
+    BlendCoverage(surface, pixel.x, pixel.y, color, 1.0f, state.opacity, state.blend);
   }
   return true;
 }
 
-void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<Clip>& clips) {
+void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& state,
+                    const std::vector<Clip>& clips) {
   if (path.verbs.empty()) {
     return;
   }
   Affine2D inverse;
-  if (!AffineInvert(path.state.transform, &inverse)) {
+  if (!AffineInvert(state.transform, &inverse)) {
     return;
   }
   // Analytic shapes do not need flattened segments; try the SDF path before
   // paying for curve flattening.
   if (!path.stroke && clips.empty() && path.shape != PaintShapeKind::kNone &&
-      RasterizeShapeSdf(surface, path)) {
+      RasterizeShapeSdf(surface, path, state)) {
     return;
   }
-  std::vector<Segment> flatten;
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
+  if (scratch == nullptr) {
+    local_scratch.emplace();
+    scratch = &*local_scratch;
+  }
+  std::vector<Segment>& flatten = scratch->flatten_segments;
+  flatten.clear();
   FlattenPath(path.verbs, flatten, path.stroke);
   if (flatten.empty()) {
     return;
@@ -266,17 +279,18 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<C
     local.max_y += expand;
   }
   Bounds world;
-  TransformBounds(path.state.transform, local, &world);
+  TransformBounds(state.transform, local, &world);
   if (!path.stroke) {
-    std::vector<Segment> world_segments;
+    std::vector<Segment>& world_segments = scratch->world_segments;
+    world_segments.clear();
     world_segments.reserve(flatten.size());
     for (const Segment& segment : flatten) {
       Segment transformed;
-      AffineApply(path.state.transform, segment.ax, segment.ay, &transformed.ax, &transformed.ay);
-      AffineApply(path.state.transform, segment.bx, segment.by, &transformed.bx, &transformed.by);
+      AffineApply(state.transform, segment.ax, segment.ay, &transformed.ax, &transformed.ay);
+      AffineApply(state.transform, segment.bx, segment.by, &transformed.bx, &transformed.by);
       world_segments.push_back(transformed);
     }
-    if (RasterizeFillScanline(surface, path, world_segments, inverse, clips)) {
+    if (RasterizeFillScanline(surface, path, state, world_segments, inverse, clips)) {
       return;
     }
   }
@@ -285,11 +299,11 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<C
   const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
   const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
   const StrokeGeometry stroke = path.stroke ? BuildStroke(path, flatten) : StrokeGeometry{};
-  if (path.stroke && clips.empty() && RasterizeStrokeMask(surface, path, stroke, inverse)) {
+  if (path.stroke && clips.empty() && RasterizeStrokeMask(surface, path, state, stroke, inverse)) {
     return;
   }
   const float half = std::max(0.25f, path.stroke_width * 0.5f);
-  const int kSamples = path.state.antialias ? 8 : 1;
+  const int kSamples = state.antialias ? 8 : 1;
   for (int y = y0; y < y1; ++y) {
     for (int x = x0; x < x1; ++x) {
       int covered = 0;
@@ -321,7 +335,7 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const std::vector<C
       Color color =
           path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
       color.a *= static_cast<float>(covered) / static_cast<float>(kSamples * kSamples);
-      BlendPixel(surface, x, y, color, path.state.opacity, path.state.blend);
+      BlendPixel(surface, x, y, color, state.opacity, state.blend);
     }
   }
 }

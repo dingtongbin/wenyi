@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -58,7 +59,7 @@ void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const Paint
 }
 
 void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
-                    const std::vector<Clip>& clips) {
+                    const PaintState& state, const std::vector<Clip>& clips) {
   if (text.text.empty()) {
     return;
   }
@@ -68,10 +69,10 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
     return;
   }
   Affine2D inverse;
-  if (!AffineInvert(text.state.transform, &inverse)) {
+  if (!AffineInvert(state.transform, &inverse)) {
     return;
   }
-  const Affine2D& transform = text.state.transform;
+  const Affine2D& transform = state.transform;
   const float transform_det =
       std::fabs(transform.m[0] * transform.m[3] - transform.m[1] * transform.m[2]);
   // Axis-aligned uniform text is placed in physical pixels so layout and scroll
@@ -87,21 +88,49 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   const float physical_size = text.style.size * pixel_scale;
   const Color color = FromWyColor(text.style.color);
   // Axis-aligned 8-bit glyph blits evaluate the same source-over blend for
-  // every pixel; precompute the per-coverage terms once per draw command so
-  // the inner loop avoids repeated coverage divisions and color scalings.
-  std::array<float, 256> source_alpha{};
-  std::array<float, 256> inverse_alpha{};
-  std::array<float, 256> scale_r{};
-  std::array<float, 256> scale_g{};
-  std::array<float, 256> scale_b{};
-  for (int value = 0; value < 256; ++value) {
-    const float coverage_alpha = static_cast<float>(value) / 255.0f;
-    const float alpha = Clamp01((color.a * coverage_alpha) * text.state.opacity);
-    source_alpha[static_cast<size_t>(value)] = alpha;
-    inverse_alpha[static_cast<size_t>(value)] = 1.0f - alpha;
-    scale_r[static_cast<size_t>(value)] = color.r * alpha;
-    scale_g[static_cast<size_t>(value)] = color.g * alpha;
-    scale_b[static_cast<size_t>(value)] = color.b * alpha;
+  // every pixel; precompute the per-coverage terms once per style so the
+  // inner loop avoids repeated coverage divisions and color scalings. Workers
+  // retain the last table in their scratch so runs sharing one style reuse it.
+  std::array<float, 256> local_source_alpha;
+  std::array<float, 256> local_inverse_alpha;
+  std::array<float, 256> local_scale_r;
+  std::array<float, 256> local_scale_g;
+  std::array<float, 256> local_scale_b;
+  float* source_alpha = local_source_alpha.data();
+  float* inverse_alpha = local_inverse_alpha.data();
+  float* scale_r = local_scale_r.data();
+  float* scale_g = local_scale_g.data();
+  float* scale_b = local_scale_b.data();
+  bool table_ready = false;
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  if (scratch != nullptr) {
+    const uint64_t key = (static_cast<uint64_t>(text.style.color.r) |
+                          (static_cast<uint64_t>(text.style.color.g) << 8) |
+                          (static_cast<uint64_t>(text.style.color.b) << 16) |
+                          (static_cast<uint64_t>(text.style.color.a) << 24)) |
+                         (static_cast<uint64_t>(std::bit_cast<uint32_t>(state.opacity)) << 32);
+    source_alpha = scratch->text_source_alpha.data();
+    inverse_alpha = scratch->text_inverse_alpha.data();
+    scale_r = scratch->text_scale_r.data();
+    scale_g = scratch->text_scale_g.data();
+    scale_b = scratch->text_scale_b.data();
+    if (scratch->text_table_valid && scratch->text_table_key == key) {
+      table_ready = true;
+    } else {
+      scratch->text_table_key = key;
+      scratch->text_table_valid = true;
+    }
+  }
+  if (!table_ready) {
+    for (int value = 0; value < 256; ++value) {
+      const float coverage_alpha = static_cast<float>(value) / 255.0f;
+      const float alpha = Clamp01((color.a * coverage_alpha) * state.opacity);
+      source_alpha[static_cast<size_t>(value)] = alpha;
+      inverse_alpha[static_cast<size_t>(value)] = 1.0f - alpha;
+      scale_r[static_cast<size_t>(value)] = color.r * alpha;
+      scale_g[static_cast<size_t>(value)] = color.g * alpha;
+      scale_b[static_cast<size_t>(value)] = color.b * alpha;
+    }
   }
   const float* byte_to_float = ByteToFloatTable();
 
@@ -121,8 +150,8 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       if (x0 >= x1 || y0 >= y1) {
         return;
       }
-      const bool src_over = text.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
-      const float opacity = text.state.opacity;
+      const bool src_over = state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+      const float opacity = state.opacity;
       const uint32_t packed =
           static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
           (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
@@ -143,7 +172,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
           }
           if (!src_over) {
             BlendCoverage(surface, x, y, color, static_cast<float>(coverage) / 255.0f, opacity,
-                          text.state.blend);
+                          state.blend);
             continue;
           }
           const size_t coverage_index = coverage;
@@ -167,7 +196,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
             continue;
           }
           BlendCoverage(surface, x, y, color, static_cast<float>(coverage) / 255.0f, opacity,
-                        text.state.blend);
+                        state.blend);
         }
       }
       return;
@@ -179,7 +208,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
     for (const auto& corner : corners) {
       float tx = 0.0f;
       float ty = 0.0f;
-      AffineApply(text.state.transform, corner[0], corner[1], &tx, &ty);
+      AffineApply(state.transform, corner[0], corner[1], &tx, &ty);
       Include(&world, tx, ty);
     }
     const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
@@ -205,7 +234,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
         const float glyph_y = (ly - top) * pixel_scale - 0.5f;
         float coverage[3] = {0.0f, 0.0f, 0.0f};
         const int channels = std::max(1, glyph.channels);
-        if (text.state.antialias) {
+        if (state.antialias) {
           // Clamp the continuous texel coordinate before splitting it into an
           // index and a fraction. A tiny negative edge coordinate would
           // otherwise floor to -1, clamp to texel 0, and leave tx near 1,
@@ -246,9 +275,9 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
         }
         if (channels == 3) {
           BlendCoverageRgb(surface, x, y, color, coverage[0], coverage[1], coverage[2],
-                           text.state.opacity, text.state.blend);
+                           state.opacity, state.blend);
         } else {
-          BlendCoverage(surface, x, y, color, alpha, text.state.opacity, text.state.blend);
+          BlendCoverage(surface, x, y, color, alpha, state.opacity, state.blend);
         }
       }
     }

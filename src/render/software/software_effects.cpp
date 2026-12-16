@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace wenyi::software {
@@ -107,13 +108,21 @@ void CompositeImage(Surface& target, const Image& source, int offset_x, int offs
   }
 }
 
-void DrawPath(Surface& surface, const PaintPath& path, const std::vector<Clip>& clips) {
-  const bool has_shadow = path.state.shadow_color.a != 0;
-  if (path.state.blur <= 0.0f && !has_shadow) {
-    DrawPathDirect(surface, path, clips);
+void DrawPath(Surface& surface, const PaintPath& path, const PaintState& state,
+              const std::vector<Clip>& clips) {
+  const bool has_shadow = state.shadow_color.a != 0;
+  if (state.blur <= 0.0f && !has_shadow) {
+    DrawPathDirect(surface, path, state, clips);
     return;
   }
-  std::vector<Segment> flatten;
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
+  if (scratch == nullptr) {
+    local_scratch.emplace();
+    scratch = &*local_scratch;
+  }
+  std::vector<Segment>& flatten = scratch->flatten_segments;
+  flatten.clear();
   FlattenPath(path.verbs, flatten, path.stroke);
   if (flatten.empty()) {
     return;
@@ -127,10 +136,10 @@ void DrawPath(Surface& surface, const PaintPath& path, const std::vector<Clip>& 
     local.max_y += half;
   }
   Bounds world;
-  TransformBounds(path.state.transform, local, &world);
+  TransformBounds(state.transform, local, &world);
   const float padding =
-      std::ceil(std::max(path.state.blur, path.state.shadow_blur)) +
-      std::max(std::fabs(path.state.shadow_offset_x), std::fabs(path.state.shadow_offset_y)) + 2.0f;
+      std::ceil(std::max(state.blur, state.shadow_blur)) +
+      std::max(std::fabs(state.shadow_offset_x), std::fabs(state.shadow_offset_y)) + 2.0f;
   const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x - padding)));
   const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y - padding)));
   const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x + padding)));
@@ -145,30 +154,30 @@ void DrawPath(Surface& surface, const PaintPath& path, const std::vector<Clip>& 
   layer.rgba.assign(static_cast<size_t>(layer.stride) * layer.height, 0);
   Surface layer_surface{layer.rgba.data(), static_cast<int>(layer.width),
                         static_cast<int>(layer.height), static_cast<int>(layer.stride)};
-  PaintPath clean = path;
-  clean.state.transform = AffineMultiply(
-      AffineTranslate(-static_cast<float>(x0), -static_cast<float>(y0)), path.state.transform);
-  clean.state.shadow_color.a = 0;
-  clean.state.blur = 0.0f;
-  clean.state.opacity = 1.0f;
-  clean.state.blend = WY_BLEND_SRC_OVER;
-  DrawPathDirect(layer_surface, clean, {});
+  PaintState clean_state = state;
+  clean_state.transform = AffineMultiply(
+      AffineTranslate(-static_cast<float>(x0), -static_cast<float>(y0)), state.transform);
+  clean_state.shadow_color.a = 0;
+  clean_state.blur = 0.0f;
+  clean_state.opacity = 1.0f;
+  clean_state.blend = WY_BLEND_SRC_OVER;
+  DrawPathDirect(layer_surface, path, clean_state, {});
   if (has_shadow) {
     Image shadow = layer;
     for (size_t index = 0; index + 3 < shadow.rgba.size(); index += 4) {
-      shadow.rgba[index] = path.state.shadow_color.r;
-      shadow.rgba[index + 1] = path.state.shadow_color.g;
-      shadow.rgba[index + 2] = path.state.shadow_color.b;
+      shadow.rgba[index] = state.shadow_color.r;
+      shadow.rgba[index + 1] = state.shadow_color.g;
+      shadow.rgba[index + 2] = state.shadow_color.b;
       shadow.rgba[index + 3] = static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[index + 3]) *
-                                                    path.state.shadow_color.a / 255u);
+                                                    state.shadow_color.a / 255u);
     }
-    BlurImage(&shadow, path.state.shadow_blur);
-    CompositeImage(surface, shadow, x0 + static_cast<int>(std::lround(path.state.shadow_offset_x)),
-                   y0 + static_cast<int>(std::lround(path.state.shadow_offset_y)),
-                   path.state.opacity, path.state.blend, clips);
+    BlurImage(&shadow, state.shadow_blur);
+    CompositeImage(surface, shadow, x0 + static_cast<int>(std::lround(state.shadow_offset_x)),
+                   y0 + static_cast<int>(std::lround(state.shadow_offset_y)), state.opacity,
+                   state.blend, clips);
   }
-  BlurImage(&layer, path.state.blur);
-  CompositeImage(surface, layer, x0, y0, path.state.opacity, path.state.blend, clips);
+  BlurImage(&layer, state.blur);
+  CompositeImage(surface, layer, x0, y0, state.opacity, state.blend, clips);
 }
 
 void DrawRect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips) {

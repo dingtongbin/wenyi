@@ -174,9 +174,7 @@ void Clear(Surface& surface, Color color) {
     }
     for (int y = 0; y < surface.height; ++y) {
       uint8_t* row = surface.pixels + static_cast<size_t>(y) * surface.stride;
-      for (int x = 0; x < surface.width; ++x) {
-        std::memcpy(row + static_cast<size_t>(x) * 4, &pixel, sizeof(pixel));
-      }
+      std::fill_n(reinterpret_cast<uint32_t*>(row), static_cast<size_t>(surface.width), pixel);
     }
     return;
   }

@@ -55,6 +55,13 @@ struct LayoutCacheEntry {
 struct SoftwareTextCache {
   std::vector<LayoutCacheEntry> layouts;
   std::vector<GlyphCacheEntry> glyphs;
+  // Open-addressed indices into the entry vectors, storing index + 1 with 0
+  // as an empty slot. The per-frame cache is built once on the render thread
+  // and then read lock-free by tile workers; hashing keeps repeated glyph and
+  // layout lookups constant-time for document-sized text runs instead of
+  // scanning every prewarmed entry.
+  std::vector<uint32_t> layout_slots;
+  std::vector<uint32_t> glyph_slots;
 };
 
 void SoftwareTextCacheDeleter::operator()(SoftwareTextCache* cache) const { delete cache; }
@@ -63,11 +70,25 @@ namespace {
 
 constexpr size_t kMaxFrameGlyphEntries = 8192;
 constexpr size_t kMaxFrameLayoutEntries = 128;
+// Small caches scan faster than allocating and probing a hash index. Switch to
+// the open-addressed index only once a frame has enough distinct entries for
+// the asymptotic saving to outweigh the table setup.
+constexpr size_t kGlyphLinearLimit = 16;
+constexpr size_t kLayoutLinearLimit = 8;
 
 // Trivial pointer-only thread-local state; no nontrivial destructor is
 // registered on pooled worker threads. Fallback shared_ptr entries are kept
 // alive by the scratch bound to the current render worker.
 thread_local const SoftwareTextCache* g_frame_text_cache = nullptr;
+
+uint64_t MixHash(uint64_t hash, uint64_t value) {
+  hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
+  return hash;
+}
+
+size_t SlotIndex(uint64_t hash, size_t mask) {
+  return static_cast<size_t>(hash ^ (hash >> 32)) & mask;
+}
 
 bool SameGlyphKey(const GlyphCacheKey& a, const GlyphCacheKey& b) {
   return a.font == b.font && a.glyph == b.glyph && a.face == b.face &&
@@ -115,14 +136,173 @@ GlyphCacheKey MakeGlyphKey(const Font* font, const TextGlyph& item, float physic
   };
 }
 
-const GlyphBitmap* FindGlyphEntry(const std::vector<GlyphCacheEntry>& entries,
-                                  const GlyphCacheKey& key) {
-  for (const GlyphCacheEntry& entry : entries) {
+uint64_t GlyphKeyHash(const GlyphCacheKey& key) {
+  uint64_t hash = 0x9e3779b97f4a7c15ull;
+  hash = MixHash(hash, reinterpret_cast<uintptr_t>(key.font));
+  hash = MixHash(hash, key.glyph);
+  hash = MixHash(hash, key.face);
+  hash = MixHash(hash, key.pixel_size_bits);
+  hash = MixHash(hash, key.shift_x_bits);
+  hash = MixHash(hash, static_cast<uint64_t>(key.by_codepoint) |
+                           (static_cast<uint64_t>(key.contrast) << 8) |
+                           (static_cast<uint64_t>(key.mode) << 16));
+  return hash;
+}
+
+uint64_t LayoutKeyHash(const LayoutCacheKey& key) {
+  uint64_t hash = 0x517cc1b727220a95ull;
+  hash = MixHash(hash, reinterpret_cast<uintptr_t>(key.font));
+  for (const char character : key.text) {
+    hash = MixHash(hash, static_cast<uint8_t>(character));
+  }
+  hash = MixHash(hash, key.size_bits);
+  hash = MixHash(hash, key.line_height_bits);
+  hash = MixHash(hash, key.letter_spacing_bits);
+  hash = MixHash(hash, key.max_width_bits);
+  hash = MixHash(hash, key.pixel_scale_bits);
+  hash = MixHash(
+      hash, static_cast<uint64_t>(key.wrap) | (static_cast<uint64_t>(key.ellipsis ? 1 : 0) << 32));
+  return hash;
+}
+
+uint64_t LayoutQueryHash(const Font* font, std::string_view utf8,
+                         const TextLayoutOptions& options) {
+  uint64_t hash = 0x517cc1b727220a95ull;
+  hash = MixHash(hash, reinterpret_cast<uintptr_t>(font));
+  for (const char character : utf8) {
+    hash = MixHash(hash, static_cast<uint8_t>(character));
+  }
+  hash = MixHash(hash, std::bit_cast<uint32_t>(options.size));
+  hash = MixHash(hash, std::bit_cast<uint32_t>(options.line_height));
+  hash = MixHash(hash, std::bit_cast<uint32_t>(options.letter_spacing));
+  hash = MixHash(hash, std::bit_cast<uint32_t>(options.max_width));
+  hash = MixHash(hash, std::bit_cast<uint32_t>(options.pixel_scale));
+  hash = MixHash(hash, static_cast<uint64_t>(options.wrap) |
+                           (static_cast<uint64_t>(options.ellipsis ? 1 : 0) << 32));
+  return hash;
+}
+
+const GlyphBitmap* FindGlyphEntry(const SoftwareTextCache& cache, const GlyphCacheKey& key) {
+  if (cache.glyphs.size() <= kGlyphLinearLimit) {
+    for (const GlyphCacheEntry& entry : cache.glyphs) {
+      if (SameGlyphKey(entry.key, key)) {
+        return entry.bitmap.get();
+      }
+    }
+    return nullptr;
+  }
+  if (cache.glyph_slots.empty()) {
+    return nullptr;
+  }
+  const size_t mask = cache.glyph_slots.size() - 1;
+  size_t slot = SlotIndex(GlyphKeyHash(key), mask);
+  while (true) {
+    const uint32_t value = cache.glyph_slots[slot];
+    if (value == 0) {
+      return nullptr;
+    }
+    const GlyphCacheEntry& entry = cache.glyphs[value - 1];
     if (SameGlyphKey(entry.key, key)) {
       return entry.bitmap.get();
     }
+    slot = (slot + 1) & mask;
   }
-  return nullptr;
+}
+
+void RehashGlyphs(SoftwareTextCache& cache) {
+  size_t capacity = 64;
+  while (capacity < cache.glyphs.size() * 2 + 1) {
+    capacity <<= 1;
+  }
+  cache.glyph_slots.assign(capacity, 0);
+  const size_t mask = capacity - 1;
+  for (size_t index = 0; index < cache.glyphs.size(); ++index) {
+    size_t slot = SlotIndex(GlyphKeyHash(cache.glyphs[index].key), mask);
+    while (cache.glyph_slots[slot] != 0) {
+      slot = (slot + 1) & mask;
+    }
+    cache.glyph_slots[slot] = static_cast<uint32_t>(index + 1);
+  }
+}
+
+void InsertGlyphEntry(SoftwareTextCache& cache, GlyphCacheEntry entry) {
+  const size_t previous_size = cache.glyphs.size();
+  cache.glyphs.push_back(std::move(entry));
+  if (cache.glyphs.size() <= kGlyphLinearLimit) {
+    return;
+  }
+  if (cache.glyph_slots.empty() || (previous_size + 1) * 2 > cache.glyph_slots.size()) {
+    RehashGlyphs(cache);
+    return;
+  }
+  const size_t mask = cache.glyph_slots.size() - 1;
+  size_t slot = SlotIndex(GlyphKeyHash(cache.glyphs.back().key), mask);
+  while (cache.glyph_slots[slot] != 0) {
+    slot = (slot + 1) & mask;
+  }
+  cache.glyph_slots[slot] = static_cast<uint32_t>(cache.glyphs.size());
+}
+
+const LayoutCacheEntry* FindLayoutEntry(const SoftwareTextCache& cache, const Font* font,
+                                        std::string_view utf8, const TextLayoutOptions& options) {
+  if (cache.layouts.size() <= kLayoutLinearLimit) {
+    for (const LayoutCacheEntry& entry : cache.layouts) {
+      if (LayoutKeyMatches(entry.key, font, utf8, options)) {
+        return &entry;
+      }
+    }
+    return nullptr;
+  }
+  if (cache.layout_slots.empty()) {
+    return nullptr;
+  }
+  const size_t mask = cache.layout_slots.size() - 1;
+  size_t slot = SlotIndex(LayoutQueryHash(font, utf8, options), mask);
+  while (true) {
+    const uint32_t value = cache.layout_slots[slot];
+    if (value == 0) {
+      return nullptr;
+    }
+    const LayoutCacheEntry& entry = cache.layouts[value - 1];
+    if (LayoutKeyMatches(entry.key, font, utf8, options)) {
+      return &entry;
+    }
+    slot = (slot + 1) & mask;
+  }
+}
+
+void RehashLayouts(SoftwareTextCache& cache) {
+  size_t capacity = 16;
+  while (capacity < cache.layouts.size() * 2 + 1) {
+    capacity <<= 1;
+  }
+  cache.layout_slots.assign(capacity, 0);
+  const size_t mask = capacity - 1;
+  for (size_t index = 0; index < cache.layouts.size(); ++index) {
+    size_t slot = SlotIndex(LayoutKeyHash(cache.layouts[index].key), mask);
+    while (cache.layout_slots[slot] != 0) {
+      slot = (slot + 1) & mask;
+    }
+    cache.layout_slots[slot] = static_cast<uint32_t>(index + 1);
+  }
+}
+
+void InsertLayoutEntry(SoftwareTextCache& cache, LayoutCacheEntry entry) {
+  const size_t previous_size = cache.layouts.size();
+  cache.layouts.push_back(std::move(entry));
+  if (cache.layouts.size() <= kLayoutLinearLimit) {
+    return;
+  }
+  if (cache.layout_slots.empty() || (previous_size + 1) * 2 > cache.layout_slots.size()) {
+    RehashLayouts(cache);
+    return;
+  }
+  const size_t mask = cache.layout_slots.size() - 1;
+  size_t slot = SlotIndex(LayoutKeyHash(cache.layouts.back().key), mask);
+  while (cache.layout_slots[slot] != 0) {
+    slot = (slot + 1) & mask;
+  }
+  cache.layout_slots[slot] = static_cast<uint32_t>(cache.layouts.size());
 }
 
 std::shared_ptr<const GlyphBitmap> CreateGlyphBitmap(const Font& font, const TextGlyph& item,
@@ -138,19 +318,17 @@ std::shared_ptr<const GlyphBitmap> CreateGlyphBitmap(const Font& font, const Tex
 std::shared_ptr<const TextLayout> PrewarmLayout(SoftwareTextCache& cache, const Font& font,
                                                 std::string_view utf8,
                                                 const TextLayoutOptions& options) {
-  for (const LayoutCacheEntry& entry : cache.layouts) {
-    if (LayoutKeyMatches(entry.key, &font, utf8, options)) {
-      return entry.layout;
-    }
+  if (const LayoutCacheEntry* found = FindLayoutEntry(cache, &font, utf8, options)) {
+    return found->layout;
   }
   std::shared_ptr<const TextLayout> layout = font.LayoutTextShared(utf8, options);
   if (layout == nullptr) {
     return nullptr;
   }
   if (cache.layouts.size() < kMaxFrameLayoutEntries) {
-    cache.layouts.push_back(
-        LayoutCacheEntry{MakeLayoutKey(&font, utf8, options), std::move(layout)});
-    return cache.layouts.back().layout;
+    const std::shared_ptr<const TextLayout> stored = layout;
+    InsertLayoutEntry(cache, LayoutCacheEntry{MakeLayoutKey(&font, utf8, options), layout});
+    return stored;
   }
   return layout;
 }
@@ -158,7 +336,7 @@ std::shared_ptr<const TextLayout> PrewarmLayout(SoftwareTextCache& cache, const 
 void PrewarmGlyph(SoftwareTextCache& cache, const Font& font, const TextGlyph& item,
                   float physical_size, float shift_x, bool contrast) {
   const GlyphCacheKey key = MakeGlyphKey(&font, item, physical_size, shift_x, contrast);
-  if (FindGlyphEntry(cache.glyphs, key) != nullptr) {
+  if (FindGlyphEntry(cache, key) != nullptr) {
     return;
   }
   if (cache.glyphs.size() >= kMaxFrameGlyphEntries) {
@@ -173,7 +351,7 @@ void PrewarmGlyph(SoftwareTextCache& cache, const Font& font, const TextGlyph& i
   if (bitmap == nullptr) {
     return;
   }
-  cache.glyphs.push_back(GlyphCacheEntry{key, std::move(bitmap)});
+  InsertGlyphEntry(cache, GlyphCacheEntry{key, std::move(bitmap)});
 }
 
 }  // namespace
@@ -186,7 +364,7 @@ const GlyphBitmap* FetchGlyphBitmap(const Font& font, const TextGlyph& item, flo
                                     float shift_x, bool contrast) {
   const GlyphCacheKey key = MakeGlyphKey(&font, item, physical_size, shift_x, contrast);
   if (g_frame_text_cache != nullptr) {
-    if (const GlyphBitmap* found = FindGlyphEntry(g_frame_text_cache->glyphs, key)) {
+    if (const GlyphBitmap* found = FindGlyphEntry(*g_frame_text_cache, key)) {
       return found;
     }
   }
@@ -209,10 +387,9 @@ const GlyphBitmap* FetchGlyphBitmap(const Font& font, const TextGlyph& item, flo
 const TextLayout* FetchTextLayout(const Font& font, std::string_view utf8,
                                   const TextLayoutOptions& options) {
   if (g_frame_text_cache != nullptr) {
-    for (const LayoutCacheEntry& entry : g_frame_text_cache->layouts) {
-      if (LayoutKeyMatches(entry.key, &font, utf8, options)) {
-        return entry.layout.get();
-      }
+    if (const LayoutCacheEntry* found =
+            FindLayoutEntry(*g_frame_text_cache, &font, utf8, options)) {
+      return found->layout.get();
     }
   }
   std::shared_ptr<const TextLayout> layout = font.LayoutTextShared(utf8, options);
@@ -301,6 +478,8 @@ SoftwareTextCachePtr BuildSoftwareTextCache(wy_context* ctx, const FrameSnapshot
     return nullptr;
   }
   SoftwareTextCachePtr cache(new SoftwareTextCache());
+  cache->layouts.reserve(8);
+  cache->glyphs.reserve(64);
   for (const PaintCommand& command : frame.commands) {
     if (command.kind != PaintCommandKind::kText || command.text.text.empty()) {
       continue;

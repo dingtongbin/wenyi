@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace wenyi::software {
@@ -16,35 +17,52 @@ namespace wenyi::software {
 // as a full scan without revisiting every edge on every subrow.
 class ActiveEdgeTable {
  public:
-  explicit ActiveEdgeTable(const std::vector<Segment>& segments) {
-    edges_.reserve(segments.size());
+  ActiveEdgeTable() = default;
+  ActiveEdgeTable(std::vector<EdgeEntry>* edges, std::vector<const EdgeEntry*>* active)
+      : scratch_edges_(edges), scratch_active_(active) {}
+
+  void Build(const std::vector<Segment>& segments) {
+    std::vector<EdgeEntry>& edges = Edges();
+    edges.clear();
+    Active().clear();
+    next_ = 0;
+    edges.reserve(segments.size());
     for (const Segment& segment : segments) {
-      edges_.push_back(EdgeEntry{segment.ax, segment.ay, segment.bx - segment.ax,
-                                 segment.by - segment.ay, std::min(segment.ax, segment.bx),
-                                 std::max(segment.ax, segment.bx), std::min(segment.ay, segment.by),
-                                 std::max(segment.ay, segment.by),
-                                 segment.by > segment.ay ? 1 : -1});
+      edges.push_back(EdgeEntry{segment.ax, segment.ay, segment.bx - segment.ax,
+                                segment.by - segment.ay, std::min(segment.ax, segment.bx),
+                                std::max(segment.ax, segment.bx), std::min(segment.ay, segment.by),
+                                std::max(segment.ay, segment.by),
+                                segment.by > segment.ay ? 1 : -1});
     }
-    std::sort(edges_.begin(), edges_.end(),
+    std::sort(edges.begin(), edges.end(),
               [](const EdgeEntry& a, const EdgeEntry& b) { return a.min_y < b.min_y; });
   }
 
   const std::vector<const EdgeEntry*>& AtRow(int row) {
+    const std::vector<EdgeEntry>& edges = Edges();
+    std::vector<const EdgeEntry*>& active = Active();
     const float top = static_cast<float>(row);
     const float bottom = static_cast<float>(row + 1);
-    while (next_ < edges_.size() && edges_[next_].min_y < bottom) {
-      active_.push_back(&edges_[next_]);
+    while (next_ < edges.size() && edges[next_].min_y < bottom) {
+      active.push_back(&edges[next_]);
       ++next_;
     }
-    active_.erase(std::remove_if(active_.begin(), active_.end(),
-                                 [top](const EdgeEntry* entry) { return entry->max_y <= top; }),
-                  active_.end());
-    return active_;
+    active.erase(std::remove_if(active.begin(), active.end(),
+                                [top](const EdgeEntry* entry) { return entry->max_y <= top; }),
+                 active.end());
+    return active;
   }
 
  private:
+  std::vector<EdgeEntry>& Edges() { return scratch_edges_ != nullptr ? *scratch_edges_ : edges_; }
+  std::vector<const EdgeEntry*>& Active() {
+    return scratch_active_ != nullptr ? *scratch_active_ : active_;
+  }
+
   std::vector<EdgeEntry> edges_;
   std::vector<const EdgeEntry*> active_;
+  std::vector<EdgeEntry>* scratch_edges_ = nullptr;
+  std::vector<const EdgeEntry*>* scratch_active_ = nullptr;
   size_t next_ = 0;
 };
 
@@ -55,13 +73,14 @@ inline int CeilNonNegative(float value) {
   return static_cast<float>(truncated) < value ? truncated + 1 : truncated;
 }
 
-void SortCrossings(std::vector<std::pair<float, int>>* crossings) {
+bool SortCrossings(std::vector<std::pair<float, int>>* crossings) {
   auto& values = *crossings;
   const size_t count = values.size();
   if (count < 2) {
-    return;
+    return false;
   }
-  if (count <= 32) {
+  if (count <= 8) {
+    bool duplicate = false;
     for (size_t index = 1; index < count; ++index) {
       const std::pair<float, int> value = values[index];
       size_t slot = index;
@@ -69,12 +88,21 @@ void SortCrossings(std::vector<std::pair<float, int>>* crossings) {
         values[slot] = values[slot - 1];
         --slot;
       }
+      if (slot > 0 && values[slot - 1].first == value.first) {
+        duplicate = true;
+      }
       values[slot] = value;
     }
-    return;
+    return duplicate;
   }
   std::sort(values.begin(), values.end(),
             [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (size_t index = 1; index < count; ++index) {
+    if (values[index].first == values[index - 1].first) {
+      return true;
+    }
+  }
+  return false;
 }
 
 template <bool EvenOdd, typename EmitSpan>
@@ -87,14 +115,7 @@ void EmitSpansFromCrossings(const std::vector<const EdgeEntry*>& all_edges, floa
     }
     return;
   }
-  SortCrossings(crossings);
-  bool has_duplicate_x = false;
-  for (size_t index = 1; index < crossings->size(); ++index) {
-    if ((*crossings)[index].first == (*crossings)[index - 1].first) {
-      has_duplicate_x = true;
-      break;
-    }
-  }
+  const bool has_duplicate_x = SortCrossings(crossings);
   if (has_duplicate_x) {
     // Coincident crossings can split spans at the same x in a way that depends
     // on the unstable sort order of the full crossing list. Reproduce the
@@ -252,10 +273,10 @@ void IntersectSpans(std::vector<Span>* spans, const std::vector<Span>& clip_span
   *spans = std::move(result);
 }
 
-bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
+bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintState& state,
                            const std::vector<Segment>& world_segments, const Affine2D& inverse,
                            const std::vector<Clip>& clips) {
-  if (!path.state.antialias || world_segments.empty()) {
+  if (!state.antialias || world_segments.empty()) {
     return false;
   }
   const Bounds world = SegmentBounds(world_segments);
@@ -272,9 +293,8 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   const float sub_samples_reciprocal = 1.0f / static_cast<float>(kSubSamples);
   const bool flat_fill = !path.use_gradient;
   const Color flat_color = flat_fill ? FromWyColor(path.color) : Color{};
-  const bool opaque_flat_src_over =
-      flat_fill && flat_color.a >= 1.0f && path.state.opacity >= 1.0f &&
-      path.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+  const bool opaque_flat_src_over = flat_fill && flat_color.a >= 1.0f && state.opacity >= 1.0f &&
+                                    state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
   uint32_t packed = 0;
   if (opaque_flat_src_over) {
     packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
@@ -284,10 +304,11 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   }
   // Scratch buffers persist on pooled worker threads across tiles/frames so
   // scanline fills do not allocate per tile.
-  SoftwareScratch local_scratch;
   SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
   if (scratch == nullptr) {
-    scratch = &local_scratch;
+    local_scratch.emplace();
+    scratch = &*local_scratch;
   }
   std::vector<std::pair<float, int>>& crossings = scratch->crossings;
   std::vector<Span>& spans = scratch->spans;
@@ -299,14 +320,22 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   std::array<std::vector<std::pair<float, int>>, 16>& sub_crossings = scratch->sub_crossings;
   // Partial pixel overlap per column, plus a difference array that counts how
   // many subrows fully cover a column. Fully covered columns never enter the
-  // per-pixel loop; only the two sub-pixel edges of a span do.
-  partial.assign(static_cast<size_t>(x1 - x0), 0.0f);
-  full_delta.assign(static_cast<size_t>(x1 - x0) + 1, 0);
-  ActiveEdgeTable edges(world_segments);
+  // per-pixel loop; only the two sub-pixel edges of a span do. The per-row
+  // fills below zero both arrays before any column is read.
+  const size_t span_columns = static_cast<size_t>(x1 - x0);
+  if (partial.size() != span_columns) {
+    partial.resize(span_columns);
+  }
+  if (full_delta.size() != span_columns + 1) {
+    full_delta.resize(span_columns + 1);
+  }
+  ActiveEdgeTable edges(&scratch->edge_entries, &scratch->active_edges);
+  edges.Build(world_segments);
   std::vector<ActiveEdgeTable> clip_tables;
   clip_tables.reserve(clips.size());
   for (const Clip& clip : clips) {
-    clip_tables.emplace_back(clip.segments);
+    clip_tables.emplace_back();
+    clip_tables.back().Build(clip.segments);
   }
   std::vector<const std::vector<const EdgeEntry*>*> clip_rows;
   clip_rows.reserve(clips.size());
@@ -318,6 +347,8 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
   const bool even_odd = path.fill_rule == WY_FILL_EVENODD;
   const float x0f = static_cast<float>(x0);
   const float x1f = static_cast<float>(x1);
+  int touched_lo = 0;
+  int touched_hi = 0;
   auto accumulate_span = [&](float span_start, float span_end) {
     const float clipped_start = std::max(span_start, x0f);
     const float clipped_end = std::min(span_end, x1f);
@@ -328,6 +359,8 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
     const int last = std::min(x1 - 1, CeilNonNegative(clipped_end) - 1);
     const int first_full = std::max(x0, CeilNonNegative(clipped_start));
     const int last_full = std::min(x1 - 1, FloorNonNegative(clipped_end) - 1);
+    touched_lo = std::min(touched_lo, first - x0);
+    touched_hi = std::max(touched_hi, last - x0 + 1);
     if (first_full <= last_full) {
       ++full_delta[static_cast<size_t>(first_full - x0)];
       --full_delta[static_cast<size_t>(last_full + 1 - x0)];
@@ -345,9 +378,16 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
       }
     }
   };
+  int clear_lo = 0;
+  int clear_hi = static_cast<int>(span_columns);
   for (int y = y0; y < y1; ++y) {
-    std::fill(partial.begin(), partial.end(), 0.0f);
-    std::fill(full_delta.begin(), full_delta.end(), 0);
+    if (clear_hi > clear_lo) {
+      std::fill(partial.begin() + clear_lo, partial.begin() + clear_hi, 0.0f);
+      std::fill(full_delta.begin() + clear_lo,
+                full_delta.begin() + std::min(clear_hi + 1, static_cast<int>(span_columns) + 1), 0);
+    }
+    touched_lo = static_cast<int>(span_columns);
+    touched_hi = 0;
     const std::vector<const EdgeEntry*>& row_segments = edges.AtRow(y);
     clip_rows.clear();
     for (ActiveEdgeTable& table : clip_tables) {
@@ -477,7 +517,9 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
         run_start = -1;
       }
     };
-    for (int x = x0; x < x1; ++x) {
+    const int loop_begin = x0 + touched_lo;
+    const int loop_end = x0 + touched_hi;
+    for (int x = loop_begin; x < loop_end; ++x) {
       const size_t column = static_cast<size_t>(x - x0);
       full_count += full_delta[column];
       if (opaque_flat_src_over && full_count >= kSubSamples) {
@@ -496,7 +538,7 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
       }
       if (opaque_flat_src_over) {
         const float color_alpha = flat_color.a * alpha;
-        const float source_alpha = Clamp01((color_alpha * 1.0f) * path.state.opacity);
+        const float source_alpha = Clamp01((color_alpha * 1.0f) * state.opacity);
         if (source_alpha >= 1.0f) {
           uint8_t* pixel = row_pixels + static_cast<size_t>(x) * 4;
           pixel[0] = static_cast<uint8_t>(packed);
@@ -518,7 +560,7 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
           continue;
         }
         BlendCoverage(surface, x, y, Color{flat_color.r, flat_color.g, flat_color.b, color_alpha},
-                      1.0f, path.state.opacity, path.state.blend);
+                      1.0f, state.opacity, state.blend);
         continue;
       }
       Color color = flat_color;
@@ -529,9 +571,11 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path,
         color = SampleGradient(path.gradient, lx, ly);
       }
       color.a *= alpha;
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+      BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
     }
-    flush_run(x1);
+    flush_run(loop_end);
+    clear_lo = touched_lo;
+    clear_hi = touched_hi;
   }
   return true;
 }

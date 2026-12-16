@@ -278,15 +278,15 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
   }
 }
 
-bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
-  if (!path.state.antialias || path.shape == PaintShapeKind::kNone) {
+bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState& state) {
+  if (!state.antialias || path.shape == PaintShapeKind::kNone) {
     return false;
   }
   if (path.shape == PaintShapeKind::kCircle &&
       std::fabs(path.shape_radius[0] - path.shape_radius[1]) > 0.001f) {
     return false;
   }
-  const Affine2D combined = AffineMultiply(path.state.transform, path.shape_transform);
+  const Affine2D combined = AffineMultiply(state.transform, path.shape_transform);
   Affine2D inverse;
   if (!AffineInvert(combined, &inverse)) {
     return false;
@@ -329,8 +329,8 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
   };
   const bool flat_fill = !path.use_gradient;
   const Color flat_color = flat_fill ? FromWyColor(path.color) : Color{};
-  const bool opaque_src_over = flat_fill && flat_color.a >= 1.0f && path.state.opacity >= 1.0f &&
-                               path.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
+  const bool opaque_src_over = flat_fill && flat_color.a >= 1.0f && state.opacity >= 1.0f &&
+                               state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
   uint32_t packed = 0;
   if (opaque_src_over) {
     packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
@@ -371,7 +371,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
       color.a *= coverage;
       uint8_t* pixel =
           surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
-      const float source_alpha = Clamp01(color.a * path.state.opacity);
+      const float source_alpha = Clamp01(color.a * state.opacity);
       if (source_alpha >= 1.0f) {
         pixel[0] = static_cast<uint8_t>(packed);
         pixel[1] = static_cast<uint8_t>(packed >> 8);
@@ -393,7 +393,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
             255.0f);
         return;
       }
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+      BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
     };
     auto draw_sdf_pixel = [&](int x, int y, float local_x, float local_y) {
       float distance = 0.0f;
@@ -419,7 +419,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
       if (opaque_src_over) {
         uint8_t* pixel =
             surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
-        const float source_alpha = Clamp01(color.a * path.state.opacity);
+        const float source_alpha = Clamp01(color.a * state.opacity);
         if (source_alpha >= 1.0f) {
           pixel[0] = static_cast<uint8_t>(packed);
           pixel[1] = static_cast<uint8_t>(packed >> 8);
@@ -442,7 +442,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
           return;
         }
       }
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+      BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
     };
     for (int y = y0; y < y1; ++y) {
       const float local_y = inv_y * (static_cast<float>(y) + 0.5f) + inverse.m[5];
@@ -573,7 +573,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
                       static_cast<size_t>(inner_end - inner_begin), packed);
         } else if (flat_fill) {
           for (int x = inner_begin; x < inner_end; ++x) {
-            BlendCoverage(surface, x, y, flat_color, 1.0f, path.state.opacity, path.state.blend);
+            BlendCoverage(surface, x, y, flat_color, 1.0f, state.opacity, state.blend);
           }
         } else {
           for (int x = inner_begin; x < inner_end; ++x) {
@@ -582,7 +582,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
             float gradient_y = 0.0f;
             AffineApply(path.shape_transform, local_x, local_y, &gradient_x, &gradient_y);
             const Color color = SampleGradient(path.gradient, gradient_x, gradient_y);
-            BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+            BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
           }
         }
       }
@@ -620,7 +620,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
       if (opaque_src_over) {
         uint8_t* pixel =
             surface.pixels + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(x) * 4;
-        const float source_alpha = Clamp01(color.a * path.state.opacity);
+        const float source_alpha = Clamp01(color.a * state.opacity);
         if (source_alpha >= 1.0f) {
           pixel[0] = static_cast<uint8_t>(packed);
           pixel[1] = static_cast<uint8_t>(packed >> 8);
@@ -643,7 +643,7 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path) {
           continue;
         }
       }
-      BlendCoverage(surface, x, y, color, 1.0f, path.state.opacity, path.state.blend);
+      BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
     }
   }
   return true;

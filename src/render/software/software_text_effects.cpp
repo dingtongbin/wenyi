@@ -12,7 +12,8 @@
 namespace wenyi::software {
 namespace {
 
-bool ComputeTextInkBounds(wy_context* ctx, const PaintText& text, Bounds* out) {
+bool ComputeTextInkBounds(wy_context* ctx, const PaintText& text, const PaintState& state,
+                          Bounds* out) {
   if (text.text.empty()) {
     return false;
   }
@@ -21,7 +22,7 @@ bool ComputeTextInkBounds(wy_context* ctx, const PaintText& text, Bounds* out) {
     return false;
   }
   const Font& font = *selected;
-  const Affine2D& transform = text.state.transform;
+  const Affine2D& transform = state.transform;
   Affine2D inverse;
   if (!AffineInvert(transform, &inverse)) {
     return false;
@@ -105,14 +106,14 @@ bool ComputeTextInkBounds(wy_context* ctx, const PaintText& text, Bounds* out) {
 
 }  // namespace
 
-void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
+void DrawText(wy_context* ctx, Surface& surface, const PaintText& text, const PaintState& state,
               const std::vector<Clip>& clips) {
-  const bool has_shadow = text.state.shadow_color.a != 0;
-  if (text.state.blur <= 0.0f && !has_shadow) {
-    DrawTextDirect(ctx, surface, text, clips);
+  const bool has_shadow = state.shadow_color.a != 0;
+  if (state.blur <= 0.0f && !has_shadow) {
+    DrawTextDirect(ctx, surface, text, state, clips);
     return;
   }
-  const Affine2D& transform = text.state.transform;
+  const Affine2D& transform = state.transform;
   const bool pixel_aligned = transform.m[1] == 0.0f && transform.m[2] == 0.0f &&
                              transform.m[0] == 1.0f && transform.m[3] == 1.0f;
   int x0 = 0;
@@ -121,13 +122,12 @@ void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
   int y1 = surface.height;
   if (pixel_aligned) {
     Bounds ink;
-    if (!ComputeTextInkBounds(ctx, text, &ink)) {
+    if (!ComputeTextInkBounds(ctx, text, state, &ink)) {
       return;
     }
     const float padding =
-        std::ceil(std::max(text.state.blur, text.state.shadow_blur)) +
-        std::max(std::fabs(text.state.shadow_offset_x), std::fabs(text.state.shadow_offset_y)) +
-        2.0f;
+        std::ceil(std::max(state.blur, state.shadow_blur)) +
+        std::max(std::fabs(state.shadow_offset_x), std::fabs(state.shadow_offset_y)) + 2.0f;
     x0 = std::max(0, static_cast<int>(std::floor(ink.min_x - padding)));
     y0 = std::max(0, static_cast<int>(std::floor(ink.min_y - padding)));
     x1 = std::min(surface.width, static_cast<int>(std::ceil(ink.max_x + padding)));
@@ -143,30 +143,30 @@ void DrawText(wy_context* ctx, Surface& surface, const PaintText& text,
   layer.rgba.assign(static_cast<size_t>(layer.stride) * layer.height, 0);
   Surface layer_surface{layer.rgba.data(), static_cast<int>(layer.width),
                         static_cast<int>(layer.height), static_cast<int>(layer.stride)};
-  PaintText clean = text;
-  clean.state.opacity = 1.0f;
-  clean.state.blend = WY_BLEND_SRC_OVER;
-  clean.state.blur = 0.0f;
-  clean.state.shadow_color.a = 0;
-  clean.state.transform = AffineMultiply(
-      AffineTranslate(-static_cast<float>(x0), -static_cast<float>(y0)), text.state.transform);
-  DrawTextDirect(ctx, layer_surface, clean, {});
+  PaintState clean_state = state;
+  clean_state.opacity = 1.0f;
+  clean_state.blend = WY_BLEND_SRC_OVER;
+  clean_state.blur = 0.0f;
+  clean_state.shadow_color.a = 0;
+  clean_state.transform = AffineMultiply(
+      AffineTranslate(-static_cast<float>(x0), -static_cast<float>(y0)), state.transform);
+  DrawTextDirect(ctx, layer_surface, text, clean_state, {});
   if (has_shadow) {
     Image shadow = layer;
     for (size_t index = 0; index + 3 < shadow.rgba.size(); index += 4) {
-      shadow.rgba[index] = text.state.shadow_color.r;
-      shadow.rgba[index + 1] = text.state.shadow_color.g;
-      shadow.rgba[index + 2] = text.state.shadow_color.b;
+      shadow.rgba[index] = state.shadow_color.r;
+      shadow.rgba[index + 1] = state.shadow_color.g;
+      shadow.rgba[index + 2] = state.shadow_color.b;
       shadow.rgba[index + 3] = static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[index + 3]) *
-                                                    text.state.shadow_color.a / 255u);
+                                                    state.shadow_color.a / 255u);
     }
-    BlurImage(&shadow, text.state.shadow_blur);
-    CompositeImage(surface, shadow, x0 + static_cast<int>(std::lround(text.state.shadow_offset_x)),
-                   y0 + static_cast<int>(std::lround(text.state.shadow_offset_y)),
-                   text.state.opacity, text.state.blend, clips);
+    BlurImage(&shadow, state.shadow_blur);
+    CompositeImage(surface, shadow, x0 + static_cast<int>(std::lround(state.shadow_offset_x)),
+                   y0 + static_cast<int>(std::lround(state.shadow_offset_y)), state.opacity,
+                   state.blend, clips);
   }
-  BlurImage(&layer, text.state.blur);
-  CompositeImage(surface, layer, x0, y0, text.state.opacity, text.state.blend, clips);
+  BlurImage(&layer, state.blur);
+  CompositeImage(surface, layer, x0, y0, state.opacity, state.blend, clips);
 }
 
 }  // namespace wenyi::software

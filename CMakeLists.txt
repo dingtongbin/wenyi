@@ -801,6 +801,18 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_stroke_join COMMAND wenyi_stroke_join_tests)
 
+  add_executable(wenyi_software_renderer_tests tests/render/software_renderer_test.cpp)
+  target_link_libraries(wenyi_software_renderer_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_software_renderer_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_software_renderer_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_software_renderer_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_software_renderer COMMAND wenyi_software_renderer_tests)
+
   add_executable(wenyi_startup_tests tests/unit/test_startup.cpp)
   target_link_libraries(wenyi_startup_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_startup_tests PRIVATE

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 namespace wenyi::software {
@@ -178,6 +179,50 @@ std::vector<CommandInfo> BuildCommandInfos(const FrameSnapshot& frame,
   return infos;
 }
 
+void BuildVisibleCommandIndices(const FrameSnapshot& frame, const std::vector<CommandInfo>& infos,
+                                const wy_rect& expanded, std::vector<uint32_t>* indices) {
+  indices->clear();
+  size_t visible_count = 0;
+  for (size_t index = 0; index < frame.commands.size(); ++index) {
+    const CommandInfo& info = infos[index];
+    if (info.control || !info.has_bounds || BoundsIntersect(info.bounds, expanded)) {
+      ++visible_count;
+    }
+  }
+  indices->reserve(visible_count);
+  for (size_t index = 0; index < frame.commands.size(); ++index) {
+    const CommandInfo& info = infos[index];
+    if (!info.control && info.has_bounds && !BoundsIntersect(info.bounds, expanded)) {
+      continue;
+    }
+    indices->push_back(static_cast<uint32_t>(index));
+  }
+}
+
+bool DamageTouchesText(const FrameSnapshot& frame, const std::vector<CommandInfo>& infos,
+                       const std::vector<PixelRect>& damage_pixels, int margin) {
+  for (size_t index = 0; index < frame.commands.size(); ++index) {
+    const PaintCommand& command = frame.commands[index];
+    if (command.kind != PaintCommandKind::kText || command.text.text.empty()) {
+      continue;
+    }
+    const CommandInfo& info = infos[index];
+    if (info.control || !info.has_bounds) {
+      return true;
+    }
+    for (const PixelRect& rect : damage_pixels) {
+      const wy_rect expanded{static_cast<float>(rect.x - margin),
+                             static_cast<float>(rect.y - margin),
+                             static_cast<float>(rect.width + margin * 2),
+                             static_cast<float>(rect.height + margin * 2)};
+      if (BoundsIntersect(info.bounds, expanded)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool BoundsIntersect(const Bounds& bounds, const wy_rect& rect) {
   if (bounds.max_x <= rect.x || bounds.min_x >= rect.x + rect.w || bounds.max_y <= rect.y ||
       bounds.min_y >= rect.y + rect.h) {
@@ -230,7 +275,17 @@ bool ExactDamageSafe(const std::vector<CommandAnalysis>& previous,
 void RenderDamageRect(wy_context* ctx, const FrameSnapshot& frame,
                       const std::vector<CommandInfo>& infos, const PixelRect& damage, int margin,
                       Image* out, uint32_t* rasterized_draws, uint32_t* rasterized_texts) {
-  std::vector<uint8_t> pixels(static_cast<size_t>(damage.width) * damage.height * 4, 0);
+  SoftwareScratch* scratch = CurrentSoftwareScratch();
+  std::optional<SoftwareScratch> local_scratch;
+  if (scratch == nullptr) {
+    local_scratch.emplace();
+    scratch = &*local_scratch;
+  }
+  const size_t pixel_bytes = static_cast<size_t>(damage.width) * damage.height * 4;
+  std::vector<uint8_t>& pixels = scratch->damage_pixels;
+  if (pixels.size() != pixel_bytes) {
+    pixels.resize(pixel_bytes);
+  }
   Surface surface{pixels.data(), damage.width, damage.height, damage.width * 4};
   Clear(surface, FromWyColor(frame.clear_color));
   const wy_rect expanded{static_cast<float>(damage.x - margin),
@@ -249,9 +304,10 @@ void RenderDamageRect(wy_context* ctx, const FrameSnapshot& frame,
       }
     }
   }
-  std::vector<PaintCommand> translated;
-  BuildVisibleTranslatedCommands(frame, infos, expanded, damage.x, damage.y, &translated);
-  RenderRange(ctx, translated, 0, translated.size(), surface, {});
+  std::vector<uint32_t>& visible_commands = scratch->damage_commands;
+  BuildVisibleCommandIndices(frame, infos, expanded, &visible_commands);
+  RenderIndexedCommands(ctx, frame.commands, visible_commands, surface, {},
+                        -static_cast<float>(damage.x), -static_cast<float>(damage.y));
   const size_t row_bytes = static_cast<size_t>(damage.width) * 4;
   for (int row = 0; row < damage.height; ++row) {
     std::memcpy(out->rgba.data() + static_cast<size_t>(damage.y + row) * out->stride +

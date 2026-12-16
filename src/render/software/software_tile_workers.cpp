@@ -3,10 +3,11 @@
 #include "render/software/software_internal.h"
 
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <thread>
 #include <vector>
 
@@ -16,6 +17,13 @@ namespace {
 // Persistent helper threads for tile rendering. Creating a fresh thread per
 // tile worker on every frame dominated resize and near-full repaint latency;
 // the pool is created lazily and joins on process shutdown.
+//
+// Each helper blocks on its own semaphore instead of broadcasting a shared
+// condition variable. The render thread writes the task fields before releasing
+// the participating workers, so every worker observes the task through the
+// semaphore acquire; completion is an atomic countdown with a single
+// semaphore release for the render thread. This avoids the mutex-handoff chain
+// of notify_all on every frame, especially for small partial-damage batches.
 class TileWorkerPool {
  public:
   static TileWorkerPool& Instance() {
@@ -29,33 +37,30 @@ class TileWorkerPool {
       return;
     }
     std::lock_guard<std::mutex> run_lock(run_mutex_);
-    std::unique_lock<std::mutex> lock(mutex_);
     const size_t needed = workers - 1;
     while (threads_.size() < needed) {
-      const size_t index = threads_.size();
-      threads_.emplace_back([this, index]() { WorkerMain(index); });
+      auto wake = std::make_unique<std::counting_semaphore<1>>(0);
+      std::counting_semaphore<1>* wake_ptr = wake.get();
+      wake_semaphores_.push_back(std::move(wake));
+      threads_.emplace_back([this, wake_ptr]() { WorkerMain(wake_ptr); });
     }
     task_function_ = function;
     task_context_ = context;
-    participants_ = needed;
-    remaining_ = needed;
-    ++generation_;
-    lock.unlock();
-    wake_.notify_all();
+    remaining_.store(needed, std::memory_order_relaxed);
+    for (size_t index = 0; index < needed; ++index) {
+      wake_semaphores_[index]->release();
+    }
     function(context);
-    lock.lock();
-    done_.wait(lock, [this]() { return remaining_ == 0; });
+    done_.acquire();
   }
 
  private:
   TileWorkerPool() = default;
   ~TileWorkerPool() {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      stopping_ = true;
-      ++generation_;
+    stopping_.store(true, std::memory_order_release);
+    for (std::unique_ptr<std::counting_semaphore<1>>& wake : wake_semaphores_) {
+      wake->release();
     }
-    wake_.notify_all();
     for (std::thread& thread : threads_) {
       if (thread.joinable()) {
         thread.join();
@@ -63,46 +68,34 @@ class TileWorkerPool {
     }
   }
 
-  void WorkerMain(size_t index) {
+  void WorkerMain(std::counting_semaphore<1>* wake) {
     SoftwareScratch scratch;
     SoftwareScratchScope scratch_scope(&scratch);
-    uint64_t seen_generation = 0;
     while (true) {
-      std::unique_lock<std::mutex> lock(mutex_);
-      wake_.wait(lock,
-                 [this, seen_generation]() { return stopping_ || generation_ != seen_generation; });
-      if (stopping_) {
+      wake->acquire();
+      if (stopping_.load(std::memory_order_acquire)) {
         return;
       }
-      seen_generation = generation_;
-      const size_t participants = participants_;
       void (*function)(void*) = task_function_;
       void* context = task_context_;
-      lock.unlock();
-      if (index < participants) {
-        try {
-          function(context);
-        } catch (...) {
-        }
-        lock.lock();
-        if (--remaining_ == 0) {
-          done_.notify_one();
-        }
+      try {
+        function(context);
+      } catch (...) {
+      }
+      if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        done_.release();
       }
     }
   }
 
   std::mutex run_mutex_;
-  std::mutex mutex_;
-  std::condition_variable wake_;
-  std::condition_variable done_;
   std::vector<std::thread> threads_;
+  std::vector<std::unique_ptr<std::counting_semaphore<1>>> wake_semaphores_;
+  std::binary_semaphore done_{0};
+  std::atomic<size_t> remaining_{0};
+  std::atomic<bool> stopping_{false};
   void (*task_function_)(void*) = nullptr;
   void* task_context_ = nullptr;
-  size_t participants_ = 0;
-  size_t remaining_ = 0;
-  uint64_t generation_ = 0;
-  bool stopping_ = false;
 };
 
 struct TileJobDispatch {
@@ -129,7 +122,7 @@ void ExecuteTileJobs(void* raw_dispatch) {
     try {
       RenderTileJob(dispatch.ctx, *dispatch.frame, *job.tile, dispatch.margin, *dispatch.infos,
                     dispatch.out, &job.pixels, dispatch.text_cache,
-                    dispatch.first_command_opaque_cover);
+                    dispatch.first_command_opaque_cover, job.command_indices, job.command_count);
     } catch (...) {
       job.pixels.clear();
     }

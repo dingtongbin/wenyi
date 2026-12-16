@@ -1311,14 +1311,6 @@ int main(int argc, char** argv) {
   if (!options.headless && options.renderer == "auto") {
     app_options.renderer = WY_RENDERER_GPU;
   }
-#if defined(_WIN32)
-  if (!options.headless && app_options.renderer != WY_RENDERER_SOFTWARE &&
-      app_options.gpu_driver.empty()) {
-    // Native D3D12 avoids the large private driver/runtime residency that the
-    // Vulkan path allocates on Windows while keeping the same 2D output.
-    app_options.gpu_driver = "d3d12";
-  }
-#endif
 
   auto app = wenyi::ui::Application::create(app_options);
   if (!app) {

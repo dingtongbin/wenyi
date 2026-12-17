@@ -3978,6 +3978,300 @@ void TestCoreModalViewportCentering() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreRangePointerInteraction() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  // The Range host is a row that also holds a client value-text child. Its
+  // padding, gap and value text shrink the internal track, so pointer mapping
+  // must use the track layout instead of the host row layout.
+  wy_style host_style = {};
+  wy_style_init(&host_style);
+  SetStyleBox(&host_style, 20.0f, 20.0f, 240.0f, 30.0f);
+  host_style.padding[1] = 4.0f;
+  host_style.padding[3] = 4.0f;
+  host_style.gap = 8.0f;
+  wy_component_desc range_desc = wy_component_desc_zero();
+  range_desc.type_id = WY_TYPE_RANGE;
+  range_desc.parent = root;
+  range_desc.style = &host_style;
+  wy_component range = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &range_desc, &range), WY_OK);
+  WY_TEST_CHECK(range != 0);
+  if (range == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 1.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+
+  wy_style value_style = {};
+  wy_style_init(&value_style);
+  value_style.width.kind = WY_LENGTH_PX;
+  value_style.width.value = 80.0f;
+  value_style.height.kind = WY_LENGTH_PX;
+  value_style.height.value = 18.0f;
+  value_style.flex_shrink = 0.0f;
+  wy_component_desc value_desc = wy_component_desc_zero();
+  value_desc.type_id = WY_TYPE_TEXT;
+  value_desc.parent = range;
+  value_desc.style = &value_style;
+  wy_component value_text = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &value_desc, &value_text), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, value_text, WY_PROP_TEXT, "Range 0.25", 10), WY_OK);
+
+  // An unrelated child of the Range host outside the internal track must not
+  // start slider tracking even though its nearest component is the Range.
+  wy_style sibling_style = {};
+  wy_style_init(&sibling_style);
+  sibling_style.position = WY_POSITION_ABSOLUTE;
+  sibling_style.left.kind = WY_LENGTH_PX;
+  sibling_style.left.value = 190.0f;
+  sibling_style.top.kind = WY_LENGTH_PX;
+  sibling_style.top.value = 21.0f;
+  sibling_style.width.kind = WY_LENGTH_PX;
+  sibling_style.width.value = 40.0f;
+  sibling_style.height.kind = WY_LENGTH_PX;
+  sibling_style.height.value = 6.0f;
+  const wy_node sibling = wy_box_create(ctx, range, &sibling_style);
+  WY_TEST_CHECK(sibling != 0);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, range);
+  const wenyi::Node* host = wenyi::FindNode(ctx, range);
+  WY_TEST_CHECK(data != nullptr && host != nullptr);
+  if (data == nullptr || host == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(data->track_node != 0 && data->fill_node != 0 && data->thumb_node != 0);
+  const wenyi::Node* track = wenyi::FindNode(ctx, data->track_node);
+  const wenyi::Node* fill = wenyi::FindNode(ctx, data->fill_node);
+  const wenyi::Node* thumb = wenyi::FindNode(ctx, data->thumb_node);
+  const wenyi::Node* value_node = wenyi::FindNode(ctx, value_text);
+  const wenyi::Node* sibling_node = wenyi::FindNode(ctx, sibling);
+  WY_TEST_CHECK(track != nullptr && fill != nullptr && thumb != nullptr && value_node != nullptr &&
+                sibling_node != nullptr);
+  if (track == nullptr || fill == nullptr || thumb == nullptr || value_node == nullptr ||
+      sibling_node == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const float track_x = track->layout.x;
+  const float track_w = track->layout.w;
+  const float thumb_w = thumb->layout.w;
+  WY_TEST_CHECK(track_w > thumb_w + 20.0f);
+  WY_TEST_CHECK(track_w < host->layout.w - 40.0f);
+  WY_TEST_CHECK(thumb_w > 0.0f);
+  const float center_y = track->layout.y + track->layout.h * 0.5f;
+  const double travel = static_cast<double>(track_w - thumb_w);
+  auto fraction_x = [&](double fraction) {
+    return track_x + thumb_w * 0.5f + static_cast<float>(fraction * travel);
+  };
+  auto pointer = [&](int32_t type, float x, float y) {
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, type, x, y, 1), WY_OK);
+  };
+  auto expect_value = [&](double expected) {
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, range, WY_PROP_VALUE) - expected) <= 1.0e-4);
+  };
+  auto dragging = [&]() {
+    const wenyi::ComponentData* current = wenyi::DataFor(ctx, range);
+    return current != nullptr && current->dragging;
+  };
+  auto refresh_visual_nodes = [&]() {
+    data = wenyi::DataFor(ctx, range);
+    if (data == nullptr) {
+      return;
+    }
+    fill = wenyi::FindNode(ctx, data->fill_node);
+    thumb = wenyi::FindNode(ctx, data->thumb_node);
+  };
+
+  // Left track edge maps to min, right track edge maps to max.
+  pointer(WY_EVENT_POINTER_DOWN, track_x + 0.25f, center_y);
+  expect_value(0.0);
+  WY_TEST_CHECK(dragging());
+  pointer(WY_EVENT_POINTER_UP, track_x + 0.25f, center_y);
+  WY_TEST_CHECK(!dragging());
+  pointer(WY_EVENT_POINTER_DOWN, track_x + track_w - 0.25f, center_y);
+  expect_value(1.0);
+  pointer(WY_EVENT_POINTER_UP, track_x + track_w - 0.25f, center_y);
+
+  // Track midpoint maps to midpoint and commits fill/thumb in sync.
+  pointer(WY_EVENT_POINTER_DOWN, fraction_x(0.5), center_y);
+  expect_value(0.5);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  refresh_visual_nodes();
+  WY_TEST_CHECK(fill != nullptr && thumb != nullptr);
+  if (fill != nullptr && thumb != nullptr) {
+    WY_TEST_CHECK(std::fabs(fill->style.width.value - 50.0f) < 0.01f);
+    const float thumb_center = thumb->layout.x + thumb->style.transform[4] + thumb->layout.w * 0.5f;
+    WY_TEST_CHECK(std::fabs(thumb_center - fraction_x(0.5)) <= 0.05f);
+  }
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.5), center_y);
+
+  // Holding the press and dragging repeatedly across both directions keeps
+  // tracking the originally pressed Range, including outside the control.
+  pointer(WY_EVENT_POINTER_DOWN, fraction_x(0.5), center_y);
+  WY_TEST_CHECK(dragging());
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.8), center_y);
+  expect_value(0.8);
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.2), center_y);
+  expect_value(0.2);
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.9), 300.0f);
+  expect_value(0.9);
+  pointer(WY_EVENT_POINTER_MOVE, 2.0f, 300.0f);
+  expect_value(0.0);
+  pointer(WY_EVENT_POINTER_MOVE, 630.0f, 300.0f);
+  expect_value(1.0);
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.4), center_y);
+  expect_value(0.4);
+  WY_TEST_CHECK(dragging());
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  refresh_visual_nodes();
+  if (data != nullptr && fill != nullptr && thumb != nullptr) {
+    WY_TEST_CHECK(std::fabs(fill->style.width.value - 40.0f) < 0.01f);
+    const float thumb_center = thumb->layout.x + thumb->style.transform[4] + thumb->layout.w * 0.5f;
+    WY_TEST_CHECK(std::fabs(thumb_center - fraction_x(0.4)) <= 0.1f);
+    WY_TEST_CHECK(std::fabs(track->layout.w - track_w) < 0.01f);
+  }
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.4), center_y);
+  WY_TEST_CHECK(!dragging());
+  expect_value(0.4);
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.75), center_y);
+  expect_value(0.4);
+
+  // Grabbing the thumb off-center keeps the value under the pointer until the
+  // pointer moves; it must not jump on press.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  refresh_visual_nodes();
+  WY_TEST_CHECK(thumb != nullptr);
+  if (thumb != nullptr && data != nullptr) {
+    const float thumb_center = thumb->layout.x + thumb->style.transform[4] + thumb->layout.w * 0.5f;
+    WY_TEST_CHECK(std::fabs(thumb_center - fraction_x(0.25)) <= 0.1f);
+    const float grab = 4.0f;
+    const float press_x = thumb_center + grab;
+    WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, press_x, center_y) == data->thumb_node);
+    pointer(WY_EVENT_POINTER_DOWN, press_x, center_y);
+    expect_value(0.25);
+    WY_TEST_CHECK(dragging());
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.30) + grab, center_y);
+    expect_value(0.30);
+    pointer(WY_EVENT_POINTER_UP, fraction_x(0.30) + grab, center_y);
+    WY_TEST_CHECK(!dragging());
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.8), center_y);
+    expect_value(0.30);
+  }
+
+  // Clicking the value-text component or an unrelated sibling child does not
+  // alter the value.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.3), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* value_node_after = wenyi::FindNode(ctx, value_text);
+  const wenyi::Node* sibling_node_after = wenyi::FindNode(ctx, sibling);
+  WY_TEST_CHECK(value_node_after != nullptr && sibling_node_after != nullptr);
+  if (value_node_after != nullptr && sibling_node_after != nullptr) {
+    WY_TEST_CHECK(sibling_node_after->layout.x > track_x + track_w);
+    WY_TEST_CHECK(sibling_node_after->layout.y >= host->layout.y);
+    WY_TEST_CHECK(sibling_node_after->layout.y + sibling_node_after->layout.h <=
+                  host->layout.y + host->layout.h);
+    const float text_cx = value_node_after->layout.x + value_node_after->layout.w * 0.5f;
+    const float text_cy = value_node_after->layout.y + value_node_after->layout.h * 0.5f;
+    WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, text_cx, text_cy) == value_text);
+    pointer(WY_EVENT_POINTER_DOWN, text_cx, text_cy);
+    pointer(WY_EVENT_POINTER_UP, text_cx, text_cy);
+    expect_value(0.3);
+    WY_TEST_CHECK(!dragging());
+    const float sibling_cx = sibling_node_after->layout.x + sibling_node_after->layout.w * 0.5f;
+    const float sibling_cy = sibling_node_after->layout.y + sibling_node_after->layout.h * 0.5f;
+    WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, sibling_cx, sibling_cy) == sibling);
+    pointer(WY_EVENT_POINTER_DOWN, sibling_cx, sibling_cy);
+    expect_value(0.3);
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.8), center_y);
+    expect_value(0.3);
+    pointer(WY_EVENT_POINTER_UP, sibling_cx, sibling_cy);
+    expect_value(0.3);
+  }
+
+  // A disabled Range ignores pointer input.
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, range, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  pointer(WY_EVENT_POINTER_DOWN, fraction_x(0.75), center_y);
+  expect_value(0.3);
+  WY_TEST_CHECK(!dragging());
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.25), center_y);
+  expect_value(0.3);
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.25), center_y);
+  expect_value(0.3);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, range, WY_PROP_ENABLED, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  // Step quantization, rounding and endpoint clamping. Start away from the
+  // target so the press lands on the track instead of grabbing the thumb.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.8), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  pointer(WY_EVENT_POINTER_DOWN, fraction_x(0.33), center_y);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, range, WY_PROP_VALUE) - 0.35) <= 1.0e-4);
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.33), center_y);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.3), WY_OK);
+  pointer(WY_EVENT_POINTER_DOWN, track_x + 1.0f, center_y);
+  expect_value(0.0);
+  pointer(WY_EVENT_POINTER_MOVE, track_x + track_w - 1.0f, center_y);
+  expect_value(1.0);
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.5), center_y);
+  expect_value(0.6);
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.5), center_y);
+
+  // Keyboard increment/decrement still uses the configured step.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, 0), WY_OK);
+  expect_value(0.55);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_LEFT, 0), WY_OK);
+  expect_value(0.5);
+
+  // Scrollbar pointer tracking keeps its host-layout and vertical semantics.
+  wy_style bar_style = {};
+  wy_style_init(&bar_style);
+  SetStyleBox(&bar_style, 320.0f, 20.0f, 16.0f, 100.0f);
+  wy_component_desc bar_desc = wy_component_desc_zero();
+  bar_desc.type_id = WY_TYPE_SCROLLBAR;
+  bar_desc.parent = root;
+  bar_desc.style = &bar_style;
+  wy_component bar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &bar_desc, &bar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, bar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect bar_rect = wy_node_get_layout(ctx, bar);
+  const float bar_x = bar_rect.x + bar_rect.w * 0.5f;
+  pointer(WY_EVENT_POINTER_DOWN, bar_x, bar_rect.y + bar_rect.h * 0.25f);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bar, WY_PROP_DRAGGING), 1);
+  const double bar_down = GetF64ForTest(ctx, bar, WY_PROP_VALUE);
+  pointer(WY_EVENT_POINTER_MOVE, bar_x, bar_rect.y + bar_rect.h * 0.75f);
+  WY_TEST_CHECK(GetF64ForTest(ctx, bar, WY_PROP_VALUE) > bar_down);
+  pointer(WY_EVENT_POINTER_UP, bar_x, bar_rect.y + bar_rect.h * 0.75f);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bar, WY_PROP_DRAGGING), 0);
+
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -4034,6 +4328,7 @@ int main() {
   TestTextAreaVerticalScrollAndSelection();
   TestCoreScrollableAndTextAreaRegressions();
   TestCoreModalViewportCentering();
+  TestCoreRangePointerInteraction();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

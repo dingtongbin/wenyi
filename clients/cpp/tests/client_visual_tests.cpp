@@ -2609,6 +2609,191 @@ void TestRangeGeometryAcceptance() {
   Check(window->ui().ok(), "range geometry ui ok");
 }
 
+void RunRangeDragScenario(float content_scale, const std::string& tag) {
+  ui::ApplicationOptions options;
+  options.width = 420;
+  options.height = 200;
+  options.headless = true;
+  options.renderer = WY_RENDERER_SOFTWARE;
+  options.content_scale = content_scale;
+  auto app = ui::Application::create(options);
+  CheckOk(app, "range drag application " + tag);
+  if (!app.ok()) {
+    return;
+  }
+  ui::WindowOptions window_options;
+  window_options.native.width = 420;
+  window_options.native.height = 200;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "range drag window " + tag);
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  ui::Container page(root);
+  page.width_percent(100.0f).height_percent(100.0f);
+  std::vector<std::unique_ptr<ui::Element>> owned;
+  auto* range = OwnedElement<ui::Range>(owned, page, 0.25);
+  range->absolute().left(20.0f).top(20.0f).width(260.0f);
+  auto* disabled = OwnedElement<ui::Range>(owned, page, 0.5);
+  disabled->absolute().left(20.0f).top(90.0f).width(260.0f);
+  disabled->disabled(true);
+
+  auto pointer = [&](int32_t type, double x, double y) {
+    const uint32_t button = type == WY_EVENT_POINTER_MOVE ? 0u : 1u;
+    CheckOk(client::Diagnostics::inject_pointer(window->context(), type, static_cast<float>(x),
+                                                static_cast<float>(y), button),
+            "range drag pointer " + tag);
+  };
+  auto expect_value = [&](double expected, const std::string& label) {
+    const double actual = range->value();
+    if (std::fabs(actual - expected) > 0.011) {
+      std::fprintf(stderr,
+                   "client visual check failed: range drag value %s %s expected=%.3f actual=%.3f\n",
+                   label.c_str(), tag.c_str(), expected, actual);
+      ++failures;
+    }
+  };
+  Frame frame = CaptureFrame(*window, "range drag initial " + tag);
+  const wy_rect rect = ExpectRect(*range, 20.0f, 20.0f, 260.0f, 38.0f, "range drag rect " + tag);
+  const RangeGeometry initial =
+      ExpectRangeGeometry(frame, *range, rect, 0.25, content_scale, "range drag initial " + tag);
+  if (!initial.thumb.valid()) {
+    return;
+  }
+  const double track_left = initial.track_left;
+  const double track_right = initial.track_right;
+  const double track_width = track_right - track_left;
+  const double thumb_px = 14.0 * content_scale;
+  Check(track_width > thumb_px + 60.0 * content_scale, "range drag track wide enough " + tag);
+  const double logical_left = track_left / content_scale;
+  const double logical_travel = (track_width - thumb_px) / content_scale;
+  auto fraction_x = [&](double fraction) { return logical_left + 7.0 + fraction * logical_travel; };
+  const float center_y = rect.y + rect.h * 0.5f;
+
+  auto validate_sync = [&](double value, const std::string& label) {
+    Frame current = CaptureFrame(*window, "range drag " + label + " " + tag);
+    const RangeGeometry geometry = ExpectRangeGeometry(current, *range, rect, value, content_scale,
+                                                       "range drag " + label + " " + tag);
+    if (!geometry.thumb.valid()) {
+      return;
+    }
+    const double expected_center = track_left + thumb_px * 0.5 + value * (track_width - thumb_px);
+    Check(std::fabs(geometry.thumb.center_x() - expected_center) <= 2.0 * content_scale,
+          "range drag thumb follows value " + label + " " + tag);
+    if (value >= 0.05) {
+      const int band_y0 = PhysicalFloor(rect.y + rect.h * 0.5f - 2.0f, content_scale);
+      const int band_y1 = PhysicalCeil(rect.y + rect.h * 0.5f + 2.0f, content_scale);
+      const int fill_x0 = static_cast<int>(std::floor(track_left));
+      const int fill_x1 = std::max(fill_x0, geometry.thumb.x0 - 1);
+      const PixelBox fill = FindPixels(current, fill_x0, band_y0, fill_x1, band_y1,
+                                       [](Rgb color) { return Near(color, kBorderStrong, 5); });
+      Check(fill.valid(), "range drag fill present " + label + " " + tag);
+      if (fill.valid()) {
+        Check(std::fabs(static_cast<double>(fill.x0) - track_left) <= 1.5 * content_scale,
+              "range drag fill starts at track left " + label + " " + tag);
+        Check(static_cast<double>(fill.x1 + 1) >= geometry.thumb.x0 - 3.0 * content_scale,
+              "range drag fill connects to thumb " + label + " " + tag);
+      }
+    }
+  };
+
+  // Clicking the real track ends maps to min/max even though the host row
+  // continues past the track with a value-text child.
+  pointer(WY_EVENT_POINTER_DOWN, track_left / content_scale + 2.0, center_y);
+  expect_value(0.0, "track-left-endpoint");
+  pointer(WY_EVENT_POINTER_UP, track_left / content_scale + 2.0, center_y);
+  validate_sync(0.0, "at-min");
+  pointer(WY_EVENT_POINTER_DOWN, track_right / content_scale - 2.0, center_y);
+  expect_value(1.0, "track-right-endpoint");
+  pointer(WY_EVENT_POINTER_UP, track_right / content_scale - 2.0, center_y);
+  validate_sync(1.0, "at-max");
+
+  // Click the real track midpoint, then drag repeatedly in both directions
+  // while holding the pointer. Moving outside the control but inside the
+  // window must keep tracking the originally pressed Range.
+  pointer(WY_EVENT_POINTER_DOWN, fraction_x(0.5), center_y);
+  expect_value(0.5, "down-mid");
+  validate_sync(0.5, "at-mid");
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.85), center_y);
+  expect_value(0.85, "move-right");
+  validate_sync(0.85, "at-85");
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.20), center_y);
+  expect_value(0.20, "move-left");
+  validate_sync(0.20, "at-20");
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.65), center_y);
+  expect_value(0.65, "move-right-again");
+  pointer(WY_EVENT_POINTER_MOVE, 320.0, 180.0);
+  expect_value(1.0, "outside-right");
+  pointer(WY_EVENT_POINTER_MOVE, 5.0, 180.0);
+  expect_value(0.0, "outside-left");
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.35), center_y);
+  expect_value(0.35, "move-back");
+  validate_sync(0.35, "at-35");
+  pointer(WY_EVENT_POINTER_UP, fraction_x(0.35), center_y);
+  expect_value(0.35, "after-up");
+  pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.75), center_y);
+  expect_value(0.35, "after-up-move");
+
+  // Re-grab the thumb off-center: pressing must not jump, and dragging must
+  // preserve the pointer-to-thumb offset.
+  range->value(0.50);
+  Frame thumb_frame = CaptureFrame(*window, "range drag thumb reset " + tag);
+  const RangeGeometry thumb_geometry = ExpectRangeGeometry(
+      thumb_frame, *range, rect, 0.50, content_scale, "range drag thumb reset " + tag);
+  Check(thumb_geometry.thumb.valid(), "range drag thumb detected " + tag);
+  if (thumb_geometry.thumb.valid()) {
+    const double thumb_cx = thumb_geometry.thumb.center_x() / content_scale;
+    const double press_x = thumb_cx + 5.0;
+    pointer(WY_EVENT_POINTER_DOWN, press_x, center_y);
+    expect_value(0.50, "thumb-no-jump");
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.65) + 5.0, center_y);
+    expect_value(0.65, "thumb-drag");
+    validate_sync(0.65, "thumb-at-65");
+    pointer(WY_EVENT_POINTER_UP, fraction_x(0.65) + 5.0, center_y);
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.30), center_y);
+    expect_value(0.65, "thumb-after-up-move");
+  }
+
+  // Clicking the value-text child and interacting with a disabled Range must
+  // not change the value.
+  range->value(0.40);
+  Frame text_frame = CaptureFrame(*window, "range drag value text " + tag);
+  const int row_y0 = PhysicalFloor(rect.y, content_scale);
+  const int row_x1 = PhysicalCeil(rect.x + rect.w, content_scale) - 1;
+  const int row_y1 = PhysicalCeil(rect.y + rect.h, content_scale) - 1;
+  const int text_x0 = static_cast<int>(std::ceil(track_right + 3.0 * content_scale));
+  const PixelBox text = FindPixels(
+      text_frame, text_x0, row_y0 + 2, row_x1, row_y1 - 2,
+      [](Rgb color) { return Neutral(color, 6) && Luma(color) >= 60 && Luma(color) <= 180; });
+  Check(text.valid(), "range drag value text detected " + tag);
+  if (text.valid()) {
+    const double text_x = text.center_x() / content_scale;
+    const double text_y = text.center_y() / content_scale;
+    pointer(WY_EVENT_POINTER_DOWN, text_x, text_y);
+    pointer(WY_EVENT_POINTER_UP, text_x, text_y);
+    expect_value(0.40, "value-text-click");
+    pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.80), text_y);
+    expect_value(0.40, "value-text-after-move");
+  }
+  const wy_rect disabled_rect =
+      ExpectRect(*disabled, 20.0f, 90.0f, 260.0f, 38.0f, "range drag disabled rect " + tag);
+  pointer(WY_EVENT_POINTER_DOWN, disabled_rect.x + disabled_rect.w * 0.5f,
+          disabled_rect.y + disabled_rect.h * 0.5f);
+  pointer(WY_EVENT_POINTER_MOVE, disabled_rect.x + disabled_rect.w * 0.25f,
+          disabled_rect.y + disabled_rect.h * 0.5f);
+  pointer(WY_EVENT_POINTER_UP, disabled_rect.x + disabled_rect.w * 0.25f,
+          disabled_rect.y + disabled_rect.h * 0.5f);
+  Check(std::fabs(disabled->value() - 0.5) <= 1.0e-6, "range disabled ignores pointer " + tag);
+  Check(window->ui().ok(), "range drag ui ok " + tag);
+}
+
+void TestRangePointerDragAcceptance() {
+  RunRangeDragScenario(1.0f, "1x");
+  RunRangeDragScenario(1.5f, "1.5x");
+}
+
 void TestDisplayGeometryAcceptance() {
   {
     ui::ApplicationOptions options;
@@ -3452,6 +3637,7 @@ int main() {
   TestPointerPressFeedback();
   TestChoiceGeometryAcceptance();
   TestRangeGeometryAcceptance();
+  TestRangePointerDragAcceptance();
   TestDisplayGeometryAcceptance();
   TestFractionalScaleGeometryAcceptance();
   TestTextAreaAndScrollbarVisualAcceptance();

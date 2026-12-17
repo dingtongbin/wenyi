@@ -79,6 +79,12 @@ struct ComponentRuntime {
   int32_t scrollbar_pointer_id = -1;
   bool scrollbar_drag_thumb = false;
   float scrollbar_grab_y = 0.0f;
+  /* Core-owned Range pointer drag state. Kept separate from the pressed
+   * activation state so a press on the value-text child or a sibling child
+   * outside the internal track never starts slider tracking. */
+  wy_node range_component = 0;
+  int32_t range_pointer_id = -1;
+  float range_grab_x = 0.0f;
   /* Set only while the core routes an input activation through the public
    * invoke path, so the resulting WY_EVENT_ACTIVATED reports the real source. */
   uint32_t activation_source = 0;

@@ -1120,6 +1120,12 @@ void ClearTextDrag(ComponentRuntime& runtime) {
   runtime.text_anchor = -1;
 }
 
+void ClearRangeDrag(ComponentRuntime& runtime) {
+  runtime.range_component = 0;
+  runtime.range_pointer_id = -1;
+  runtime.range_grab_x = 0.0f;
+}
+
 void InvokeWithSource(wy_context* ctx, wy_node component, uint32_t action, uint32_t source) {
   ComponentRuntime& runtime = Runtime(ctx);
   const uint32_t previous = runtime.activation_source;
@@ -1144,6 +1150,8 @@ void InvokeSetValue(wy_context* ctx, wy_node component, double value) {
   wy_component_invoke(ctx, component, WY_ACTION_SET_VALUE, &argument, 1, nullptr);
 }
 
+// Scrollbar pointer tracking maps against its host layout, which owns the thumb
+// directly. Range uses its nested internal track geometry instead.
 void UpdateSliderFromPointer(wy_context* ctx, wy_node component, float x, float y) {
   Node* node = FindNode(ctx, component);
   ComponentData* data = DataFor(ctx, component);
@@ -1162,13 +1170,93 @@ void UpdateSliderFromPointer(wy_context* ctx, wy_node component, float x, float 
   }
   fraction = std::clamp(fraction, 0.0, 1.0);
   double value = min_value + fraction * (max_value - min_value);
-  // Range values snap to their step. Scrollbar drags stay continuous: its
-  // default step drives increment/decrement, not pointer tracking, otherwise
-  // a 0..1 scrollbar would jump between the track ends.
-  if (data->type_id == WY_TYPE_RANGE && data->step > 0.0) {
-    value = min_value + std::round((value - min_value) / data->step) * data->step;
+  // Scrollbar drags stay continuous: its default step drives increment/
+  // decrement, not pointer tracking, otherwise a 0..1 scrollbar would jump
+  // between the track ends.
+  InvokeSetValue(ctx, component, value);
+}
+
+bool RangeTargetStartsDrag(wy_context* ctx, wy_node component, const ComponentData& data,
+                           wy_node target) {
+  if (target == 0) {
+    return false;
+  }
+  if (target == component) {
+    return true;
+  }
+  if (data.track_node == 0) {
+    return false;
+  }
+  return target == data.track_node || IsDescendant(ctx, data.track_node, target);
+}
+
+// Returns the scene-space thumb center for the current Range value using the
+// internal track layout and thumb travel.
+bool RangeThumbCenterX(wy_context* ctx, const ComponentData& data, const Node& node, float* out_x) {
+  if (out_x == nullptr) {
+    return false;
+  }
+  const Node* track = data.track_node != 0 ? FindNode(ctx, data.track_node) : &node;
+  if (track == nullptr || track->layout.w <= 0.0f) {
+    return false;
+  }
+  const Node* thumb = data.thumb_node != 0 ? FindNode(ctx, data.thumb_node) : nullptr;
+  const float thumb_w = thumb != nullptr && thumb->layout.w > 0.0f
+                            ? std::min(thumb->layout.w, track->layout.w)
+                            : 0.0f;
+  const float travel = track->layout.w - thumb_w;
+  double fraction = 0.0;
+  if (data.max_value > data.min_value) {
+    fraction =
+        std::clamp((data.value - data.min_value) / (data.max_value - data.min_value), 0.0, 1.0);
+  }
+  *out_x = track->layout.x + thumb_w * 0.5f + static_cast<float>(fraction) * travel;
+  return true;
+}
+
+// Maps the pointer onto the real Range track, accounting for the thumb travel
+// and any press-time grab offset so grabbing a thumb never jumps.
+bool UpdateRangeFromPointer(wy_context* ctx, wy_node component, float x, float grab_offset) {
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr || !node->enabled) {
+    return false;
+  }
+  const Node* track = data->track_node != 0 ? FindNode(ctx, data->track_node) : node;
+  if (track == nullptr) {
+    return false;
+  }
+  const Node* thumb = data->thumb_node != 0 ? FindNode(ctx, data->thumb_node) : nullptr;
+  const float track_x = track->layout.x;
+  const float track_w = track->layout.w;
+  const float thumb_w = thumb != nullptr && thumb->layout.w > 0.0f && track_w > 0.0f
+                            ? std::min(thumb->layout.w, track_w)
+                            : 0.0f;
+  const double pointer_x = static_cast<double>(x) - static_cast<double>(grab_offset);
+  const double travel = static_cast<double>(track_w - thumb_w);
+  double fraction = 0.0;
+  if (travel > 0.5) {
+    fraction =
+        (pointer_x - (static_cast<double>(track_x) + static_cast<double>(thumb_w) * 0.5)) / travel;
+  } else if (track_w > 0.0f) {
+    fraction = (pointer_x - static_cast<double>(track_x)) / static_cast<double>(track_w);
+  }
+  fraction = std::clamp(fraction, 0.0, 1.0);
+  const bool valid_range = data->max_value > data->min_value;
+  const double min_value = valid_range ? data->min_value : 0.0;
+  const double max_value = valid_range ? data->max_value : 1.0;
+  double value = min_value;
+  if (fraction >= 1.0) {
+    value = max_value;
+  } else if (fraction > 0.0) {
+    value = min_value + fraction * (max_value - min_value);
+    if (data->step > 0.0) {
+      value = min_value + std::round((value - min_value) / data->step) * data->step;
+      value = std::clamp(value, min_value, max_value);
+    }
   }
   InvokeSetValue(ctx, component, value);
+  return true;
 }
 
 wy_node NearestScrollableNode(wy_context* ctx, wy_node node) {
@@ -1808,6 +1896,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       const wy_node component = NearestComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
       const Node* node = FindNode(ctx, component);
+      ClearRangeDrag(runtime);
       if (component != 0 && data != nullptr && node != nullptr &&
           IsInternalScrollbarNode(*data, event.target)) {
         runtime.scrollbar_component = component;
@@ -1851,7 +1940,20 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           data->dragging = true;
           UpdateSliderFromPointer(ctx, component, event.x, event.y);
         } else if (data->type_id == WY_TYPE_RANGE) {
-          UpdateSliderFromPointer(ctx, component, event.x, event.y);
+          if (node->enabled && RangeTargetStartsDrag(ctx, component, *data, event.target)) {
+            float grab_x = 0.0f;
+            if (event.target == data->thumb_node) {
+              float thumb_center_x = 0.0f;
+              if (RangeThumbCenterX(ctx, *data, *node, &thumb_center_x)) {
+                grab_x = event.x - thumb_center_x;
+              }
+            }
+            runtime.range_component = component;
+            runtime.range_pointer_id = event.pointer_id;
+            runtime.range_grab_x = grab_x;
+            data->dragging = true;
+            UpdateRangeFromPointer(ctx, component, event.x, grab_x);
+          }
         }
       }
       return;
@@ -1878,9 +1980,11 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         return;
       }
       ComponentData* data = DataFor(ctx, runtime.pressed_component);
+      const Node* pressed_node = FindNode(ctx, runtime.pressed_component);
       if (data == nullptr) {
         runtime.pressed_component = 0;
         runtime.pressed_node = 0;
+        ClearRangeDrag(runtime);
         ClearTextDrag(runtime);
         return;
       }
@@ -1893,6 +1997,17 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       } else if (data->type_id == WY_TYPE_SCROLLBAR) {
         data->dragging = true;
         UpdateSliderFromPointer(ctx, runtime.pressed_component, event.x, event.y);
+      } else if (data->type_id == WY_TYPE_RANGE) {
+        if (runtime.range_component != runtime.pressed_component ||
+            runtime.range_pointer_id != event.pointer_id) {
+          return;
+        }
+        if (pressed_node == nullptr || !pressed_node->enabled) {
+          data->dragging = false;
+          return;
+        }
+        data->dragging = true;
+        UpdateRangeFromPointer(ctx, runtime.pressed_component, event.x, runtime.range_grab_x);
       } else {
         const float dx = event.x - runtime.press_x;
         const float dy = event.y - runtime.press_y;
@@ -1908,9 +2023,11 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_pointer_id = -1;
         runtime.scrollbar_drag_thumb = false;
         runtime.scrollbar_grab_y = 0.0f;
+        ClearRangeDrag(runtime);
         return;
       }
       if (runtime.pressed_component == 0) {
+        ClearRangeDrag(runtime);
         return;
       }
       const wy_node component = runtime.pressed_component;
@@ -1924,6 +2041,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       runtime.pressed_node = 0;
       runtime.drag_component = 0;
       runtime.pressed_pointer_id = -1;
+      ClearRangeDrag(runtime);
       ClearTextDrag(runtime);
       if (!stopped && inside) {
         ActivateOnPointer(ctx, component, event);
@@ -1947,6 +2065,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       runtime.pressed_node = 0;
       runtime.drag_component = 0;
       runtime.pressed_pointer_id = -1;
+      ClearRangeDrag(runtime);
       ClearTextDrag(runtime);
       return;
     case WY_EVENT_WHEEL:

@@ -57,6 +57,7 @@ struct Options {
   bool scroll_probe = false;
   bool api_reference = false;
   bool interaction_probe = false;
+  bool multi_window_probe = false;
   int frames = 0;
   double seconds = 0.0;
   std::string capture;
@@ -87,6 +88,8 @@ Options ParseOptions(int argc, char** argv) {
       options.api_reference = true;
     } else if (arg == "--interaction-probe") {
       options.interaction_probe = true;
+    } else if (arg == "--multi-window-probe") {
+      options.multi_window_probe = true;
     } else if (arg == "--frames") {
       options.frames = std::max(0, std::atoi(next("0").c_str()));
     } else if (arg == "--seconds") {
@@ -173,9 +176,98 @@ struct DemoState {
   std::string action;
 };
 
+// Plain native content of the second top-level window opened by the demo.
+// It owns only public ui wrappers; the window scene owns the native nodes.
+class SecondaryWindowContent {
+ public:
+  SecondaryWindowContent(ui::Window& window, std::function<void()> on_close, bool chinese)
+      : root_(window.root()),
+        panel_(root_, panel_style()),
+        title_(panel_, TitleText(chinese), ui::TextRole::kTitle),
+        body_(panel_, BodyText(chinese), ui::TextRole::kBody),
+        status_(panel_, StatusText(chinese), ui::TextRole::kCaption),
+        row_(panel_, row_style()),
+        close_button_(row_, CloseLabel(chinese)) {
+    title_.width_percent(100.0f);
+    body_.width_percent(100.0f);
+    status_.width_percent(100.0f);
+    close_button_.a11y(client::A11yRole::kButton, CloseLabel(chinese));
+    (void)close_button_.on_activate(
+        [on_close = std::move(on_close)](const client::ComponentEvent&) {
+          if (on_close) {
+            on_close();
+          }
+        });
+  }
+
+  void apply_language(bool chinese) {
+    title_.text(TitleText(chinese));
+    body_.text(BodyText(chinese));
+    status_.text(StatusText(chinese));
+    close_button_.label(CloseLabel(chinese));
+  }
+
+  bool activate_close() {
+    const client::Result<void> result = close_button_.activate();
+    return result.ok();
+  }
+
+  static const char* WindowTitle(bool chinese) {
+    return chinese ? "wenyi 第二个窗口" : "wenyi second window";
+  }
+
+ private:
+  static client::Style panel_style() {
+    return client::Style{}
+        .display(client::Display::kColumn)
+        .padding(16.0f)
+        .gap(10.0f)
+        .width_percent(100.0f)
+        .flex_shrink(0.0f);
+  }
+
+  static client::Style row_style() {
+    return client::Style{}
+        .display(client::Display::kRow)
+        .align_items(client::Align::kCenter)
+        .gap(8.0f)
+        .width_percent(100.0f)
+        .flex_shrink(0.0f);
+  }
+
+  static const char* TitleText(bool chinese) {
+    return chinese ? "第二个原生窗口" : "Second native window";
+  }
+
+  static const char* BodyText(bool chinese) {
+    return chinese
+               ? "此窗口由 Application::create_window 创建，是独立的原生顶层窗口，不是窗口内浮层。"
+               : "Created with Application::create_window as a separate native top-level window, "
+                 "not an in-window overlay.";
+  }
+
+  static const char* StatusText(bool chinese) {
+    return chinese
+               ? "Tooltip、Modal 与 Notification 仍是同一窗口内的场景树浮层；此窗口是真实多窗口。"
+               : "Tooltip, Modal and Notification remain in-window scene-tree overlays; this is a "
+                 "real second window.";
+  }
+
+  static const char* CloseLabel(bool chinese) { return chinese ? "关闭窗口" : "Close window"; }
+
+  ui::Element root_;
+  ui::Column panel_;
+  ui::Text title_;
+  ui::Text body_;
+  ui::Text status_;
+  ui::Row row_;
+  ui::Button close_button_;
+};
+
 class ApiBrowser {
  public:
-  explicit ApiBrowser(ui::Element& root, ui::Window* window) : root_(&root), window_(window) {
+  explicit ApiBrowser(ui::Element& root, ui::Window* window, ui::Application* application)
+      : root_(&root), window_(window), app_(application) {
     BuildChrome();
     BuildSidebar();
     BuildDetail();
@@ -183,12 +275,26 @@ class ApiBrowser {
   }
 
   ~ApiBrowser() {
+    secondary_content_.reset();
+    secondary_window_.reset();
     if (texture_context_ != nullptr && github_texture_ != 0) {
       wy_texture_release(texture_context_, github_texture_);
     }
   }
 
   void toggle_language() { ToggleLanguage(); }
+
+  void open_secondary_window() { OpenSecondaryWindow(); }
+
+  void close_secondary_window() { CloseSecondaryWindow(); }
+
+  ui::Window* secondary_window() { return secondary_window_.get(); }
+
+  bool secondary_window_open() const { return secondary_window_ != nullptr; }
+
+  bool trigger_secondary_close_button() {
+    return secondary_content_ != nullptr && secondary_content_->activate_close();
+  }
 
   void tick(double dt) {
     for (ui::Spinner* spinner : page_spinners_) {
@@ -225,6 +331,7 @@ class ApiBrowser {
     if (detail_scroll_ != nullptr) {
       detail_scroll_->sync();
     }
+    TickSecondaryWindow();
   }
 
   void scroll_page(float offset) {
@@ -533,12 +640,70 @@ class ApiBrowser {
     if (!check(!probe_modal_->open(), "modal close state")) {
       return false;
     }
+    probe_modal_->open(true);
+    if (!check(commit(), "modal close button commit") ||
+        !check(probe_modal_->open(), "modal open before close button")) {
+      return false;
+    }
+    const wy_component modal_close = FindModalCloseButton();
+    if (!check(modal_close != 0, "modal built-in close button exists")) {
+      return false;
+    }
+    client::Component modal_close_view =
+        client::Component::view(root_->ui().context(), modal_close);
+    const auto modal_close_rect = modal_close_view.layout();
+    if (!check(modal_close_rect.ok(), "modal built-in close button layout")) {
+      return false;
+    }
+    const float modal_close_x = modal_close_rect.value().x + modal_close_rect.value().w * 0.5f;
+    const float modal_close_y = modal_close_rect.value().y + modal_close_rect.value().h * 0.5f;
+    if (!check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, modal_close_x, modal_close_y,
+                                         1) == WY_OK &&
+                   wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, modal_close_x, modal_close_y,
+                                             1) == WY_OK,
+               "modal built-in close click")) {
+      return false;
+    }
+    if (!check(!probe_modal_->open(), "modal built-in close state")) {
+      return false;
+    }
+    if (!check(probe_modal_status_ != nullptr &&
+                   probe_modal_status_->text().find(T("dismissed", "已关闭")) != std::string::npos,
+               "modal built-in close event status")) {
+      return false;
+    }
     probe_notification_->show();
     if (!check(probe_notification_->open(), "notification show state")) {
       return false;
     }
     probe_notification_->dismiss();
     if (!check(!probe_notification_->open(), "notification dismiss state")) {
+      return false;
+    }
+
+    if (!check(open_category_for("wenyi::ui::Window"), "open app/window category")) {
+      return false;
+    }
+    if (!check(commit(), "commit app/window category")) {
+      return false;
+    }
+    if (!check(probe_window_open_button_ != nullptr && probe_window_close_button_ != nullptr &&
+                   probe_window_status_ != nullptr,
+               "window probe handles")) {
+      return false;
+    }
+    const std::string window_status_before = probe_window_status_->text();
+    if (!check(click(*probe_window_open_button_), "window open button click")) {
+      return false;
+    }
+    root_->ui().pump_posted();
+    if (!check(
+            probe_window_status_ != nullptr && probe_window_status_->text() != window_status_before,
+            "window status update")) {
+      return false;
+    }
+    if (!check(!secondary_window_open(), "headless window keeps shared context root") ||
+        !check(root_->ui().ok(), "window probe ui state")) {
       return false;
     }
 
@@ -612,7 +777,7 @@ class ApiBrowser {
   }
 
   static bool IsShowcaseCategory(std::string_view name) {
-    return name.rfind("C++ UI · ", 0) == 0 && name != "C++ UI · App" && name != "C++ UI · Options";
+    return name.rfind("C++ UI · ", 0) == 0 && name != "C++ UI · Options";
   }
 
   std::string YesNo(bool value) const { return value ? T("yes", "是") : T("no", "否"); }
@@ -720,8 +885,13 @@ class ApiBrowser {
                "显示、隐藏提示，或点击锚点打开提示。");
     }
     if (key == "wenyi::ui::Modal") {
-      return T("Open, confirm, cancel, close, or press Escape.",
-               "打开、确认、取消、关闭对话框，或按 Esc。");
+      return T("Open, confirm, cancel, close, press Escape, or use the built-in close button.",
+               "打开、确认、取消、关闭、按 Esc，或使用内置关闭按钮。");
+    }
+    if (key == "wenyi::ui::Window") {
+      return T(
+          "Open and close a real second native window created with Application::create_window.",
+          "通过 Application::create_window 打开并关闭真实的第二个原生窗口。");
     }
     if (key == "wenyi::ui::Notification") {
       return T("Show, hide, or dismiss; the host tick expires duration.",
@@ -844,6 +1014,12 @@ class ApiBrowser {
     }
     if (window_ != nullptr) {
       (void)window_->set_title(T("wenyi Capability Showcase", "wenyi 组件能力演示"));
+    }
+    if (secondary_content_ != nullptr) {
+      secondary_content_->apply_language(chinese_);
+    }
+    if (secondary_window_ != nullptr) {
+      (void)secondary_window_->set_title(SecondaryWindowContent::WindowTitle(chinese_));
     }
   }
 
@@ -1093,6 +1269,170 @@ class ApiBrowser {
     });
   }
 
+  void RequestOpenWindow() {
+    (void)root_->ui().context().post([this]() { OpenSecondaryWindow(); });
+  }
+
+  void RequestCloseWindow() {
+    (void)root_->ui().context().post([this]() { CloseSecondaryWindow(); });
+  }
+
+  std::string MultiWindowStatusText() const {
+    if (secondary_window_ != nullptr) {
+      return T("Multi-window: second native window open", "多窗口：第二个原生窗口已打开");
+    }
+    if (!multi_window_message_.empty()) {
+      return std::string(T("Multi-window: ", "多窗口：")) + multi_window_message_;
+    }
+    return T("Multi-window: second native window closed", "多窗口：第二个原生窗口已关闭");
+  }
+
+  void UpdateMultiWindowStatus() {
+    if (multi_window_status_ != nullptr && multi_window_status_->valid()) {
+      multi_window_status_->text(MultiWindowStatusText());
+    }
+  }
+
+  void OpenSecondaryWindow() {
+    if (app_ == nullptr) {
+      multi_window_message_ = T("application unavailable", "应用不可用");
+      UpdateMultiWindowStatus();
+      return;
+    }
+    if (secondary_window_ != nullptr) {
+      (void)secondary_window_->show(true);
+      UpdateMultiWindowStatus();
+      return;
+    }
+    if (app_->headless()) {
+      multi_window_message_ =
+          T("headless mode shares one context scene; run without --headless for a second native "
+            "window",
+            "无头模式共享一个上下文场景；去掉 --headless 运行才能打开第二个原生窗口");
+      UpdateMultiWindowStatus();
+      return;
+    }
+    ui::WindowOptions options;
+    options.native.title = SecondaryWindowContent::WindowTitle(chinese_);
+    options.native.width = 480;
+    options.native.height = 260;
+    options.native.centered = true;
+    auto created = app_->create_window(options);
+    if (!created.ok()) {
+      multi_window_message_ = created.error().message;
+      UpdateMultiWindowStatus();
+      return;
+    }
+    secondary_window_ = std::make_unique<ui::Window>(std::move(created).value());
+    if (!secondary_window_->ui().ok()) {
+      multi_window_message_ = secondary_window_->ui().failure_message();
+      if (multi_window_message_.empty()) {
+        multi_window_message_ = T("second window UI failed", "第二个窗口 UI 失败");
+      }
+      secondary_window_.reset();
+      UpdateMultiWindowStatus();
+      return;
+    }
+    secondary_close_requested_ = false;
+    secondary_content_ = std::make_unique<SecondaryWindowContent>(
+        *secondary_window_, [this]() { secondary_close_requested_ = true; }, chinese_);
+    multi_window_message_.clear();
+    UpdateMultiWindowStatus();
+  }
+
+  void CloseSecondaryWindow() {
+    if (secondary_content_ != nullptr) {
+      secondary_content_.reset();
+    }
+    if (secondary_window_ != nullptr) {
+      secondary_window_.reset();
+    }
+    secondary_close_requested_ = false;
+    UpdateMultiWindowStatus();
+  }
+
+  void TickSecondaryWindow() {
+    if (secondary_window_ == nullptr) {
+      return;
+    }
+    if (secondary_close_requested_) {
+      CloseSecondaryWindow();
+      return;
+    }
+    ui::Window& secondary = *secondary_window_;
+    if (secondary.headless() || !secondary.native().valid()) {
+      CloseSecondaryWindow();
+      return;
+    }
+    bool close_requested = false;
+    const client::Result<void> pumped = secondary.native().pump_events(
+        [&secondary, &close_requested](const client::WindowEvent& event) {
+          if (event.quit()) {
+            close_requested = true;
+            return true;
+          }
+          if (event.resized()) {
+            secondary.request_frame();
+          }
+          return false;
+        });
+    if (!pumped.ok()) {
+      close_requested = true;
+    }
+    if (!close_requested) {
+      secondary.ui().pump_posted();
+      if (!secondary.ui().ok()) {
+        close_requested = true;
+      }
+    }
+    if (!close_requested) {
+      const wy_frame_id frame = secondary.native().commit(WY_COMMIT_NONE);
+      if (frame != 0) {
+        const client::Result<void> presented = secondary.present();
+        if (!presented.ok()) {
+          close_requested = true;
+        }
+      }
+    }
+    if (close_requested || secondary_close_requested_) {
+      CloseSecondaryWindow();
+    }
+  }
+
+  struct ModalChildSearch {
+    client::Context* context = nullptr;
+    wy_component button = 0;
+  };
+
+  static wy_status FindCloseButtonChild(void* user, const wy_query_item* item) {
+    auto* search = static_cast<ModalChildSearch*>(user);
+    if (search == nullptr || item == nullptr || item->value.kind != WY_VALUE_HANDLE) {
+      return WY_OK;
+    }
+    client::Component child =
+        client::Component::view(*search->context, static_cast<wy_component>(item->value.handle));
+    const client::Result<client::ComponentInfo> info = child.info();
+    if (info.ok() && info.value().type_id == WY_TYPE_BUTTON) {
+      const client::Result<std::string> name = child.get_str(WY_PROP_A11Y_NAME);
+      if (name.ok() && name.value() == "Close") {
+        search->button = static_cast<wy_component>(item->value.handle);
+        return WY_QUERY_STOP;
+      }
+    }
+    return WY_OK;
+  }
+
+  wy_component FindModalCloseButton() {
+    if (probe_modal_ == nullptr) {
+      return 0;
+    }
+    ModalChildSearch search;
+    search.context = &root_->ui().context();
+    const client::Result<void> queried = probe_modal_->component().query(
+        WY_QUERY_CHILDREN, nullptr, 0, &ApiBrowser::FindCloseButtonChild, &search);
+    return queried.ok() ? search.button : 0;
+  }
+
   void BuildOverviewSample() {
     DemoState& state = NewDemoState();
     auto* section = Keep<ui::Column>(*page_mount_, section_style());
@@ -1138,6 +1478,19 @@ class ApiBrowser {
           "仅使用公共 C++ 客户端 API 构建的原生基础组件实时交互演示。"),
         ui::TextRole::kBody);
     BuildOverviewSample();
+
+    {
+      auto* section = Keep<ui::Column>(*page_mount_, section_style());
+      KeepBlockText(*section, T("Multi-window", "多窗口"), ui::TextRole::kTitle);
+      KeepBlockText(
+          *section,
+          T("Tooltip, Modal and Notification are in-window scene-tree overlays. Open a real "
+            "second native top-level window here.",
+            "Tooltip、Modal 与 Notification "
+            "是窗口内的场景树浮层。在此打开真实的第二个原生顶层窗口。"),
+          ui::TextRole::kBody);
+      BuildWindowDemo(*section);
+    }
 
     KeepBlockText(*page_mount_, T("Component categories", "组件分类"), ui::TextRole::kTitle);
     for (const wenyi_demo::ApiCategory& category : wenyi_demo::kApiCategories) {
@@ -1276,7 +1629,12 @@ class ApiBrowser {
     probe_scroll_bar_ = nullptr;
     probe_tooltip_ = nullptr;
     probe_modal_ = nullptr;
+    probe_modal_status_ = nullptr;
     probe_notification_ = nullptr;
+    probe_window_open_button_ = nullptr;
+    probe_window_close_button_ = nullptr;
+    probe_window_status_ = nullptr;
+    multi_window_status_ = nullptr;
     page_subscriptions_.clear();
     page_client_subscriptions_.clear();
     page_scroll_views_.clear();
@@ -1432,6 +1790,8 @@ class ApiBrowser {
       BuildBindEnabledDemo(area);
     } else if (id == "wenyi::ui::bind_visible") {
       BuildBindVisibleDemo(area);
+    } else if (id == "wenyi::ui::Window") {
+      BuildWindowDemo(area);
     } else if (id == "wy_app_supports") {
       BuildAppSupportsDemo(area);
     } else if (id == "wy_diagnostics_schema_version") {
@@ -2115,6 +2475,7 @@ class ApiBrowser {
     DemoState& state = NewDemoState();
     state.action = T("closed", "已关闭");
     auto* status = KeepBlockText(area, "", ui::TextRole::kBody);
+    probe_modal_status_ = status;
     auto owned = std::make_unique<ui::Modal>(*root_, T("Demo modal", "演示对话框"),
                                              T("A native modal dialog.", "原生模态对话框。"));
     ui::Modal* modal = owned.get();
@@ -2138,6 +2499,10 @@ class ApiBrowser {
       state.action = T("canceled", "已取消");
       render();
     });
+    (void)modal->on_dismissed([&state, this, render](const client::ComponentEvent&) {
+      state.action = T("dismissed", "已关闭");
+      render();
+    });
     (void)modal->on_opened([&state, this, render](const client::ComponentEvent&) {
       state.action = T("opened", "已打开");
       render();
@@ -2154,6 +2519,19 @@ class ApiBrowser {
     cancel->on_activate([modal](const client::ComponentEvent&) { modal->cancel(); });
     close->on_activate([modal](const client::ComponentEvent&) { modal->open(false); });
     render();
+  }
+
+  void BuildWindowDemo(ui::Element& area) {
+    auto* status = KeepBlockText(area, MultiWindowStatusText(), ui::TextRole::kBody);
+    multi_window_status_ = status;
+    probe_window_status_ = status;
+    auto* row = Keep<ui::Row>(area, row_style());
+    auto* open = Keep<ui::Button>(*row, T("Open second window", "打开第二个窗口"));
+    auto* close = Keep<ui::Button>(*row, T("Close second window", "关闭第二个窗口"));
+    probe_window_open_button_ = open;
+    probe_window_close_button_ = close;
+    open->on_activate([this](const client::ComponentEvent&) { RequestOpenWindow(); });
+    close->on_activate([this](const client::ComponentEvent&) { RequestCloseWindow(); });
   }
 
   void BuildNotificationDemo(ui::Element& area) {
@@ -2393,6 +2771,7 @@ class ApiBrowser {
 
   ui::Element* root_ = nullptr;
   ui::Window* window_ = nullptr;
+  ui::Application* app_ = nullptr;
   std::unique_ptr<ui::Column> shell_;
   std::unique_ptr<ui::Row> nav_bar_;
   std::unique_ptr<ui::Text> nav_title_;
@@ -2433,7 +2812,17 @@ class ApiBrowser {
   ui::ScrollBar* probe_scroll_bar_ = nullptr;
   ui::Tooltip* probe_tooltip_ = nullptr;
   ui::Modal* probe_modal_ = nullptr;
+  ui::Text* probe_modal_status_ = nullptr;
   ui::Notification* probe_notification_ = nullptr;
+  ui::Button* probe_window_open_button_ = nullptr;
+  ui::Button* probe_window_close_button_ = nullptr;
+  ui::Text* probe_window_status_ = nullptr;
+  ui::Text* multi_window_status_ = nullptr;
+
+  std::unique_ptr<ui::Window> secondary_window_;
+  std::unique_ptr<SecondaryWindowContent> secondary_content_;
+  bool secondary_close_requested_ = false;
+  std::string multi_window_message_;
 
   wy_context* texture_context_ = nullptr;
   wy_texture github_texture_ = 0;
@@ -2496,7 +2885,7 @@ int main(int argc, char** argv) {
   }
 
   auto root = window->root();
-  ApiBrowser browser(root, &window.value());
+  ApiBrowser browser(root, &window.value(), &app.value());
   if (options.language == "zh") {
     browser.toggle_language();
   }
@@ -2518,15 +2907,106 @@ int main(int argc, char** argv) {
     std::printf("interaction probe: ok\n");
     return 0;
   }
+  if (options.multi_window_probe && headless) {
+    std::fprintf(stderr, "multi-window probe requires a visible window; run without --headless\n");
+    return 9;
+  }
 
   ui::RunOptions run;
   run.max_frames = options.frames > 0 ? options.frames : (options.headless ? 3 : 0);
   run.max_seconds = options.seconds;
   run.present = !options.headless;
+  if (options.multi_window_probe) {
+    if (run.max_frames == 0) {
+      run.max_frames = 24;
+    }
+    if (run.max_seconds == 0.0) {
+      run.max_seconds = 10.0;
+    }
+  }
   bool scroll_probe_done = false;
   bool scroll_probe_failed = false;
   int scroll_probe_frames = 0;
+  bool multi_window_probe_done = false;
+  bool multi_window_probe_failed = false;
+  bool multi_window_probe_close_button = false;
+  int multi_window_probe_frame = 0;
+  int multi_window_probe_secondary_width = 0;
+  int multi_window_probe_secondary_height = 0;
   run.on_frame = [&](double dt) {
+    if (options.multi_window_probe && !multi_window_probe_done) {
+      const auto secondary_ready = [&]() -> bool {
+        ui::Window* secondary = browser.secondary_window();
+        if (secondary == nullptr || !secondary->valid() || secondary->headless() ||
+            !secondary->native().valid()) {
+          return false;
+        }
+        const auto metrics = secondary->native().metrics();
+        if (!metrics.ok() || metrics.value().pixel_width <= 0 ||
+            metrics.value().pixel_height <= 0) {
+          return false;
+        }
+        multi_window_probe_secondary_width = metrics.value().logical_width;
+        multi_window_probe_secondary_height = metrics.value().logical_height;
+        return true;
+      };
+      const auto window_count = [&app]() {
+        return static_cast<int>(wy_context_get_window_count(app->context().native_handle()));
+      };
+      switch (multi_window_probe_frame) {
+        case 1: {
+          browser.open_secondary_window();
+          if (!browser.secondary_window_open() || window_count() != 2 || !secondary_ready()) {
+            multi_window_probe_failed = true;
+            multi_window_probe_done = true;
+          }
+          break;
+        }
+        case 3: {
+          if (!browser.trigger_secondary_close_button()) {
+            multi_window_probe_failed = true;
+            multi_window_probe_done = true;
+          } else {
+            multi_window_probe_close_button = true;
+          }
+          break;
+        }
+        case 4: {
+          if (browser.secondary_window_open() || window_count() != 1) {
+            multi_window_probe_failed = true;
+            multi_window_probe_done = true;
+            break;
+          }
+          browser.open_secondary_window();
+          if (!browser.secondary_window_open() || window_count() != 2 || !secondary_ready()) {
+            multi_window_probe_failed = true;
+            multi_window_probe_done = true;
+          }
+          break;
+        }
+        case 6: {
+          ui::Window* secondary = browser.secondary_window();
+          if (secondary == nullptr || !secondary->request_close().ok()) {
+            multi_window_probe_failed = true;
+            multi_window_probe_done = true;
+          }
+          break;
+        }
+        case 8: {
+          if (browser.secondary_window_open() || window_count() != 1) {
+            multi_window_probe_failed = true;
+          }
+          multi_window_probe_done = true;
+          break;
+        }
+        default:
+          break;
+      }
+      ++multi_window_probe_frame;
+      if (multi_window_probe_done) {
+        (void)window->request_close();
+      }
+    }
     browser.tick(dt);
     if (options.scroll > 0.0f) {
       browser.scroll_page(options.scroll);
@@ -2547,9 +3027,18 @@ int main(int argc, char** argv) {
   }
 
   const int code = window->run(run);
+  browser.close_secondary_window();
   if (scroll_probe_failed) {
     std::fprintf(stderr, "scroll probe failed\n");
     return 7;
+  }
+  if (options.multi_window_probe) {
+    if (multi_window_probe_failed || !multi_window_probe_done || !multi_window_probe_close_button) {
+      std::fprintf(stderr, "multi-window probe failed\n");
+      return 9;
+    }
+    std::printf("multi-window probe: ok native=1 secondary=%dx%d close_button=1 event_close=1\n",
+                multi_window_probe_secondary_width, multi_window_probe_secondary_height);
   }
   if (!window->ui().ok()) {
     std::fprintf(stderr, "ui failure: %s (%s)\n", window->ui().failure_message().c_str(),

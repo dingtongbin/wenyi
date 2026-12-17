@@ -9,21 +9,26 @@ Official demo for the public wenyi API surface:
 The demo is an interactive capability showcase built only from plain native base
 components. A top navigation bar provides the project GitHub link and an
 English/Chinese single-language switch (English by default). The slim left
-sidebar groups the live component categories (Layout, Controls, Form, Display,
-Data & Scroll, Overlays, Reactive) and keeps the full API reference categories
-in an expandable secondary section.
+sidebar groups the live component categories (App, Layout, Controls, Form,
+Display, Data & Scroll, Overlays, Reactive) and keeps the full API reference
+categories in an expandable secondary section.
 
 Selecting a component category opens a live demos page with real interactive
 instances and short usage/status labels. Every demoable entry has a live native
-demo: buttons, icon buttons, inputs, text areas, form controls, range, list,
-scroll views/area/bar, modal, notification, tooltip, text, badge, progress bar,
-spinner, layout/composition primitives, reactive state and binding helpers, plus
-the two additive C ABI capability probes (`wy_app_supports`,
-`wy_diagnostics_schema_version`). Inputs support focus, typing, keyboard
-editing, IME composition, clear and read-only state; buttons and icon buttons
-show click counts and enabled/focus state; form controls keep real checked,
-selected and numeric state; scroll demos use wheel, drag and button actions;
-overlays expose open/close/confirm/cancel/dismiss paths and lifecycle state.
+demo: the real second native top-level window path, buttons, icon buttons,
+inputs, text areas, form controls, range, list, scroll views/area/bar, modal,
+notification, tooltip, text, badge, progress bar, spinner, layout/composition
+primitives, reactive state and binding helpers, plus the two additive C ABI
+capability probes (`wy_app_supports`, `wy_diagnostics_schema_version`). Inputs
+support focus, typing, keyboard editing, IME composition, clear and read-only
+state; buttons and icon buttons show click counts and enabled/focus state; form
+controls keep real checked, selected and numeric state; scroll demos use wheel,
+drag and button actions; overlays expose open/close/confirm/cancel/dismiss paths
+and lifecycle state, and the Modal wrapper includes its own built-in close
+button. Tooltip, Modal and Notification are in-window scene-tree overlays; the
+multi-window demo opens a separate native top-level window through
+`Application::create_window` with its own plain content and close button, and
+integrates its window events and commit/present with the client frame loop.
 
 Each component category has an `API reference` mode button that switches the
 page to the full catalog entry list (summary, public signatures, and the live
@@ -37,8 +42,8 @@ The catalog is static and generated from the public headers by
 33 category records (Overview plus 32 category pages): 374 C ABI exports (200
 app = 152 core + 48 component, 123 app runtime, 51 diagnostics), 137 public
 C++ client/UI types (118 classes/structs + 19 enums), 973 public methods
-(owner/name) and 25 public free functions. Forty entries have live demo
-branches: 38 UI component/helper demos plus the two additive C ABI probes.
+(owner/name) and 25 public free functions. Forty-one entries have live demo
+branches: 39 UI component/helper demos plus the two additive C ABI probes.
 
 `tools/check_demo_api_coverage.py` compares the catalog with every `WY_API`
 export in `wenyi.h`, `wenyi_components.h`, `wenyi_app.h` and
@@ -66,6 +71,7 @@ build/dev/wenyi_cpp_client_demo --headless --frames 3 \
 build/dev/wenyi_cpp_client_demo --headless --frames 3 --scroll-probe
 build/dev/wenyi_cpp_client_demo --headless --interaction-probe
 build/dev/wenyi_cpp_client_demo --headless --frames 3 --scroll 600
+build/dev/wenyi_cpp_client_demo --multi-window-probe --renderer software
 ```
 
 `--scale` sets physical pixels per logical unit (`0` keeps the default;
@@ -80,7 +86,11 @@ command-line code page cannot carry the category name's middle dot.
 `--language en|zh` selects the initial page language (default `en`).
 `--api-reference` opens the selected category directly in API reference mode.
 `--interaction-probe` runs a headless public-API verification across the
-interactive controls, every category in both page modes, and both languages.
+interactive controls, the Modal built-in close button, every category in both
+page modes, and both languages. `--multi-window-probe` runs a visible client
+loop that opens a real second native window, checks its native window count and
+metrics, closes it through its own close button, reopens it and closes it
+through the window close-request event, then exits cleanly.
 
 The catalog is validated by `wenyi_demo_api_coverage`; headless capture, scroll
 and interaction probes are available as CTest targets.
@@ -100,4 +110,10 @@ and interaction probes are available as CTest targets.
   change another. Visible labels and status lines update from real component
   properties and events; switching language or category rebuilds the page in
   the selected language.
+- Overview and the App category expose the real multi-window capability: open a
+  second native top-level window with its own title, status text and close
+  button, close it from either window, and observe main-window status updates.
+- The Modal overlay carries its own top-right close button; activating it
+  dispatches the native modal dismiss action, updates the demo status to
+  `dismissed`/`已关闭`, and fires the `on_dismissed`/`on_closed` lifecycle events.
 - The catalog summary reports `clicks`, `name` and `progress` state.

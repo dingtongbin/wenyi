@@ -236,8 +236,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "获取缩放信息。",
      "WY_API wy_status wy_context_get_scale_info(wy_context* ctx, wy_scale_info* out);", false},
     {"wy_context_request_frame", "C ABI · Core Runtime", "wy_context_request_frame",
-     "Requests a future commit opportunity; does not render by itself.", "请求帧。",
-     "WY_API void wy_context_request_frame(wy_context* ctx);", false},
+     "Requests a future commit opportunity; does not render by itself. An owner-thread call sets "
+     "the pending frame request. A call from another thread only wakes an owner blocked in "
+     "wy_context_wait_idle and never mutates scene state or requests a commit.",
+     "请求帧。", "WY_API void wy_context_request_frame(wy_context* ctx);", false},
     {"wy_context_wait_idle", "C ABI · Core Runtime", "wy_context_wait_idle",
      "Waits up to timeout_ms for native owner-thread events or other pending work. Returns WY_OK "
      "when an event arrives, the wait times out, or the context has no native window wait route.",
@@ -2547,13 +2549,14 @@ inline constexpr ApiEntry kApiEntries[] = {
      false},
     {"wenyi::ui::Window", "C++ UI · App", "Window",
      "Composable UI window: root element, run loop, show/title/close and diagnostic capture/tree "
-     "dump.",
-     "可组合 UI 窗口：根元素、运行循环、显示/标题/关闭以及诊断截图/树转储。",
+     "dump. Each Application::create_window call creates a separate native top-level window.",
+     "可组合 UI 窗口：根元素、运行循环、显示/标题/关闭以及诊断截图/树转储。每次 "
+     "Application::create_window 调用都会创建独立的原生顶层窗口。",
      "static create(Application&, "
      "WindowOptions)\nvalid()\nheadless()\nui()\nnative()\ncontext()\nroot()\nshow(bool)\nset_"
      "title(string_view)\nrequest_close()\ncapture_bmp(path)\ndump_tree()\ncommit(flags)\npresent()"
      "\nrequest_frame()\nrun(RunOptions)\nWindow()\noperator bool()\noperator=()\nruntime()",
-     false},
+     true},
     {"wenyi::ui::UiContext", "C++ UI · App", "UiContext",
      "Per-window UI context: root handle, shared application runtime access, root style/focus, key "
      "handlers and scroll-hook routing.",

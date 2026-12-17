@@ -7,9 +7,11 @@
 // Core owns open/close state, intrinsic placement/z-index, internal text,
 // tooltip hover delay and modal Escape/backdrop dismissal. Wrappers expose the
 // properties/actions and typed event subscriptions without adding an input
-// layer or faking overlay behavior.
+// layer or faking overlay behavior. Modal composes one plain child Button that
+// invokes the public dismiss action through the modal component contract.
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -121,6 +123,29 @@ class Modal : public Element {
     component().set_str(WY_PROP_TITLE, title);
     component().set_str(WY_PROP_MESSAGE, message);
     a11y(client::A11yRole::kDialog, title);
+
+    // The compact close control stays inside the modal content box so its ink
+    // respects the modal padding and cannot cross the title/message split.
+    // It dispatches the native dismiss action through the parent contract.
+    close_button_ =
+        std::make_unique<Button>(*this, "\xC3\x97", ButtonVariant::kOutline, ControlSize::kSmall);
+    close_button_->a11y(client::A11yRole::kButton, "Close");
+    close_button_->tooltip("Close");
+    client::Style close_style = close_button_->style();
+    close_style.absolute()
+        .right(0.0f)
+        .top(0.0f)
+        .width(20.0f)
+        .height(20.0f)
+        .min_width(20.0f)
+        .padding(0.0f);
+    close_button_->style(close_style);
+    const wy_component modal_handle = component().handle();
+    UiContext* ui_context = &ui();
+    (void)close_button_->on_activate([modal_handle, ui_context](const client::ComponentEvent&) {
+      client::Component modal = client::Component::view(ui_context->context(), modal_handle);
+      ui_context->report(modal.as_void(modal.invoke(WY_ACTION_DISMISS)), "modal.close");
+    });
   }
 
   Modal& title(std::string_view value) {
@@ -261,6 +286,7 @@ class Modal : public Element {
     return style;
   }
 
+  std::unique_ptr<Button> close_button_;
   std::vector<client::Subscription> subscriptions_;
 };
 

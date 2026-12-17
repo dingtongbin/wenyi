@@ -744,10 +744,15 @@ void TestNativeWrappers() {
   Check(tooltip.open() && tooltip_shown == 1, "tooltip show action");
   tooltip.hide();
   Check(!tooltip.open() && tooltip_hidden == 1, "tooltip hide action");
+  tooltip.show();
+  tooltip.dismiss();
+  Check(!tooltip.open() && tooltip_hidden >= 2, "tooltip dismiss action");
 
   int confirmed = 0;
   int modal_opened = 0;
   int modal_closed = 0;
+  int modal_shown = 0;
+  int modal_hidden = 0;
   wenyi::ui::Modal modal(card, "Confirm", "Continue?");
   check_type(modal, WY_TYPE_MODAL, "modal native type");
   CheckOk(modal.on_confirmed([&confirmed](const wenyi::client::ComponentEvent&) { ++confirmed; }),
@@ -758,11 +763,19 @@ void TestNativeWrappers() {
   CheckOk(
       modal.on_closed([&modal_closed](const wenyi::client::ComponentEvent&) { ++modal_closed; }),
       "modal closed subscription");
+  CheckOk(modal.on_shown([&modal_shown](const wenyi::client::ComponentEvent&) { ++modal_shown; }),
+          "modal shown subscription");
+  CheckOk(
+      modal.on_hidden([&modal_hidden](const wenyi::client::ComponentEvent&) { ++modal_hidden; }),
+      "modal hidden subscription");
   modal.open(true);
-  Check(modal.open() && modal_opened >= 1, "modal open property");
+  Check(modal.open() && modal_opened >= 1 && modal_shown >= 1, "modal open property");
   modal.confirm();
   Check(confirmed == 1, "modal confirm event");
-  Check(!modal.open() && modal_closed >= 1, "modal closes on confirm");
+  Check(!modal.open() && modal_closed >= 1 && modal_hidden >= 1, "modal closes on confirm");
+  modal.open(true);
+  modal.dismiss();
+  Check(!modal.open() && modal_hidden >= 2, "modal dismiss action");
 
   wenyi::ui::Notification notification(card, "Saved");
   check_type(notification, WY_TYPE_NOTIFICATION, "notification native type");

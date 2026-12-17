@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "683a9b6f55205ec31ff741749052784877426e266eb687ddd07b4915ec114bd8";
+inline constexpr char kSchemaSha256[] = "fa17ce701c7012921f4c30a31e6183a58ba4348f163092f56a0b05d4c54c4f43";
 
 struct TypeDef {
   uint32_t id;
@@ -935,7 +935,7 @@ inline constexpr MemberDef kTypeProps[630] = {
     {25u, 2821u, 0u},
 };
 
-inline constexpr MemberDef kTypeEvents[635] = {
+inline constexpr MemberDef kTypeEvents[638] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1410,6 +1410,7 @@ inline constexpr MemberDef kTypeEvents[635] = {
     {19u, 65u, 0u},
     {19u, 66u, 0u},
     {19u, 67u, 0u},
+    {19u, 264u, 32u},
     {19u, 266u, 0u},
     {19u, 267u, 0u},
     {19u, 268u, 0u},
@@ -1446,6 +1447,8 @@ inline constexpr MemberDef kTypeEvents[635] = {
     {20u, 274u, 0u},
     {20u, 276u, 32u},
     {20u, 277u, 32u},
+    {20u, 278u, 32u},
+    {20u, 279u, 32u},
     {20u, 280u, 0u},
     {20u, 281u, 0u},
     {21u, 32u, 0u},
@@ -1573,7 +1576,7 @@ inline constexpr MemberDef kTypeEvents[635] = {
     {25u, 281u, 0u},
 };
 
-inline constexpr MemberDef kTypeActions[150] = {
+inline constexpr MemberDef kTypeActions[152] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {2u, 1u, 0u},
@@ -1674,11 +1677,13 @@ inline constexpr MemberDef kTypeActions[150] = {
     {18u, 2u, 0u},
     {19u, 1u, 0u},
     {19u, 2u, 0u},
+    {19u, 10u, 32u},
     {19u, 28u, 32u},
     {19u, 29u, 32u},
     {19u, 30u, 32u},
     {20u, 1u, 0u},
     {20u, 2u, 0u},
+    {20u, 10u, 32u},
     {20u, 12u, 32u},
     {20u, 13u, 32u},
     {20u, 28u, 32u},

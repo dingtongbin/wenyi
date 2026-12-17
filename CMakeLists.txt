@@ -1756,6 +1756,12 @@ if(WY_BUILD_EXAMPLES)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         RESOURCE_LOCK wenyi_cpp_client_gallery_headless
         TIMEOUT 180)
+      add_test(NAME wenyi_cpp_client_gallery_interaction_probe
+        COMMAND wenyi_cpp_client_demo --headless --interaction-probe)
+      set_tests_properties(wenyi_cpp_client_gallery_interaction_probe PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        RESOURCE_LOCK wenyi_cpp_client_gallery_headless
+        TIMEOUT 180)
     endif()
   endif()
 

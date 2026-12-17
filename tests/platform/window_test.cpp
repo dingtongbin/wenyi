@@ -12,6 +12,8 @@
 
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+#include "wenyi/wenyi_diagnostics.h"
 #include "wenyi/wenyi_platform.h"
 
 namespace {
@@ -542,6 +544,83 @@ void PushResizeEvent(int window_index, int32_t width, int32_t height, double tim
   FakeEvent& event = PushEvent(window_index, WY_PLATFORM_EVENT_WINDOW_RESIZED, timestamp);
   event.width = width;
   event.height = height;
+}
+
+wy_style AbsoluteComponentStyle(float x, float y, float w, float h) {
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = x;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = y;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = w;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = h;
+  return style;
+}
+
+wy_component CreateComponent(wy_context* ctx, uint32_t type, wy_component parent,
+                             const wy_style* style, const wy_text_style* text_style = nullptr) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type;
+  desc.parent = parent;
+  desc.style = style;
+  desc.text_style = text_style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+  return component;
+}
+
+wy_rect ComponentRect(wy_context* ctx, wy_component component, uint32_t prop) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, component, prop, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.kind, static_cast<uint32_t>(WY_VALUE_RECT));
+  return value.rect;
+}
+
+bool NearValue(float actual, float expected, float epsilon = 0.05f) {
+  return std::fabs(actual - expected) <= epsilon;
+}
+
+bool NearRect(const wy_rect& actual, const wy_rect& expected, float epsilon = 0.05f) {
+  return NearValue(actual.x, expected.x, epsilon) && NearValue(actual.y, expected.y, epsilon) &&
+         NearValue(actual.w, expected.w, epsilon) && NearValue(actual.h, expected.h, epsilon);
+}
+
+struct ExpectedIme {
+  wy_rect area = {};
+  int32_t cursor = 0;
+};
+
+// Mirrors the public IME mapping contract for a fake adapter that reports
+// logical window coordinates (no PIXEL_COORDINATES capability).
+ExpectedIme ExpectedComponentIme(wy_context* ctx, wy_window* window, wy_component component) {
+  const wy_rect area = ComponentRect(ctx, component, WY_PROP_IME_AREA);
+  const wy_rect caret = ComponentRect(ctx, component, WY_PROP_CARET_RECT);
+  wy_scale_info scale = {};
+  WY_TEST_CHECK_EQ(wy_context_get_scale_info(ctx, &scale), WY_OK);
+  wy_window_metrics metrics = {};
+  WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+  const float window_scale_x =
+      static_cast<float>(metrics.logical_width) / static_cast<float>(metrics.pixel_width);
+  const float window_scale_y =
+      static_cast<float>(metrics.logical_height) / static_cast<float>(metrics.pixel_height);
+  ExpectedIme expected;
+  expected.area.x = (area.x * scale.render_scale + scale.content_offset_x) * window_scale_x;
+  expected.area.y = (area.y * scale.render_scale + scale.content_offset_y) * window_scale_y;
+  expected.area.w = area.w * scale.render_scale * window_scale_x;
+  expected.area.h = area.h * scale.render_scale * window_scale_y;
+  expected.cursor =
+      static_cast<int32_t>(std::lround((caret.x - area.x) * scale.render_scale * window_scale_x));
+  return expected;
+}
+
+void CheckPlatformImeMatches(wy_context* ctx, wy_window* window, wy_component component) {
+  const ExpectedIme expected = ExpectedComponentIme(ctx, window, component);
+  WY_TEST_CHECK(NearRect(g_last_area, expected.area));
+  WY_TEST_CHECK_EQ(g_last_cursor, expected.cursor);
 }
 
 struct PumpEventLog {
@@ -1627,6 +1706,295 @@ void TestFakeScaleWindowContract() {
 
 }  // namespace
 
+void TestComponentImeAreaPropagation() {
+  g_next_window = 0;
+  for (FakeWindowState& state : g_windows) {
+    state = FakeWindowState{};
+  }
+  g_events.clear();
+  g_next_window_display = 0;
+  g_start_text_calls = 0;
+  g_stop_text_calls = 0;
+  g_set_area_calls = 0;
+  g_last_input_scope = -1;
+  g_last_input_flags = 0;
+  g_last_area = {};
+  g_last_cursor = 0;
+
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 400;
+  config.height = 300;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.platform_id = "window-test-platform";
+  config.backend_id = "software";
+  config.font_dir = WY_TEST_FONT_DIR;
+  wy_context* ctx = nullptr;
+  WY_TEST_CHECK(wy_context_create_ex(&config, &ctx) == WY_OK && ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_window_desc desc = {};
+  wy_window_desc_init(&desc);
+  desc.title = "component ime";
+  desc.width = 400;
+  desc.height = 300;
+  desc.hidden = 1;
+  wy_window* window = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &desc, &window) == WY_OK && window != nullptr);
+  if (window == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(wy_window_show(window, 1) == WY_OK);
+  WY_TEST_CHECK(wy_window_context(window) == ctx);
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.line_height = 18.0f;
+  text_style.wrap = 0;
+  wy_text_style area_text_style = text_style;
+  area_text_style.wrap = 1;
+
+  wy_style input_style = AbsoluteComponentStyle(20.0f, 20.0f, 140.0f, 30.0f);
+  const wy_component input =
+      CreateComponent(ctx, WY_TYPE_INPUT, wy_context_root(ctx), &input_style, &text_style);
+  WY_TEST_CHECK(input != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "hello", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 5), WY_OK);
+
+  wy_style second_style = AbsoluteComponentStyle(20.0f, 70.0f, 140.0f, 30.0f);
+  const wy_component second =
+      CreateComponent(ctx, WY_TYPE_INPUT, wy_context_root(ctx), &second_style, &text_style);
+  WY_TEST_CHECK(second != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, second, WY_PROP_TEXT, "two", 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, second, WY_PROP_CARET, 3), WY_OK);
+
+  wy_style area_style = AbsoluteComponentStyle(20.0f, 130.0f, 160.0f, 70.0f);
+  const wy_component area =
+      CreateComponent(ctx, WY_TYPE_TEXT_AREA, wy_context_root(ctx), &area_style, &area_text_style);
+  WY_TEST_CHECK(area != 0);
+  std::string long_area_text;
+  for (int line = 0; line < 20; ++line) {
+    if (!long_area_text.empty()) {
+      long_area_text.push_back('\n');
+    }
+    long_area_text += "Line " + std::to_string(line);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_area_text.data(),
+                                        static_cast<uint32_t>(long_area_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, area, WY_PROP_CARET, static_cast<int64_t>(long_area_text.size())),
+      WY_OK);
+
+  wy_style scroll_style = AbsoluteComponentStyle(220.0f, 20.0f, 160.0f, 100.0f);
+  const wy_component scroll =
+      CreateComponent(ctx, WY_TYPE_SCROLL_AREA, wy_context_root(ctx), &scroll_style);
+  WY_TEST_CHECK(scroll != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_MAX_OFFSET, 80.0), WY_OK);
+  wy_style scroll_input_style = AbsoluteComponentStyle(0.0f, 120.0f, 120.0f, 30.0f);
+  const wy_component scroll_input =
+      CreateComponent(ctx, WY_TYPE_INPUT, scroll, &scroll_input_style, &text_style);
+  WY_TEST_CHECK(scroll_input != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, scroll_input, WY_PROP_TEXT, "scroll", 6), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scroll_input, WY_PROP_CARET, 6), WY_OK);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(g_start_text_calls, 0);
+  WY_TEST_CHECK_EQ(g_set_area_calls, 0);
+
+  // Focus starts platform text input and applies a fresh component metric
+  // before the first platform placement.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(g_start_text_calls, 1);
+  WY_TEST_CHECK_EQ(g_set_area_calls, 1);
+  WY_TEST_CHECK_EQ(g_last_input_scope, WY_INPUT_SCOPE_TEXT);
+  WY_TEST_CHECK_EQ(g_last_input_flags, 0u);
+  CheckPlatformImeMatches(ctx, window, input);
+  wy_rect ime = ComponentRect(ctx, input, WY_PROP_IME_AREA);
+  wy_rect layout = ComponentRect(ctx, input, WY_PROP_LAYOUT_RECT);
+  WY_TEST_CHECK(ime.w > 0.0f && ime.h > 0.0f);
+  WY_TEST_CHECK(ime.x >= layout.x - 0.5f && ime.x + ime.w <= layout.x + layout.w + 0.5f);
+  WY_TEST_CHECK(ime.y >= layout.y - 0.5f && ime.y + ime.h <= layout.y + layout.h + 0.5f);
+
+  // A commit with unchanged geometry refreshes retained metrics without
+  // issuing a duplicate platform area call.
+  const int calls_after_focus = g_set_area_calls;
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_after_focus);
+  CheckPlatformImeMatches(ctx, window, input);
+
+  // Moving the caret updates the platform cursor/area immediately.
+  const int cursor_before_caret = g_last_cursor;
+  const int calls_before_caret = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 2), WY_OK);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_before_caret + 1);
+  CheckPlatformImeMatches(ctx, window, input);
+  WY_TEST_CHECK(g_last_cursor != cursor_before_caret);
+
+  // Long text and a trailing caret exercise internal horizontal scrolling and
+  // keep the reported IME geometry inside the field viewport after commit.
+  const std::string long_input_text(80, 'W');
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, long_input_text.data(),
+                                        static_cast<uint32_t>(long_input_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 80), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, input);
+  ime = ComponentRect(ctx, input, WY_PROP_IME_AREA);
+  layout = ComponentRect(ctx, input, WY_PROP_LAYOUT_RECT);
+  WY_TEST_CHECK(ime.x >= layout.x - 0.5f && ime.x + ime.w <= layout.x + layout.w + 0.5f);
+
+  // Composition and committed text update the caret area.
+  WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
+  const int calls_before_type = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "X", 1), WY_OK);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_type);
+  CheckPlatformImeMatches(ctx, window, input);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, input);
+
+  // TextArea internal wheel scrolling moves the IME area with the caret line.
+  const int stop_before_area = g_stop_text_calls;
+  const int start_before_area = g_start_text_calls;
+  const int calls_before_area = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_area + 1);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_area + 1);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_area);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, area);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_CARET, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect area_layout = ComponentRect(ctx, area, WY_PROP_LAYOUT_RECT);
+  const wy_rect area_before_wheel = ComponentRect(ctx, area, WY_PROP_IME_AREA);
+  const int calls_before_wheel = g_set_area_calls;
+  WY_TEST_CHECK_EQ(
+      wy_context_inject_wheel(ctx, area_layout.x + 10.0f, area_layout.y + 10.0f, 0.0f, 30.0f, 0),
+      WY_OK);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_before_wheel + 1);
+  CheckPlatformImeMatches(ctx, window, area);
+  const wy_rect area_after_wheel = ComponentRect(ctx, area, WY_PROP_IME_AREA);
+  WY_TEST_CHECK(area_after_wheel.y < area_before_wheel.y - 1.0f);
+
+  // Scrolling an enclosing ScrollArea translates the focused input's IME area
+  // immediately, then layout/commit preserves the same placement.
+  const int stop_before_scroll = g_stop_text_calls;
+  const int start_before_scroll = g_start_text_calls;
+  const int calls_before_scroll_focus = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll_input, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_scroll + 1);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_scroll + 1);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_scroll_focus);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, scroll_input);
+  const wy_rect scroll_ime_before = ComponentRect(ctx, scroll_input, WY_PROP_IME_AREA);
+  const int calls_before_scroll = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_OFFSET, 40.0), WY_OK);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_before_scroll + 1);
+  CheckPlatformImeMatches(ctx, window, scroll_input);
+  const wy_rect scroll_ime_after = ComponentRect(ctx, scroll_input, WY_PROP_IME_AREA);
+  WY_TEST_CHECK(NearValue(scroll_ime_before.y - scroll_ime_after.y, 40.0f, 0.5f));
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, scroll_input);
+
+  // Blur stops platform text input and clears the component-owned IME cache so
+  // later transform changes do not keep publishing a stale area.
+  const int stop_before_blur = g_stop_text_calls;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll_input, WY_ACTION_BLUR, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_blur + 1);
+  const int calls_after_blur = g_set_area_calls;
+  g_windows[0].scale = 1.0f;
+  g_windows[0].pixel_width = g_windows[0].logical_width;
+  g_windows[0].pixel_height = g_windows[0].logical_height;
+  PushEvent(1, WY_PLATFORM_EVENT_DPI_CHANGED, 2.0);
+  wy_window_event event = {};
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_DPI_CHANGED);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_after_blur);
+
+  // Switching focus between two inputs stops the old field, starts the new one
+  // and publishes the new field's geometry in one placement call.
+  const int start_before_first = g_start_text_calls;
+  const int calls_before_first = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_first + 1);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_before_first + 1);
+  CheckPlatformImeMatches(ctx, window, input);
+  const wy_rect first_ime = ComponentRect(ctx, input, WY_PROP_IME_AREA);
+  const int stop_before_switch = g_stop_text_calls;
+  const int start_before_switch = g_start_text_calls;
+  const int calls_before_switch = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_switch + 1);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_switch + 1);
+  WY_TEST_CHECK_EQ(g_set_area_calls, calls_before_switch + 1);
+  CheckPlatformImeMatches(ctx, window, second);
+  const wy_rect second_ime = ComponentRect(ctx, second, WY_PROP_IME_AREA);
+  WY_TEST_CHECK(!NearRect(first_ime, second_ime));
+
+  // Pinch zoom and mixed DPI/letterbox metrics remap the cached component area.
+  const int calls_before_pinch = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_window_set_pinch_zoom(window, 1.5f), WY_OK);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_pinch);
+  CheckPlatformImeMatches(ctx, window, second);
+  WY_TEST_CHECK_EQ(wy_window_set_pinch_zoom(window, 1.0f), WY_OK);
+  CheckPlatformImeMatches(ctx, window, second);
+  g_windows[0].scale = 1.25f;
+  g_windows[0].logical_width = 400;
+  g_windows[0].logical_height = 300;
+  g_windows[0].pixel_width = 500;
+  g_windows[0].pixel_height = 450;
+  const int calls_before_dpi = g_set_area_calls;
+  PushEvent(1, WY_PLATFORM_EVENT_DPI_CHANGED, 3.0);
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_DPI_CHANGED);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_dpi);
+  CheckPlatformImeMatches(ctx, window, second);
+
+  // Page zoom reflows the scene and the post-layout sync keeps the platform
+  // placement aligned with the newly laid-out input.
+  const int calls_before_page_zoom = g_set_area_calls;
+  WY_TEST_CHECK_EQ(wy_window_set_page_zoom(window, 2.0f), WY_OK);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_page_zoom);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, second);
+  WY_TEST_CHECK_EQ(wy_window_set_page_zoom(window, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  CheckPlatformImeMatches(ctx, window, second);
+
+  // OS focus loss stops text input; focus gain restarts it with a fresh area.
+  const int stop_before_focus_lost = g_stop_text_calls;
+  PushEvent(1, WY_PLATFORM_EVENT_WINDOW_FOCUS_LOST, 4.0);
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_FOCUS_LOST);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_focus_lost + 1);
+  const int start_before_focus_gained = g_start_text_calls;
+  PushEvent(1, WY_PLATFORM_EVENT_WINDOW_FOCUS_GAINED, 4.1);
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_FOCUS_GAINED);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_focus_gained + 1);
+  CheckPlatformImeMatches(ctx, window, second);
+
+  wy_window_destroy(window);
+  wy_context_destroy(ctx);
+  g_next_window = 0;
+  for (FakeWindowState& state : g_windows) {
+    state = FakeWindowState{};
+  }
+  g_events.clear();
+  g_start_text_calls = 0;
+  g_stop_text_calls = 0;
+  g_set_area_calls = 0;
+  g_last_area = {};
+  g_last_cursor = 0;
+}
+
 void TestHeadlessThemeUnsupported() {
   wy_config config = {};
   wy_config_init(&config);
@@ -1655,6 +2023,10 @@ int main(int argc, char** argv) {
   const bool fake_only = argc > 1 && std::strcmp(argv[1], "--fake-only") == 0;
   TestHeadlessThemeUnsupported();
   TestFakeWindowContract();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  TestComponentImeAreaPropagation();
   if (wenyi_test::Failures() != 0 || fake_only) {
     return wenyi_test::Failures() == 0 ? 0 : 1;
   }

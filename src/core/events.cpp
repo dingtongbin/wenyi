@@ -575,6 +575,49 @@ bool FocusRingVisibleFor(const Node& node, const ComponentData* data) {
   return data != nullptr && (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA);
 }
 
+bool IsFocusedComponentTextEditor(wy_context* ctx, wy_node id, const ComponentData& data) {
+  if (ctx == nullptr || id == 0 || ctx->focused != id) {
+    return false;
+  }
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+    return false;
+  }
+  const Node* node = FindNode(ctx, id);
+  return node != nullptr && node->a11y_role == WY_A11Y_ROLE_TEXT_INPUT;
+}
+
+// Copies the focused component's computed caret/IME geometry into the context
+// cache. `out_changed` reports whether the cached state moved or changed owner.
+bool UpdateFocusedComponentImeState(wy_context* ctx, wy_node id, const ComponentData& data,
+                                    bool* out_changed) {
+  if (out_changed != nullptr) {
+    *out_changed = false;
+  }
+  if (!IsFocusedComponentTextEditor(ctx, id, data)) {
+    return false;
+  }
+  const wy_rect area = data.ime_area;
+  // The public/platform contract expresses the caret cursor as an offset from
+  // the reported area origin, matching an already clamped/scrolled text box.
+  const float caret_x = data.caret_rect.x - area.x;
+  if (!Finite(area.x) || !Finite(area.y) || !Finite(area.w) || !Finite(area.h) ||
+      !Finite(caret_x) || area.w < 0.0f || area.h < 0.0f) {
+    return false;
+  }
+  const bool changed = !ctx->ime_area_valid || ctx->ime_area_component != id ||
+                       ctx->ime_area.x != area.x || ctx->ime_area.y != area.y ||
+                       ctx->ime_area.w != area.w || ctx->ime_area.h != area.h ||
+                       ctx->ime_caret_x != caret_x;
+  ctx->ime_area = area;
+  ctx->ime_caret_x = caret_x;
+  ctx->ime_area_valid = true;
+  ctx->ime_area_component = id;
+  if (out_changed != nullptr) {
+    *out_changed = changed;
+  }
+  return true;
+}
+
 void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) {
   if (ctx == nullptr) {
     return;
@@ -600,6 +643,14 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
   const bool next_text = upcoming != nullptr && upcoming->a11y_role == WY_A11Y_ROLE_TEXT_INPUT;
   if (previous_text) {
     SetPlatformTextInputFocus(ctx, false);
+    // Automatic component IME state dies with component focus; an explicit
+    // wy_context_set_ime_area() owner (raw/custom input) keeps its cache.
+    if (ctx->ime_area_component != 0 && ctx->ime_area_component == ctx->focused) {
+      ctx->ime_area = {};
+      ctx->ime_caret_x = 0.0f;
+      ctx->ime_area_valid = false;
+      ctx->ime_area_component = 0;
+    }
   }
   if (ctx->focused != 0) {
     const wy_node previous_focus = ctx->focused;
@@ -643,6 +694,23 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
 }
 
 }  // namespace
+
+void PublishComponentImeMetrics(wy_context* ctx, wy_node id, const ComponentData& data) {
+  if (ctx == nullptr) {
+    return;
+  }
+  bool changed = false;
+  if (!UpdateFocusedComponentImeState(ctx, id, data, &changed)) {
+    return;
+  }
+  if (!changed && ctx->ime_applied_scale_epoch == ctx->scale_epoch) {
+    return;
+  }
+  if (!ctx->text_input_running) {
+    return;
+  }
+  ApplyPlatformImeArea(ctx);
+}
 
 PlatformImeRect MapImeRectToWindow(const wy_context& ctx, wy_rect rect) {
   const float scene_scale = ctx.render_scale > 0.0f ? ctx.render_scale : 1.0f;
@@ -710,6 +778,7 @@ void ApplyPlatformImeArea(wy_context* ctx) {
   const PlatformImeRect area = MapImeRectToWindow(*ctx, ctx->ime_area);
   const int32_t caret = MapImeCaretToWindow(*ctx, ctx->ime_caret_x);
   ctx->platform->set_text_input_area(ctx->native_window, area, caret);
+  ctx->ime_applied_scale_epoch = ctx->scale_epoch;
 }
 
 void SetPlatformTextInputFocus(wy_context* ctx, bool focused) {
@@ -745,6 +814,15 @@ void SetPlatformTextInputFocus(wy_context* ctx, bool focused) {
     candidates.selected_candidate = -1;
     RecordAndDispatch(ctx, candidates);
     return;
+  }
+  // Refresh the focused component's metrics before starting text input or
+  // reapplying the cached area so the first platform placement is current.
+  Node* focused_node = FindNode(ctx, ctx->focused);
+  ComponentData* focused_data = DataFor(ctx, ctx->focused);
+  if (focused_node != nullptr && focused_data != nullptr &&
+      IsFocusedComponentTextEditor(ctx, focused_node->id, *focused_data)) {
+    UpdateInputCaretMetrics(ctx, *focused_node, *focused_data);
+    UpdateFocusedComponentImeState(ctx, focused_node->id, *focused_data, nullptr);
   }
   if (ctx->platform == nullptr || ctx->native_window == nullptr) {
     return;
@@ -1280,6 +1358,7 @@ wy_status wy_context_set_ime_area(wy_context* ctx, wy_rect rect, float caret_x) 
   ctx->ime_area = rect;
   ctx->ime_caret_x = caret_x;
   ctx->ime_area_valid = true;
+  ctx->ime_area_component = 0;
   wenyi::ApplyPlatformImeArea(ctx);
   return WY_OK;
 }

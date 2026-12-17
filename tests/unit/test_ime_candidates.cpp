@@ -11,6 +11,7 @@
 #include "core/internal.h"
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_platform.h"
 
 namespace {
@@ -267,6 +268,83 @@ void TestSecureSuppression() {
   wy_context_destroy(ctx);
 }
 
+void TestComponentAutoImeState() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 120;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 20.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 30.0f;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 140.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 30.0f;
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.line_height = 18.0f;
+  text_style.wrap = 0;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &style;
+  desc.text_style = &text_style;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &input), WY_OK);
+  WY_TEST_CHECK(input != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "hello", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 5), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(!ctx->ime_area_valid);
+
+  auto component_rect = [&](uint32_t prop) {
+    wy_value value = wy_value_zero();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, input, prop, &value), WY_OK);
+    WY_TEST_CHECK_EQ(value.kind, static_cast<uint32_t>(WY_VALUE_RECT));
+    return value.rect;
+  };
+
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  wy_rect ime_area = component_rect(WY_PROP_IME_AREA);
+  wy_rect caret_rect = component_rect(WY_PROP_CARET_RECT);
+  WY_TEST_CHECK(ctx->ime_area_valid);
+  WY_TEST_CHECK_EQ(ctx->ime_area_component, input);
+  WY_TEST_CHECK(std::fabs(ctx->ime_area.x - ime_area.x) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(ctx->ime_area.y - ime_area.y) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(ctx->ime_area.w - ime_area.w) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(ctx->ime_area.h - ime_area.h) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(ctx->ime_caret_x - (caret_rect.x - ime_area.x)) < 1e-4f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 0), WY_OK);
+  ime_area = component_rect(WY_PROP_IME_AREA);
+  caret_rect = component_rect(WY_PROP_CARET_RECT);
+  WY_TEST_CHECK(std::fabs(ctx->ime_area.x - ime_area.x) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(ctx->ime_caret_x - (caret_rect.x - ime_area.x)) < 1e-4f);
+
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!ctx->ime_area_valid);
+  WY_TEST_CHECK(ctx->ime_area_component == 0);
+
+  // The explicit public API remains the owner for custom/legacy text inputs.
+  WY_TEST_CHECK_EQ(wy_context_set_ime_area(ctx, wy_rect{1.0f, 2.0f, 3.0f, 4.0f}, 0.5f), WY_OK);
+  WY_TEST_CHECK(ctx->ime_area_valid);
+  WY_TEST_CHECK(ctx->ime_area_component == 0);
+  WY_TEST_CHECK(std::fabs(ctx->ime_caret_x - 0.5f) < 1e-6f);
+  wy_context_destroy(ctx);
+}
+
 void TestNativePollBridge() {
   wy_platform_adapter adapter = {};
   adapter.struct_size = sizeof(adapter);
@@ -322,6 +400,7 @@ int main() {
   TestInjectionAndDump();
   TestReplay();
   TestSecureSuppression();
+  TestComponentAutoImeState();
   TestNativePollBridge();
   return wenyi_test::Failures() == 0 ? 0 : 1;
 }

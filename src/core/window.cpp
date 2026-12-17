@@ -151,8 +151,6 @@ void ApplyWindowMetrics(wy_window* window) {
   // same logical layout viewport and therefore does not relayout.
   wy_context_resize(window->scene, window->logical_width, window->logical_height,
                     window->pixel_width, window->pixel_height, window->content_scale);
-  // Any transform change moves the IME caret/candidate window with the scene.
-  ApplyPlatformImeArea(window->scene);
   // Screen-space accessibility bounds depend on position, size and scale.
   A11ySync(window->scene);
 }
@@ -978,7 +976,6 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_RESTORED, out, timestamp);
       case wenyi::PlatformEventType::kWindowMaximized:
         wenyi::ApplyWindowMetrics(window);
-        wenyi::ApplyPlatformImeArea(scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_MAXIMIZED, out, timestamp);
       case wenyi::PlatformEventType::kWindowExposed:
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_EXPOSED, out, timestamp);
@@ -992,16 +989,13 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
           window->logical_height = platform_event.window_height;
         }
         wenyi::ApplyWindowMetrics(window);
-        wenyi::ApplyPlatformImeArea(scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_RESIZED, out, timestamp);
       case wenyi::PlatformEventType::kWindowPixelSizeChanged:
         wenyi::ApplyWindowMetrics(window);
-        wenyi::ApplyPlatformImeArea(scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_RESIZED, out, timestamp);
       case wenyi::PlatformEventType::kDpiChanged:
         wenyi::RefreshWindowDisplayIndex(window);
         wenyi::ApplyWindowMetrics(window);
-        wenyi::ApplyPlatformImeArea(scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_DPI_CHANGED, out, timestamp);
       case wenyi::PlatformEventType::kSystemThemeChanged:
         wenyi::RefreshSystemTheme(scene);

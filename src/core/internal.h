@@ -841,6 +841,11 @@ struct wy_context {
   bool ime_area_valid = false;
   wy_rect ime_area = {};
   float ime_caret_x = 0.0f;
+  // Component input that currently owns the automatic IME area, or 0 when the
+  // cached area came from wy_context_set_ime_area or no component is managed.
+  wy_node ime_area_component = 0;
+  // Scale epoch applied by the latest platform set_text_input_area call.
+  uint64_t ime_applied_scale_epoch = 0;
   bool text_input_running = false;
   std::unique_ptr<wenyi::FrameSnapshot> frame;
   // Recycled frame snapshot that preserves command-vector capacity across
@@ -1170,15 +1175,27 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   data.ime_area = wy_rect{area_x, box.origin.y + caret.y, area_width, height};
 }
 
-// Recomputes the reported caret rectangle and IME candidate area from the live
-// text layout. Called after caret/selection edits and when a text input is
-// focused so platform IME windows and caret queries agree with painting. The
-// scroll is updated first so the metrics follow the painted text origin.
-inline void RefreshInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
+// Refreshes the computed caret rectangle and IME candidate area from the live
+// text layout without publishing the result. The scroll is updated first when
+// layout is current so the metrics follow the painted text origin.
+inline void UpdateInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
   if (ctx != nullptr && ctx->layout_valid) {
     SyncTextEditorScroll(ctx, node.id, data, true);
   }
   MeasureInputCaretMetrics(ctx, node, data);
+}
+
+// Publishes a focused component input's IME area/caret into the context and
+// platform adapter. No-op for non-focused or non-component nodes. Defined in
+// events.cpp so the automatic path shares the public IME state machine.
+void PublishComponentImeMetrics(wy_context* ctx, wy_node id, const ComponentData& data);
+
+// Recomputes the reported caret rectangle and IME candidate area from the live
+// text layout. Called after caret/selection edits and when a text input is
+// focused so platform IME windows and caret queries agree with painting.
+inline void RefreshInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
+  UpdateInputCaretMetrics(ctx, node, data);
+  PublishComponentImeMetrics(ctx, node.id, data);
 }
 void FocusNode(wy_context* ctx, wy_node id);
 void FocusNodeFromPointer(wy_context* ctx, wy_node id);

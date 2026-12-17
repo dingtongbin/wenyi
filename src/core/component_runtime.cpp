@@ -1253,6 +1253,9 @@ void ApplyTextEditing(wy_context* ctx, const DebugEvent& event) {
   data->composition_end = event.composition_end;
   data->ime_active = !event.text.empty();
   RefreshCompositionDisplay(ctx, component);
+  if (Node* node = FindNode(ctx, component); node != nullptr) {
+    RefreshInputCaretMetrics(ctx, *node, *data);
+  }
 }
 
 void ApplyTextCandidates(wy_context* ctx, const DebugEvent& event) {
@@ -1781,6 +1784,7 @@ bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta) {
             std::clamp(static_cast<double>(data->text_scroll_y) + delta, 0.0, max_offset));
         SyncTextEditorScroll(ctx, target, *data, false);
         MeasureInputCaretMetrics(ctx, *node, *data);
+        PublishComponentImeMetrics(ctx, node->id, *data);
         MarkPaintDirty(ctx, target);
         return true;
       }

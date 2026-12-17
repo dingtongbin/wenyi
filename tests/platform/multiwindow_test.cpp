@@ -18,6 +18,7 @@
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi.hpp"
+#include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_platform.h"
 
 namespace {
@@ -80,6 +81,7 @@ int g_start_text_calls = 0;
 int g_stop_text_calls = 0;
 int g_ime_area_calls = 0;
 wy_rect g_last_ime_area = {};
+int32_t g_last_ime_cursor = 0;
 int32_t g_last_ime_window = -1;
 int32_t g_last_focus_window = -1;
 int32_t g_last_modal_window = -1;
@@ -371,12 +373,12 @@ int FakeTextInputActive(void* handle, wy_platform_window* window) {
 int FakeSetTextInputArea(void* handle, wy_platform_window* window, const wy_rect* area,
                          int32_t cursor) {
   (void)handle;
-  (void)cursor;
   if (Find(window) == nullptr || area == nullptr) {
     return 0;
   }
   ++g_ime_area_calls;
   g_last_ime_area = *area;
+  g_last_ime_cursor = cursor;
   g_last_ime_window = IndexOf(window);
   return 1;
 }
@@ -616,6 +618,60 @@ void CreateTextInput(wy_context* scene, wy_node* out_node) {
   info.name = "input";
   WY_TEST_CHECK(wy_node_set_a11y(scene, node, &info) == WY_OK);
   *out_node = node;
+}
+
+wy_style AbsoluteComponent(float x, float y, float w, float h) {
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = x;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = y;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = w;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = h;
+  return style;
+}
+
+wy_component CreateTextComponent(wy_context* scene, float x, float y, const char* text,
+                                 const wy_text_style* text_style) {
+  wy_style style = AbsoluteComponent(x, y, 120.0f, 30.0f);
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = wy_context_root(scene);
+  desc.style = &style;
+  desc.text_style = text_style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(scene, &desc, &component), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(scene, component, WY_PROP_TEXT, text,
+                                        static_cast<uint32_t>(std::strlen(text))),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(scene, component, WY_PROP_CARET,
+                                        static_cast<int64_t>(std::strlen(text))),
+                   WY_OK);
+  return component;
+}
+
+wy_rect ComponentRect(wy_context* scene, wy_component component, uint32_t prop) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(scene, component, prop, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.kind, static_cast<uint32_t>(WY_VALUE_RECT));
+  return value.rect;
+}
+
+void CheckWindowIme(wy_platform_window* expected_window, wy_context* scene,
+                    wy_component component) {
+  const wy_rect area = ComponentRect(scene, component, WY_PROP_IME_AREA);
+  const wy_rect caret = ComponentRect(scene, component, WY_PROP_CARET_RECT);
+  WY_TEST_CHECK(std::fabs(g_last_ime_area.x - area.x) < 1e-3f);
+  WY_TEST_CHECK(std::fabs(g_last_ime_area.y - area.y) < 1e-3f);
+  WY_TEST_CHECK(std::fabs(g_last_ime_area.w - area.w) < 1e-3f);
+  WY_TEST_CHECK(std::fabs(g_last_ime_area.h - area.h) < 1e-3f);
+  const int32_t expected_cursor = static_cast<int32_t>(std::lround(caret.x - area.x));
+  WY_TEST_CHECK_EQ(g_last_ime_cursor, expected_cursor);
+  WY_TEST_CHECK_EQ(g_last_ime_window, IndexOf(expected_window));
 }
 
 void TestAppMultiwindow() {
@@ -883,9 +939,134 @@ void TestAppMultiwindow() {
   wy_context_destroy(ctx);
 }
 
+void TestComponentImeAcrossWindows() {
+  for (FakeWindow& window : g_windows) {
+    window = FakeWindow{};
+  }
+  g_events.clear();
+  g_start_text_calls = 0;
+  g_stop_text_calls = 0;
+  g_ime_area_calls = 0;
+  g_last_ime_area = {};
+  g_last_ime_cursor = 0;
+  g_last_ime_window = -1;
+
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.platform_id = "multiwindow-fake";
+  config.backend_id = "software";
+  config.font_dir = WY_TEST_FONT_DIR;
+  wy_context* ctx = nullptr;
+  WY_TEST_CHECK(wy_context_create_ex(&config, &ctx) == WY_OK && ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+
+  wy_window_desc desc = {};
+  wy_window_desc_init(&desc);
+  desc.hidden = 1;
+  desc.title = "ime main";
+  desc.width = 240;
+  desc.height = 160;
+  wy_window* main = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &desc, &main) == WY_OK && main != nullptr);
+  desc.title = "ime secondary";
+  desc.width = 200;
+  desc.height = 140;
+  wy_window* secondary = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &desc, &secondary) == WY_OK && secondary != nullptr);
+  if (main == nullptr || secondary == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK(wy_window_show(main, 1) == WY_OK);
+  WY_TEST_CHECK(wy_window_show(secondary, 1) == WY_OK);
+
+  wy_context* main_scene = wy_window_context(main);
+  wy_context* secondary_scene = wy_window_context(secondary);
+  WY_TEST_CHECK(main_scene != secondary_scene);
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.line_height = 18.0f;
+  text_style.wrap = 0;
+  const wy_component main_input =
+      CreateTextComponent(main_scene, 10.0f, 10.0f, "alpha", &text_style);
+  const wy_component secondary_input =
+      CreateTextComponent(secondary_scene, 15.0f, 45.0f, "beta", &text_style);
+  WY_TEST_CHECK(wy_window_commit(main, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_window_commit(secondary, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(g_start_text_calls, 0);
+  WY_TEST_CHECK_EQ(g_ime_area_calls, 0);
+
+  WY_TEST_CHECK_EQ(wy_window_focus(main), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(main_scene, main_input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(g_start_text_calls, 1);
+  WY_TEST_CHECK_EQ(g_ime_area_calls, 1);
+  CheckWindowIme(Token(0), main_scene, main_input);
+
+  // Focusing the secondary window's input publishes to that window only.
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(secondary_scene, secondary_input, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+      WY_OK);
+  WY_TEST_CHECK_EQ(g_start_text_calls, 2);
+  WY_TEST_CHECK_EQ(g_ime_area_calls, 2);
+  CheckWindowIme(Token(1), secondary_scene, secondary_input);
+  const wy_rect main_area = ComponentRect(main_scene, main_input, WY_PROP_IME_AREA);
+  const wy_rect secondary_area = ComponentRect(secondary_scene, secondary_input, WY_PROP_IME_AREA);
+  WY_TEST_CHECK(std::fabs(main_area.y - secondary_area.y) > 1.0f);
+
+  // Native window focus switches stop the previous window's text input and
+  // reapply the newly active window's component IME area.
+  const int stop_before_secondary_focus = g_stop_text_calls;
+  const int calls_before_secondary_focus = g_ime_area_calls;
+  WY_TEST_CHECK_EQ(wy_window_focus(secondary), WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_secondary_focus + 1);
+  WY_TEST_CHECK(g_ime_area_calls > calls_before_secondary_focus);
+  CheckWindowIme(Token(1), secondary_scene, secondary_input);
+
+  const int stop_before_main_focus = g_stop_text_calls;
+  const int start_before_main_focus = g_start_text_calls;
+  const int calls_before_main_focus = g_ime_area_calls;
+  WY_TEST_CHECK_EQ(wy_window_focus(main), WY_OK);
+  WY_TEST_CHECK_EQ(g_stop_text_calls, stop_before_main_focus + 1);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_main_focus + 1);
+  WY_TEST_CHECK(g_ime_area_calls > calls_before_main_focus);
+  CheckWindowIme(Token(0), main_scene, main_input);
+
+  // Editing a field in an unfocused window updates that scene's cached metric
+  // without disturbing the active window's platform placement.
+  const int calls_before_inactive_edit = g_ime_area_calls;
+  WY_TEST_CHECK_EQ(wy_component_set_i64(secondary_scene, secondary_input, WY_PROP_CARET, 2), WY_OK);
+  WY_TEST_CHECK_EQ(g_ime_area_calls, calls_before_inactive_edit);
+  CheckWindowIme(Token(0), main_scene, main_input);
+
+  // Returning focus applies the edited secondary metric on the secondary
+  // window.
+  const int start_before_secondary = g_start_text_calls;
+  const int calls_before_secondary = g_ime_area_calls;
+  WY_TEST_CHECK_EQ(wy_window_focus(secondary), WY_OK);
+  WY_TEST_CHECK_EQ(g_start_text_calls, start_before_secondary + 1);
+  WY_TEST_CHECK(g_ime_area_calls > calls_before_secondary);
+  CheckWindowIme(Token(1), secondary_scene, secondary_input);
+
+  wy_window_destroy(main);
+  wy_window_destroy(secondary);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
   TestAppMultiwindow();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  TestComponentImeAcrossWindows();
   return wenyi_test::Failures() == 0 ? 0 : 1;
 }

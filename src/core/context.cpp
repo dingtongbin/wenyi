@@ -679,6 +679,9 @@ wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logi
   // size changes. A DPI-only change (same logical layout) keeps the retained
   // layout and only advances the raster cache key.
   RefreshScaleState(ctx);
+  // The cached IME geometry is in layout coordinates; reapply it through the
+  // new transform immediately so candidate windows follow resize/DPI changes.
+  wenyi::ApplyPlatformImeArea(ctx);
   return WY_OK;
 }
 

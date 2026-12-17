@@ -264,6 +264,11 @@ void SyncScrollVisual(Lookup& lookup) {
     wenyi::SyncScrollViewports(lookup.ctx);
   }
   SyncVisual(lookup);
+  if (had_layout) {
+    // The scrolling reflow translated the focused editor's text geometry;
+    // publish the new caret/IME location before the next commit.
+    wenyi::SyncInputCaretMetrics(lookup.ctx);
+  }
 }
 
 int32_t ClampOffset(int64_t requested, size_t size) {
@@ -4910,6 +4915,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
             lookup.data->selection_end = lookup.data->caret;
             ClampInputOffsets(lookup);
             UpdateDisplay(lookup);
+            RefreshInputMetrics(lookup);
           }
         } catch (...) {
           return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "text allocation failed", 1, "component.invoke");

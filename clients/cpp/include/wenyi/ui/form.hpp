@@ -381,6 +381,9 @@ class Range : public Element {
     a11y(client::A11yRole::kSlider, "Range");
     value_text_ = std::make_unique<Text>(*this, "", TextRole::kCaption);
     value_text_->color(detail::kTextMuted);
+    // Optical centering lift for the small caption across fractional scales and
+    // hinted/unhinted glyph rasterizers.
+    value_text_->height(detail::font_size(TextRole::kCaption) * detail::kLineHeight + 1.0f);
     refresh_value_text();
     client::Result<client::Subscription> changes =
         component().subscribe(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_VALUE), WY_EVENT_VALUE_CHANGED,

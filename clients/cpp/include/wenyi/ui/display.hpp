@@ -196,6 +196,9 @@ class IconButton : public Element {
     glyph_style.line_height(detail::font_size(TextRole::kBody)).align(client::TextAlign::kCenter);
     glyph_text_->text_style(glyph_style);
     glyph_text_->color(detail::kText).align(client::TextAlign::kCenter);
+    // The taller centered box lifts the single-glyph baseline into the optical
+    // center for both hinted and unhinted glyph rasterizers.
+    glyph_text_->height(detail::font_size(TextRole::kBody) + 3.0f);
     apply_visual();
     track_enabled();
   }

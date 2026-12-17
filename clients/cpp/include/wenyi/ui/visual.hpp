@@ -268,6 +268,10 @@ inline client::Style input_base(ControlSize size) {
       .border(kBorderWidth, kBorderStrong)
       .radius(kRadiusMedium)
       .flex_shrink(0.0f);
+  if (size == ControlSize::kLarge) {
+    // Keep the larger editor text optically centered across glyph rasterizers.
+    style.padding(0.0f, space(2), 3.0f, space(2));
+  }
   return style;
 }
 

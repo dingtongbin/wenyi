@@ -144,6 +144,16 @@ inline client::TextStyle label_style(client::Color color = kText) {
   return text_style(TextRole::kBody, color).wrap(false);
 }
 
+// Badges are single-line compact labels; the line box must fit inside the
+// 20px badge interior after the 1px border.
+inline constexpr float kBadgeLineHeight = 16.0f;
+
+inline client::TextStyle badge_label_style() {
+  client::TextStyle style = label_style(kText);
+  style.line_height(kBadgeLineHeight);
+  return style;
+}
+
 inline constexpr float kButtonLabelHeightPad = 2.0f;
 
 inline client::TextStyle button_label_style(ButtonVariant variant, ControlSize size) {

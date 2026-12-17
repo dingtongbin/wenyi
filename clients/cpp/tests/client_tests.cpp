@@ -3779,6 +3779,59 @@ void TestIconButtonNativeIcon() {
   wy_texture_release(ctx, texture);
 }
 
+void TestProgressExplicitExtents() {
+  wenyi::ui::ApplicationOptions options;
+  options.width = 360;
+  options.height = 240;
+  options.headless = true;
+  options.renderer = WY_RENDERER_SOFTWARE;
+  auto app = wenyi::ui::Application::create(options);
+  CheckOk(app, "progress extents application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 360;
+  window_options.native.height = 240;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "progress extents window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  wenyi::ui::Container page(root);
+  page.width_percent(100.0f).height_percent(100.0f);
+  wenyi::ui::Container host(page);
+  host.absolute().left(20.0f).top(20.0f).width(300.0f).height(160.0f);
+  wenyi::ui::ProgressBar horizontal(host, 0.5);
+  horizontal.absolute().left(10.0f).top(10.0f).width(180.0f).height(10.0f);
+  wenyi::ui::ProgressBar vertical(host, 0.5);
+  vertical.vertical(true).width(14.0f).height(120.0f);
+  vertical.absolute().left(220.0f).top(10.0f);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "progress extents commit");
+
+  const auto horizontal_rect = horizontal.layout();
+  CheckOk(horizontal_rect, "horizontal progress extents layout");
+  if (horizontal_rect.ok()) {
+    Check(std::fabs(horizontal_rect.value().x - 30.0f) <= 0.05f &&
+              std::fabs(horizontal_rect.value().y - 30.0f) <= 0.05f &&
+              std::fabs(horizontal_rect.value().w - 180.0f) <= 0.05f &&
+              std::fabs(horizontal_rect.value().h - 10.0f) <= 0.05f,
+          "horizontal progress keeps explicit extents");
+  }
+  const auto vertical_rect = vertical.layout();
+  CheckOk(vertical_rect, "vertical progress extents layout");
+  if (vertical_rect.ok()) {
+    Check(std::fabs(vertical_rect.value().x - 240.0f) <= 0.05f &&
+              std::fabs(vertical_rect.value().y - 30.0f) <= 0.05f &&
+              std::fabs(vertical_rect.value().w - 14.0f) <= 0.05f &&
+              std::fabs(vertical_rect.value().h - 120.0f) <= 0.05f,
+          "vertical progress keeps explicit extents");
+  }
+  Check(window->ui().ok(), "progress extents ui ok");
+}
+
 void TestClientRunLoopAndPostQueue() {
   wenyi::client::Config config;
   config.width = 240;
@@ -3891,6 +3944,7 @@ int main() {
   TestDiagnosticsWrapper();
   TestVariantSizeStateContract();
   TestIconButtonNativeIcon();
+  TestProgressExplicitExtents();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

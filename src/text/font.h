@@ -175,6 +175,10 @@ class Font {
                             float pixel_size) const;
   float Advance(uint32_t codepoint, float pixel_size) const;
   float Kerning(uint32_t left, uint32_t right, float pixel_size) const;
+  // Primary-face line-box metrics in layout units. `ascent` is the distance
+  // above the baseline and `descent` the positive distance below it.
+  float Ascent(float pixel_size) const;
+  float Descent(float pixel_size) const;
   std::vector<ShapedGlyph> Shape(std::string_view utf8, float pixel_size) const;
   // Unicode bidi reordering, ICU line breaking, optional ellipsis, and
   // per-face HarfBuzz shaping. Safe to call when ICU or HarfBuzz are absent;

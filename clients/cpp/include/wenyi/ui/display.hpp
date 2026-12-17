@@ -27,7 +27,7 @@ class Badge : public Element {
  public:
   explicit Badge(Element& parent, std::string_view text = {})
       : Element(parent.ui(), parent.handle(), WY_TYPE_BADGE, badge_style()) {
-    text_style(detail::label_style(detail::kText));
+    text_style(detail::badge_label_style());
     component().set_str(WY_PROP_TEXT, text);
     if (!text.empty()) {
       a11y(client::A11yRole::kLabel, text);
@@ -101,7 +101,7 @@ class ProgressBar : public Element {
   ProgressBar& vertical(bool value) {
     component().set_bool(WY_PROP_VERTICAL, value);
     if (value) {
-      width(12.0f).height(180.0f);
+      width(12.0f).height_percent(100.0f);
     } else {
       width_percent(100.0f).height(12.0f);
     }

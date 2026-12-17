@@ -1141,6 +1141,20 @@ constexpr wy_color kControlInk = {0x20, 0x20, 0x20, 0xFF};
 constexpr wy_color kControlDisabledBorder = {0xB0, 0xB0, 0xB0, 0xFF};
 constexpr wy_color kControlTrack = {0xD9, 0xD9, 0xD9, 0xFF};
 constexpr wy_color kControlTrackFill = {0x76, 0x76, 0x76, 0xFF};
+constexpr float kRangeTrackRadius = 2.0f;
+constexpr float kRangeThumbSize = 14.0f;
+constexpr float kListRowHorizontalPadding = 8.0f;
+
+float InnerCornerRadius(const wy_style& host, int corner) {
+  const float radius = host.border_radius[corner];
+  if (radius <= 0.0f) {
+    return 0.0f;
+  }
+  const int horizontal = (corner == 0 || corner == 3) ? 3 : 1;
+  const int vertical = corner < 2 ? 0 : 2;
+  const float border = std::max(host.border_width[horizontal], host.border_width[vertical]);
+  return std::max(0.0f, radius - border);
+}
 
 void SetBoxLength(wy_length* length, int32_t kind, float value) {
   length->kind = kind;
@@ -1299,8 +1313,8 @@ bool CreateChoiceChildren(Lookup& lookup) {
       wy_style dot;
       ApplyBoxStyle(&dot, 6.0f, 6.0f, 999.0f, kControlInk, wy_color{0, 0, 0, 0});
       dot.position = WY_POSITION_ABSOLUTE;
-      SetBoxLength(&dot.left, WY_LENGTH_PX, 4.0f);
-      SetBoxLength(&dot.top, WY_LENGTH_PX, 4.0f);
+      SetBoxLength(&dot.left, WY_LENGTH_PX, 5.0f);
+      SetBoxLength(&dot.top, WY_LENGTH_PX, 5.0f);
       data->mark_node = CreateVisualChild(lookup.ctx, data->indicator_node, WY_NODE_BOX, dot);
       return data->mark_node != 0;
     }
@@ -1333,7 +1347,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       SetBoxLength(&track.width, WY_LENGTH_PERCENT, 100.0f);
       SetBoxLength(&track.height, WY_LENGTH_PX, 4.0f);
       track.border_radius[0] = track.border_radius[1] = track.border_radius[2] =
-          track.border_radius[3] = 2.0f;
+          track.border_radius[3] = kRangeTrackRadius;
       track.background = kControlTrack;
       track.display = WY_DISPLAY_ROW;
       track.align_items = WY_ALIGN_CENTER;
@@ -1346,17 +1360,22 @@ bool CreateChoiceChildren(Lookup& lookup) {
       wy_style_init(&fill);
       SetBoxLength(&fill.width, WY_LENGTH_PERCENT, 0.0f);
       SetBoxLength(&fill.height, WY_LENGTH_PERCENT, 100.0f);
+      fill.border_radius[0] = fill.border_radius[1] = fill.border_radius[2] =
+          fill.border_radius[3] = kRangeTrackRadius;
       fill.background = kControlTrackFill;
       fill.display = WY_DISPLAY_ROW;
       fill.align_items = WY_ALIGN_CENTER;
-      fill.justify_content = WY_JUSTIFY_END;
       data->fill_node = CreateVisualChild(lookup.ctx, data->track_node, WY_NODE_BOX, fill);
       if (data->fill_node == 0) {
         return false;
       }
       wy_style thumb;
-      ApplyBoxStyle(&thumb, 14.0f, 14.0f, 999.0f, kControlInk, wy_color{0, 0, 0, 0});
-      data->thumb_node = CreateVisualChild(lookup.ctx, data->fill_node, WY_NODE_BOX, thumb);
+      ApplyBoxStyle(&thumb, kRangeThumbSize, kRangeThumbSize, 999.0f, kControlInk,
+                    wy_color{0, 0, 0, 0});
+      thumb.position = WY_POSITION_ABSOLUTE;
+      SetBoxLength(&thumb.left, WY_LENGTH_PERCENT, 0.0f);
+      SetBoxLength(&thumb.top, WY_LENGTH_PERCENT, 50.0f);
+      data->thumb_node = CreateVisualChild(lookup.ctx, data->track_node, WY_NODE_BOX, thumb);
       return data->thumb_node != 0;
     }
     default:
@@ -1389,6 +1408,9 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
     if (fill != nullptr) {
       wy_style style = {};
       wy_style_init(&style);
+      for (int corner = 0; corner < 4; ++corner) {
+        style.border_radius[corner] = InnerCornerRadius(lookup.node->style, corner);
+      }
       if (data->indeterminate) {
         // Deterministic indeterminate segment: a 30% fill travels across the
         // remaining 70% as WY_ACTION_TICK advances tick_accum_ms. The initial
@@ -1477,6 +1499,9 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       wy_style style = {};
       wy_style_init(&style);
       style.background = data->background_set ? data->background : wy_color{0x76, 0x76, 0x76, 255};
+      for (int corner = 0; corner < 4; ++corner) {
+        style.border_radius[corner] = InnerCornerRadius(lookup.node->style, corner);
+      }
       if (data->vertical) {
         style.width.kind = WY_LENGTH_PERCENT;
         style.width.value = 100.0f;
@@ -1636,10 +1661,51 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       }
       if (thumb != nullptr) {
         const wy_color ink = enabled ? kControlInk : wy_color{0xB0, 0xB0, 0xB0, 0xFF};
+        bool paint_changed = false;
         if (thumb->style.background.r != ink.r || thumb->style.background.g != ink.g ||
             thumb->style.background.b != ink.b) {
           thumb->style.background = ink;
+          paint_changed = true;
+        }
+        // The thumb center travels from one track end to the other while the
+        // thumb stays inside the track width: center = left + r + f * (w - 2r).
+        // Absolute percentage positions at f*w and the transform subtracts 2r*f.
+        const float left_percent = static_cast<float>(fraction * 100.0);
+        const float tx = -kRangeThumbSize * static_cast<float>(fraction);
+        const float ty = -kRangeThumbSize * 0.5f;
+        bool layout_changed = false;
+        if (thumb->style.position != WY_POSITION_ABSOLUTE) {
+          thumb->style.position = WY_POSITION_ABSOLUTE;
+          layout_changed = true;
+        }
+        if (thumb->style.left.kind != WY_LENGTH_PERCENT ||
+            std::fabs(thumb->style.left.value - left_percent) > 1.0e-4f) {
+          SetBoxLength(&thumb->style.left, WY_LENGTH_PERCENT, left_percent);
+          layout_changed = true;
+        }
+        if (thumb->style.top.kind != WY_LENGTH_PERCENT ||
+            std::fabs(thumb->style.top.value - 50.0f) > 1.0e-4f) {
+          SetBoxLength(&thumb->style.top, WY_LENGTH_PERCENT, 50.0f);
+          layout_changed = true;
+        }
+        if (thumb->style.transform[0] != 1.0f || thumb->style.transform[1] != 0.0f ||
+            thumb->style.transform[2] != 0.0f || thumb->style.transform[3] != 1.0f ||
+            std::fabs(thumb->style.transform[4] - tx) > 1.0e-4f ||
+            std::fabs(thumb->style.transform[5] - ty) > 1.0e-4f) {
+          thumb->style.transform[0] = 1.0f;
+          thumb->style.transform[1] = 0.0f;
+          thumb->style.transform[2] = 0.0f;
+          thumb->style.transform[3] = 1.0f;
+          thumb->style.transform[4] = tx;
+          thumb->style.transform[5] = ty;
+          paint_changed = true;
+        }
+        if (paint_changed) {
           wenyi::RefreshPaintFlags(*thumb);
+        }
+        if (layout_changed) {
+          wenyi::MarkDirty(lookup.ctx, data->thumb_node);
+        } else if (paint_changed) {
           wenyi::MarkPaintDirty(lookup.ctx, data->thumb_node);
         }
       }
@@ -2140,6 +2206,8 @@ void RefreshList(Lookup& lookup) {
       style.width.value = 100.0f;
       style.height.kind = WY_LENGTH_PX;
       style.height.value = static_cast<float>(height);
+      style.padding[1] = kListRowHorizontalPadding;
+      style.padding[3] = kListRowHorizontalPadding;
       wy_node row_node = CreateInternalNode(lookup, WY_NODE_TEXT, &style);
       if (row_node == 0) {
         break;
@@ -2150,6 +2218,9 @@ void RefreshList(Lookup& lookup) {
         node->a11y_role = WY_A11Y_ROLE_LIST_ITEM;
         node->a11y_value_now = static_cast<float>(row);
         node->text_style = lookup.node->text_style;
+        // Rows are single-line fixed-height items; give the line box the row
+        // height so the baseline lands on the row's vertical center.
+        node->text_style.line_height = static_cast<float>(height);
       }
       data->item_nodes.push_back(row_node);
       y += height;

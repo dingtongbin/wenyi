@@ -803,14 +803,24 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       }
       break;
     case WY_TYPE_PROGRESS_BAR:
-      style.display = WY_DISPLAY_ROW;
+      style.display = data.vertical ? WY_DISPLAY_COLUMN : WY_DISPLAY_ROW;
       style.align_items = WY_ALIGN_CENTER;
-      if (data.vertical) {
-        SetLength(&style.width, WY_LENGTH_PX, 12.0f);
-        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
-      } else {
-        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
-        SetLength(&style.height, WY_LENGTH_PX, 12.0f);
+      style.justify_content = data.vertical ? WY_JUSTIFY_END : WY_JUSTIFY_START;
+      // Default extents apply only when the caller left that axis auto; an
+      // explicit width/height remains authoritative.
+      if (style.width.kind == WY_LENGTH_AUTO) {
+        if (data.vertical) {
+          SetLength(&style.width, WY_LENGTH_PX, 12.0f);
+        } else {
+          SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        }
+      }
+      if (style.height.kind == WY_LENGTH_AUTO) {
+        if (data.vertical) {
+          SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+        } else {
+          SetLength(&style.height, WY_LENGTH_PX, 12.0f);
+        }
       }
       default_background(wy_color{0xE5, 0xE5, 0xE5, 0xFF});
       break;

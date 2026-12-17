@@ -1162,6 +1162,81 @@ bool ValidateSfntForStbtt(const std::vector<uint8_t>& font_data, int* out_offset
   return true;
 }
 
+bool ReadSfntVerticalMetrics(const std::vector<uint8_t>& font_data, float* ascent_ratio,
+                             float* descent_ratio) {
+  if (ascent_ratio == nullptr || descent_ratio == nullptr || font_data.empty()) {
+    return false;
+  }
+  const uint8_t* data = font_data.data();
+  const size_t size = font_data.size();
+  const auto in_range = [size](uint64_t offset, uint64_t length) {
+    return offset <= size && length <= size - offset;
+  };
+  if (!in_range(0, 12)) {
+    return false;
+  }
+  uint32_t tag = ReadBigEndian32(data);
+  uint64_t font_offset = 0;
+  if (tag == 0x74746366u) {  // ttcf
+    if (!in_range(0, 16)) {
+      return false;
+    }
+    font_offset = ReadBigEndian32(data + 12);
+    if (!in_range(font_offset, 12)) {
+      return false;
+    }
+    tag = ReadBigEndian32(data + font_offset);
+  }
+  if (tag != 0x00010000u && tag != 0x31000000u && tag != 0x74727565u && tag != 0x4F54544Fu &&
+      tag != 0x74797031u) {
+    return false;
+  }
+  const uint16_t num_tables = ReadBigEndian16(data + font_offset + 4);
+  const uint64_t directory_end = font_offset + 12 + uint64_t(num_tables) * 16;
+  if (num_tables == 0 || directory_end > size) {
+    return false;
+  }
+  uint32_t head = 0;
+  uint32_t head_length = 0;
+  uint32_t hhea = 0;
+  uint32_t hhea_length = 0;
+  for (uint16_t index = 0; index < num_tables; ++index) {
+    const uint8_t* record = data + font_offset + 12 + static_cast<size_t>(index) * 16;
+    const uint32_t table_tag = ReadBigEndian32(record);
+    const uint32_t table_offset = ReadBigEndian32(record + 8);
+    const uint32_t table_length = ReadBigEndian32(record + 12);
+    if (!in_range(table_offset, table_length)) {
+      return false;
+    }
+    if (table_tag == 0x68656164u && head_length == 0) {  // head
+      head = table_offset;
+      head_length = table_length;
+    } else if (table_tag == 0x68686561u && hhea_length == 0) {  // hhea
+      hhea = table_offset;
+      hhea_length = table_length;
+    }
+  }
+  if (head_length < 20 || hhea_length < 8) {
+    return false;
+  }
+  const uint16_t units_per_em = ReadBigEndian16(data + head + 18);
+  if (units_per_em == 0) {
+    return false;
+  }
+  const int16_t ascent = static_cast<int16_t>(ReadBigEndian16(data + hhea + 4));
+  const int16_t descent = static_cast<int16_t>(ReadBigEndian16(data + hhea + 6));
+  const float scale = 1.0f / static_cast<float>(units_per_em);
+  const float ascent_value = static_cast<float>(ascent) * scale;
+  const float descent_value = static_cast<float>(-descent) * scale;
+  if (!std::isfinite(ascent_value) || !std::isfinite(descent_value) || ascent_value <= 0.0f ||
+      descent_value < 0.0f) {
+    return false;
+  }
+  *ascent_ratio = ascent_value;
+  *descent_ratio = descent_value;
+  return true;
+}
+
 }  // namespace
 
 constexpr size_t kMaxLayoutCacheEntries = 1024;
@@ -1360,6 +1435,8 @@ struct Font::Impl {
   stbtt_fontinfo info{};
   bool valid = false;
   bool stb_valid = false;
+  float ascent_ratio = 0.8f;
+  float descent_ratio = 0.2f;
   struct GlyphCacheValue {
     std::shared_ptr<const GlyphBitmap> plain;
     std::shared_ptr<const GlyphBitmap> contrasted;
@@ -1459,6 +1536,14 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
     }
   }
 #endif
+  if (impl_->valid) {
+    float ascent_ratio = impl_->ascent_ratio;
+    float descent_ratio = impl_->descent_ratio;
+    if (ReadSfntVerticalMetrics(impl_->data, &ascent_ratio, &descent_ratio)) {
+      impl_->ascent_ratio = ascent_ratio;
+      impl_->descent_ratio = descent_ratio;
+    }
+  }
   // Initialize the optional ICU/bidi loader at font creation so the first text
   // layout does not take a different lazy-initialization path than later runs.
   (void)LoadIcu();
@@ -2113,6 +2198,20 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
   stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(actual), &advance, &left_side_bearing);
   (void)left_side_bearing;
   return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(&impl_->info, pixel_size);
+}
+
+float Font::Ascent(float pixel_size) const {
+  if (!valid() || !std::isfinite(pixel_size) || pixel_size <= 0.0f) {
+    return 0.0f;
+  }
+  return impl_->ascent_ratio * pixel_size;
+}
+
+float Font::Descent(float pixel_size) const {
+  if (!valid() || !std::isfinite(pixel_size) || pixel_size <= 0.0f) {
+    return 0.0f;
+  }
+  return impl_->descent_ratio * pixel_size;
 }
 
 std::shared_ptr<const TextLayout> Font::LayoutTextShared(std::string_view utf8,

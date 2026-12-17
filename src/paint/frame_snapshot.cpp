@@ -553,22 +553,42 @@ void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
   command.image.state = state;
 }
 
-void EmitText(const Node& node, CommandBuilder& builder, const PaintState& state,
+void EmitText(wy_context* ctx, const Node& node, CommandBuilder& builder, const PaintState& state,
               bool single_line_editor_text) {
   if (node.text.empty()) {
     return;
   }
+  const wy_style& layout_style = node.style;
+  const float inset_left = layout_style.border_width[3] + layout_style.padding[3];
+  const float inset_right = layout_style.border_width[1] + layout_style.padding[1];
+  const float inset_top = layout_style.border_width[0] + layout_style.padding[0];
+  const float box_width = std::max(0.0f, node.layout.w - inset_left - inset_right);
+  const float size = node.text_style.size;
+  const float line_height =
+      node.text_style.line_height > 0.0f ? node.text_style.line_height : size * 1.2f;
+  float ascent = size * 0.8f;
+  float descent = size * 0.2f;
+  if (const Font* font = ResolveContextFont(ctx, node.text_style.font);
+      font != nullptr && font->valid() && size > 0.0f) {
+    ascent = font->Ascent(size);
+    descent = font->Descent(size);
+  }
+  // Center the primary face's ascent/descent box inside each line box so
+  // vertically centered labels sit on the optical centerline instead of a
+  // baseline pinned to the raw font size.
+  const float baseline_offset = (line_height - (ascent + descent)) * 0.5f + ascent;
   PaintCommand& command = builder.Emit(PaintCommandKind::kText);
   command.text.text = node.text;
   command.text.style = node.text_style;
-  command.text.position = wy_point{node.layout.x, node.layout.y + node.text_style.size};
-  command.text.box_width = node.layout.w;
+  command.text.position =
+      wy_point{node.layout.x + inset_left, node.layout.y + inset_top + baseline_offset};
+  command.text.box_width = box_width;
   // A single-line input clips its own horizontal scroll window. Disabling the
   // painter's box ellipsis keeps the translated text run intact; otherwise the
   // renderer would append "..." at the original box edge while the scrolled
   // glyphs move underneath it.
   command.text.wrap_width =
-      single_line_editor_text || node.style.width.kind == WY_LENGTH_AUTO ? 0.0f : node.layout.w;
+      single_line_editor_text || node.style.width.kind == WY_LENGTH_AUTO ? 0.0f : box_width;
   command.text.snap_origin = true;
   command.text.state = state;
 }
@@ -895,17 +915,26 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   } else if (node.kind == WY_NODE_IMAGE) {
     EmitImage(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_TEXT) {
-    EmitText(node, builder, state, single_line_editor_text);
+    EmitText(ctx, node, builder, state, single_line_editor_text);
   }
 
   wy_rect child_clip = visible_clip;
   const bool clip_children = (paint_flags & kNodePaintClipChildren) != 0 && !node.children.empty();
   if (clip_children) {
+    // Overflow clips at the padding box: children must never overpaint the
+    // node's own border.
+    const float inset_left = style.border_width[3];
+    const float inset_right = style.border_width[1];
+    const float inset_top = style.border_width[0];
+    const float inset_bottom = style.border_width[2];
+    const wy_rect padding_box{node.layout.x + inset_left, node.layout.y + inset_top,
+                              std::max(0.0f, node.layout.w - inset_left - inset_right),
+                              std::max(0.0f, node.layout.h - inset_top - inset_bottom)};
     PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
     clip.clip.rect = true;
-    clip.clip.rect_value = node.layout;
+    clip.clip.rect_value = padding_box;
     clip.clip.transform = state.transform;
-    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, node.layout));
+    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, padding_box));
   }
 
   const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;

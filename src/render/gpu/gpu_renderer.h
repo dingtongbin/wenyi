@@ -20,6 +20,10 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
 void GpuDetachSurface(wy_context* ctx, void* native_window);
 bool GpuPresent(wy_context* ctx, const FrameSnapshot& frame, void* native_window,
                 int32_t present_mode, uint32_t max_frames_in_flight);
+// Releases rebuildable per-context/cache/surface resources when the last GPU
+// context closes while keeping the process-wide device and static/pipeline
+// resources warm for a later context.
+void ReleaseGpuContextResources();
 void ShutdownGpu();
 
 }  // namespace wenyi

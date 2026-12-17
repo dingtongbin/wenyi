@@ -34,6 +34,12 @@ namespace wenyi {
 
 using gpu::GpuState;
 
+void ReleaseGpuContextResources() {
+  GpuState& state = gpu::State();
+  std::lock_guard<std::mutex> lock(state.mutex);
+  gpu::ReleaseIdleGpuResources(state);
+}
+
 void ShutdownGpu() {
   GpuState& state = gpu::State();
   std::lock_guard<std::mutex> lock(state.mutex);
@@ -520,6 +526,7 @@ bool GpuEnsureFramesInFlight(wy_context*, uint32_t) { return false; }
 bool GpuAttachSurface(wy_context*, void*, int32_t) { return false; }
 void GpuDetachSurface(wy_context*, void*) {}
 bool GpuPresent(wy_context*, const FrameSnapshot&, void*, int32_t, uint32_t) { return false; }
+void ReleaseGpuContextResources() {}
 void ShutdownGpu() {}
 
 }  // namespace wenyi

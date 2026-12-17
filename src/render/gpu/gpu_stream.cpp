@@ -3,9 +3,141 @@
 #include "gpu_internal.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 
+#include "gpu_glyph_atlas.h"
+#include "gpu_tile.h"
+
 namespace wenyi::gpu {
+namespace {
+
+void ReleaseCachedTexture(SDL_GPUDevice* device, SDL_GPUTexture** texture) {
+  if (device != nullptr && texture != nullptr && *texture != nullptr) {
+    SDL_ReleaseGPUTexture(device, *texture);
+    *texture = nullptr;
+  }
+}
+
+void ShutdownGpuAtExit() {
+  GpuState& state = State();
+  // When the application already called SDL_Quit, SDL has invalidated its
+  // objects and SDL_DestroyGPUDevice is no longer safe to call. The OS reclaims
+  // the warm device at process exit in that case.
+  if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(state.mutex);
+  Destroy(state);
+}
+
+void ReleaseStreamBuffers(GpuState& state) {
+  auto release = [&](StreamBuffer& stream) {
+    if (stream.buffer != nullptr) {
+      SDL_ReleaseGPUBuffer(state.device, stream.buffer);
+      stream.buffer = nullptr;
+    }
+    if (stream.transfer != nullptr) {
+      SDL_ReleaseGPUTransferBuffer(state.device, stream.transfer);
+      stream.transfer = nullptr;
+    }
+    stream.capacity = 0;
+  };
+  for (StreamBuffer& stream : state.vertex_streams) {
+    release(stream);
+  }
+  for (StreamBuffer& stream : state.segment_streams) {
+    release(stream);
+  }
+}
+
+}  // namespace
+
+bool RegisterGpuExitHandler(GpuState& state) {
+  if (state.exit_handler_registered) {
+    return true;
+  }
+  if (std::atexit(ShutdownGpuAtExit) != 0) {
+    return false;
+  }
+  state.exit_handler_registered = true;
+  return true;
+}
+
+void ClearTextureCaches(GpuState& state) {
+  if (state.device == nullptr) {
+    return;
+  }
+  for (auto& entry : state.image_textures) {
+    ReleaseCachedTexture(state.device, &entry.second);
+  }
+  for (auto& entry : state.glyph_textures) {
+    ReleaseCachedTexture(state.device, &entry.second);
+  }
+  ReleaseGlyphAtlas(state);
+  for (auto& entry : state.gradient_textures) {
+    ReleaseCachedTexture(state.device, &entry.second);
+  }
+  state.image_textures.clear();
+  state.glyph_textures.clear();
+  state.gradient_textures.clear();
+  ReleaseTransientPools(state);
+  state.path_geometry_cache.clear();
+  state.tile_command_ranges.clear();
+  state.tile_range_cache_valid = false;
+  ReleaseTileCache(state);
+  ReleaseLayerCache(state);
+  state.owner_serial = 0;
+  state.resource_generation = 0;
+}
+
+void ReleaseIdleGpuResources(GpuState& state) {
+  if (state.device == nullptr) {
+    state.owner_serial = 0;
+    state.resource_generation = 0;
+    return;
+  }
+  ClearTextureCaches(state);
+  if (state.frame_target.texture != nullptr) {
+    SDL_ReleaseGPUTexture(state.device, state.frame_target.texture);
+  }
+  state.frame_target = Target{};
+  state.frame_width = 0;
+  state.frame_height = 0;
+  state.frame_valid = false;
+  state.frame_analysis = {};
+  state.cached_image = Image{};
+  state.frame_fill_tiling = FillTilingStats{};
+  state.frame_scratch = FrameScratch{};
+  state.tile_hash_grid_scratch = TileHashGrid{};
+  state.tile_range_work_scratch = {};
+  state.tile_hash_cursor_scratch = {};
+  state.tile_dirty_candidates_scratch = {};
+  state.tile_dirty_scratch = {};
+  ReleaseStreamBuffers(state);
+  // A last context should not leave a claimed window behind even if the caller
+  // destroyed the context before its manual surface.
+  for (SDL_Window* window : state.surface_windows) {
+    if (window != nullptr) {
+      SDL_ReleaseWindowFromGPUDevice(state.device, window);
+    }
+  }
+  state.surface_windows.clear();
+  state.surface_configs.clear();
+  // No surface remains, so drop the per-surface output mode. The working
+  // target format and its pipelines stay warm for the next context; an HDR
+  // output pipeline is bound to the old swapchain format and is released.
+  if (state.output_pipeline != nullptr) {
+    SDL_ReleaseGPUGraphicsPipeline(state.device, state.output_pipeline);
+    state.output_pipeline = nullptr;
+  }
+  state.swapchain_format = state.target_format;
+  state.output_mode = 0;
+  state.output_hdr = false;
+  // Keep device, shaders, pipelines, samplers, white texture and static
+  // upload/output buffers warm so a later context reuses them without
+  // recompilation.
+}
 
 bool PrepareStreamBuffer(GpuState& state, StreamBuffer* stream, SDL_GPUBufferUsageFlags usage,
                          uint64_t bytes, void** mapped) {

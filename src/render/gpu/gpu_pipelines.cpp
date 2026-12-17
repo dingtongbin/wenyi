@@ -387,6 +387,33 @@ SDL_GPUGraphicsPipeline* EnsureTilePipeline(GpuState& state) {
   return state.tile_pipeline;
 }
 
+bool PrewarmCommon2DPipelines(GpuState& state) {
+  if (state.device == nullptr) {
+    return false;
+  }
+  // Prewarm only the base 2D pipelines an ordinary UI frame can touch: boxes
+  // (clipped and unclipped rect batches), text glyphs and images. Core path /
+  // clip-mask pipelines are the most expensive to compile and stay lazy along
+  // with the effects (layer, recolor, blur, composite), HDR output, scaled tile
+  // and View3D resources. The D3D12 1:1 SDR present uses the blit pipeline while
+  // Vulkan uses a texture copy, so only D3D12 needs that present shader warm.
+  const PipelineKind common[] = {
+      PipelineKind::kRectUnclipped,
+      PipelineKind::kRect,
+      PipelineKind::kQuad,
+      PipelineKind::kGlyph,
+  };
+  for (PipelineKind kind : common) {
+    if (EnsurePipeline(state, kind) == nullptr) {
+      return false;
+    }
+  }
+  if (state.driver == GpuDriver::kD3D12 && EnsureBlitPipeline(state) == nullptr) {
+    return false;
+  }
+  return true;
+}
+
 SDL_GPUTexture* CreateTexture(GpuState& state, uint32_t width, uint32_t height,
                               SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) {
   SDL_GPUTextureCreateInfo info = {};
@@ -482,6 +509,9 @@ bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int
   state.frame_valid = false;
   state.frame_analysis.clear();
   state.cached_image.rgba.clear();
+  if (!PrewarmCommon2DPipelines(state)) {
+    return false;
+  }
   return true;
 }
 

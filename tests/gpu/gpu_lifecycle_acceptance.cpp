@@ -10,75 +10,127 @@
 
 namespace {
 
-// Device creation must not compile or allocate feature pipelines. A rect-only
-// scene exercises the rect batch and static white/vertex resources; text, path,
-// effect, output-conversion, tile and View3D resources must still be absent.
-bool CheckLazyResources(wenyi::gpu::GpuState& state, bool rendered, bool allow_tile,
-                        const char* label) {
+// Device initialization prewarms the minimal common 2D resource set needed by
+// a first ordinary 2D frame: static upload/sampler resources plus the rect
+// batch, text/glyph and image/quad pipelines. Path/clip-mask, effect, HDR
+// output, scaled-tile and View3D resources must still stay lazy.
+bool CheckPrewarmedResources(wenyi::gpu::GpuState& state, bool allow_tile, const char* label) {
   std::lock_guard<std::mutex> lock(state.mutex);
   if (state.device == nullptr || !state.available) {
     std::fprintf(stderr, "%s: device unavailable\n", label);
     return false;
   }
-  if (!rendered) {
-    const bool lazy =
-        state.vertex_shader == nullptr && state.rect_vertex_shader == nullptr &&
-        state.quad_shader == nullptr && state.white == nullptr && state.white_transfer == nullptr &&
-        state.output_vertex_buffer == nullptr && state.sampler_linear == nullptr &&
-        state.sampler_nearest == nullptr && state.rect_unclipped_pipeline == nullptr &&
-        state.view3d_vertex_shader == nullptr && state.view3d_cull_pipeline == nullptr;
-    if (!lazy) {
-      std::fprintf(stderr, "%s: device creation eagerly built GPU resources\n", label);
-      return false;
-    }
-    return true;
-  }
-  const bool static_ready =
-      state.rect_vertex_shader != nullptr && state.rect_unclipped_shader != nullptr &&
-      state.rect_unclipped_pipeline != nullptr && state.white != nullptr &&
-      state.white_transfer != nullptr && state.output_vertex_buffer != nullptr &&
-      state.output_vertex_transfer != nullptr && state.sampler_linear != nullptr &&
-      state.sampler_nearest != nullptr;
+  const bool static_ready = state.white != nullptr && state.white_transfer != nullptr &&
+                            state.output_vertex_buffer != nullptr &&
+                            state.output_vertex_transfer != nullptr &&
+                            state.sampler_linear != nullptr && state.sampler_nearest != nullptr;
+  const bool common_shaders = state.vertex_shader != nullptr &&
+                              state.rect_vertex_shader != nullptr && state.quad_shader != nullptr &&
+                              state.glyph_shader != nullptr && state.rect_shader != nullptr &&
+                              state.rect_unclipped_shader != nullptr;
+  const bool common_pipelines = state.quad_pipeline != nullptr && state.glyph_pipeline != nullptr &&
+                                state.rect_pipeline != nullptr &&
+                                state.rect_unclipped_pipeline != nullptr;
   const bool features_lazy =
-      state.glyph_shader == nullptr && state.glyph_pipeline == nullptr &&
       state.path_shader == nullptr && state.path_pipeline == nullptr &&
       state.path_mask_pipeline == nullptr && state.layer_shader == nullptr &&
       state.layer_pipeline == nullptr && state.recolor_shader == nullptr &&
       state.recolor_pipeline == nullptr && state.blur_shader == nullptr &&
       state.blur_pipeline == nullptr && state.composite_shader == nullptr &&
-      state.composite_pipeline == nullptr && state.output_shader == nullptr &&
-      state.output_pipeline == nullptr && state.view3d_vertex_shader == nullptr &&
-      state.view3d_fragment_shader == nullptr && state.view3d_cull_pipeline == nullptr &&
-      state.view3d_nocull_pipeline == nullptr && state.view3d_cull_msaa_pipeline == nullptr &&
-      state.view3d_nocull_msaa_pipeline == nullptr;
-  bool tile_ok = true;
+      state.composite_pipeline == nullptr && state.clear_pipeline == nullptr &&
+      state.output_shader == nullptr && state.output_pipeline == nullptr &&
+      state.view3d_vertex_shader == nullptr && state.view3d_fragment_shader == nullptr &&
+      state.view3d_cull_pipeline == nullptr && state.view3d_nocull_pipeline == nullptr &&
+      state.view3d_cull_msaa_pipeline == nullptr && state.view3d_nocull_msaa_pipeline == nullptr;
+  const bool tile_lazy =
+      allow_tile || (state.tile_shader == nullptr && state.tile_pipeline == nullptr);
   bool backend_ok = true;
-  if (!allow_tile) {
-    tile_ok = state.tile_shader == nullptr && state.tile_pipeline == nullptr;
-    if (state.driver == wenyi::gpu::GpuDriver::kVulkan) {
-      // The Vulkan 1:1 SDR present is a texture copy, so the blit pipeline is
-      // not created either.
-      backend_ok = state.vertex_shader == nullptr && state.blit_shader == nullptr &&
-                   state.blit_pipeline == nullptr;
-    } else {
-      backend_ok = state.vertex_shader != nullptr && state.blit_shader != nullptr &&
-                   state.blit_pipeline != nullptr;
-    }
+  if (state.driver == wenyi::gpu::GpuDriver::kVulkan) {
+    // The Vulkan 1:1 SDR present is a texture copy, so the blit pipeline stays
+    // lazy on that backend.
+    backend_ok = state.blit_shader == nullptr && state.blit_pipeline == nullptr;
+  } else {
+    backend_ok = state.blit_shader != nullptr && state.blit_pipeline != nullptr;
   }
-  if (!static_ready || !features_lazy || !tile_ok || !backend_ok) {
+  const bool atlas_empty = state.glyph_atlas_page_count == 0 && state.glyph_atlas_entries.empty() &&
+                           state.glyph_textures.empty();
+  if (!static_ready || !common_shaders || !common_pipelines || !features_lazy || !tile_lazy ||
+      !backend_ok || !atlas_empty) {
     std::fprintf(
         stderr,
-        "%s: lazy GPU resource state invalid (static=%d lazy=%d tile=%d backend=%d driver=%d "
-        "glyph=%d path=%d mask=%d layer=%d recolor=%d blur=%d composite=%d output=%d tile_p=%d "
-        "view3d=%d vertex=%d blit=%d)\n",
-        label, static_ready ? 1 : 0, features_lazy ? 1 : 0, tile_ok ? 1 : 0, backend_ok ? 1 : 0,
-        static_cast<int>(state.driver), state.glyph_pipeline != nullptr,
-        state.path_pipeline != nullptr, state.path_mask_pipeline != nullptr,
-        state.layer_pipeline != nullptr, state.recolor_pipeline != nullptr,
-        state.blur_pipeline != nullptr, state.composite_pipeline != nullptr,
+        "%s: prewarmed GPU resource state invalid (static=%d shaders=%d pipelines=%d lazy=%d "
+        "tile=%d backend=%d atlas_empty=%d driver=%d rect=%d rectU=%d glyph=%d quad=%d path=%d "
+        "mask=%d layer=%d recolor=%d blur=%d composite=%d clear=%d output=%d tile_p=%d blit=%d "
+        "blit_s=%d view3d=%d)\n",
+        label, static_ready ? 1 : 0, common_shaders ? 1 : 0, common_pipelines ? 1 : 0,
+        features_lazy ? 1 : 0, tile_lazy ? 1 : 0, backend_ok ? 1 : 0, atlas_empty ? 1 : 0,
+        static_cast<int>(state.driver), state.rect_pipeline != nullptr,
+        state.rect_unclipped_pipeline != nullptr, state.glyph_pipeline != nullptr,
+        state.quad_pipeline != nullptr, state.path_shader != nullptr,
+        state.path_mask_pipeline != nullptr, state.layer_pipeline != nullptr,
+        state.recolor_pipeline != nullptr, state.blur_pipeline != nullptr,
+        state.composite_pipeline != nullptr, state.clear_pipeline != nullptr,
         state.output_pipeline != nullptr, state.tile_pipeline != nullptr,
-        state.view3d_cull_pipeline != nullptr, state.vertex_shader != nullptr,
-        state.blit_pipeline != nullptr);
+        state.blit_pipeline != nullptr, state.blit_shader != nullptr,
+        state.view3d_cull_pipeline != nullptr);
+    return false;
+  }
+  return true;
+}
+
+// Closing the last GPU context must release rebuildable caches, frame targets
+// and stream buffers while keeping the process-wide device, shaders, pipelines
+// and static resources warm for a later context.
+bool CheckIdleWarmDevice(wenyi::gpu::GpuState& state, SDL_GPUDevice* expected_device,
+                         SDL_GPUGraphicsPipeline* expected_rect_pipeline,
+                         SDL_GPUShader* expected_glyph_shader, SDL_GPUTexture* expected_white,
+                         const char* label) {
+  std::lock_guard<std::mutex> lock(state.mutex);
+  bool pools_empty = true;
+  for (const auto& pool : state.transient_pools) {
+    pools_empty = pools_empty && pool.empty();
+  }
+  bool streams_empty = true;
+  for (const auto& stream : state.vertex_streams) {
+    streams_empty = streams_empty && stream.buffer == nullptr && stream.transfer == nullptr &&
+                    stream.capacity == 0;
+  }
+  for (const auto& stream : state.segment_streams) {
+    streams_empty = streams_empty && stream.buffer == nullptr && stream.transfer == nullptr &&
+                    stream.capacity == 0;
+  }
+  const bool warm = state.device == expected_device && state.device != nullptr && state.available &&
+                    state.rect_unclipped_pipeline == expected_rect_pipeline &&
+                    state.rect_unclipped_pipeline != nullptr &&
+                    state.glyph_shader == expected_glyph_shader && state.glyph_shader != nullptr &&
+                    state.white == expected_white && state.white != nullptr &&
+                    state.sampler_linear != nullptr && state.sampler_nearest != nullptr &&
+                    state.output_vertex_buffer != nullptr && state.white_transfer != nullptr &&
+                    state.output_vertex_transfer != nullptr && state.rect_pipeline != nullptr &&
+                    state.quad_pipeline != nullptr && state.glyph_pipeline != nullptr;
+  const bool clean = state.owner_serial == 0 && state.resource_generation == 0 &&
+                     state.tile_entries.empty() && state.layer_cache.empty() && pools_empty &&
+                     streams_empty && state.glyph_atlas_page_count == 0 &&
+                     state.glyph_atlas_entries.empty() && state.glyph_textures.empty() &&
+                     state.image_textures.empty() && state.gradient_textures.empty() &&
+                     state.path_geometry_cache.empty() && state.frame_target.texture == nullptr &&
+                     state.frame_width == 0 && state.frame_height == 0 && !state.frame_valid &&
+                     state.cached_image.rgba.empty() && state.frame_analysis.empty() &&
+                     state.surface_windows.empty() && state.surface_configs.empty() &&
+                     state.output_pipeline == nullptr && state.output_mode == 0 &&
+                     !state.output_hdr && state.swapchain_format == state.target_format;
+  if (!warm || !clean) {
+    std::fprintf(stderr,
+                 "%s: idle GPU lifecycle invalid (warm=%d clean=%d device=%d rectU=%d glyph_s=%d "
+                 "pools=%d streams=%d target=%d frame=%dx%d owner=%llu tiles=%zu layers=%zu "
+                 "output=%d mode=%d swap=%d target_fmt=%d)\n",
+                 label, warm ? 1 : 0, clean ? 1 : 0, state.device != nullptr,
+                 state.rect_unclipped_pipeline != nullptr, state.glyph_shader != nullptr,
+                 pools_empty ? 1 : 0, streams_empty ? 1 : 0, state.frame_target.texture != nullptr,
+                 state.frame_width, state.frame_height,
+                 static_cast<unsigned long long>(state.owner_serial), state.tile_entries.size(),
+                 state.layer_cache.size(), state.output_pipeline != nullptr, state.output_mode,
+                 static_cast<int>(state.swapchain_format), static_cast<int>(state.target_format));
     return false;
   }
   return true;
@@ -209,7 +261,7 @@ int main(int argc, char** argv) {
   box_style.background = wy_color{230, 50, 45, 255};
   wy_box_create(ctx, wy_context_root(ctx), &box_style);
 
-  if (!CheckLazyResources(wenyi::gpu::State(), false, false, "after context create")) {
+  if (!CheckPrewarmedResources(wenyi::gpu::State(), false, "after context create")) {
     wy_context_destroy(ctx);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -223,12 +275,15 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "lifecycle surface create failed\n");
     return 1;
   }
+  if (!CheckPrewarmedResources(wenyi::gpu::State(), false, "after surface attach")) {
+    return 1;
+  }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
   if (wy_present(ctx, surface) != WY_OK) {
     std::fprintf(stderr, "initial present failed\n");
     return 1;
   }
-  if (!CheckLazyResources(wenyi::gpu::State(), true, false, "after initial present")) {
+  if (!CheckPrewarmedResources(wenyi::gpu::State(), false, "after initial present")) {
     return 1;
   }
   if (!CheckTransientPoolGlobalBudget()) {
@@ -292,7 +347,7 @@ int main(int argc, char** argv) {
   // The recreated window is 360x220 while the surface is 320x200, so this
   // present legitimately uses the scaled tile pipeline; only unrelated feature
   // pipelines must still stay lazy.
-  if (!CheckLazyResources(wenyi::gpu::State(), true, true, "after device-loss recovery")) {
+  if (!CheckPrewarmedResources(wenyi::gpu::State(), true, "after device-loss recovery")) {
     return 1;
   }
 
@@ -302,8 +357,57 @@ int main(int argc, char** argv) {
   std::printf("lifecycle acceptance ok: minimized=%d restored=%d present_frames=%u idle_waits=%u\n",
               static_cast<int>(minimized), static_cast<int>(restored), stats.present_frames,
               stats.gpu_idle_waits);
+
+  // The last context destroy must keep the process-wide device, shaders,
+  // pipelines and static resources warm while releasing rebuildable per-context
+  // state. A later context must reuse the same warm resources.
   wy_surface_destroy(surface);
+  SDL_GPUDevice* warm_device = nullptr;
+  SDL_GPUGraphicsPipeline* warm_rect_pipeline = nullptr;
+  SDL_GPUShader* warm_glyph_shader = nullptr;
+  SDL_GPUTexture* warm_white = nullptr;
+  {
+    wenyi::gpu::GpuState& state = wenyi::gpu::State();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    warm_device = state.device;
+    warm_rect_pipeline = state.rect_unclipped_pipeline;
+    warm_glyph_shader = state.glyph_shader;
+    warm_white = state.white;
+  }
   wy_context_destroy(ctx);
+  if (!CheckIdleWarmDevice(wenyi::gpu::State(), warm_device, warm_rect_pipeline, warm_glyph_shader,
+                           warm_white, "after last context destroy")) {
+    return 1;
+  }
+
+  wy_context* second_ctx = nullptr;
+  if (wy_context_create_ex(&config, &second_ctx) != WY_OK || second_ctx == nullptr) {
+    std::fprintf(stderr, "warm second context create failed\n");
+    return 1;
+  }
+  {
+    wenyi::gpu::GpuState& state = wenyi::gpu::State();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (state.device != warm_device || state.rect_unclipped_pipeline != warm_rect_pipeline ||
+        state.glyph_shader != warm_glyph_shader || state.white != warm_white) {
+      std::fprintf(stderr, "second context did not reuse the warm GPU device/resources\n");
+      return 1;
+    }
+  }
+  wy_style second_root = {};
+  wy_style_init(&second_root);
+  second_root.background = wy_color{10, 14, 24, 255};
+  wy_node_set_style(second_ctx, wy_context_root(second_ctx), &second_root);
+  wy_box_create(second_ctx, wy_context_root(second_ctx), &box_style);
+  if (!CaptureRedPixel(second_ctx, 40, 40)) {
+    std::fprintf(stderr, "warm second context capture failed\n");
+    return 1;
+  }
+  wy_context_destroy(second_ctx);
+  if (!CheckIdleWarmDevice(wenyi::gpu::State(), warm_device, warm_rect_pipeline, warm_glyph_shader,
+                           warm_white, "after second context destroy")) {
+    return 1;
+  }
   SDL_DestroyWindow(window);
   SDL_Quit();
   return 0;

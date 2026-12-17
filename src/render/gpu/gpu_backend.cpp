@@ -59,14 +59,16 @@ class GpuRenderBackend final : public RenderBackend {
     ++g_active_gpu_backends;
   }
   ~GpuRenderBackend() override {
-    // The GPU device is process-wide, so releasing it belongs to the lifetime
-    // of the last context that owns a GPU backend. Serializing creation and
-    // release under one lifecycle lock prevents a new context from observing a
-    // device that is being torn down.
+    // The GPU device, its pipelines and static resources are process-wide and
+    // stay warm for a later context. Closing the last context only releases
+    // rebuildable per-context/cache/surface resources so repeated window or
+    // context creation does not pay device creation and pipeline compilation
+    // again. Serializing this transition under one lifecycle lock prevents a
+    // new context from racing the cleanup.
     std::lock_guard<std::mutex> lock(g_gpu_backend_lifecycle_mutex);
     --g_active_gpu_backends;
     if (g_active_gpu_backends == 0) {
-      ShutdownGpu();
+      ReleaseGpuContextResources();
     }
   }
 

@@ -6,8 +6,6 @@
 #include <cmath>
 #include <cstring>
 
-#include "gpu_glyph_atlas.h"
-#include "gpu_tile.h"
 #include "gpu_view3d.h"
 
 namespace wenyi::gpu {
@@ -25,33 +23,6 @@ void ReleaseTexture(SDL_GPUDevice* device, SDL_GPUTexture** texture) {
     SDL_ReleaseGPUTexture(device, *texture);
     *texture = nullptr;
   }
-}
-
-void ClearTextureCaches(GpuState& state) {
-  if (state.device == nullptr) {
-    return;
-  }
-  for (auto& entry : state.image_textures) {
-    ReleaseTexture(state.device, &entry.second);
-  }
-  for (auto& entry : state.glyph_textures) {
-    ReleaseTexture(state.device, &entry.second);
-  }
-  ReleaseGlyphAtlas(state);
-  for (auto& entry : state.gradient_textures) {
-    ReleaseTexture(state.device, &entry.second);
-  }
-  state.image_textures.clear();
-  state.glyph_textures.clear();
-  state.gradient_textures.clear();
-  ReleaseTransientPools(state);
-  state.path_geometry_cache.clear();
-  state.tile_command_ranges.clear();
-  state.tile_range_cache_valid = false;
-  ReleaseTileCache(state);
-  ReleaseLayerCache(state);
-  state.owner_serial = 0;
-  state.resource_generation = 0;
 }
 
 void Destroy(GpuState& state) {
@@ -337,8 +308,17 @@ bool InitializeWithDriver(GpuState& state, GpuDriver driver) {
   if (state.device == nullptr) {
     return false;
   }
-  // Shaders, pipelines, samplers, and View3D resources are created on first
-  // use so an idle context does not compile or allocate features it never draws.
+  if (!RegisterGpuExitHandler(state)) {
+    Destroy(state);
+    return false;
+  }
+  // Prewarm the minimal common 2D resource set so the first ordinary frame does
+  // not stall on cold shader/pipeline compilation. Rare feature resources
+  // (effects, HDR output, scaled tile, View3D) stay lazy on first use.
+  if (!EnsureStaticGpuResources(state) || !PrewarmCommon2DPipelines(state)) {
+    Destroy(state);
+    return false;
+  }
   state.available = true;
   return true;
 }

@@ -602,6 +602,7 @@ struct GpuState {
   bool output_hdr = false;
   bool initialized = false;
   bool available = false;
+  bool exit_handler_registered = false;
   uint64_t owner_serial = 0;
   uint64_t resource_generation = 0;
   // Every window claimed by this process-wide device. One context per window
@@ -751,6 +752,13 @@ void ClearTextureCaches(GpuState& state);
 // Releases pooled transient effect targets while keeping the rest of the device
 // state intact.
 void ReleaseTransientPools(GpuState& state);
+// Releases rebuildable per-context/cache/surface resources for an idle process
+// while keeping the device, shaders, pipelines and static resources warm for a
+// later context. The caller holds GpuState::mutex.
+void ReleaseIdleGpuResources(GpuState& state);
+// Registers the process-exit cleanup once per process. The caller holds
+// GpuState::mutex.
+bool RegisterGpuExitHandler(GpuState& state);
 void Destroy(GpuState& state);
 // Ensures the device exists for the requested backend. A null or empty request
 // selects the Vulkan/SPIR-V default. An unknown request name is a hard failure
@@ -774,6 +782,10 @@ SDL_GPUGraphicsPipeline* EnsurePipeline(GpuState& state, PipelineKind kind);
 SDL_GPUGraphicsPipeline* EnsureOutputPipeline(GpuState& state);
 SDL_GPUGraphicsPipeline* EnsureBlitPipeline(GpuState& state);
 SDL_GPUGraphicsPipeline* EnsureTilePipeline(GpuState& state);
+// Creates the minimal common 2D pipeline set needed by an ordinary 2D frame.
+// Rare feature pipelines (effects, HDR output, scaled tile, View3D) stay lazy.
+// The caller holds GpuState::mutex.
+bool PrewarmCommon2DPipelines(GpuState& state);
 bool PrepareDevice(GpuState& state, const char* requested_driver);
 bool Initialize(GpuState& state);
 // Selects the swapchain format and output conversion mode. SDR keeps the

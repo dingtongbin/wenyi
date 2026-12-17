@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -233,6 +234,9 @@ struct ComponentData {
   bool editing = false;
   wy_rect caret_rect = {};
   wy_rect ime_area = {};
+  /* Logical layout font size of the resolved painted text box for IME
+   * composition/candidate geometry; zero when unavailable. */
+  float ime_font_size = 0.0f;
   /* Internal paint scroll of an Input/TextArea text child. The applied values
    * track the translation already present in the child layout so every edit
    * applies only the delta. */
@@ -890,6 +894,9 @@ struct wy_context {
   // Component input that currently owns the automatic IME area, or 0 when the
   // cached area came from wy_context_set_ime_area or no component is managed.
   wy_node ime_area_component = 0;
+  // Logical layout font size owned by the focused component input; 0 when an
+  // explicit area owner, raw/custom input or no component owns the IME state.
+  float ime_font_size = 0.0f;
   // Scale epoch applied by the latest platform set_text_input_area call.
   uint64_t ime_applied_scale_epoch = 0;
   bool text_input_running = false;
@@ -1200,6 +1207,8 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   if (!box.valid) {
     return;
   }
+  data.ime_font_size =
+      std::isfinite(box.style.size) && box.style.size > 0.0f ? box.style.size : 0.0f;
   wy_text_caret caret = {};
   caret.struct_size = sizeof(caret);
   if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &box.style,

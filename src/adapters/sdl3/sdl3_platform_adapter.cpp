@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <imm.h>
 // clang-format on
 
 #include "platform/win32/a11y_win32.h"
@@ -62,6 +63,33 @@ HWND WindowHwnd(SDL_Window* window) {
   }
   return static_cast<HWND>(
       SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+}
+
+constexpr int kMinWindowsImeFontHeight = 1;
+constexpr int kMaxWindowsImeFontHeight = 16384;
+
+// Captures the current composition LOGFONT so its face, charset, weight and
+// quality survive an lfHeight override. When the IME reports no font yet, fall
+// back to the system message font and finally a plain GUI default.
+bool QueryWindowsImeFont(HIMC himc, LOGFONTW* out) {
+  if (himc == nullptr || out == nullptr) {
+    return false;
+  }
+  *out = {};
+  if (ImmGetCompositionFontW(himc, out)) {
+    return true;
+  }
+  NONCLIENTMETRICSW metrics = {};
+  metrics.cbSize = sizeof(metrics);
+  if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0)) {
+    *out = metrics.lfMessageFont;
+    return true;
+  }
+  out->lfHeight = -16;
+  out->lfWeight = FW_NORMAL;
+  out->lfCharSet = DEFAULT_CHARSET;
+  out->lfQuality = CLEARTYPE_QUALITY;
+  return true;
 }
 
 // Borderless SDL windows keep their client hit-testing, but Windows still needs
@@ -627,6 +655,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     software_present_.clear();
     high_dpi_windows_.clear();
     minimized_states_.clear();
+#if defined(_WIN32)
+    windows_ime_fonts_.clear();
+#endif
     for (auto& entry : cursors_) {
       if (entry.second != nullptr) {
         SDL_DestroyCursor(entry.second);
@@ -743,6 +774,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     }
 #if defined(_WIN32)
     RemoveThemeSubclass(sdl_window);
+    windows_ime_fonts_.erase(sdl_window);
 #endif
     SDL_DestroyWindow(sdl_window);
   }
@@ -1533,7 +1565,13 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
 
   void stop_text_input(void* window) override {
     if (window != nullptr) {
-      SDL_StopTextInput(static_cast<SDL_Window*>(window));
+      auto* sdl_window = static_cast<SDL_Window*>(window);
+#if defined(_WIN32)
+      // Restore the platform composition font before SDL disassociates the IME
+      // context; stopping input must never leak a component-matched font.
+      ApplyWindowsImeFont(sdl_window, 0.0f);
+#endif
+      SDL_StopTextInput(sdl_window);
     }
   }
 
@@ -1545,12 +1583,18 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (window == nullptr) {
       return false;
     }
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+#if defined(_WIN32)
+    // Apply the focused input's font before SDL positions the composition and
+    // candidate windows so SDL's own font-height query sees the new metrics.
+    ApplyWindowsImeFont(sdl_window, rect.font_size);
+#endif
     SDL_Rect area{};
     area.x = static_cast<int>(std::lround(rect.x));
     area.y = static_cast<int>(std::lround(rect.y));
     area.w = static_cast<int>(std::lround(rect.width));
     area.h = static_cast<int>(std::lround(rect.height));
-    return SDL_SetTextInputArea(static_cast<SDL_Window*>(window), &area, cursor);
+    return SDL_SetTextInputArea(sdl_window, &area, cursor);
   }
 
   bool a11y_available() const override {
@@ -2007,6 +2051,91 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   std::unordered_map<SDL_Window*, SoftwarePresentState> software_present_;
   std::unordered_map<SDL_Window*, WindowChromeState> chrome_;
   std::unordered_map<SDL_Window*, WindowMinimizedState> minimized_states_;
+#if defined(_WIN32)
+  struct WindowsImeFontState {
+    bool has_default_font = false;
+    LOGFONTW default_font = {};
+    bool override_active = false;
+    int applied_height = 0;
+  };
+
+  // Maps the mapped window-unit font size to the negative GDI character height
+  // used by LOGFONT. Zero means restore the platform default.
+  static int RequestedWindowsImeFontHeight(float font_size) {
+    if (!std::isfinite(font_size) || !(font_size > 0.0f)) {
+      return 0;
+    }
+    const long long rounded = std::llround(static_cast<double>(font_size));
+    return static_cast<int>(
+        std::clamp<long long>(rounded, kMinWindowsImeFontHeight, kMaxWindowsImeFontHeight));
+  }
+
+  bool ApplyWindowsImeFont(SDL_Window* window, float font_size) {
+    if (window == nullptr) {
+      return false;
+    }
+    const int height = RequestedWindowsImeFontHeight(font_size);
+    auto it = windows_ime_fonts_.find(window);
+    if (height == 0) {
+      if (it == windows_ime_fonts_.end()) {
+        return true;
+      }
+      const bool restore = it->second.override_active && it->second.has_default_font;
+      LOGFONTW default_font = it->second.default_font;
+      windows_ime_fonts_.erase(it);
+      if (!restore) {
+        return true;
+      }
+      HWND hwnd = WindowHwnd(window);
+      HIMC himc = hwnd != nullptr ? ImmGetContext(hwnd) : nullptr;
+      if (himc != nullptr) {
+        (void)ImmSetCompositionFontW(himc, &default_font);
+        ImmReleaseContext(hwnd, himc);
+      }
+      return true;
+    }
+    if (it != windows_ime_fonts_.end() && it->second.override_active &&
+        it->second.applied_height == height) {
+      return true;
+    }
+    HWND hwnd = WindowHwnd(window);
+    if (hwnd == nullptr) {
+      return false;
+    }
+    HIMC himc = ImmGetContext(hwnd);
+    if (himc == nullptr) {
+      return false;
+    }
+    LOGFONTW current = {};
+    QueryWindowsImeFont(himc, &current);
+    if (it == windows_ime_fonts_.end()) {
+      it = windows_ime_fonts_.try_emplace(window).first;
+    }
+    if (!it->second.has_default_font) {
+      it->second.default_font = current;
+      it->second.has_default_font = true;
+    }
+    LOGFONTW desired = it->second.default_font;
+    desired.lfHeight = -height;
+    // Mark the override before the synchronous IMN_SETCOMPOSITIONFONT
+    // notification so a reentrant placement request with the same height is a
+    // no-op instead of reissuing the font change.
+    const bool was_active = it->second.override_active;
+    const int previous_height = it->second.applied_height;
+    it->second.override_active = true;
+    it->second.applied_height = height;
+    const BOOL applied = ImmSetCompositionFontW(himc, &desired);
+    ImmReleaseContext(hwnd, himc);
+    if (!applied) {
+      it->second.override_active = was_active;
+      it->second.applied_height = previous_height;
+      return false;
+    }
+    return true;
+  }
+
+  std::unordered_map<SDL_Window*, WindowsImeFontState> windows_ime_fonts_;
+#endif
   std::vector<SDL_Window*> windows_;
   std::unordered_map<int32_t, SDL_Cursor*> cursors_;
   std::shared_ptr<SdlDialogQueue> dialog_queue_ = std::make_shared<SdlDialogQueue>();

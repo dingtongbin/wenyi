@@ -10,6 +10,19 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// clang-format off
+#include <windows.h>
+#include <imm.h>
+// clang-format on
+#endif
+
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_components.h"
@@ -1382,6 +1395,205 @@ void TestFakeInputContract() {
   wy_context_destroy(ctx);
 }
 
+#if defined(_WIN32)
+bool QueryNativeImeFontHeight(HWND hwnd, LONG* out_height) {
+  if (hwnd == nullptr || out_height == nullptr) {
+    return false;
+  }
+  HIMC context = ImmGetContext(hwnd);
+  if (context == nullptr) {
+    return false;
+  }
+  LOGFONTW font = {};
+  const bool ok = ImmGetCompositionFontW(context, &font) != FALSE;
+  ImmReleaseContext(hwnd, context);
+  if (!ok) {
+    return false;
+  }
+  *out_height = font.lfHeight;
+  return true;
+}
+
+// Real Windows composition-font gate: a hidden SDL3 framework window verifies
+// that focused Input/TextArea font sizes reach the IMM32 composition font and
+// that explicit/custom ownership restores the platform default.
+void TestRealImeFontSync() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 360;
+  config.height = 220;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.headless = 0;
+  config.allow_software_fallback = 1;
+  config.font_dir = WY_TEST_FONT_DIR;
+  wy_context* ctx = nullptr;
+  if (wy_context_create_ex(&config, &ctx) != WY_OK || ctx == nullptr) {
+    std::printf("real Windows IME font check skipped: context unavailable\n");
+    return;
+  }
+  wy_info info = {};
+  if (wy_context_get_info(ctx, &info) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
+    std::printf("real Windows IME font check skipped: SDL3 platform adapter unavailable\n");
+    wy_context_destroy(ctx);
+    return;
+  }
+  const std::string title = "wenyi ime font " + std::to_string(GetCurrentProcessId());
+  const std::wstring wide_title(title.begin(), title.end());
+  wy_window_desc desc = {};
+  wy_window_desc_init(&desc);
+  desc.title = title.c_str();
+  desc.width = 360;
+  desc.height = 220;
+  desc.hidden = 1;
+  wy_window* window = nullptr;
+  if (wy_window_create(ctx, &desc, &window) != WY_OK || window == nullptr) {
+    std::printf("real Windows IME font check skipped: window unavailable (%s)\n",
+                wy_context_last_error(ctx));
+    wy_context_destroy(ctx);
+    return;
+  }
+  HWND hwnd = FindWindowW(nullptr, wide_title.c_str());
+  if (hwnd == nullptr) {
+    std::printf("real Windows IME font check skipped: native window handle unavailable\n");
+    wy_window_destroy(window);
+    wy_context_destroy(ctx);
+    return;
+  }
+  wy_context* scene = wy_window_context(window);
+  WY_TEST_CHECK(scene != nullptr);
+  if (scene == nullptr) {
+    wy_window_destroy(window);
+    wy_context_destroy(ctx);
+    return;
+  }
+  // Start platform text input through a raw custom text node so the native
+  // IME context exists and exposes the platform default composition font.
+  wy_text_style raw_style = {};
+  wy_text_style_init(&raw_style);
+  const wy_node raw_input = wy_text_create(scene, wy_context_root(scene), "custom", 6, &raw_style);
+  WY_TEST_CHECK(raw_input != 0);
+  if (raw_input != 0) {
+    wy_a11y_info raw_a11y = {};
+    wy_a11y_info_init(&raw_a11y);
+    raw_a11y.role = WY_A11Y_ROLE_TEXT_INPUT;
+    raw_a11y.flags = WY_A11Y_FOCUSABLE;
+    raw_a11y.name = "custom ime";
+    WY_TEST_CHECK_EQ(wy_node_set_a11y(scene, raw_input, &raw_a11y), WY_OK);
+    WY_TEST_CHECK_EQ(wy_node_set_focus(scene, raw_input, 1), WY_OK);
+  }
+  LONG base_height = 0;
+  if (!QueryNativeImeFontHeight(hwnd, &base_height)) {
+    std::printf("real Windows IME font check skipped: composition font unavailable\n");
+    wy_window_destroy(window);
+    wy_context_destroy(ctx);
+    return;
+  }
+
+  auto make_input = [&](float y, float font_size) {
+    wy_style style = AbsoluteComponentStyle(20.0f, y, 180.0f, 32.0f);
+    wy_text_style text_style = {};
+    wy_text_style_init(&text_style);
+    text_style.size = font_size;
+    text_style.line_height = font_size * 1.2f;
+    text_style.wrap = 0;
+    wy_component component =
+        CreateComponent(scene, WY_TYPE_INPUT, wy_context_root(scene), &style, &text_style);
+    if (component != 0) {
+      WY_TEST_CHECK_EQ(wy_component_set_str(scene, component, WY_PROP_TEXT, "ime", 3), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(scene, component, WY_PROP_CARET, 3), WY_OK);
+    }
+    return component;
+  };
+
+  const wy_component first = make_input(20.0f, 20.0f);
+  const wy_component second = make_input(70.0f, 15.0f);
+  WY_TEST_CHECK(first != 0 && second != 0);
+  if (first != 0 && second != 0) {
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+    auto check_height = [&](float font_size) {
+      LONG actual = 0;
+      const bool read = QueryNativeImeFontHeight(hwnd, &actual);
+      WY_TEST_CHECK(read);
+      wy_scale_info scale = {};
+      WY_TEST_CHECK_EQ(wy_context_get_scale_info(scene, &scale), WY_OK);
+      const LONG expected = -static_cast<LONG>(std::lround(font_size * scale.render_scale));
+      if (read && actual != expected) {
+        std::printf("IME font height mismatch: size %.2f scale %.2f expected %ld actual %ld\n",
+                    font_size, scale.render_scale, expected, actual);
+      }
+      WY_TEST_CHECK_EQ(actual, expected);
+    };
+
+    WY_TEST_CHECK_EQ(wy_component_invoke(scene, first, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    check_height(20.0f);
+
+    wy_text_style resized_style = {};
+    wy_text_style_init(&resized_style);
+    resized_style.size = 28.0f;
+    resized_style.line_height = 34.0f;
+    resized_style.wrap = 0;
+    WY_TEST_CHECK_EQ(wy_component_set_text_style(scene, first, &resized_style), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+    check_height(28.0f);
+
+    WY_TEST_CHECK_EQ(wy_component_invoke(scene, second, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    check_height(15.0f);
+
+    WY_TEST_CHECK_EQ(wy_window_set_page_zoom(window, 1.5f), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+    check_height(15.0f);
+    WY_TEST_CHECK_EQ(wy_window_set_pinch_zoom(window, 1.25f), WY_OK);
+    check_height(15.0f);
+    WY_TEST_CHECK_EQ(wy_window_set_pinch_zoom(window, 1.0f), WY_OK);
+    WY_TEST_CHECK_EQ(wy_window_set_page_zoom(window, 1.0f), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+    check_height(15.0f);
+
+    // Explicit wy_context_set_ime_area ownership restores the platform default
+    // composition font; a later component caret update reclaims it.
+    WY_TEST_CHECK_EQ(wy_context_set_ime_area(scene, wy_rect{20.0f, 30.0f, 120.0f, 24.0f}, 0.0f),
+                     WY_OK);
+    LONG reset_height = 0;
+    const bool reset_read = QueryNativeImeFontHeight(hwnd, &reset_height);
+    WY_TEST_CHECK(reset_read);
+    if (reset_read) {
+      WY_TEST_CHECK_EQ(reset_height, base_height);
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_i64(scene, second, WY_PROP_CARET, 0), WY_OK);
+    check_height(15.0f);
+
+    // Focusing a raw/custom text node stops the component editor and must not
+    // leave the component font applied to the native IME.
+    if (raw_input != 0) {
+      WY_TEST_CHECK_EQ(wy_node_set_focus(scene, raw_input, 1), WY_OK);
+      LONG custom_height = 0;
+      const bool custom_read = QueryNativeImeFontHeight(hwnd, &custom_height);
+      WY_TEST_CHECK(custom_read);
+      if (custom_read) {
+        WY_TEST_CHECK_EQ(custom_height, base_height);
+      }
+      WY_TEST_CHECK_EQ(wy_context_set_ime_area(scene, wy_rect{10.0f, 12.0f, 80.0f, 20.0f}, 0.0f),
+                       WY_OK);
+      custom_height = 0;
+      const bool explicit_read = QueryNativeImeFontHeight(hwnd, &custom_height);
+      WY_TEST_CHECK(explicit_read);
+      if (explicit_read) {
+        WY_TEST_CHECK_EQ(custom_height, base_height);
+      }
+      // Returning focus to the component reapplies its matched font.
+      WY_TEST_CHECK_EQ(wy_component_invoke(scene, second, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                       WY_OK);
+      check_height(15.0f);
+    }
+  }
+
+  wy_window_destroy(window);
+  wy_context_destroy(ctx);
+}
+#endif
+
 int TestRealTwoWindows() {
   wy_config config = {};
   wy_config_init(&config);
@@ -1766,8 +1978,11 @@ void TestComponentImeAreaPropagation() {
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 5), WY_OK);
 
   wy_style second_style = AbsoluteComponentStyle(20.0f, 70.0f, 140.0f, 30.0f);
+  wy_text_style second_text_style = text_style;
+  second_text_style.size = 22.0f;
+  second_text_style.line_height = 26.0f;
   const wy_component second =
-      CreateComponent(ctx, WY_TYPE_INPUT, wy_context_root(ctx), &second_style, &text_style);
+      CreateComponent(ctx, WY_TYPE_INPUT, wy_context_root(ctx), &second_style, &second_text_style);
   WY_TEST_CHECK(second != 0);
   WY_TEST_CHECK_EQ(wy_component_set_str(ctx, second, WY_PROP_TEXT, "two", 3), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, second, WY_PROP_CARET, 3), WY_OK);
@@ -1938,6 +2153,17 @@ void TestComponentImeAreaPropagation() {
   const wy_rect second_ime = ComponentRect(ctx, second, WY_PROP_IME_AREA);
   WY_TEST_CHECK(!NearRect(first_ime, second_ime));
 
+  // Changing the focused input's text size reflows and republishes its IME
+  // placement so the native font/area stay in sync with the painted text.
+  const int calls_before_text_style = g_set_area_calls;
+  wy_text_style resized_style = second_text_style;
+  resized_style.size = 18.0f;
+  resized_style.line_height = 22.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_text_style(ctx, second, &resized_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(g_set_area_calls > calls_before_text_style);
+  CheckPlatformImeMatches(ctx, window, second);
+
   // Pinch zoom and mixed DPI/letterbox metrics remap the cached component area.
   const int calls_before_pinch = g_set_area_calls;
   WY_TEST_CHECK_EQ(wy_window_set_pinch_zoom(window, 1.5f), WY_OK);
@@ -2038,6 +2264,12 @@ int main(int argc, char** argv) {
   if (wenyi_test::Failures() != 0) {
     return 1;
   }
+#if defined(_WIN32)
+  TestRealImeFontSync();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+#endif
   const int real_status = TestRealTwoWindows();
   if (real_status == 77) {
     return 77;

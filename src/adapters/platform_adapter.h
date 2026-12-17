@@ -208,12 +208,16 @@ struct PlatformDisplayInfo {
 };
 
 // Caret/selection rectangle in logical window coordinates, used by the native
-// IME candidate window and composition placement.
+// IME candidate window and composition placement. `font_size` is the focused
+// text input's logical layout font size mapped into the same window coordinate
+// space as `height`; zero or negative asks the adapter to restore its platform
+// default (raw/custom input or explicit wy_context_set_ime_area ownership).
 struct PlatformImeRect {
   float x = 0.0f;
   float y = 0.0f;
   float width = 0.0f;
   float height = 0.0f;
+  float font_size = 0.0f;
 };
 
 // System light/dark/high-contrast/reduced-motion snapshot. Values use the

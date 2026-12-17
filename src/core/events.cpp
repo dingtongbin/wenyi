@@ -608,6 +608,8 @@ bool UpdateFocusedComponentImeState(wy_context* ctx, wy_node id, const Component
   // The public/platform contract expresses the caret cursor as an offset from
   // the reported area origin, matching an already clamped/scrolled text box.
   const float caret_x = data.caret_rect.x - area.x;
+  const float font_size =
+      std::isfinite(data.ime_font_size) && data.ime_font_size > 0.0f ? data.ime_font_size : 0.0f;
   if (!Finite(area.x) || !Finite(area.y) || !Finite(area.w) || !Finite(area.h) ||
       !Finite(caret_x) || area.w < 0.0f || area.h < 0.0f) {
     return false;
@@ -615,11 +617,12 @@ bool UpdateFocusedComponentImeState(wy_context* ctx, wy_node id, const Component
   const bool changed = !ctx->ime_area_valid || ctx->ime_area_component != id ||
                        ctx->ime_area.x != area.x || ctx->ime_area.y != area.y ||
                        ctx->ime_area.w != area.w || ctx->ime_area.h != area.h ||
-                       ctx->ime_caret_x != caret_x;
+                       ctx->ime_caret_x != caret_x || ctx->ime_font_size != font_size;
   ctx->ime_area = area;
   ctx->ime_caret_x = caret_x;
   ctx->ime_area_valid = true;
   ctx->ime_area_component = id;
+  ctx->ime_font_size = font_size;
   if (out_changed != nullptr) {
     *out_changed = changed;
   }
@@ -658,6 +661,7 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
       ctx->ime_caret_x = 0.0f;
       ctx->ime_area_valid = false;
       ctx->ime_area_component = 0;
+      ctx->ime_font_size = 0.0f;
     }
   }
   if (ctx->focused != 0) {
@@ -723,6 +727,37 @@ void PublishComponentImeMetrics(wy_context* ctx, wy_node id, const ComponentData
   ApplyPlatformImeArea(ctx);
 }
 
+namespace {
+
+float ImeWindowScaleX(const wy_context& ctx) {
+  if (ctx.pixel_width > 0 && ctx.pixel_height > 0 && ctx.window_logical_width > 0 &&
+      ctx.window_logical_height > 0) {
+    return static_cast<float>(ctx.window_logical_width) / static_cast<float>(ctx.pixel_width);
+  }
+  return 1.0f;
+}
+
+float ImeWindowScaleY(const wy_context& ctx) {
+  if (ctx.pixel_width > 0 && ctx.pixel_height > 0 && ctx.window_logical_width > 0 &&
+      ctx.window_logical_height > 0) {
+    return static_cast<float>(ctx.window_logical_height) / static_cast<float>(ctx.pixel_height);
+  }
+  return 1.0f;
+}
+
+float MapImeFontSizeToWindow(const wy_context& ctx, float font_size) {
+  if (!std::isfinite(font_size) || font_size <= 0.0f) {
+    return 0.0f;
+  }
+  const float scene_scale = ctx.render_scale > 0.0f ? ctx.render_scale : 1.0f;
+  if (ctx.window_pixel_coordinates) {
+    return font_size * scene_scale;
+  }
+  return font_size * scene_scale * ImeWindowScaleY(ctx);
+}
+
+}  // namespace
+
 PlatformImeRect MapImeRectToWindow(const wy_context& ctx, wy_rect rect) {
   const float scene_scale = ctx.render_scale > 0.0f ? ctx.render_scale : 1.0f;
   if (ctx.window_pixel_coordinates) {
@@ -735,15 +770,8 @@ PlatformImeRect MapImeRectToWindow(const wy_context& ctx, wy_rect rect) {
     area.height = rect.h * scene_scale;
     return area;
   }
-  float window_scale_x = 1.0f;
-  float window_scale_y = 1.0f;
-  if (ctx.pixel_width > 0 && ctx.pixel_height > 0 && ctx.window_logical_width > 0 &&
-      ctx.window_logical_height > 0) {
-    window_scale_x =
-        static_cast<float>(ctx.window_logical_width) / static_cast<float>(ctx.pixel_width);
-    window_scale_y =
-        static_cast<float>(ctx.window_logical_height) / static_cast<float>(ctx.pixel_height);
-  }
+  const float window_scale_x = ImeWindowScaleX(ctx);
+  const float window_scale_y = ImeWindowScaleY(ctx);
   PlatformImeRect area;
   area.x = (rect.x * scene_scale + ctx.content_offset_x) * window_scale_x;
   area.y = (rect.y * scene_scale + ctx.content_offset_y) * window_scale_y;
@@ -786,7 +814,8 @@ void ApplyPlatformImeArea(wy_context* ctx) {
       !ctx->ime_area_valid) {
     return;
   }
-  const PlatformImeRect area = MapImeRectToWindow(*ctx, ctx->ime_area);
+  PlatformImeRect area = MapImeRectToWindow(*ctx, ctx->ime_area);
+  area.font_size = MapImeFontSizeToWindow(*ctx, ctx->ime_font_size);
   const int32_t caret = MapImeCaretToWindow(*ctx, ctx->ime_caret_x);
   ctx->platform->set_text_input_area(ctx->native_window, area, caret);
   ctx->ime_applied_scale_epoch = ctx->scale_epoch;
@@ -1370,6 +1399,7 @@ wy_status wy_context_set_ime_area(wy_context* ctx, wy_rect rect, float caret_x) 
   ctx->ime_caret_x = caret_x;
   ctx->ime_area_valid = true;
   ctx->ime_area_component = 0;
+  ctx->ime_font_size = 0.0f;
   wenyi::ApplyPlatformImeArea(ctx);
   return WY_OK;
 }

@@ -450,7 +450,7 @@ target_include_directories(wenyi
 )
 target_include_directories(wenyi SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 if(WIN32)
-  target_link_libraries(wenyi PRIVATE uiautomationcore comctl32 dwmapi ole32 oleaut32 user32 uuid)
+  target_link_libraries(wenyi PRIVATE uiautomationcore comctl32 dwmapi imm32 ole32 oleaut32 user32 uuid)
 endif()
 
 target_compile_features(wenyi PUBLIC cxx_std_${WY_CXX_STANDARD})

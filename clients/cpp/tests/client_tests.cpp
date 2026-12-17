@@ -4383,6 +4383,7 @@ void TestScrollbarAndNestedWheelContainment() {
   }
   auto root = window->root();
   wy_context* ctx = window->context().native_handle();
+  std::vector<std::unique_ptr<wenyi::ui::Text>> owned_text_rows;
   wenyi::ui::ScrollView outer(root, 560.0f);
   outer.viewport().width(620.0f).height(560.0f);
   auto& content = outer.content();
@@ -4407,7 +4408,7 @@ void TestScrollbarAndNestedWheelContainment() {
   for (int index = 0; index < 12; ++index) {
     auto row = std::make_unique<wenyi::ui::Text>(*scroll_area, "area row " + std::to_string(index));
     row->height(24.0f);
-    (void)row.release();
+    owned_text_rows.push_back(std::move(row));
   }
   auto inner_scroll = std::make_unique<wenyi::ui::ScrollView>(content, 80.0f);
   inner_scroll->viewport().width(360.0f).height(80.0f);
@@ -4415,13 +4416,13 @@ void TestScrollbarAndNestedWheelContainment() {
     auto row = std::make_unique<wenyi::ui::Text>(inner_scroll->content(),
                                                  "inner row " + std::to_string(index));
     row->height(24.0f);
-    (void)row.release();
+    owned_text_rows.push_back(std::move(row));
   }
   for (int index = 0; index < 20; ++index) {
     auto filler =
         std::make_unique<wenyi::ui::Text>(content, "outer filler " + std::to_string(index));
     filler->height(24.0f);
-    (void)filler.release();
+    owned_text_rows.push_back(std::move(filler));
   }
   CheckOk(window->commit(WY_COMMIT_FORCE), "containment layout commit");
   outer.sync();

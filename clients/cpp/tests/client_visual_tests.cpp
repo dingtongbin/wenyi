@@ -3420,7 +3420,10 @@ void TestTextAreaAndScrollbarVisualAcceptance() {
     // Overflow: scrolling reveals thumb + track and clips text to content box.
     const char* long_text =
         "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
-        "sigma tau upsilon phi chi psi omega and more words to overflow the viewport";
+        "sigma tau upsilon phi chi psi omega and more words to overflow the viewport "
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
+        "sigma tau upsilon phi chi psi omega and more words to guarantee vertical scrolling in "
+        "every font backend and at fractional scales";
     area->value(long_text);
     area->focus(true);
     CheckOk(area->component().invoke_i64(WY_ACTION_SET_CARET,

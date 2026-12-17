@@ -3704,7 +3704,10 @@ void TestCoreScrollableAndTextAreaRegressions() {
   // lines instead of wrapping one character per line.
   const char* long_text =
       "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
-      "sigma tau upsilon phi chi psi omega and more words to overflow the viewport";
+      "sigma tau upsilon phi chi psi omega and more words to overflow the viewport "
+      "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
+      "sigma tau upsilon phi chi psi omega and more words to guarantee vertical scrolling in "
+      "every font backend and at fractional scales";
   WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text,
                                         static_cast<uint32_t>(std::string_view(long_text).size())),
                    WY_OK);

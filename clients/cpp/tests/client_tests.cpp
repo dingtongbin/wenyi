@@ -20,6 +20,7 @@
 #include "wenyi/client/diagnostics.hpp"
 #include "wenyi/ui/ui.hpp"
 #include "wenyi/wenyi_diagnostics.h"
+#include "wenyi/wenyi_platform.h"
 
 namespace test_state_codec {
 
@@ -474,6 +475,350 @@ void TestCompositionAndReactive() {
         "destroyed subtree handle is invalid");
 
   window->commit(WY_COMMIT_FORCE);
+}
+
+constexpr const char* kEditorRepeatPlatformId = "client-test-editor-repeat";
+
+struct EditorRepeatPlatformState {
+  std::vector<wy_platform_event> events;
+  std::string clipboard;
+  int clipboard_writes = 0;
+  double next_timestamp = 1.0;
+};
+
+EditorRepeatPlatformState g_editor_repeat_platform;
+
+extern "C" int EditorRepeatPollEvent(void*, wy_platform_window*, wy_platform_event* out) {
+  if (out == nullptr || g_editor_repeat_platform.events.empty()) {
+    return 0;
+  }
+  *out = g_editor_repeat_platform.events.front();
+  g_editor_repeat_platform.events.erase(g_editor_repeat_platform.events.begin());
+  return 1;
+}
+
+extern "C" int EditorRepeatClipboardRead(void*, const char** out_utf8, uint32_t* out_len) {
+  if (out_utf8 == nullptr || out_len == nullptr) {
+    return 0;
+  }
+  *out_utf8 = g_editor_repeat_platform.clipboard.c_str();
+  *out_len = static_cast<uint32_t>(g_editor_repeat_platform.clipboard.size());
+  return 1;
+}
+
+extern "C" int EditorRepeatClipboardWrite(void*, const char* utf8, uint32_t len) {
+  g_editor_repeat_platform.clipboard.assign(utf8 == nullptr ? "" : utf8, len);
+  ++g_editor_repeat_platform.clipboard_writes;
+  return 1;
+}
+
+void PushEditorRepeatKey(int32_t type, int32_t key, uint32_t modifiers, bool repeat) {
+  wy_platform_event event = {};
+  event.struct_size = sizeof(event);
+  event.type = type;
+  event.timestamp = g_editor_repeat_platform.next_timestamp;
+  g_editor_repeat_platform.next_timestamp += 0.01;
+  event.key = key;
+  event.modifiers = modifiers;
+  event.repeat = repeat ? 1u : 0u;
+  g_editor_repeat_platform.events.push_back(event);
+}
+
+void TestEditorKeyRepeat() {
+  g_editor_repeat_platform = EditorRepeatPlatformState{};
+  wy_platform_adapter adapter = {};
+  adapter.struct_size = sizeof(adapter);
+  adapter.abi_version = WY_VERSION_PACKED;
+  adapter.id = kEditorRepeatPlatformId;
+  adapter.capabilities = WY_PLATFORM_CAPABILITY_EVENTS | WY_PLATFORM_CAPABILITY_CLIPBOARD;
+  adapter.poll_event = &EditorRepeatPollEvent;
+  adapter.clipboard_read_text = &EditorRepeatClipboardRead;
+  adapter.clipboard_write_text = &EditorRepeatClipboardWrite;
+  Check(wy_register_platform_adapter(&adapter) == WY_OK, "editor repeat platform adapter register");
+
+  wenyi::ui::ApplicationOptions options;
+  options.width = 480;
+  options.height = 320;
+  options.headless = true;
+  options.renderer = WY_RENDERER_SOFTWARE;
+  options.platform_id = kEditorRepeatPlatformId;
+  auto app = wenyi::ui::Application::create(options);
+  CheckOk(app, "editor repeat application");
+  if (!app.ok()) {
+    return;
+  }
+
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "editor repeat";
+  window_options.native.width = 480;
+  window_options.native.height = 320;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "editor repeat window");
+  if (!window.ok()) {
+    return;
+  }
+
+  wy_context* context = window->context().native_handle();
+  wenyi::client::Component& root_component = window->ui().root();
+  int raw_key_downs = 0;
+  int raw_key_ups = 0;
+  bool last_key_down_repeat = false;
+  bool last_repeat_flag_matches = false;
+  auto root_key_subscription =
+      root_component.on_key([&](const wenyi::client::KeyInputEvent& event) {
+        if (!event.capture_phase() || !event.raw_input()) {
+          return false;
+        }
+        if (event.event_id == WY_COMPONENT_EVENT_KEY_DOWN) {
+          ++raw_key_downs;
+          last_key_down_repeat = event.repeat;
+          last_repeat_flag_matches = event.repeat == event.repeat_flag();
+        } else if (event.event_id == WY_COMPONENT_EVENT_KEY_UP) {
+          ++raw_key_ups;
+        }
+        return false;
+      });
+  CheckOk(root_key_subscription, "editor repeat raw key probe");
+
+  auto dispatch_key = [&](int32_t key, uint32_t modifiers, bool repeat, bool down = true) {
+    const int before_downs = raw_key_downs;
+    const int before_ups = raw_key_ups;
+    PushEditorRepeatKey(down ? WY_PLATFORM_EVENT_KEY_DOWN : WY_PLATFORM_EVENT_KEY_UP, key,
+                        modifiers, repeat);
+    Check(wy_context_poll_events(context) == WY_OK, "editor repeat poll event");
+    if (down) {
+      Check(raw_key_downs == before_downs + 1, "editor repeat raw key down reaches root capture");
+      Check(last_key_down_repeat == repeat, "editor repeat raw key down repeat payload");
+      Check(last_repeat_flag_matches, "editor repeat raw key down repeat flag matches payload");
+    } else {
+      Check(raw_key_ups == before_ups + 1, "editor repeat raw key up reaches root capture");
+    }
+  };
+  auto expect_value = [&](auto& editor, const std::string& expected, const char* label) {
+    const auto current = editor.value();
+    Check(current.ok() && current.value() == expected, label);
+  };
+  auto set_selection = [&](auto& editor, int64_t start, int64_t end, const char* label) {
+    wy_value args[2] = {wy_value_i64(start), wy_value_i64(end)};
+    CheckOk(editor.component().invoke(WY_ACTION_SET_SELECTION, args, 2), label);
+  };
+  auto set_caret = [&](auto& editor, int64_t caret, const char* label) {
+    CheckOk(editor.component().invoke_i64(WY_ACTION_SET_CARET, caret), label);
+  };
+
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f);
+  wenyi::ui::Input input(page, "Repeat input");
+  wenyi::ui::TextArea area(page, "Repeat area");
+
+  const std::string cjk = "\xE4\xBD\xA0";
+  const std::string emoji = "\xF0\x9F\x98\x80";
+  const std::string mixed = "A" + cjk + emoji + "B";
+  const std::string area_text = "A" + cjk + emoji + "BC";
+
+  // Repeated Backspace erases one UTF-8 scalar per event across ASCII, CJK and
+  // a four-byte emoji in both editor wrappers.
+  input.value(mixed);
+  set_caret(input, static_cast<int64_t>(mixed.size()), "editor repeat input caret");
+  input.focus(true);
+  dispatch_key(WY_KEY_BACKSPACE, 0, false);
+  expect_value(input, "A" + cjk + emoji, "editor repeat input backspace initial");
+  Check(input.caret() == 8, "editor repeat input backspace initial caret");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "A" + cjk, "editor repeat input backspace removes emoji");
+  Check(input.caret() == 4, "editor repeat input backspace emoji caret");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "A", "editor repeat input backspace removes cjk");
+  Check(input.caret() == 1, "editor repeat input backspace cjk caret");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "", "editor repeat input backspace removes ascii");
+  Check(input.caret() == 0, "editor repeat input backspace ascii caret");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "", "editor repeat input backspace start is a no-op");
+  Check(input.caret() == 0, "editor repeat input backspace start caret");
+
+  area.value(mixed);
+  set_caret(area, static_cast<int64_t>(mixed.size()), "editor repeat text area caret");
+  area.focus(true);
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "A" + cjk + emoji, "editor repeat text area backspace removes ascii");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "A" + cjk, "editor repeat text area backspace removes emoji");
+
+  // A repeated Backspace with a selection removes the selection once, then
+  // collapses to the caret and erases preceding scalars.
+  area.value(area_text);
+  set_selection(area, 1, 8, "editor repeat text area selection");
+  Check(area.selection_start() == 1 && area.selection_end() == 8,
+        "editor repeat text area selection stored");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "ABC", "editor repeat text area backspace removes selection once");
+  Check(area.caret() == 1 && area.selection_start() == 1 && area.selection_end() == 1,
+        "editor repeat text area selection collapses to caret");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "BC", "editor repeat text area backspace continues after selection");
+  Check(area.caret() == 0, "editor repeat text area backspace caret after selection");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "BC", "editor repeat text area backspace start is a no-op");
+
+  // Repeated Delete moves forward through the same UTF-8 scalar boundaries.
+  input.focus(true);
+  input.value(mixed);
+  set_caret(input, 0, "editor repeat input delete caret");
+  dispatch_key(WY_KEY_DELETE, 0, false);
+  expect_value(input, cjk + emoji + "B", "editor repeat input delete initial");
+  Check(input.caret() == 0, "editor repeat input delete initial caret");
+  dispatch_key(WY_KEY_DELETE, 0, true);
+  expect_value(input, emoji + "B", "editor repeat input delete removes cjk");
+  dispatch_key(WY_KEY_DELETE, 0, true);
+  expect_value(input, "B", "editor repeat input delete removes emoji");
+  dispatch_key(WY_KEY_DELETE, 0, true);
+  expect_value(input, "", "editor repeat input delete removes ascii");
+  dispatch_key(WY_KEY_DELETE, 0, true);
+  expect_value(input, "", "editor repeat input delete end is a no-op");
+
+  // Repeated Left/Right navigation moves across UTF-8 scalars.
+  input.value(mixed);
+  set_caret(input, 0, "editor repeat input left right caret");
+  dispatch_key(WY_KEY_RIGHT, 0, true);
+  Check(input.caret() == 1, "editor repeat right over ascii");
+  dispatch_key(WY_KEY_RIGHT, 0, true);
+  Check(input.caret() == 4, "editor repeat right over cjk");
+  dispatch_key(WY_KEY_RIGHT, 0, true);
+  Check(input.caret() == 8, "editor repeat right over emoji");
+  dispatch_key(WY_KEY_RIGHT, 0, true);
+  Check(input.caret() == 9, "editor repeat right reaches end");
+  dispatch_key(WY_KEY_RIGHT, 0, true);
+  Check(input.caret() == 9, "editor repeat right clamps at end");
+  dispatch_key(WY_KEY_LEFT, 0, true);
+  Check(input.caret() == 8, "editor repeat left over ascii");
+  dispatch_key(WY_KEY_LEFT, 0, true);
+  Check(input.caret() == 4, "editor repeat left over emoji");
+  dispatch_key(WY_KEY_LEFT, 0, true);
+  Check(input.caret() == 1, "editor repeat left over cjk");
+  dispatch_key(WY_KEY_LEFT, 0, true);
+  Check(input.caret() == 0, "editor repeat left reaches start");
+  dispatch_key(WY_KEY_LEFT, 0, true);
+  Check(input.caret() == 0, "editor repeat left clamps at start");
+
+  // Repeated Home/End and shifted navigation update the selection.
+  input.value("abc");
+  set_caret(input, 0, "editor repeat input home end caret");
+  dispatch_key(WY_KEY_END, 0, true);
+  Check(input.caret() == 3, "editor repeat end moves caret");
+  dispatch_key(WY_KEY_HOME, 0, true);
+  Check(input.caret() == 0, "editor repeat home moves caret");
+  dispatch_key(WY_KEY_RIGHT, WY_MOD_SHIFT, true);
+  Check(input.selection_start() == 0 && input.selection_end() == 1 && input.caret() == 1,
+        "editor repeat shift right extends selection to 1");
+  dispatch_key(WY_KEY_RIGHT, WY_MOD_SHIFT, true);
+  Check(input.selection_start() == 0 && input.selection_end() == 2 && input.caret() == 2,
+        "editor repeat shift right extends selection to 2");
+  dispatch_key(WY_KEY_RIGHT, WY_MOD_SHIFT, true);
+  Check(input.selection_start() == 0 && input.selection_end() == 3 && input.caret() == 3,
+        "editor repeat shift right extends selection to 3");
+  dispatch_key(WY_KEY_LEFT, WY_MOD_SHIFT, true);
+  Check(input.selection_start() == 0 && input.selection_end() == 2 && input.caret() == 2,
+        "editor repeat shift left shrinks selection");
+
+  // Ctrl+A and C/V/X/Z/Y stay edge-triggered under key repeat.
+  set_selection(input, 1, 1, "editor repeat ctrl a setup");
+  dispatch_key('a', WY_MOD_CTRL, true);
+  Check(input.selection_start() == 1 && input.selection_end() == 1,
+        "editor repeat ctrl+a repeat suppressed");
+  dispatch_key('a', WY_MOD_CTRL, false);
+  Check(input.selection_start() == 0 && input.selection_end() == 3,
+        "editor repeat ctrl+a selects all");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "", "editor repeat backspace removes ctrl+a selection");
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "", "editor repeat backspace after ctrl+a collapse is a no-op");
+
+  g_editor_repeat_platform.clipboard = "Z";
+  g_editor_repeat_platform.clipboard_writes = 0;
+  input.value("abc");
+  set_caret(input, 3, "editor repeat paste caret");
+  input.focus(true);
+  dispatch_key('v', WY_MOD_CTRL, false);
+  expect_value(input, "abcZ", "editor repeat ctrl+v pastes once");
+  Check(input.caret() == 4, "editor repeat ctrl+v caret");
+  dispatch_key('v', WY_MOD_CTRL, true);
+  expect_value(input, "abcZ", "editor repeat ctrl+v repeat suppressed");
+  set_selection(input, 1, 1, "editor repeat ctrl a paste setup");
+  dispatch_key('a', WY_MOD_CTRL, true);
+  Check(input.selection_start() == 1 && input.selection_end() == 1,
+        "editor repeat ctrl+a after paste repeat suppressed");
+  dispatch_key('a', WY_MOD_CTRL, false);
+  Check(input.selection_start() == 0 && input.selection_end() == 4,
+        "editor repeat ctrl+a selects pasted text");
+
+  g_editor_repeat_platform.clipboard = "Z";
+  g_editor_repeat_platform.clipboard_writes = 0;
+  dispatch_key('c', WY_MOD_CTRL, true);
+  Check(g_editor_repeat_platform.clipboard_writes == 0 && g_editor_repeat_platform.clipboard == "Z",
+        "editor repeat ctrl+c repeat suppressed");
+  dispatch_key('c', WY_MOD_CTRL, false);
+  Check(g_editor_repeat_platform.clipboard_writes == 1 &&
+            g_editor_repeat_platform.clipboard == "abcZ",
+        "editor repeat ctrl+c copies selection");
+  dispatch_key('c', WY_MOD_CTRL, true);
+  Check(g_editor_repeat_platform.clipboard_writes == 1, "editor repeat ctrl+c does not copy again");
+  dispatch_key('x', WY_MOD_CTRL, true);
+  expect_value(input, "abcZ", "editor repeat ctrl+x repeat suppressed");
+  Check(g_editor_repeat_platform.clipboard_writes == 1, "editor repeat ctrl+x repeat does not cut");
+  dispatch_key('x', WY_MOD_CTRL, false);
+  expect_value(input, "", "editor repeat ctrl+x cuts selection");
+  Check(g_editor_repeat_platform.clipboard_writes == 2 &&
+            g_editor_repeat_platform.clipboard == "abcZ",
+        "editor repeat ctrl+x writes clipboard once");
+  dispatch_key('x', WY_MOD_CTRL, true);
+  Check(g_editor_repeat_platform.clipboard_writes == 2,
+        "editor repeat ctrl+x repeat after cut suppressed");
+
+  CheckOk(input.component().invoke_str(WY_ACTION_SET_VALUE, "one"), "editor repeat undo base");
+  CheckOk(input.component().invoke_str(WY_ACTION_SET_VALUE, "two"), "editor repeat undo head");
+  dispatch_key('z', WY_MOD_CTRL, true);
+  expect_value(input, "two", "editor repeat ctrl+z repeat suppressed");
+  dispatch_key('z', WY_MOD_CTRL, false);
+  expect_value(input, "one", "editor repeat ctrl+z undoes once");
+  dispatch_key('z', WY_MOD_CTRL, true);
+  expect_value(input, "one", "editor repeat ctrl+z second repeat suppressed");
+  dispatch_key('y', WY_MOD_CTRL, true);
+  expect_value(input, "one", "editor repeat ctrl+y repeat suppressed");
+  dispatch_key('y', WY_MOD_CTRL, false);
+  expect_value(input, "two", "editor repeat ctrl+y redoes once");
+  dispatch_key('y', WY_MOD_CTRL, true);
+  expect_value(input, "two", "editor repeat ctrl+y second repeat suppressed");
+
+  input.value("abc");
+  set_caret(input, 3, "editor repeat key up caret");
+  input.focus(true);
+  dispatch_key(WY_KEY_BACKSPACE, 0, true, false);
+  expect_value(input, "abc", "editor repeat key up with repeat does not delete");
+  Check(input.caret() == 3, "editor repeat key up leaves caret");
+
+  input.value("keep");
+  set_caret(input, 4, "editor repeat read only input caret");
+  input.read_only(true);
+  input.focus(true);
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(input, "keep", "editor repeat read only input blocks backspace");
+  dispatch_key(WY_KEY_DELETE, 0, true);
+  expect_value(input, "keep", "editor repeat read only input blocks delete");
+  Check(input.caret() == 4, "editor repeat read only input leaves caret");
+  input.read_only(false);
+
+  area.value("keep");
+  set_caret(area, 4, "editor repeat read only text area caret");
+  area.read_only(true);
+  area.focus(true);
+  dispatch_key(WY_KEY_BACKSPACE, 0, true);
+  expect_value(area, "keep", "editor repeat read only text area blocks backspace");
+  area.read_only(false);
+
+  Check(window->ui().ok(), "editor repeat ui ok");
 }
 
 class TestListModel final : public wenyi::ui::ListModel {
@@ -3930,6 +4275,7 @@ int main() {
   TestTypedComponentEvents();
   TestSlots();
   TestCompositionAndReactive();
+  TestEditorKeyRepeat();
   TestNativeWrappers();
   TestClientScrollInteraction();
   TestScrollViewHoverAfterWheel();

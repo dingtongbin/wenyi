@@ -109,8 +109,28 @@ inline int32_t editor_next_word(const std::string& text, int32_t offset) {
   return index;
 }
 
+// Auto-repeat is meaningful only for direct editing and navigation keys.
+// Modifier shortcuts (select-all, copy, cut, paste, undo, redo) stay
+// edge-triggered so holding a chord does not repeat a destructive action.
+inline bool editor_repeatable_key(int32_t key) {
+  switch (key) {
+    case WY_KEY_BACKSPACE:
+    case WY_KEY_DELETE:
+    case WY_KEY_LEFT:
+    case WY_KEY_RIGHT:
+    case WY_KEY_HOME:
+    case WY_KEY_END:
+      return true;
+    default:
+      return false;
+  }
+}
+
 inline bool handle_editor_key(Element& editor, const client::KeyInputEvent& event) {
-  if (!event.raw_input() || event.repeat || event.event_id != WY_COMPONENT_EVENT_KEY_DOWN) {
+  if (!event.raw_input() || event.event_id != WY_COMPONENT_EVENT_KEY_DOWN) {
+    return false;
+  }
+  if (event.repeat && !editor_repeatable_key(event.key)) {
     return false;
   }
   if (editor.component().get_bool(WY_PROP_READ_ONLY).value_or(false)) {

@@ -178,6 +178,14 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
                                                                 index == 0 ? 1u : 2u, event)) {
       return true;
     }
+    if (index == 0 && debug_event.type == WY_EVENT_WHEEL) {
+      // Native scrollables own wheel gestures before ancestor/root
+      // subscriptions run, so an inner TextArea/List/ScrollArea never leaks
+      // the wheel to an enclosing page ScrollView.
+      if (wenyi::HandleWheelDefault(ctx, debug_event.target, debug_event.dx, debug_event.dy)) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -681,6 +689,9 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
       ApplyStateStyle(ctx, next, *upcoming_data);
     }
     if (next_text) {
+      if (upcoming_data != nullptr) {
+        upcoming_data->text_reveal_caret = true;
+      }
       SetPlatformTextInputFocus(ctx, true);
     }
     DebugEvent in;

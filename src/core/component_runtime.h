@@ -72,6 +72,13 @@ struct ComponentRuntime {
   int32_t pressed_pointer_id = -1;
   float press_x = 0.0f;
   float press_y = 0.0f;
+  /* Core-owned internal scrollbar pointer capture. Kept separate from the
+   * pressed activation state so scrollbar clicks never activate list rows or
+   * move a text caret. */
+  wy_node scrollbar_component = 0;
+  int32_t scrollbar_pointer_id = -1;
+  bool scrollbar_drag_thumb = false;
+  float scrollbar_grab_y = 0.0f;
   /* Set only while the core routes an input activation through the public
    * invoke path, so the resulting WY_EVENT_ACTIVATED reports the real source. */
   uint32_t activation_source = 0;
@@ -150,6 +157,23 @@ bool SyncListMaterializations(wy_context* ctx);
 // Applies the retained internal scroll of every Input/TextArea text child after
 // layout so long content and its caret stay clipped to the field viewport.
 void SyncTextEditorViewports(wy_context* ctx);
+
+// Creates the hidden internal vertical scrollbar paint nodes for the native
+// scrollable component types (multiline TextArea, List, ScrollArea).
+bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data);
+
+// Keeps the internal scrollbar nodes after user/content children so they paint
+// and hit-test above the scrolled content.
+void BringScrollbarNodesToFront(wy_context* ctx, wy_node host, ComponentData& data);
+
+// Synchronizes every native scrollable component's internal scrollbar thumb
+// size, offset, and visibility with the retained layout and scroll offsets.
+void SyncScrollIndicators(wy_context* ctx);
+
+// Routes a wheel event to the nearest native scrollable component under the
+// target that can consume it (multiline TextArea, List, ScrollArea). Returns
+// true when consumed so outer/ancestor scrolling stays untouched.
+bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double delta_y);
 
 // Scrolls a multiline TextArea by a wheel/key delta without moving the caret.
 // Returns true when the target belongs to a TextArea that can scroll.

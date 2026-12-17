@@ -306,6 +306,35 @@ void RefreshInputMetrics(Lookup& lookup) {
   wenyi::RefreshInputCaretMetrics(lookup.ctx, *lookup.node, *lookup.data);
 }
 
+// Normalizes user-committed text at the editor boundary. Multiline TextArea
+// accepts CRLF and lone CR as line feeds; single-line Input (and non-multiline
+// TextArea) drops line-break controls so Enter can never insert a newline into
+// a single-line field.
+std::string NormalizeCommittedEditorText(uint32_t type_id, bool multiline, std::string_view text) {
+  std::string result;
+  result.reserve(text.size());
+  if (type_id == WY_TYPE_TEXT_AREA && multiline) {
+    for (size_t index = 0; index < text.size(); ++index) {
+      const char character = text[index];
+      if (character == '\r') {
+        if (index + 1 < text.size() && text[index + 1] == '\n') {
+          ++index;
+        }
+        result.push_back('\n');
+      } else {
+        result.push_back(character);
+      }
+    }
+    return result;
+  }
+  for (char character : text) {
+    if (character != '\r' && character != '\n') {
+      result.push_back(character);
+    }
+  }
+  return result;
+}
+
 void UpdateChoiceVisuals(Lookup& lookup);
 void UpdateActionVisuals(Lookup& lookup);
 
@@ -994,6 +1023,7 @@ wy_status SetInputProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       data->text = std::move(text);
       data->composition_text.clear();
       data->ime_active = false;
+      data->text_reveal_caret = true;
       ClampInputOffsets(lookup);
       UpdateDisplay(lookup);
       RefreshInputMetrics(lookup);
@@ -1039,6 +1069,7 @@ wy_status SetInputProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
         UpdateDisplay(lookup);
       } else if (prop == WY_PROP_MULTILINE) {
         data->multiline = parsed;
+        data->text_reveal_caret = true;
       } else {
         data->accept_tab = parsed;
       }
@@ -1077,6 +1108,7 @@ wy_status SetInputProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       } else {
         data->composition_end = offset;
       }
+      data->text_reveal_caret = true;
       ClampInputOffsets(lookup);
       UpdateDisplay(lookup);
       RefreshInputMetrics(lookup);
@@ -2231,6 +2263,7 @@ void RefreshList(Lookup& lookup) {
       y += height;
     }
   }
+  wenyi::BringScrollbarNodesToFront(lookup.ctx, lookup.id, *data);
   wenyi::MarkDirty(lookup.ctx, lookup.id);
   wenyi::InvalidateLayout(lookup.ctx);
 }
@@ -2992,6 +3025,7 @@ void RestoreEditSnapshot(Lookup& lookup, bool undo) {
     lookup.data->selection_end = snapshot.selection_end;
     ClampInputOffsets(lookup);
     UpdateDisplay(lookup);
+    lookup.data->text_reveal_caret = true;
     RefreshInputMetrics(lookup);
     wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
     lookup.data->can_undo = !lookup.data->undo_stack.empty();
@@ -3030,6 +3064,7 @@ wy_status CopySelection(Lookup& lookup, bool cut) {
     }
     ClampInputOffsets(lookup);
     UpdateDisplay(lookup);
+    lookup.data->text_reveal_caret = true;
     RefreshInputMetrics(lookup);
     wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
     wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_VALUE_CHANGED, nullptr, nullptr,
@@ -3054,7 +3089,13 @@ wy_status PasteClipboard(Lookup& lookup) {
   const char* data = wy_buffer_data(buffer, &size);
   std::string pasted;
   if (data != nullptr && size != 0) {
-    pasted.assign(data, size);
+    try {
+      pasted = NormalizeCommittedEditorText(lookup.type, lookup.data->multiline,
+                                            std::string_view(data, size));
+    } catch (...) {
+      wy_buffer_release(buffer);
+      return WY_ERR_OUT_OF_MEMORY;
+    }
   }
   wy_buffer_release(buffer);
   if (pasted.empty()) {
@@ -3071,6 +3112,7 @@ wy_status PasteClipboard(Lookup& lookup) {
   } catch (...) {
     return WY_ERR_OUT_OF_MEMORY;
   }
+  lookup.data->text_reveal_caret = true;
   ClampInputOffsets(lookup);
   UpdateDisplay(lookup);
   RefreshInputMetrics(lookup);
@@ -3840,6 +3882,58 @@ double NormalizedAt(const wenyi::ComponentAnimation& animation, double elapsed_m
 
 namespace wenyi {
 
+bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data) {
+  if (ctx == nullptr || host == 0) {
+    return false;
+  }
+  wy_style track_style = {};
+  wy_style_init(&track_style);
+  track_style.display = WY_DISPLAY_BLOCK;
+  track_style.position = WY_POSITION_ABSOLUTE;
+  track_style.width.kind = WY_LENGTH_PX;
+  track_style.width.value = 8.0f;
+  track_style.height.kind = WY_LENGTH_PX;
+  track_style.height.value = 0.0f;
+  track_style.background = wy_color{0xEF, 0xEF, 0xEF, 0xFF};
+  for (int corner = 0; corner < 4; ++corner) {
+    track_style.border_radius[corner] = 4.0f;
+  }
+  const wy_node track_id = CreateNode(ctx, host, WY_NODE_BOX, &track_style);
+  if (track_id == 0) {
+    return false;
+  }
+  Node* track = FindNode(ctx, track_id);
+  if (track != nullptr) {
+    track->visible = false;
+    track->a11y_flags = WY_A11Y_HIDDEN;
+  }
+  wy_style thumb_style = {};
+  wy_style_init(&thumb_style);
+  thumb_style.display = WY_DISPLAY_BLOCK;
+  thumb_style.position = WY_POSITION_ABSOLUTE;
+  thumb_style.width.kind = WY_LENGTH_PX;
+  thumb_style.width.value = 6.0f;
+  thumb_style.height.kind = WY_LENGTH_PX;
+  thumb_style.height.value = 16.0f;
+  thumb_style.background = wy_color{0x76, 0x76, 0x76, 0xFF};
+  for (int corner = 0; corner < 4; ++corner) {
+    thumb_style.border_radius[corner] = 3.0f;
+  }
+  const wy_node thumb_id = CreateNode(ctx, host, WY_NODE_BOX, &thumb_style);
+  if (thumb_id == 0) {
+    DestroyNode(ctx, track_id);
+    return false;
+  }
+  Node* thumb = FindNode(ctx, thumb_id);
+  if (thumb != nullptr) {
+    thumb->visible = false;
+    thumb->a11y_flags = WY_A11Y_HIDDEN;
+  }
+  data.scrollbar_track_node = track_id;
+  data.scrollbar_thumb_node = thumb_id;
+  return true;
+}
+
 bool SyncListMaterializations(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
       !ctx->app.components->has_components) {
@@ -4408,6 +4502,13 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     wenyi::DestroyNode(ctx, host);
     return WY_ERR_INVALID_STATE;
   }
+  if (desc->type_id == WY_TYPE_TEXT_AREA || desc->type_id == WY_TYPE_LIST ||
+      desc->type_id == WY_TYPE_SCROLL_AREA) {
+    if (!wenyi::CreateInternalScrollbar(ctx, host, *lookup.data)) {
+      wenyi::DestroyNode(ctx, host);
+      return WY_ERR_INVALID_STATE;
+    }
+  }
   wenyi::ApplyStateStyle(ctx, host, *lookup.data);
 
   for (uint32_t index = 0; index < desc->prop_count; ++index) {
@@ -4913,6 +5014,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
             lookup.data->caret = static_cast<int32_t>(lookup.data->text.size());
             lookup.data->selection_start = lookup.data->caret;
             lookup.data->selection_end = lookup.data->caret;
+            lookup.data->text_reveal_caret = true;
             ClampInputOffsets(lookup);
             UpdateDisplay(lookup);
             RefreshInputMetrics(lookup);
@@ -5290,6 +5392,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         lookup.data->composition_end = 0;
         lookup.data->composition_text.clear();
         lookup.data->ime_active = false;
+        lookup.data->text_reveal_caret = true;
         UpdateDisplay(lookup);
         RefreshInputMetrics(lookup);
         return WY_OK;
@@ -5328,8 +5431,20 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       if (lookup.data->read_only) {
         return Fail(ctx, WY_ERR_READ_ONLY, "input is read-only", 64, "component.invoke");
       }
+      std::string committed;
+      try {
+        committed = NormalizeCommittedEditorText(
+            lookup.type, lookup.data->multiline,
+            std::string_view(args[0].str.data == nullptr ? "" : args[0].str.data, args[0].str.len));
+      } catch (...) {
+        return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "text allocation failed", 1, "component.invoke");
+      }
+      if (committed.empty() && args[0].str.len != 0) {
+        // The payload consisted only of line breaks removed by single-line
+        // filtering; leave selection/caret/undo untouched.
+        return WY_OK;
+      }
       PushEditSnapshot(lookup);
-      std::string committed(args[0].str.data == nullptr ? "" : args[0].str.data, args[0].str.len);
       if (lookup.data->max_length > 0) {
         const size_t available = static_cast<size_t>(lookup.data->max_length);
         if (lookup.data->text.size() >= available) {
@@ -5359,6 +5474,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       // the text before it clears the composition event.
       lookup.data->composition_text.clear();
       lookup.data->ime_active = false;
+      lookup.data->text_reveal_caret = true;
       ClampInputOffsets(lookup);
       UpdateDisplay(lookup);
       RefreshInputMetrics(lookup);
@@ -5384,6 +5500,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       lookup.data->selection_end = ClampOffset(second, lookup.data->text.size());
       lookup.data->caret =
           action == WY_ACTION_SET_CARET ? lookup.data->selection_start : lookup.data->selection_end;
+      lookup.data->text_reveal_caret = true;
       ClampInputOffsets(lookup);
       UpdateDisplay(lookup);
       RefreshInputMetrics(lookup);
@@ -5493,6 +5610,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       lookup.data->editing = action == WY_ACTION_BEGIN_EDIT;
       if (lookup.data->editing) {
         FocusComponent(ctx, component);
+        lookup.data->text_reveal_caret = true;
         RefreshInputMetrics(lookup);
       } else {
         lookup.data->composition_start = lookup.data->caret;

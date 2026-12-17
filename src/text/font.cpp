@@ -2880,13 +2880,31 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
           }
           if (best == line_start) {
             const std::vector<size_t>& boundaries = character_boundary_list();
-            const auto boundary =
-                std::upper_bound(boundaries.begin(), boundaries.end(), line_start);
-            if (boundary != boundaries.end()) {
-              best = *boundary;
+            auto boundary = std::upper_bound(boundaries.begin(), boundaries.end(), line_start);
+            // Fill the line greedily with grapheme clusters that fit instead of
+            // falling back to one character per line for unbroken words.
+            size_t chosen = line_start;
+            for (; boundary != boundaries.end(); ++boundary) {
+              const size_t candidate = *boundary;
+              if (candidate <= line_start) {
+                continue;
+              }
+              if (width_range(line_start, candidate) <= options.max_width + kTextEpsilon) {
+                chosen = candidate;
+              } else {
+                break;
+              }
             }
-            if (best <= line_start) {
-              best = paragraph.size();
+            if (chosen > line_start) {
+              best = chosen;
+            } else {
+              boundary = std::upper_bound(boundaries.begin(), boundaries.end(), line_start);
+              if (boundary != boundaries.end()) {
+                best = *boundary;
+              }
+              if (best <= line_start) {
+                best = paragraph.size();
+              }
             }
           }
           const std::string_view segment = paragraph.substr(line_start, best - line_start);

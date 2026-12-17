@@ -241,6 +241,15 @@ struct ComponentData {
   float text_scroll_applied_x = 0.0f;
   float text_scroll_applied_y = 0.0f;
   uint64_t text_scroll_layout_pass = UINT64_MAX;
+  /* Pending caret-reveal request. Edits/focus set it; the editor scroll pass
+   * clears it after the caret is brought into view. Wheel/scrollbar scrolling
+   * clears it so a viewport scroll is not snapped back to a stationary caret. */
+  bool text_reveal_caret = true;
+  /* Core-owned internal vertical scrollbar paint nodes for multiline TextArea,
+   * List and ScrollArea. They stay hidden until content overflows and are not
+   * public components, so the host contract and hit area stay authoritative. */
+  wy_node scrollbar_track_node = 0;
+  wy_node scrollbar_thumb_node = 0;
 
   /* Boolean/choice state shared by the action and overlay families. */
   bool checked = false;
@@ -470,6 +479,43 @@ struct Node {
     }
   }
 };
+
+inline bool StyleHasIdentityTransform(const wy_style& style) {
+  const float* t = style.transform;
+  return t[0] == 1.0f && t[1] == 0.0f && t[2] == 0.0f && t[3] == 1.0f && t[4] == 0.0f &&
+         t[5] == 0.0f;
+}
+
+// True when this node is a Modal whose default viewport centering is active on
+// at least one axis: identity transform and that axis has no explicit edge
+// inset. Explicit left/right/top/bottom or transform overrides disable
+// automatic placement on the affected axis (or both for transforms).
+inline bool ModalCentersInViewport(const Node& node) {
+  if (node.extras == nullptr || !node.extras->component) {
+    return false;
+  }
+  const ComponentData* data = node.extras->component.get();
+  if (data->type_id != WY_TYPE_MODAL || !StyleHasIdentityTransform(node.style)) {
+    return false;
+  }
+  const wy_style& style = node.style;
+  const bool center_x = style.left.kind == WY_LENGTH_AUTO && style.right.kind == WY_LENGTH_AUTO;
+  const bool center_y = style.top.kind == WY_LENGTH_AUTO && style.bottom.kind == WY_LENGTH_AUTO;
+  return center_x || center_y;
+}
+
+inline bool ModalAxisAutoCentered(const Node& node, bool horizontal) {
+  if (node.extras == nullptr || !node.extras->component) {
+    return false;
+  }
+  const ComponentData* data = node.extras->component.get();
+  if (data->type_id != WY_TYPE_MODAL || !StyleHasIdentityTransform(node.style)) {
+    return false;
+  }
+  const wy_style& style = node.style;
+  return horizontal ? (style.left.kind == WY_LENGTH_AUTO && style.right.kind == WY_LENGTH_AUTO)
+                    : (style.top.kind == WY_LENGTH_AUTO && style.bottom.kind == WY_LENGTH_AUTO);
+}
 
 // Keep the empty-node footprint inside the 100k-node / 64 MB acceptance budget.
 static_assert(sizeof(Node) <= 512, "Node grew past the 100k-node memory budget");
@@ -1180,7 +1226,11 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
 // layout is current so the metrics follow the painted text origin.
 inline void UpdateInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
   if (ctx != nullptr && ctx->layout_valid) {
-    SyncTextEditorScroll(ctx, node.id, data, true);
+    const bool reveal = data.text_reveal_caret;
+    SyncTextEditorScroll(ctx, node.id, data, reveal);
+    if (reveal) {
+      data.text_reveal_caret = false;
+    }
   }
   MeasureInputCaretMetrics(ctx, node, data);
 }

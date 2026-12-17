@@ -272,11 +272,11 @@ class UiContext {
       auto found = scrolls_.find(cursor);
       if (found != scrolls_.end()) {
         std::shared_ptr<ScrollHook> hook = found->second.lock();
-        if (hook) {
-          return hook->wheel(event.delta_y);
+        if (!hook) {
+          scrolls_.erase(found);
+        } else if (hook->wheel(event.delta_y)) {
+          return true;
         }
-        scrolls_.erase(found);
-        return false;
       }
       wy_component_info info{};
       info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;

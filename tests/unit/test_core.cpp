@@ -3530,6 +3530,454 @@ void TestCppWrapper() {
   }
 }
 
+std::string GetStringForTest(wy_context* ctx, wy_component component, uint32_t property) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, component, property, &value), WY_OK);
+  if (value.kind != WY_VALUE_STR || value.str.data == nullptr) {
+    return std::string();
+  }
+  return std::string(value.str.data, value.str.len);
+}
+
+int64_t GetI64ForTest(wy_context* ctx, wy_component component, uint32_t property) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, component, property, &value), WY_OK);
+  return value.kind == WY_VALUE_I64 ? value.i64 : static_cast<int64_t>(value.u64);
+}
+
+double GetF64ForTest(wy_context* ctx, wy_component component, uint32_t property) {
+  wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, component, property, &value), WY_OK);
+  return value.f64;
+}
+
+void SetStyleBox(wy_style* style, float x, float y, float width, float height) {
+  style->position = WY_POSITION_ABSOLUTE;
+  style->left.kind = WY_LENGTH_PX;
+  style->left.value = x;
+  style->top.kind = WY_LENGTH_PX;
+  style->top.value = y;
+  style->width.kind = WY_LENGTH_PX;
+  style->width.value = width;
+  style->height.kind = WY_LENGTH_PX;
+  style->height.value = height;
+}
+
+void wy_style_set_abs(wy_style* style, float x, float y, float width, float height) {
+  SetStyleBox(style, x, y, width, height);
+}
+
+void TestCoreScrollableAndTextAreaRegressions() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style area_style = {};
+  wy_style_init(&area_style);
+  area_style.position = WY_POSITION_ABSOLUTE;
+  area_style.width.kind = WY_LENGTH_PX;
+  area_style.width.value = 260.0f;
+  area_style.height.kind = WY_LENGTH_PX;
+  area_style.height.value = 104.5f;
+  area_style.left.kind = WY_LENGTH_PX;
+  area_style.left.value = 20.0f;
+  area_style.top.kind = WY_LENGTH_PX;
+  area_style.top.value = 20.0f;
+  area_style.padding[0] = area_style.padding[1] = area_style.padding[2] = area_style.padding[3] =
+      12.0f;
+  area_style.border_width[0] = area_style.border_width[1] = area_style.border_width[2] =
+      area_style.border_width[3] = 1.0f;
+  wy_text_style area_text = {};
+  wy_text_style_init(&area_text);
+  area_text.size = 14.0f;
+  area_text.line_height = 19.6f;
+  area_text.wrap = 1;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_TEXT_AREA;
+  desc.parent = root;
+  desc.style = &area_style;
+  desc.text_style = &area_text;
+  wy_component area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &area), WY_OK);
+  WY_TEST_CHECK(area != 0);
+  if (area == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "alpha", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  wy_value caret = wy_value_i64(5);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "alpha\n");
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, area, WY_PROP_CARET), 6);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, area, WY_PROP_SELECTION_START), 6);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, area, WY_PROP_SELECTION_END), 6);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* area_node = wenyi::FindNode(ctx, area);
+  wenyi::ComponentData* area_data = wenyi::DataFor(ctx, area);
+  WY_TEST_CHECK(area_node != nullptr && area_data != nullptr);
+  const wenyi::Node* text_node =
+      area_data != nullptr ? wenyi::FindNode(ctx, area_data->text_node) : nullptr;
+  WY_TEST_CHECK(text_node != nullptr);
+  if (text_node != nullptr && area_node != nullptr && area_data != nullptr) {
+    WY_TEST_CHECK(std::fabs(text_node->layout.h - 39.2f) < 0.2f);
+    WY_TEST_CHECK(text_node->layout.x >= area_node->layout.x + 12.0f);
+    WY_TEST_CHECK(std::fabs(area_data->text_scroll_y) < 0.05f);
+    // The internal scrollbar exists, is hidden when two short lines fit, and
+    // paints above the editor content when overflow is present.
+    WY_TEST_CHECK(area_data->scrollbar_track_node != 0);
+    WY_TEST_CHECK(area_data->scrollbar_thumb_node != 0);
+    const wenyi::Node* track = wenyi::FindNode(ctx, area_data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, area_data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(!track->visible && !thumb->visible);
+    }
+  }
+
+  // Enter replaces a selection, participates in undo/redo, respects read-only
+  // and max length, and never inserts a newline into single-line Input.
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "hello", 5), WY_OK);
+  wy_value selection[2] = {wy_value_i64(1), wy_value_i64(4)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_SELECTION, selection, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, area, WY_PROP_CARET), 2);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_UNDO, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "hello");
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_REDO, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_LENGTH, 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "123", 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "123");
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_LENGTH, 0), WY_OK);
+
+  // CR/CRLF text input is normalized to LF for multiline TextArea.
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "", 0), WY_OK);
+  wy_value zero = wy_value_i64(0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &zero, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "a\rb\r\nc", 6), WY_OK);
+  WY_TEST_CHECK(GetStringForTest(ctx, area, WY_PROP_TEXT) == "a\nb\nc");
+
+  wy_style input_style = area_style;
+  input_style.top.value = 140.0f;
+  input_style.height.value = 38.0f;
+  wy_component_desc input_desc = wy_component_desc_zero();
+  input_desc.type_id = WY_TYPE_INPUT;
+  input_desc.parent = root;
+  input_desc.style = &input_style;
+  input_desc.text_style = &area_text;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &input_desc, &input), WY_OK);
+  if (input != 0) {
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "ab", 2), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    wy_value input_caret = wy_value_i64(2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_CARET, &input_caret, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK(GetStringForTest(ctx, input, WY_PROP_TEXT) == "ab");
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "\r", 1), WY_OK);
+    WY_TEST_CHECK(GetStringForTest(ctx, input, WY_PROP_TEXT) == "ab");
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "c\r\n", 3), WY_OK);
+    WY_TEST_CHECK(GetStringForTest(ctx, input, WY_PROP_TEXT) == "abc");
+  }
+
+  // Wrapping preserves left-to-right line/order and long unbroken words fill
+  // lines instead of wrapping one character per line.
+  const char* long_text =
+      "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
+      "sigma tau upsilon phi chi psi omega and more words to overflow the viewport";
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text,
+                                        static_cast<uint32_t>(std::string_view(long_text).size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  const wy_value end_caret = wy_value_i64(static_cast<int64_t>(std::string_view(long_text).size()));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &end_caret, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  area_data = wenyi::DataFor(ctx, area);
+  area_node = wenyi::FindNode(ctx, area);
+  text_node = area_data != nullptr ? wenyi::FindNode(ctx, area_data->text_node) : nullptr;
+  WY_TEST_CHECK(area_data != nullptr && area_node != nullptr && text_node != nullptr);
+  if (area_data != nullptr && area_node != nullptr && text_node != nullptr) {
+    const wenyi::Font* font = wenyi::ResolveContextFont(ctx, 0);
+    wenyi::TextLayoutOptions options;
+    options.size = area_text.size;
+    options.line_height = area_text.line_height;
+    options.max_width = text_node->layout.w;
+    options.pixel_scale = 1.0f;
+    options.wrap = area_text.wrap;
+    const std::shared_ptr<const wenyi::TextLayout> layout =
+        font->LayoutTextShared(long_text, options);
+    WY_TEST_CHECK(layout != nullptr && layout->lines.size() >= 2);
+    if (layout != nullptr) {
+      std::string joined;
+      for (const wenyi::TextLine& line : layout->lines) {
+        WY_TEST_CHECK(!line.rtl);
+        WY_TEST_CHECK(!line.glyphs.empty());
+        if (!line.glyphs.empty()) {
+          WY_TEST_CHECK(line.glyphs.front().cluster == 0u);
+          WY_TEST_CHECK(!line.glyphs.front().rtl);
+        }
+        joined += line.text;
+      }
+      WY_TEST_CHECK(joined == long_text);
+    }
+    WY_TEST_CHECK(area_data->text_scroll_y > 0.0f);
+    WY_TEST_CHECK(text_node->layout.y < area_node->layout.y);
+    const wenyi::Node* track = wenyi::FindNode(ctx, area_data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, area_data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(track->visible && thumb->visible);
+      WY_TEST_CHECK(thumb->layout.h >= 16.0f && thumb->layout.h < track->layout.h);
+      WY_TEST_CHECK(std::fabs(thumb->layout.x + thumb->layout.w * 0.5f -
+                              (track->layout.x + track->layout.w * 0.5f)) < 0.1f);
+    }
+    const double before_scroll = area_data->text_scroll_y;
+    const float before_thumb_y = thumb != nullptr ? thumb->layout.y : 0.0f;
+    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, area_node->layout.x + 20.0f,
+                                             area_node->layout.y + 20.0f, 0.0f, -20.0f, 0),
+                     WY_OK);
+    WY_TEST_CHECK(area_data->text_scroll_y < before_scroll);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    area_data = wenyi::DataFor(ctx, area);
+    const wenyi::Node* thumb_after =
+        area_data != nullptr ? wenyi::FindNode(ctx, area_data->scrollbar_thumb_node) : nullptr;
+    WY_TEST_CHECK(thumb_after != nullptr && thumb_after->layout.y < before_thumb_y);
+    // The wheel scroll must survive the next commit (no caret-reveal snap back).
+    WY_TEST_CHECK(area_data != nullptr && area_data->text_scroll_y < before_scroll);
+    WY_TEST_CHECK(area_data != nullptr &&
+                  std::fabs(area_data->text_scroll_y -
+                            std::clamp(area_data->text_scroll_y, 0.0f, 1.0e9f)) < 0.01f);
+  }
+
+  // Long unbroken word fills each wrapped line greedily.
+  WY_TEST_CHECK_EQ(
+      wy_component_set_str(ctx, area, WY_PROP_TEXT,
+                           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 62),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  area_data = wenyi::DataFor(ctx, area);
+  text_node = area_data != nullptr ? wenyi::FindNode(ctx, area_data->text_node) : nullptr;
+  if (area_data != nullptr && text_node != nullptr) {
+    const wenyi::Font* font = wenyi::ResolveContextFont(ctx, 0);
+    wenyi::TextLayoutOptions options;
+    options.size = area_text.size;
+    options.line_height = area_text.line_height;
+    options.max_width = text_node->layout.w;
+    options.pixel_scale = 1.0f;
+    options.wrap = area_text.wrap;
+    const std::shared_ptr<const wenyi::TextLayout> layout = font->LayoutTextShared(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", options);
+    WY_TEST_CHECK(layout != nullptr && layout->lines.size() >= 2 && layout->lines.size() <= 8);
+    if (layout != nullptr) {
+      WY_TEST_CHECK(layout->lines.front().text.size() > 5u);
+      WY_TEST_CHECK(layout->lines.front().glyphs.size() > 5u);
+    }
+  }
+
+  // Internal scrollbar drag updates the TextArea scroll offset and thumb.
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text,
+                                        static_cast<uint32_t>(std::string_view(long_text).size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &zero, 1, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  area_data = wenyi::DataFor(ctx, area);
+  const wenyi::Node* drag_track =
+      area_data != nullptr ? wenyi::FindNode(ctx, area_data->scrollbar_track_node) : nullptr;
+  const wenyi::Node* drag_thumb =
+      area_data != nullptr ? wenyi::FindNode(ctx, area_data->scrollbar_thumb_node) : nullptr;
+  WY_TEST_CHECK(drag_track != nullptr && drag_thumb != nullptr);
+  if (area_data != nullptr && drag_track != nullptr && drag_thumb != nullptr) {
+    WY_TEST_CHECK(drag_track->visible && drag_thumb->visible);
+    const float px = drag_thumb->layout.x + drag_thumb->layout.w * 0.5f;
+    const float py = drag_thumb->layout.y + drag_thumb->layout.h * 0.5f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, px, py, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, px,
+                                               drag_track->layout.y + drag_track->layout.h, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, px,
+                                               drag_track->layout.y + drag_track->layout.h, 1),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    area_data = wenyi::DataFor(ctx, area);
+    WY_TEST_CHECK(area_data != nullptr && area_data->text_scroll_y > 0.0f);
+  }
+
+  // Native wheel containment: wheel over an overflowing inner List scrolls
+  // the list while an enclosing overflowing ScrollArea stays put.
+  wy_style outer_style = {};
+  wy_style_init(&outer_style);
+  SetStyleBox(&outer_style, 20.0f, 180.0f, 360.0f, 160.0f);
+  wy_component outer = 0;
+  wy_component_desc outer_desc = wy_component_desc_zero();
+  outer_desc.type_id = WY_TYPE_SCROLL_AREA;
+  outer_desc.parent = root;
+  outer_desc.style = &outer_style;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &outer_desc, &outer), WY_OK);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.width.kind = WY_LENGTH_PERCENT;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 500.0f;
+  wy_component_desc content_desc = wy_component_desc_zero();
+  content_desc.type_id = WY_TYPE_CONTAINER;
+  content_desc.parent = outer;
+  content_desc.style = &content_style;
+  wy_component content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.position = WY_POSITION_ABSOLUTE;
+  SetStyleBox(&list_style, 10.0f, 10.0f, 200.0f, 90.0f);
+  list_style.overflow_x = WY_OVERFLOW_HIDDEN;
+  list_style.overflow_y = WY_OVERFLOW_HIDDEN;
+  wy_component_desc list_desc = wy_component_desc_zero();
+  list_desc.type_id = WY_TYPE_LIST;
+  list_desc.parent = content;
+  list_desc.style = &list_style;
+  wy_component list = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &list_desc, &list), WY_OK);
+  for (int index = 0; index < 20; ++index) {
+    const std::string item = "Row " + std::to_string(index);
+    wy_value argument = wy_value_str(item.data(), static_cast<uint32_t>(item.size()));
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_APPEND_ITEM, &argument, 1, nullptr),
+                     WY_OK);
+  }
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect list_rect = wy_node_get_layout(ctx, list);
+  WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, list_rect.x + list_rect.w * 0.5f,
+                                           list_rect.y + list_rect.h * 0.5f, 0.0f, 30.0f, 0),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(GetF64ForTest(ctx, list, WY_PROP_OFFSET) > 0.0);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, outer, WY_PROP_OFFSET)) < 0.01);
+  // Hit testing clips overflowing scrolled content to the ScrollArea viewport.
+  const wy_node below = wenyi::HitTestSceneNode(ctx, root, 60.0f, 180.0f + 190.0f);
+  WY_TEST_CHECK(below == root || below == 0 || !wenyi::IsDescendant(ctx, outer, below));
+
+  wy_context_destroy(ctx);
+}
+
+void TestCoreModalViewportCentering() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style parent_style = {};
+  wy_style_init(&parent_style);
+  parent_style.position = WY_POSITION_ABSOLUTE;
+  wy_style_set_abs(&parent_style, 40.0f, 50.0f, 200.0f, 120.0f);
+  wy_component_desc parent_desc = wy_component_desc_zero();
+  parent_desc.type_id = WY_TYPE_CONTAINER;
+  parent_desc.parent = root;
+  parent_desc.style = &parent_style;
+  wy_component parent = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
+  wy_style modal_style = {};
+  wy_style_init(&modal_style);
+  modal_style.width.kind = WY_LENGTH_PX;
+  modal_style.width.value = 240.0f;
+  modal_style.height.kind = WY_LENGTH_PX;
+  modal_style.height.value = 120.0f;
+  wy_component_desc modal_desc = wy_component_desc_zero();
+  modal_desc.type_id = WY_TYPE_MODAL;
+  modal_desc.parent = parent;
+  modal_desc.style = &modal_style;
+  wy_component modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &modal_desc, &modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_rect rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 200.0f) < 0.1f && std::fabs(rect.y - 180.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 800, 600, 1200, 900, 1.5f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 280.0f) < 0.1f && std::fabs(rect.y - 240.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 2.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 80.0f) < 0.1f && std::fabs(rect.y - 90.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 1.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  // Explicit left/top override remains parent-relative, not viewport-centered.
+  wy_style explicit_style = modal_style;
+  wy_style_set_abs(&explicit_style, 30.0f, 40.0f, 240.0f, 120.0f);
+  wy_component_desc explicit_desc = modal_desc;
+  explicit_desc.style = &explicit_style;
+  wy_component explicit_modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &explicit_desc, &explicit_modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, explicit_modal);
+  WY_TEST_CHECK(std::fabs(rect.x - (40.0f + 30.0f)) < 0.1f &&
+                std::fabs(rect.y - (50.0f + 40.0f)) < 0.1f);
+
+  // Explicit transform override also disables auto centering.
+  wy_style transform_style = modal_style;
+  transform_style.position = WY_POSITION_ABSOLUTE;
+  transform_style.transform[4] = 15.0f;
+  transform_style.transform[5] = 25.0f;
+  wy_component_desc transform_desc = modal_desc;
+  transform_desc.style = &transform_style;
+  wy_component transform_modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &transform_desc, &transform_modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, transform_modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, transform_modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 40.0f) < 0.1f && std::fabs(rect.y - 50.0f) < 0.1f);
+
+  // Notification and Tooltip semantics stay distinct from Modal centering.
+  wy_style notice_style = {};
+  wy_style_init(&notice_style);
+  notice_style.width.kind = WY_LENGTH_PX;
+  notice_style.width.value = 200.0f;
+  notice_style.height.kind = WY_LENGTH_PX;
+  notice_style.height.value = 40.0f;
+  wy_component_desc notice_desc = wy_component_desc_zero();
+  notice_desc.type_id = WY_TYPE_NOTIFICATION;
+  notice_desc.parent = root;
+  notice_desc.style = &notice_style;
+  wy_component notice = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &notice_desc, &notice), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, notice);
+  WY_TEST_CHECK(std::fabs(rect.x) < 0.1f && std::fabs(rect.y) < 0.1f);
+
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -3584,6 +4032,8 @@ int main() {
   TestListInitialMaterialization();
   TestInputHorizontalScroll();
   TestTextAreaVerticalScrollAndSelection();
+  TestCoreScrollableAndTextAreaRegressions();
+  TestCoreModalViewportCentering();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

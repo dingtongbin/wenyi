@@ -136,6 +136,7 @@ uint32_t RunLayoutPass(wy_context* ctx) {
   wenyi::SyncScrollViewports(ctx);
   wenyi::SyncTextEditorViewports(ctx);
   wenyi::SyncInputCaretMetrics(ctx);
+  wenyi::SyncScrollIndicators(ctx);
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 
@@ -285,28 +286,69 @@ wy_node HitTestNode(wy_context* ctx, const Node* node, float x, float y) {
     local_x = cx + (t[3] * dx - t[2] * dy) / det;
     local_y = cy + (-t[1] * dx + t[0] * dy) / det;
   }
-  for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
-    const Node* child = ctx->nodes.Get(*it);
-    if (child == nullptr) {
-      continue;
+  const wy_style& style = node->style;
+  const ComponentData* data = node->extras != nullptr && node->extras->component != nullptr
+                                  ? node->extras->component.get()
+                                  : nullptr;
+  const bool editor_node =
+      data != nullptr && (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA);
+  const float border_left = style.border_width[3];
+  const float border_right = style.border_width[1];
+  const float border_top = style.border_width[0];
+  const float border_bottom = style.border_width[2];
+  wy_rect editor_content = node->layout;
+  if (editor_node) {
+    editor_content = wy_rect{node->layout.x + border_left + style.padding[3],
+                             node->layout.y + border_top + style.padding[0],
+                             std::max(0.0f, node->layout.w - border_left - border_right -
+                                                style.padding[1] - style.padding[3]),
+                             std::max(0.0f, node->layout.h - border_top - border_bottom -
+                                                style.padding[0] - style.padding[2])};
+  }
+  bool can_hit_children = true;
+  if (style.overflow_x != WY_OVERFLOW_VISIBLE || style.overflow_y != WY_OVERFLOW_VISIBLE) {
+    const float clip_x0 = node->layout.x + border_left;
+    const float clip_y0 = node->layout.y + border_top;
+    const float clip_x1 = node->layout.x + node->layout.w - border_right;
+    const float clip_y1 = node->layout.y + node->layout.h - border_bottom;
+    if (local_x < clip_x0 || local_y < clip_y0 || local_x >= clip_x1 || local_y >= clip_y1) {
+      can_hit_children = false;
     }
-    if (child->children.empty() && (child->paint_flags & kNodePaintIdentityTransform) != 0) {
-      // Leaf children without a transform share the parent's local point;
-      // reject them without a recursive call.
-      if (!child->visible || !child->enabled ||
-          (child->paint_flags & kNodePaintDisplayNotNone) == 0) {
+  }
+  if (can_hit_children) {
+    for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
+      const Node* child = ctx->nodes.Get(*it);
+      if (child == nullptr) {
         continue;
       }
-      if (local_x >= child->layout.x && local_y >= child->layout.y &&
-          local_x < child->layout.x + child->layout.w &&
-          local_y < child->layout.y + child->layout.h) {
-        return child->id;
+      if (editor_node && (data == nullptr || (child->id != data->scrollbar_track_node &&
+                                              child->id != data->scrollbar_thumb_node))) {
+        // Editor text content hit-tests only inside the content box so clipped
+        // scrolled lines never steal pointer events in the padding/border.
+        if (local_x < editor_content.x || local_y < editor_content.y ||
+            local_x >= editor_content.x + editor_content.w ||
+            local_y >= editor_content.y + editor_content.h) {
+          continue;
+        }
       }
-      continue;
-    }
-    const wy_node hit = HitTestNode(ctx, child, local_x, local_y);
-    if (hit != 0) {
-      return hit;
+      if (child->children.empty() && (child->paint_flags & kNodePaintIdentityTransform) != 0) {
+        // Leaf children without a transform share the parent's local point;
+        // reject them without a recursive call.
+        if (!child->visible || !child->enabled ||
+            (child->paint_flags & kNodePaintDisplayNotNone) == 0) {
+          continue;
+        }
+        if (local_x >= child->layout.x && local_y >= child->layout.y &&
+            local_x < child->layout.x + child->layout.w &&
+            local_y < child->layout.y + child->layout.h) {
+          return child->id;
+        }
+        continue;
+      }
+      const wy_node hit = HitTestNode(ctx, child, local_x, local_y);
+      if (hit != 0) {
+        return hit;
+      }
     }
   }
   if (local_x >= node->layout.x && local_y >= node->layout.y &&

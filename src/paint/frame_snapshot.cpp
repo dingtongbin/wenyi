@@ -915,7 +915,26 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   } else if (node.kind == WY_NODE_IMAGE) {
     EmitImage(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_TEXT) {
+    // Input/TextArea paint their internal text child clipped to the field
+    // content box, not the padding box, so scrolled or wrapped text never
+    // renders over the field padding/border or outside the caret/selection
+    // viewport.
+    bool editor_text_clip = false;
+    const Node* parent = ctx->nodes.Get(node.parent);
+    if (parent != nullptr && parent->extras != nullptr && parent->extras->component != nullptr) {
+      const ComponentData* parent_data = parent->extras->component.get();
+      if (parent_data->type_id == WY_TYPE_INPUT || parent_data->type_id == WY_TYPE_TEXT_AREA) {
+        PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
+        clip.clip.rect = true;
+        clip.clip.rect_value = InputContentViewport(*parent);
+        clip.clip.transform = state.transform;
+        editor_text_clip = true;
+      }
+    }
     EmitText(ctx, node, builder, state, single_line_editor_text);
+    if (editor_text_clip) {
+      (void)builder.Emit(PaintCommandKind::kPopClip);
+    }
   }
 
   wy_rect child_clip = visible_clip;

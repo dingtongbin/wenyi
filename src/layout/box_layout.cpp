@@ -586,6 +586,7 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
     cursor += item.final_main + item.margin_main_end + gap + extra_gap;
   }
 
+  const Node* viewport_node = ctx->nodes.Get(SceneRoot(ctx));
   for (Node* child : absolute_children) {
     const Measure measure = MeasureNode(ctx, child, content_w, content_h, false);
     const Edges margin = Margin(child->style);
@@ -622,6 +623,18 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
       y = content_y + top + margin.top;
     } else if (has_bottom) {
       y = content_y + containing_h - bottom - child_h - margin.bottom;
+    }
+    // Default modal overlays center against the scene/window viewport rather
+    // than the (possibly nested) parent content box. Any explicit
+    // left/right/top/bottom or transform override disables auto-centering on
+    // the affected axis.
+    if (viewport_node != nullptr && child != viewport_node) {
+      if (ModalAxisAutoCentered(*child, true)) {
+        x = viewport_node->layout.x + (viewport_node->layout.w - child_w) * 0.5f;
+      }
+      if (ModalAxisAutoCentered(*child, false)) {
+        y = viewport_node->layout.y + (viewport_node->layout.h - child_h) * 0.5f;
+      }
     }
     ArrangeNode(ctx, child, x, y, child_w, child_h);
   }

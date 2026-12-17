@@ -671,6 +671,7 @@ class ScrollState final : public ScrollHook {
   bool synced_layout_valid_ = false;
 
   bool wheel(float delta_y) override {
+    refresh_layout();
     if (maximum <= 0.0f) {
       return false;
     }
@@ -684,7 +685,11 @@ class ScrollState final : public ScrollHook {
   }
 
   bool pointer_down(const client::PointerEvent& event) override {
-    if (maximum <= 0.0f || context == nullptr || viewport == 0) {
+    if (context == nullptr || viewport == 0) {
+      return false;
+    }
+    refresh_layout();
+    if (maximum <= 0.0f) {
       return false;
     }
     const bool on_thumb = event.target == thumb;
@@ -713,6 +718,7 @@ class ScrollState final : public ScrollHook {
     if (!dragging_ || context == nullptr || viewport == 0) {
       return false;
     }
+    refresh_layout();
     const client::Result<wy_rect> viewport_rect =
         client::Component::view(*context, viewport).layout();
     if (!viewport_rect.ok()) {
@@ -756,11 +762,18 @@ class ScrollState final : public ScrollHook {
     translated.translate(0.0f, -offset);
     content_component.set_style(translated);
 
+    const bool overflow = maximum > 0.0f && viewport_height > 0.0f;
+    if (indicators_visible_ != overflow) {
+      indicators_visible_ = overflow;
+      if (track != 0) {
+        client::Component::view(*context, track).set_bool(WY_PROP_VISIBLE, overflow);
+      }
+    }
     if (thumb == 0) {
       return;
     }
     client::Component thumb_component = client::Component::view(*context, thumb);
-    if (maximum <= 0.0f || viewport_height <= 0.0f) {
+    if (!overflow) {
       thumb_component.set_bool(WY_PROP_VISIBLE, false);
       return;
     }
@@ -781,6 +794,19 @@ class ScrollState final : public ScrollHook {
  private:
   static constexpr float kThumbMargin = 4.0f;
   static constexpr float kMinThumbHeight = 24.0f;
+
+  void refresh_layout() {
+    if (context == nullptr || viewport == 0 || content == 0) {
+      return;
+    }
+    const client::Result<wy_rect> viewport_rect =
+        client::Component::view(*context, viewport).layout();
+    const client::Result<wy_rect> content_rect =
+        client::Component::view(*context, content).layout();
+    if (viewport_rect.ok() && content_rect.ok()) {
+      sync_layout(viewport_rect.value().h, content_rect.value().h);
+    }
+  }
 
   float thumb_height() const {
     if (viewport_height <= 0.0f) {
@@ -811,6 +837,7 @@ class ScrollState final : public ScrollHook {
   }
 
   bool dragging_ = false;
+  bool indicators_visible_ = false;
   float drag_grab_y_ = 0.0f;
 };
 
@@ -847,6 +874,8 @@ class ScrollView {
     state_->thumb_base = thumb_style;
     thumb_ = std::make_unique<Container>(viewport_, thumb_style);
     state_->thumb = thumb_->handle();
+    track_->visible(false);
+    thumb_->visible(false);
     ui_->register_scroll(viewport_.handle(), state_);
   }
 

@@ -4177,6 +4177,347 @@ void TestProgressExplicitExtents() {
   Check(window->ui().ok(), "progress extents ui ok");
 }
 
+void TestTextAreaEditingAndModalDefaults() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 520;
+  app_options.height = 420;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "editing application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 520;
+  window_options.native.height = 420;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "editing window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f);
+  wy_context* ctx = window->context().native_handle();
+  auto query_rect = [&](wenyi::ui::Element& element, uint32_t query) {
+    wy_rect rect = {};
+    Check(wy_component_query(
+              ctx, element.handle(), query, nullptr, 0,
+              [](void* user, const wy_query_item* item) -> wy_status {
+                *static_cast<wy_rect*>(user) = item->value.rect;
+                return WY_QUERY_STOP;
+              },
+              &rect) == WY_OK,
+          "client query rect");
+    return rect;
+  };
+  auto query_i64 = [&](wenyi::ui::Element& element, uint32_t query) {
+    int64_t value = 0;
+    Check(wy_component_query(
+              ctx, element.handle(), query, nullptr, 0,
+              [](void* user, const wy_query_item* item) -> wy_status {
+                *static_cast<int64_t*>(user) = item->value.kind == WY_VALUE_U64
+                                                   ? static_cast<int64_t>(item->value.u64)
+                                                   : item->value.i64;
+                return WY_QUERY_STOP;
+              },
+              &value) == WY_OK,
+          "client query i64");
+    return value;
+  };
+
+  wenyi::ui::TextArea area(page, "Notes");
+  area.absolute().left(20.0f).top(20.0f).width(260.0f);
+  area.focus(true);
+  Check(wy_context_inject_text(ctx, "ab", 2) == WY_OK, "text area inject text");
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        "text area inject enter");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "text area enter commit");
+  auto value = area.value();
+  Check(value.ok() && value.value() == "ab\n", "text area Enter inserts newline");
+  Check(area.caret() == 3 && area.selection_start() == 3 && area.selection_end() == 3,
+        "text area Enter caret and selection");
+  Check(query_i64(area, WY_QUERY_LINE_COUNT) == 2, "text area Enter line count");
+  const wy_rect area_rect = query_rect(area, WY_QUERY_LAYOUT);
+  const wy_rect caret_rect = query_rect(area, WY_QUERY_CARET_RECT);
+  Check(caret_rect.y >= area_rect.y && caret_rect.y <= area_rect.y + area_rect.h &&
+            caret_rect.y + caret_rect.h <= area_rect.y + area_rect.h + 1.0f,
+        "text area Enter caret stays inside field");
+  Check(wy_context_inject_text(ctx, "cd", 2) == WY_OK, "text area inject second line");
+  value = area.value();
+  Check(value.ok() && value.value() == "ab\ncd", "text area second line text");
+
+  // Selection replacement and undo/redo round-trip.
+  area.value("hello");
+  CheckOk(area.component().invoke_i64(WY_ACTION_SET_CARET, 1), "text area caret setup");
+  CheckOk(area.component().invoke_i64(WY_ACTION_SET_CARET, 4), "text area selection end setup");
+  wy_value selection[2] = {wy_value_i64(1), wy_value_i64(4)};
+  CheckOk(area.component().invoke(WY_ACTION_SET_SELECTION, selection, 2),
+          "text area selection setup");
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        "text area replace selection enter");
+  value = area.value();
+  Check(value.ok() && value.value() == "h\no" && area.caret() == 2,
+        "text area Enter replaces selection");
+  area.undo();
+  value = area.value();
+  Check(value.ok() && value.value() == "hello", "text area undo restores text");
+  area.redo();
+  value = area.value();
+  Check(value.ok() && value.value() == "h\no", "text area redo restores newline");
+
+  // Read-only, max-length, and CRLF normalization for multiline TextArea.
+  area.value("keep");
+  area.read_only(true);
+  area.focus(true);
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        "text area read-only enter");
+  value = area.value();
+  Check(value.ok() && value.value() == "keep", "text area read-only ignores Enter");
+  area.read_only(false);
+  area.value("123");
+  area.max_length(3);
+  CheckOk(area.component().invoke_i64(WY_ACTION_SET_CARET, 3), "text area max caret");
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        "text area max length enter");
+  value = area.value();
+  Check(value.ok() && value.value() == "123", "text area max length blocks newline");
+  area.max_length(0);
+  area.value("");
+  CheckOk(area.component().invoke_i64(WY_ACTION_SET_CARET, 0), "text area clear caret");
+  Check(wy_context_inject_text(ctx, "a\rb\r\nc", 6) == WY_OK, "text area CR input");
+  value = area.value();
+  Check(value.ok() && value.value() == "a\nb\nc", "text area normalizes CR and CRLF");
+
+  // Single-line Input ignores Enter and line-break text input.
+  wenyi::ui::Input input(page, "Input");
+  input.absolute().left(20.0f).top(140.0f).width(260.0f);
+  input.value("ab");
+  input.focus(true);
+  CheckOk(input.component().invoke_i64(WY_ACTION_SET_CARET, 2), "input caret end");
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        "input enter ignored");
+  auto input_value = input.value();
+  Check(input_value.ok() && input_value.value() == "ab", "single-line Input ignores Enter");
+  Check(wy_context_inject_text(ctx, "\r", 1) == WY_OK, "input CR ignored");
+  input_value = input.value();
+  Check(input_value.ok() && input_value.value() == "ab", "single-line Input strips CR");
+  Check(wy_context_inject_text(ctx, "c\r\n", 3) == WY_OK, "input text normalization");
+  input_value = input.value();
+  Check(input_value.ok() && input_value.value() == "abc", "single-line Input strips CRLF");
+
+  // Modal default placement is centered in the window viewport even through a
+  // nested parent, updates on resize, and preserves explicit overrides.
+  auto nested = std::make_unique<wenyi::ui::Container>(page);
+  nested->absolute().left(40.0f).top(50.0f).width(200.0f).height(120.0f);
+  auto modal = std::make_unique<wenyi::ui::Modal>(*nested, "Confirm", "Continue?");
+  modal->open(true);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "modal centered commit");
+  auto modal_rect = modal->layout();
+  CheckOk(modal_rect, "modal centered layout");
+  if (modal_rect.ok()) {
+    Check(std::fabs(modal_rect.value().x - 50.0f) < 0.05f &&
+              std::fabs(modal_rect.value().y - ((420.0f - modal_rect.value().h) * 0.5f)) < 0.05f,
+          "modal centers in window viewport through nested parent");
+  }
+  Check(wy_context_resize(ctx, 800, 600, 800, 600, 1.0f) == WY_OK, "modal resize");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "modal resized commit");
+  modal_rect = modal->layout();
+  CheckOk(modal_rect, "modal resized layout");
+  if (modal_rect.ok()) {
+    Check(std::fabs(modal_rect.value().x - ((800.0f - modal_rect.value().w) * 0.5f)) < 0.05f &&
+              std::fabs(modal_rect.value().y - ((600.0f - modal_rect.value().h) * 0.5f)) < 0.05f,
+          "modal centers after window resize");
+  }
+  auto fixed = std::make_unique<wenyi::ui::Modal>(page, "Fixed", "Explicit");
+  fixed->absolute().left(20.0f).top(160.0f);
+  fixed->open(true);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "fixed modal commit");
+  auto fixed_rect = fixed->layout();
+  CheckOk(fixed_rect, "fixed modal layout");
+  if (fixed_rect.ok()) {
+    Check(std::fabs(fixed_rect.value().x - 20.0f) < 0.05f &&
+              std::fabs(fixed_rect.value().y - 160.0f) < 0.05f,
+          "explicit modal left/top override preserved");
+  }
+  auto notification = std::make_unique<wenyi::ui::Notification>(page, "Saved");
+  notification->show();
+  auto tooltip = std::make_unique<wenyi::ui::Tooltip>(page, "Hint");
+  tooltip->show();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "overlay distinct commit");
+  auto notification_rect = notification->layout();
+  auto tooltip_rect = tooltip->layout();
+  CheckOk(notification_rect, "notification layout");
+  CheckOk(tooltip_rect, "tooltip layout");
+  if (notification_rect.ok()) {
+    Check(std::fabs(notification_rect.value().x) < 0.05f &&
+              std::fabs(notification_rect.value().y) < 0.05f,
+          "notification is not viewport-centered");
+  }
+  if (tooltip_rect.ok()) {
+    Check(std::fabs(tooltip_rect.value().x) < 0.05f && std::fabs(tooltip_rect.value().y) < 0.05f,
+          "tooltip is not viewport-centered");
+  }
+  Check(window->ui().ok(), "editing/modal ui ok");
+}
+
+void TestScrollbarAndNestedWheelContainment() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 720;
+  app_options.height = 640;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "containment application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 720;
+  window_options.native.height = 640;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "containment window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  wy_context* ctx = window->context().native_handle();
+  wenyi::ui::ScrollView outer(root, 560.0f);
+  outer.viewport().width(620.0f).height(560.0f);
+  auto& content = outer.content();
+  content.gap(6.0f).padding(4.0f);
+
+  auto area = std::make_unique<wenyi::ui::TextArea>(content, "Inner area");
+  area->width(360.0f).height(90.0f);
+  area->value(
+      "line a\nline b\nline c\nline d\nline e\nline f\nline g\nline h\nline i\nline j\nline k\n"
+      "line l\nline m\nline n\nline o\nline p\nline q\nline r\nline s\nline t");
+  auto list = std::make_unique<wenyi::ui::List>(content, 80.0f, 24.0f);
+  list->width(360.0f);
+  for (int index = 0; index < 20; ++index) {
+    list->append_item("row " + std::to_string(index));
+  }
+  auto virtual_list = std::make_unique<wenyi::ui::List>(content, 80.0f, 24.0f);
+  virtual_list->width(360.0f);
+  auto model = std::make_shared<TestListModel>();
+  virtual_list->data_source(model);
+  auto scroll_area = std::make_unique<wenyi::ui::ScrollArea>(content, 80.0f);
+  scroll_area->width(360.0f);
+  for (int index = 0; index < 12; ++index) {
+    auto row = std::make_unique<wenyi::ui::Text>(*scroll_area, "area row " + std::to_string(index));
+    row->height(24.0f);
+    (void)row.release();
+  }
+  auto inner_scroll = std::make_unique<wenyi::ui::ScrollView>(content, 80.0f);
+  inner_scroll->viewport().width(360.0f).height(80.0f);
+  for (int index = 0; index < 12; ++index) {
+    auto row = std::make_unique<wenyi::ui::Text>(inner_scroll->content(),
+                                                 "inner row " + std::to_string(index));
+    row->height(24.0f);
+    (void)row.release();
+  }
+  for (int index = 0; index < 20; ++index) {
+    auto filler =
+        std::make_unique<wenyi::ui::Text>(content, "outer filler " + std::to_string(index));
+    filler->height(24.0f);
+    (void)filler.release();
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "containment layout commit");
+  outer.sync();
+  inner_scroll->sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "containment synced commit");
+  outer.sync();
+  inner_scroll->sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "containment final layout commit");
+  outer.sync();
+  auto wheel_at = [&](wenyi::ui::Element& element) {
+    const auto rect = element.layout();
+    CheckOk(rect, "containment inner layout");
+    if (!rect.ok()) {
+      return;
+    }
+    const float x = rect.value().x + rect.value().w * 0.5f;
+    const float y = rect.value().y + rect.value().h * 0.5f;
+    Check(wy_context_inject_wheel(ctx, x, y, 0.0f, 48.0f, 0) == WY_OK, "containment wheel inject");
+    CheckOk(window->commit(WY_COMMIT_FORCE), "containment wheel commit");
+    outer.sync();
+    inner_scroll->sync();
+  };
+
+  // Background wheel scrolls the outer page.
+  outer.scroll_to(0.0f);
+  window->commit(WY_COMMIT_FORCE);
+  outer.sync();
+  Check(wy_context_inject_wheel(ctx, 600.0f, 40.0f, 0.0f, 48.0f, 0) == WY_OK,
+        "outer background wheel");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "outer background wheel commit");
+  outer.sync();
+  Check(outer.offset() > 0.0f, "outer page scrolls over background");
+  Check(window->ui().ok(), "containment ui ok");
+
+  // Each nested native/client scrollable consumes wheel without scrolling outer.
+  wenyi::ui::Element* inners[] = {area.get(), list.get(), virtual_list.get(), scroll_area.get(),
+                                  &inner_scroll->viewport()};
+  const char* labels[] = {"TextArea", "List", "VirtualList/ListModel", "ScrollArea", "ScrollView"};
+  for (size_t index = 0; index < std::size(inners); ++index) {
+    outer.scroll_to(0.0f);
+    outer.sync();
+    CheckOk(window->commit(WY_COMMIT_FORCE), "containment reset commit");
+    outer.sync();
+    if (index == 1) {
+      list->scroll_to(0.0);
+    } else if (index == 2) {
+      virtual_list->scroll_to(0.0);
+    } else if (index == 3) {
+      scroll_area->scroll_to(0.0);
+    } else if (index == 4) {
+      inner_scroll->scroll_to(0.0f);
+      inner_scroll->sync();
+    }
+    CheckOk(window->commit(WY_COMMIT_FORCE), "containment inner reset commit");
+    if (index == 4) {
+      inner_scroll->sync();
+    }
+    outer.scroll_to(0.0f);
+    outer.sync();
+    CheckOk(window->commit(WY_COMMIT_FORCE), "containment outer reset commit");
+    wheel_at(*inners[index]);
+    Check(std::fabs(outer.offset()) < 0.01f,
+          (std::string(labels[index]) + " wheel stays contained in inner control").c_str());
+    if (index == 1) {
+      Check(list->offset() > 0.0, "List wheel scrolls list");
+    } else if (index == 2) {
+      Check(virtual_list->offset() > 0.0, "provider List wheel scrolls virtual list");
+    } else if (index == 3) {
+      Check(scroll_area->offset() > 0.0, "ScrollArea wheel scrolls area");
+    } else if (index == 4) {
+      Check(inner_scroll->offset() > 0.0f, "inner ScrollView wheel scrolls");
+    }
+    // Boundary wheel stays consumed by the overflowing inner control.
+    if (index == 1) {
+      list->scroll_to(100000.0);
+      window->commit(WY_COMMIT_FORCE);
+      wheel_at(*inners[index]);
+      Check(std::fabs(outer.offset()) < 0.01f, "List boundary wheel contained");
+    } else if (index == 3) {
+      scroll_area->scroll_to(100000.0);
+      window->commit(WY_COMMIT_FORCE);
+      outer.sync();
+      wheel_at(*inners[index]);
+      Check(std::fabs(outer.offset()) < 0.01f, "ScrollArea boundary wheel contained");
+    } else if (index == 4) {
+      inner_scroll->scroll_to(100000.0f);
+      inner_scroll->sync();
+      window->commit(WY_COMMIT_FORCE);
+      outer.sync();
+      wheel_at(*inners[index]);
+      Check(std::fabs(outer.offset()) < 0.01f, "ScrollView boundary wheel contained");
+    }
+  }
+  Check(window->ui().ok(), "containment wheel ui ok");
+}
+
 void TestClientRunLoopAndPostQueue() {
   wenyi::client::Config config;
   config.width = 240;
@@ -4291,6 +4632,8 @@ int main() {
   TestVariantSizeStateContract();
   TestIconButtonNativeIcon();
   TestProgressExplicitExtents();
+  TestTextAreaEditingAndModalDefaults();
+  TestScrollbarAndNestedWheelContainment();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

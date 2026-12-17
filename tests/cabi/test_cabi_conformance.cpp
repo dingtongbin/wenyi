@@ -2620,6 +2620,220 @@ void TestCard27() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreDefectRegressions() {
+  wy_context* ctx = MakeContext(640, 480);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style area_style = Abs(20.0f, 20.0f, 260.0f, 104.5f);
+  area_style.padding[0] = area_style.padding[1] = area_style.padding[2] = area_style.padding[3] =
+      12.0f;
+  area_style.border_width[0] = area_style.border_width[1] = area_style.border_width[2] =
+      area_style.border_width[3] = 1.0f;
+  wy_text_style area_text = {};
+  wy_text_style_init(&area_text);
+  area_text.size = 14.0f;
+  area_text.line_height = 19.6f;
+  area_text.wrap = 1;
+  wy_component_desc area_desc = wy_component_desc_zero();
+  area_desc.type_id = WY_TYPE_TEXT_AREA;
+  area_desc.parent = root;
+  area_desc.style = &area_style;
+  area_desc.text_style = &area_text;
+  wy_component area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &area_desc, &area), WY_OK);
+
+  // C ABI multiline TextArea Enter/replace/undo/read-only/max-length parity.
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "alpha", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  wy_value caret = wy_value_i64(5);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "alpha\n");
+  WY_TEST_CHECK_EQ(GetI64(ctx, area, WY_PROP_CARET), 6);
+  Commit(ctx);
+  WY_TEST_CHECK_EQ(QueryI64(ctx, area, WY_QUERY_LINE_COUNT), 2);
+  const wy_rect area_rect = wy_node_get_layout(ctx, area);
+  const wy_rect caret_rect = QueryRect(ctx, area, WY_QUERY_CARET_RECT);
+  WY_TEST_CHECK(caret_rect.y >= area_rect.y && caret_rect.y <= area_rect.y + area_rect.h);
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "beta", 4), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "alpha\nbeta");
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "hello", 5), WY_OK);
+  wy_value selection[2] = {wy_value_i64(1), wy_value_i64(4)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_SELECTION, selection, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(GetI64(ctx, area, WY_PROP_CARET), 2);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_UNDO, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "hello");
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_REDO, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "h\no");
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_READ_ONLY, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_LENGTH, 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "123", 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &caret, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "123");
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, area, WY_PROP_MAX_LENGTH, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, "", 0), WY_OK);
+  wy_value zero = wy_value_i64(0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_SET_CARET, &zero, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "a\rb\r\nc", 6), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, area, WY_PROP_TEXT) == "a\nb\nc");
+
+  // Single-line Input never accepts Enter/newline text input.
+  wy_style input_style = Abs(20.0f, 140.0f, 260.0f, 38.0f);
+  wy_component_desc input_desc = wy_component_desc_zero();
+  input_desc.type_id = WY_TYPE_INPUT;
+  input_desc.parent = root;
+  input_desc.style = &input_style;
+  input_desc.text_style = &area_text;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &input_desc, &input), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "ab", 2), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  wy_value input_caret = wy_value_i64(2);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_SET_CARET, &input_caret, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "ab");
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "\r", 1), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "ab");
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "c\r\n", 3), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, input, WY_PROP_TEXT) == "abc");
+
+  // TextArea overflow painting: scrollbar thumb/track visible in right strip;
+  // hidden for a second short TextArea with the same style.
+  const char* long_text =
+      "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
+      "sigma tau upsilon phi chi psi omega and more words to overflow the viewport";
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, area, WY_PROP_TEXT, long_text,
+                                        static_cast<uint32_t>(std::string_view(long_text).size())),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, area, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  wy_image* overflow_image = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &overflow_image), WY_OK);
+  wy_style short_style = area_style;
+  short_style.left.value = 320.0f;
+  wy_component_desc short_desc = area_desc;
+  short_desc.style = &short_style;
+  wy_component short_area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &short_desc, &short_area), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, short_area, WY_PROP_TEXT, "short", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  wy_image* short_image = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &short_image), WY_OK);
+  if (overflow_image != nullptr && short_image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(overflow_image, &width, &height, &stride);
+    const uint8_t* short_pixels = wy_image_data(short_image, &width, &height, &stride);
+    int overflow_thumb = 0;
+    int short_thumb = 0;
+    for (int y = 23; y < 122; ++y) {
+      for (int x = 270; x <= 278; ++x) {
+        if (pixels == nullptr || x >= static_cast<int>(width) || y >= static_cast<int>(height)) {
+          continue;
+        }
+        const uint8_t* pixel =
+            pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+        if (pixel[0] == 118 && pixel[1] == 118 && pixel[2] == 118) {
+          ++overflow_thumb;
+        }
+        const int sx = x + 300;
+        if (short_pixels == nullptr || sx >= static_cast<int>(width) ||
+            y >= static_cast<int>(height)) {
+          continue;
+        }
+        const uint8_t* sp =
+            short_pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(sx) * 4;
+        if (sp[0] == 118 && sp[1] == 118 && sp[2] == 118) {
+          ++short_thumb;
+        }
+      }
+    }
+    WY_TEST_CHECK(overflow_thumb > 20);
+    WY_TEST_CHECK_EQ(short_thumb, 0);
+  }
+  if (overflow_image != nullptr) {
+    wy_image_release(overflow_image);
+  }
+  if (short_image != nullptr) {
+    wy_image_release(short_image);
+  }
+
+  // Modal viewport centering across nested parent, resize and page zoom.
+  wy_style parent_style = Abs(40.0f, 50.0f, 200.0f, 120.0f);
+  wy_component_desc parent_desc = wy_component_desc_zero();
+  parent_desc.type_id = WY_TYPE_CONTAINER;
+  parent_desc.parent = root;
+  parent_desc.style = &parent_style;
+  wy_component parent = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
+  wy_style modal_style = {};
+  wy_style_init(&modal_style);
+  modal_style.width.kind = WY_LENGTH_PX;
+  modal_style.width.value = 240.0f;
+  modal_style.height.kind = WY_LENGTH_PX;
+  modal_style.height.value = 120.0f;
+  wy_component_desc modal_desc = wy_component_desc_zero();
+  modal_desc.type_id = WY_TYPE_MODAL;
+  modal_desc.parent = parent;
+  modal_desc.style = &modal_style;
+  wy_component modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &modal_desc, &modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  wy_rect rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 200.0f) < 0.1f && std::fabs(rect.y - 180.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 800, 600, 1200, 900, 1.5f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 280.0f) < 0.1f && std::fabs(rect.y - 240.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 2.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 80.0f) < 0.1f && std::fabs(rect.y - 90.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 1.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  wy_style explicit_style = modal_style;
+  explicit_style.position = WY_POSITION_ABSOLUTE;
+  explicit_style.left.kind = WY_LENGTH_PX;
+  explicit_style.left.value = 30.0f;
+  explicit_style.top.kind = WY_LENGTH_PX;
+  explicit_style.top.value = 40.0f;
+  wy_component_desc explicit_desc = modal_desc;
+  explicit_desc.style = &explicit_style;
+  wy_component explicit_modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &explicit_desc, &explicit_modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  rect = wy_node_get_layout(ctx, explicit_modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 70.0f) < 0.1f && std::fabs(rect.y - 90.0f) < 0.1f);
+  wy_style transform_style = modal_style;
+  transform_style.position = WY_POSITION_ABSOLUTE;
+  transform_style.transform[4] = 12.0f;
+  transform_style.transform[5] = 18.0f;
+  wy_component_desc transform_desc = modal_desc;
+  transform_desc.style = &transform_style;
+  wy_component transform_modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &transform_desc, &transform_modal), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, transform_modal, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  rect = wy_node_get_layout(ctx, transform_modal);
+  WY_TEST_CHECK(std::fabs(rect.x - 40.0f) < 0.1f && std::fabs(rect.y - 50.0f) < 0.1f);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2650,6 +2864,7 @@ int main(int argc, char** argv) {
   TestCard25();
   TestCard26();
   TestCard27();
+  TestCoreDefectRegressions();
 
   const int expected[27] = {9, 5, 5, 6, 5,  4,  5, 5,  6, 6,  8,  10, 8, 9,
                             8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8,  14};

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -3074,6 +3075,373 @@ void TestFractionalScaleGeometryAcceptance() {
   }
 }
 
+class VisualListModel final : public ui::ListModel {
+ public:
+  uint32_t count() const override { return 24; }
+  ui::ListItem item(uint32_t index) const override {
+    ui::ListItem result;
+    result.text = "Virtual row " + std::to_string(index);
+    result.a11y_name = result.text;
+    result.height = 24.0f;
+    result.role = client::A11yRole::kListItem;
+    return result;
+  }
+};
+
+struct ScannedInkLine {
+  int top = 0;
+  int bottom = 0;
+  int left = 0;
+  int right = 0;
+  int pixels = 0;
+};
+
+std::vector<ScannedInkLine> ScanDarkLines(const Frame& frame, int x0, int y0, int x1, int y1,
+                                          int luma_threshold = 110) {
+  std::vector<ScannedInkLine> lines;
+  x0 = std::max(0, x0);
+  y0 = std::max(0, y0);
+  x1 = std::min(static_cast<int>(frame.width) - 1, x1);
+  y1 = std::min(static_cast<int>(frame.height) - 1, y1);
+  if (x1 < x0 || y1 < y0) {
+    return lines;
+  }
+  ScannedInkLine current;
+  bool active = false;
+  for (int y = y0; y <= y1; ++y) {
+    int first = -1;
+    int last = -1;
+    int count = 0;
+    for (int x = x0; x <= x1; ++x) {
+      if (Luma(frame.At(x, y)) < luma_threshold) {
+        if (first < 0) {
+          first = x;
+        }
+        last = x;
+        ++count;
+      }
+    }
+    if (count > 0) {
+      if (!active) {
+        current = ScannedInkLine{y, y, first, last, count};
+        active = true;
+      } else {
+        current.bottom = y;
+        current.left = std::min(current.left, first);
+        current.right = std::max(current.right, last);
+        current.pixels += count;
+      }
+    } else if (active) {
+      lines.push_back(current);
+      active = false;
+    }
+  }
+  if (active) {
+    lines.push_back(current);
+  }
+  return lines;
+}
+
+PixelBox FindThumbPixels(const Frame& frame, const wy_rect& host, double scale) {
+  const float track_x = host.x + host.w - 1.0f - 8.0f - 1.0f;
+  const int x0 = PhysicalFloor(track_x + 1.0f, scale);
+  const int x1 = PhysicalCeil(track_x + 7.0f, scale) - 1;
+  const int y0 = PhysicalFloor(host.y + 2.0f, scale);
+  const int y1 = PhysicalCeil(host.y + host.h - 2.0f, scale) - 1;
+  return FindPixels(frame, x0, y0, x1, y1, [](Rgb color) { return Near(color, kBorderStrong, 8); });
+}
+
+PixelBox FindTrackPixels(const Frame& frame, const wy_rect& host, double scale) {
+  const float track_x = host.x + host.w - 1.0f - 8.0f - 1.0f;
+  const int x0 = PhysicalFloor(track_x, scale);
+  const int x1 = PhysicalCeil(track_x + 8.0f, scale) - 1;
+  const int y0 = PhysicalFloor(host.y + 2.0f, scale);
+  const int y1 = PhysicalCeil(host.y + host.h - 2.0f, scale) - 1;
+  return FindPixels(frame, x0, y0, x1, y1, [](Rgb color) { return Near(color, kControlFace, 8); });
+}
+
+void TestTextAreaAndScrollbarVisualAcceptance() {
+  for (double scale : {1.0, 1.5}) {
+    ui::ApplicationOptions options;
+    options.width = 620;
+    options.height = 400;
+    options.headless = true;
+    options.renderer = WY_RENDERER_SOFTWARE;
+    options.content_scale = static_cast<float>(scale);
+    auto app = ui::Application::create(options);
+    CheckOk(app, "textarea visual application");
+    if (!app.ok()) {
+      return;
+    }
+    ui::WindowOptions window_options;
+    window_options.native.width = 620;
+    window_options.native.height = 400;
+    window_options.native.hidden = true;
+    auto window = app->create_window(window_options);
+    CheckOk(window, "textarea visual window");
+    if (!window.ok()) {
+      return;
+    }
+    auto root = window->root();
+    ui::Container page(root);
+    page.width_percent(100.0f).height_percent(100.0f);
+    std::vector<std::unique_ptr<ui::Element>> owned;
+
+    auto* area = OwnedElement<ui::TextArea>(owned, page, "Notes");
+    area->absolute().left(18.0f).top(18.0f).width(260.0f);
+    area->focus(true);
+    CheckOk(client::Diagnostics::inject_text(window->context(), "alpha"), "area inject alpha");
+    CheckOk(client::Diagnostics::inject_key(window->context(), WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0),
+            "area inject enter");
+    CheckOk(client::Diagnostics::inject_text(window->context(), "beta"), "area inject beta");
+    auto* short_area = OwnedElement<ui::TextArea>(owned, page, "Notes");
+    short_area->absolute().left(300.0f).top(18.0f).width(200.0f);
+    short_area->value("short");
+    Frame frame = CaptureFrame(*window, "textarea two-line");
+    const std::string tag = "scale" + std::to_string(scale);
+    const wy_rect area_rect =
+        ExpectRect(*area, 18.0f, 18.0f, 260.0f, 104.5f, "area visual rect " + tag);
+    const auto area_value = area->value();
+    Check(area_value.ok() && area_value.value() == "alpha\nbeta", "area two-line value " + tag);
+    const wy_rect short_rect =
+        ExpectRect(*short_area, 300.0f, 18.0f, 200.0f, 104.5f, "short area rect " + tag);
+    const float content_x0 = area_rect.x + 13.0f;
+    const float content_y0 = area_rect.y + 13.0f;
+    const float content_x1 = area_rect.x + area_rect.w - 13.0f;
+    const float content_y1 = area_rect.y + area_rect.h - 13.0f;
+    const std::vector<ScannedInkLine> lines = ScanDarkLines(
+        frame, PhysicalFloor(content_x0 + 1.0f, scale), PhysicalFloor(content_y0 + 1.0f, scale),
+        PhysicalCeil(content_x1 - 1.0f, scale) - 1, PhysicalCeil(content_y1 - 1.0f, scale) - 1);
+    Check(lines.size() >= 2, "area two-line pixels present " + tag);
+    if (lines.size() >= 2) {
+      const double left0 = static_cast<double>(lines[0].left) / scale;
+      const double left1 = static_cast<double>(lines[1].left) / scale;
+      Check(left0 >= content_x0 - 1.0 && left0 <= content_x0 + 12.0 && left1 >= content_x0 - 1.0 &&
+                left1 <= content_x0 + 12.0,
+            "area newline lines start at left content edge " + tag);
+      Check(std::fabs(left0 - left1) <= 2.5, "area newline lines share left alignment " + tag);
+      Check(lines[1].top > lines[0].bottom, "area newline second line sits below first " + tag);
+      Check(lines[1].top - lines[0].top >= PhysicalRound(12.0f, scale) &&
+                lines[1].top - lines[0].top <= PhysicalRound(30.0f, scale),
+            "area newline line spacing " + tag);
+    }
+    // No scrollbar thumb/track in either two-line area when content fits.
+    Check(!FindThumbPixels(frame, area_rect, scale).valid(),
+          "area hides scrollbar when content fits " + tag);
+    Check(!FindTrackPixels(frame, area_rect, scale).valid(),
+          "area hides scrollbar track when content fits " + tag);
+    Check(!FindThumbPixels(frame, short_rect, scale).valid(), "short area hides scrollbar " + tag);
+
+    // Overflow: scrolling reveals thumb + track and clips text to content box.
+    const char* long_text =
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
+        "sigma tau upsilon phi chi psi omega and more words to overflow the viewport";
+    area->value(long_text);
+    area->focus(true);
+    CheckOk(area->component().invoke_i64(WY_ACTION_SET_CARET,
+                                         static_cast<int64_t>(std::strlen(long_text))),
+            "area set caret end " + tag);
+    Frame overflow_frame = CaptureFrame(*window, "textarea overflow " + tag);
+    const PixelBox thumb = FindThumbPixels(overflow_frame, area_rect, scale);
+    const PixelBox track = FindTrackPixels(overflow_frame, area_rect, scale);
+    Check(thumb.valid() && thumb.count > 20, "area overflow scrollbar thumb visible " + tag);
+    Check(track.valid() && track.count > thumb.count,
+          "area overflow scrollbar track visible " + tag);
+    if (thumb.valid() && track.valid()) {
+      const double thumb_height = static_cast<double>(thumb.height()) / scale;
+      const double thumb_top = static_cast<double>(thumb.y0) / scale;
+      const double thumb_left = static_cast<double>(thumb.x0) / scale;
+      Check(thumb_height >= 14.0 && thumb_height <= area_rect.h - 20.0,
+            "area scrollbar thumb height reflects viewport/content " + tag);
+      Check(thumb_top > area_rect.y + 10.0f,
+            "area scrollbar thumb moved with scroll offset " + tag);
+      Check(thumb_left > area_rect.x + area_rect.w - 16.0f,
+            "area scrollbar thumb sits inside right edge " + tag);
+    }
+    const std::vector<ScannedInkLine> overflow_lines = ScanDarkLines(
+        overflow_frame, PhysicalFloor(content_x0 + 1.0f, scale),
+        PhysicalFloor(content_y0 + 1.0f, scale), PhysicalCeil(content_x1 - 1.0f, scale) - 1,
+        PhysicalCeil(content_y1 - 1.0f, scale) - 1);
+    Check(overflow_lines.size() >= 2, "area wrapped lines visible " + tag);
+    for (const ScannedInkLine& line : overflow_lines) {
+      const double line_left = static_cast<double>(line.left) / scale;
+      Check(line_left >= content_x0 - 1.0 && line_left <= content_x0 + 12.0,
+            "area wrapped line left-to-right start position " + tag);
+    }
+    // Text must not paint over the top/bottom padding bands.
+    const int clip_top = PhysicalFloor(area_rect.y + 3.0f, scale);
+    const int clip_bottom = PhysicalCeil(area_rect.y + area_rect.h - 3.0f, scale) - 1;
+    const int pad_band = std::max(1, PhysicalRound(7.0f, scale));
+    const int scan_x0 = PhysicalFloor(area_rect.x + 5.0f, scale);
+    const int scan_x1 = PhysicalFloor(area_rect.x + area_rect.w - 18.0f, scale);
+    const PixelBox top_padding =
+        FindPixels(overflow_frame, scan_x0, clip_top, scan_x1, clip_top + pad_band - 1,
+                   [](Rgb color) { return Luma(color) < 110; });
+    const PixelBox bottom_padding =
+        FindPixels(overflow_frame, scan_x0, clip_bottom - pad_band + 1, scan_x1, clip_bottom,
+                   [](Rgb color) { return Luma(color) < 110; });
+    Check(!top_padding.valid(), "area scrolled text clipped from top padding " + tag);
+    Check(!bottom_padding.valid(), "area scrolled text clipped from bottom padding " + tag);
+
+    // Long unbroken word wraps greedily across lines, not one glyph per line.
+    area->value("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+    CheckOk(area->component().invoke_i64(WY_ACTION_SET_CARET, 62), "area long word caret " + tag);
+    Frame long_word_frame = CaptureFrame(*window, "textarea long word " + tag);
+    const std::vector<ScannedInkLine> word_lines = ScanDarkLines(
+        long_word_frame, PhysicalFloor(content_x0 + 1.0f, scale),
+        PhysicalFloor(content_y0 + 1.0f, scale), PhysicalCeil(content_x1 - 1.0f, scale) - 1,
+        PhysicalCeil(content_y1 - 1.0f, scale) - 1);
+    Check(word_lines.size() >= 2 && word_lines.size() <= 4,
+          "long word wraps into bounded line count " + tag);
+    if (!word_lines.empty()) {
+      double widest = 0.0;
+      for (const ScannedInkLine& line : word_lines) {
+        widest = std::max(widest, static_cast<double>(line.right - line.left) / scale);
+      }
+      Check(widest >= 60.0, "long word lines fill available width " + tag);
+    }
+
+    // List, provider-backed virtual List, and native ScrollArea scrollbars.
+    auto* list = OwnedElement<ui::List>(owned, page, 90.0f, 24.0f);
+    list->absolute().left(18.0f).top(150.0f).width(220.0f);
+    for (int index = 0; index < 20; ++index) {
+      list->append_item("list row " + std::to_string(index));
+    }
+    auto* virtual_list = OwnedElement<ui::List>(owned, page, 90.0f, 24.0f);
+    virtual_list->absolute().left(260.0f).top(150.0f).width(220.0f);
+    auto model = std::make_shared<VisualListModel>();
+    virtual_list->data_source(model);
+    auto* scroll_area = OwnedElement<ui::ScrollArea>(owned, page, 70.0f);
+    scroll_area->absolute().left(18.0f).top(260.0f).width(220.0f);
+    for (int index = 0; index < 12; ++index) {
+      auto* row = OwnedElement<ui::Text>(owned, *scroll_area, "area row " + std::to_string(index));
+      row->height(24.0f);
+    }
+    auto* short_list = OwnedElement<ui::List>(owned, page, 60.0f, 24.0f);
+    short_list->absolute().left(260.0f).top(260.0f).width(180.0f);
+    short_list->append_item("one").append_item("two");
+    Frame lists_frame = CaptureFrame(*window, "scrollable indicators " + tag);
+    const wy_rect list_rect =
+        ExpectRect(*list, 18.0f, 150.0f, 220.0f, 90.0f, "list visual rect " + tag);
+    const wy_rect virtual_rect =
+        ExpectRect(*virtual_list, 260.0f, 150.0f, 220.0f, 90.0f, "virtual list visual rect " + tag);
+    const wy_rect area_rect_scroll =
+        ExpectRect(*scroll_area, 18.0f, 260.0f, 220.0f, 70.0f, "scrollarea visual rect " + tag);
+    const wy_rect short_list_rect =
+        ExpectRect(*short_list, 260.0f, 260.0f, 180.0f, 60.0f, "short list visual rect " + tag);
+    Check(FindThumbPixels(lists_frame, list_rect, scale).valid(),
+          "List scrollbar thumb visible " + tag);
+    Check(FindTrackPixels(lists_frame, list_rect, scale).valid(),
+          "List scrollbar track visible " + tag);
+    Check(FindThumbPixels(lists_frame, virtual_rect, scale).valid(),
+          "virtual List scrollbar thumb visible " + tag);
+    Check(FindThumbPixels(lists_frame, area_rect_scroll, scale).valid(),
+          "ScrollArea scrollbar thumb visible " + tag);
+    Check(!FindThumbPixels(lists_frame, short_list_rect, scale).valid(),
+          "short List hides scrollbar " + tag);
+    // Dragging the List thumb scrolls the list.
+    const PixelBox list_thumb = FindThumbPixels(lists_frame, list_rect, scale);
+    if (list_thumb.valid()) {
+      const float thumb_x = static_cast<float>(list_thumb.center_x() / scale);
+      const float thumb_y = static_cast<float>(list_thumb.center_y() / scale);
+      const float bottom_y = list_rect.y + list_rect.h - 7.0f;
+      Check(client::Diagnostics::inject_pointer(window->context(), WY_EVENT_POINTER_DOWN, thumb_x,
+                                                thumb_y, 1)
+                .ok(),
+            "List thumb pointer down " + tag);
+      Check(client::Diagnostics::inject_pointer(window->context(), WY_EVENT_POINTER_MOVE, thumb_x,
+                                                bottom_y, 1)
+                .ok(),
+            "List thumb pointer move " + tag);
+      Check(client::Diagnostics::inject_pointer(window->context(), WY_EVENT_POINTER_UP, thumb_x,
+                                                bottom_y, 1)
+                .ok(),
+            "List thumb pointer up " + tag);
+      CheckOk(window->commit(WY_COMMIT_FORCE), "List thumb drag commit " + tag);
+      Check(list->offset() > 0.0, "List thumb drag updates offset " + tag);
+    }
+    Check(window->ui().ok(), "textarea visual ui ok " + tag);
+  }
+}
+
+void TestModalCenteringVisualAcceptance() {
+  for (double scale : {1.0, 1.5}) {
+    ui::ApplicationOptions options;
+    options.width = 520;
+    options.height = 420;
+    options.headless = true;
+    options.renderer = WY_RENDERER_SOFTWARE;
+    options.content_scale = static_cast<float>(scale);
+    auto app = ui::Application::create(options);
+    CheckOk(app, "modal visual application");
+    if (!app.ok()) {
+      return;
+    }
+    ui::WindowOptions window_options;
+    window_options.native.width = 520;
+    window_options.native.height = 420;
+    window_options.native.hidden = true;
+    auto window = app->create_window(window_options);
+    CheckOk(window, "modal visual window");
+    if (!window.ok()) {
+      return;
+    }
+    auto root = window->root();
+    ui::Container page(root);
+    page.width_percent(100.0f).height_percent(100.0f);
+    std::vector<std::unique_ptr<ui::Element>> owned;
+    auto* nested = OwnedElement<ui::Container>(owned, page);
+    nested->absolute().left(40.0f).top(50.0f).width(200.0f).height(120.0f);
+    auto* modal = OwnedElement<ui::Modal>(owned, *nested, "Confirm", "Continue?");
+    modal->open(true);
+    const std::string tag = "scale" + std::to_string(scale);
+    Frame frame = CaptureFrame(*window, "modal centered " + tag);
+    const wy_rect rect = LayoutRect(*modal, "modal centered rect " + tag);
+    const float expected_x = (520.0f - rect.w) * 0.5f;
+    const float expected_y = (420.0f - rect.h) * 0.5f;
+    Check(std::fabs(rect.x - expected_x) <= 0.1f && std::fabs(rect.y - expected_y) <= 0.1f,
+          "modal default center in viewport " + tag);
+    if (std::fabs(rect.x - expected_x) > 0.1f || std::fabs(rect.y - expected_y) > 0.1f) {
+      std::fprintf(stderr, "modal centering visual: %s expected=(%.2f,%.2f) actual=(%.2f,%.2f)\n",
+                   tag.c_str(), expected_x, expected_y, rect.x, rect.y);
+    }
+    const OverlayPadding pad = PaddingOf(*modal);
+    ExpectOverlayContentGeometry(frame, rect, pad.left, pad.right, pad.top, pad.bottom, true, scale,
+                                 "modal centered content " + tag);
+    const PixelBox ink =
+        FindPixels(frame, 0, 0, static_cast<int>(frame.width) - 1,
+                   static_cast<int>(frame.height) - 1, [](Rgb color) { return Luma(color) < 100; });
+    Check(ink.valid(), "modal title/message ink present " + tag);
+    if (ink.valid()) {
+      Check(ink.x0 >= PhysicalFloor(rect.x, scale) && ink.y0 >= PhysicalFloor(rect.y, scale) &&
+                ink.x1 <= PhysicalCeil(rect.x + rect.w, scale) - 1 &&
+                ink.y1 <= PhysicalCeil(rect.y + rect.h, scale) - 1,
+            "modal ink inside centered rect " + tag);
+    }
+    Check(wy_context_resize(window->context().native_handle(), 800, 600,
+                            static_cast<int32_t>(std::lround(800.0 * scale)),
+                            static_cast<int32_t>(std::lround(600.0 * scale)),
+                            static_cast<float>(scale)) == WY_OK,
+          "modal visual resize " + tag);
+    Frame resized = CaptureFrame(*window, "modal resized " + tag);
+    const wy_rect resized_rect = LayoutRect(*modal, "modal resized rect " + tag);
+    Check(std::fabs(resized_rect.x - (800.0f - resized_rect.w) * 0.5f) <= 0.1f &&
+              std::fabs(resized_rect.y - (600.0f - resized_rect.h) * 0.5f) <= 0.1f,
+          "modal recenters after viewport resize " + tag);
+    ExpectOverlayContentGeometry(resized, resized_rect, pad.left, pad.right, pad.top, pad.bottom,
+                                 true, scale, "modal resized content " + tag);
+    auto* fixed = OwnedElement<ui::Modal>(owned, page, "Fixed", "Explicit");
+    fixed->absolute().left(20.0f).top(160.0f);
+    fixed->open(true);
+    Frame explicit_frame = CaptureFrame(*window, "modal explicit " + tag);
+    (void)explicit_frame;
+    const wy_rect fixed_rect = LayoutRect(*fixed, "modal explicit rect " + tag);
+    Check(std::fabs(fixed_rect.x - 20.0f) <= 0.1f && std::fabs(fixed_rect.y - 160.0f) <= 0.1f,
+          "modal explicit override preserved " + tag);
+    Check(window->ui().ok(), "modal visual ui ok " + tag);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3086,6 +3454,8 @@ int main() {
   TestRangeGeometryAcceptance();
   TestDisplayGeometryAcceptance();
   TestFractionalScaleGeometryAcceptance();
+  TestTextAreaAndScrollbarVisualAcceptance();
+  TestModalCenteringVisualAcceptance();
   if (failures != 0) {
     std::fprintf(stderr, "%d client visual checks failed\n", failures);
     return 1;

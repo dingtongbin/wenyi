@@ -7,6 +7,7 @@
 #include <cstring>
 #include <utility>
 
+#include "core/component_runtime.h"
 #include "wenyi/wenyi.h"
 
 namespace wenyi {
@@ -434,12 +435,19 @@ wy_status wy_node_set_style(wy_context* ctx, wy_node id, const wy_style* style) 
   if (!layout_changed && !paint_changed) {
     return WY_OK;
   }
+  const bool transform_changed = !wenyi::SameFloats(node->style.transform, next.transform, 6);
   node->style = next;
   wenyi::RefreshPaintFlags(*node);
   if (layout_changed) {
     wenyi::MarkDirty(ctx, id);
   } else {
     wenyi::MarkPaintDirty(ctx, id);
+    if (transform_changed && ctx->layout_valid) {
+      // A transform-only raw style assignment keeps the retained layout valid
+      // but changes scene-space caret/IME and anchored overlay geometry.
+      wenyi::SyncInputCaretMetrics(ctx);
+      wenyi::SyncOverlayPlacements(ctx);
+    }
   }
   return WY_OK;
 }

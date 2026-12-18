@@ -5830,16 +5830,27 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       const float max_width =
           box.valid ? box.width : (lookup.node->layout.w > 0.0f ? lookup.node->layout.w : 0.0f);
       const int32_t wrap = text_style->wrap;
+      const Node* geometry_node =
+          box.valid && box.text_node != nullptr ? box.text_node : lookup.node;
+      const wenyi::Affine2D geometry_transform =
+          wenyi::AccumulatedSceneTransform(ctx, *geometry_node);
       wy_query_item item = make_item(query);
       if (query == WY_QUERY_TEXT_OFFSET_AT) {
         if (argc == 0 || args[0].kind != WY_VALUE_RECT) {
           return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "text_offset_at needs a rect point", 82,
                       "component.query");
         }
+        float local_x = 0.0f;
+        float local_y = 0.0f;
+        if (!wenyi::MapScenePointToNodeLayout(ctx, *geometry_node, args[0].rect.x, args[0].rect.y,
+                                              &local_x, &local_y)) {
+          return Fail(ctx, WY_ERR_INVALID_STATE, "text point cannot be mapped through transform",
+                      66, "component.query");
+        }
         int32_t offset = 0;
         const wy_status caret_status = wy_text_offset_at(
             ctx, content.data(), static_cast<uint32_t>(content.size()), text_style, max_width, wrap,
-            args[0].rect.x - origin_x, args[0].rect.y - origin_y, &offset);
+            local_x - origin_x, local_y - origin_y, &offset);
         if (caret_status != WY_OK) {
           return caret_status;
         }
@@ -5866,9 +5877,11 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       }
       const float caret_top = box.valid ? wenyi::InputCaretTopOffset(box.style) : 0.0f;
       const float caret_height = box.valid ? wenyi::InputCaretBarHeight(box.style) : caret.height;
-      item.value =
-          MakeRect(wy_rect{origin_x + caret.x, origin_y + caret.y + caret_top, 1.0f, caret_height},
-                   WY_VALUE_FLAG_READ_ONLY);
+      item.value = MakeRect(
+          wenyi::TransformSceneRect(
+              geometry_transform,
+              wy_rect{origin_x + caret.x, origin_y + caret.y + caret_top, 1.0f, caret_height}),
+          WY_VALUE_FLAG_READ_ONLY);
       return invoke(&item);
     }
     case WY_QUERY_SELECTION_RECTS: {
@@ -5883,6 +5896,10 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
           box.valid ? box.width : (lookup.node->layout.w > 0.0f ? lookup.node->layout.w : 0.0f);
       const float origin_x = box.valid ? box.origin.x : lookup.node->layout.x;
       const float origin_y = box.valid ? box.origin.y : lookup.node->layout.y;
+      const Node* geometry_node =
+          box.valid && box.text_node != nullptr ? box.text_node : lookup.node;
+      const wenyi::Affine2D geometry_transform =
+          wenyi::AccumulatedSceneTransform(ctx, *geometry_node);
       wy_text_caret start = {};
       start.struct_size = sizeof(start);
       wy_text_caret end = {};
@@ -5930,7 +5947,8 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
         wy_query_item item = make_item(query);
         item.index = static_cast<uint32_t>(line - first_line);
         item.count = static_cast<uint32_t>(line_count);
-        item.value = MakeRect(rect, WY_VALUE_FLAG_READ_ONLY);
+        item.value =
+            MakeRect(wenyi::TransformSceneRect(geometry_transform, rect), WY_VALUE_FLAG_READ_ONLY);
         bool stopped = false;
         const wy_status delivered = invoke(&item, &stopped);
         if (delivered != WY_OK) {

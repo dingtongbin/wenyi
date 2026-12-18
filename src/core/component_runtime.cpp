@@ -1133,13 +1133,18 @@ bool TextOffsetFromPointer(wy_context* ctx, wy_node component, float x, float y,
     return false;
   }
   const InputTextBox box = ResolveInputTextBox(ctx, *node, *data);
-  if (!box.valid) {
+  if (!box.valid || box.text_node == nullptr) {
+    return false;
+  }
+  float local_x = x;
+  float local_y = y;
+  if (!MapScenePointToNodeLayout(ctx, *box.text_node, x, y, &local_x, &local_y)) {
     return false;
   }
   int32_t offset = 0;
   if (wy_text_offset_at(ctx, data->text.data(), static_cast<uint32_t>(data->text.size()),
-                        &box.style, box.width, box.style.wrap, x - box.origin.x, y - box.origin.y,
-                        &offset) != WY_OK) {
+                        &box.style, box.width, box.style.wrap, local_x - box.origin.x,
+                        local_y - box.origin.y, &offset) != WY_OK) {
     return false;
   }
   *out_offset = ClampTextOffset(offset, data->text.size());
@@ -1208,15 +1213,20 @@ void UpdateSliderFromPointer(wy_context* ctx, wy_node component, float x, float 
   if (node == nullptr || data == nullptr) {
     return;
   }
+  float local_x = x;
+  float local_y = y;
+  if (!MapScenePointToNodeLayout(ctx, *node, x, y, &local_x, &local_y)) {
+    return;
+  }
   const double max_value = data->max_value > data->min_value ? data->max_value : 1.0;
   const double min_value = data->max_value > data->min_value ? data->min_value : 0.0;
   double fraction = 0.0;
   if (data->vertical) {
     if (node->layout.h > 0.0f) {
-      fraction = (static_cast<double>(y) - node->layout.y) / node->layout.h;
+      fraction = (static_cast<double>(local_y) - node->layout.y) / node->layout.h;
     }
   } else if (node->layout.w > 0.0f) {
-    fraction = (static_cast<double>(x) - node->layout.x) / node->layout.w;
+    fraction = (static_cast<double>(local_x) - node->layout.x) / node->layout.w;
   }
   fraction = std::clamp(fraction, 0.0, 1.0);
   double value = min_value + fraction * (max_value - min_value);
@@ -1526,7 +1536,12 @@ void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& eve
       if (node == nullptr || data->item_height <= 0.0 || data->item_count <= 0) {
         break;
       }
-      const double relative = static_cast<double>(event.y - node->layout.y) + data->offset;
+      float local_x = 0.0f;
+      float local_y = 0.0f;
+      if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
+        break;
+      }
+      const double relative = static_cast<double>(local_y - node->layout.y) + data->offset;
       int64_t index = static_cast<int64_t>(std::floor(relative / data->item_height));
       index = std::clamp<int64_t>(index, 0, data->item_count - 1);
       wy_value argument = wy_value_index(index);
@@ -1750,23 +1765,25 @@ bool SetScrollableOffsetAbsolute(wy_context* ctx, wy_node component, ComponentDa
 
 bool UpdateScrollbarThumbDrag(wy_context* ctx, wy_node component, ComponentData& data,
                               const DebugEvent& event) {
+  Node* node = FindNode(ctx, component);
   Node* track = FindNode(ctx, data.scrollbar_track_node);
   Node* thumb = FindNode(ctx, data.scrollbar_thumb_node);
-  if (track == nullptr || thumb == nullptr) {
+  if (node == nullptr || track == nullptr || thumb == nullptr) {
     return false;
   }
   const double travel = static_cast<double>(track->layout.h - thumb->layout.h);
   if (travel <= 0.5) {
     return false;
   }
-  const ComponentRuntime& runtime = Runtime(ctx);
-  const float top = event.y - runtime.scrollbar_grab_y;
-  const double fraction =
-      std::clamp((static_cast<double>(top) - track->layout.y) / travel, 0.0, 1.0);
-  Node* node = FindNode(ctx, component);
-  if (node == nullptr) {
+  float local_x = 0.0f;
+  float local_y = 0.0f;
+  if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
     return false;
   }
+  const ComponentRuntime& runtime = Runtime(ctx);
+  const float top = local_y - runtime.scrollbar_grab_y;
+  const double fraction =
+      std::clamp((static_cast<double>(top) - track->layout.y) / travel, 0.0, 1.0);
   const ScrollMetrics metrics = ScrollMetricsFor(ctx, data, *node);
   if (!metrics.eligible || metrics.max_offset <= 0.0) {
     return false;
@@ -1949,6 +1966,11 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       ClearRangeDrag(runtime);
       if (component != 0 && data != nullptr && node != nullptr &&
           IsInternalScrollbarNode(*data, event.target)) {
+        float local_x = 0.0f;
+        float local_y = 0.0f;
+        if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
+          return;
+        }
         runtime.scrollbar_component = component;
         runtime.scrollbar_pointer_id = event.pointer_id;
         runtime.scrollbar_drag_thumb = false;
@@ -1956,13 +1978,13 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         if (event.target == data->scrollbar_thumb_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           runtime.scrollbar_drag_thumb = true;
-          runtime.scrollbar_grab_y = thumb != nullptr ? event.y - thumb->layout.y : 0.0f;
+          runtime.scrollbar_grab_y = thumb != nullptr ? local_y - thumb->layout.y : 0.0f;
         } else if (event.target == data->scrollbar_track_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
           if (thumb != nullptr && metrics.eligible && metrics.viewport > 0.0) {
             const double page = std::max(1.0, metrics.viewport * 0.9);
-            const double target = metrics.offset + (event.y < thumb->layout.y ? -page : page);
+            const double target = metrics.offset + (local_y < thumb->layout.y ? -page : page);
             SetScrollableOffsetAbsolute(ctx, component, *data, target);
           }
         }
@@ -1991,18 +2013,23 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           UpdateSliderFromPointer(ctx, component, event.x, event.y);
         } else if (data->type_id == WY_TYPE_RANGE) {
           if (node->enabled && RangeTargetStartsDrag(ctx, component, *data, event.target)) {
+            float local_x = 0.0f;
+            float local_y = 0.0f;
+            if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
+              return;
+            }
             float grab_x = 0.0f;
             if (event.target == data->thumb_node) {
               float thumb_center_x = 0.0f;
               if (RangeThumbCenterX(ctx, *data, *node, &thumb_center_x)) {
-                grab_x = event.x - thumb_center_x;
+                grab_x = local_x - thumb_center_x;
               }
             }
             runtime.range_component = component;
             runtime.range_pointer_id = event.pointer_id;
             runtime.range_grab_x = grab_x;
             data->dragging = true;
-            UpdateRangeFromPointer(ctx, component, event.x, grab_x);
+            UpdateRangeFromPointer(ctx, component, local_x, grab_x);
           }
         }
       }
@@ -2052,12 +2079,19 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
             runtime.range_pointer_id != event.pointer_id) {
           return;
         }
+        const Node* component_node = FindNode(ctx, runtime.pressed_component);
+        float local_x = 0.0f;
+        float local_y = 0.0f;
+        if (component_node == nullptr || !MapScenePointToNodeLayout(ctx, *component_node, event.x,
+                                                                    event.y, &local_x, &local_y)) {
+          return;
+        }
         if (pressed_node == nullptr || !pressed_node->enabled) {
           data->dragging = false;
           return;
         }
         data->dragging = true;
-        UpdateRangeFromPointer(ctx, runtime.pressed_component, event.x, runtime.range_grab_x);
+        UpdateRangeFromPointer(ctx, runtime.pressed_component, local_x, runtime.range_grab_x);
       } else {
         const float dx = event.x - runtime.press_x;
         const float dy = event.y - runtime.press_y;
@@ -2302,18 +2336,23 @@ void PlaceTooltip(wy_context* ctx, const wy_rect& viewport, Node& node, const Co
   if (anchor == nullptr) {
     return;
   }
+  // Anchor geometry follows the same accumulated paint transform as the
+  // anchor's painting, so tooltips attached inside a scrolled/transformed
+  // subtree stay beside the visible anchor rather than its pre-transform spot.
+  const wy_rect anchor_rect =
+      TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
   float x = node.layout.x;
   float y = node.layout.y;
   if (auto_x) {
-    x = anchor->layout.x + (anchor->layout.w - node.layout.w) * 0.5f;
+    x = anchor_rect.x + (anchor_rect.w - node.layout.w) * 0.5f;
     const float max_x = viewport.x + std::max(0.0f, viewport.w - node.layout.w);
     x = std::clamp(x, viewport.x, max_x);
   }
   if (auto_y) {
     const float viewport_bottom = viewport.y + viewport.h;
-    y = anchor->layout.y + anchor->layout.h + kTooltipAnchorGap;
+    y = anchor_rect.y + anchor_rect.h + kTooltipAnchorGap;
     if (y + node.layout.h > viewport_bottom) {
-      y = anchor->layout.y - kTooltipAnchorGap - node.layout.h;
+      y = anchor_rect.y - kTooltipAnchorGap - node.layout.h;
     }
     const float max_y = viewport.y + std::max(0.0f, viewport.h - node.layout.h);
     y = std::clamp(y, viewport.y, max_y);

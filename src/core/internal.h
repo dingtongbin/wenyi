@@ -1095,6 +1095,78 @@ struct AppRuntime {
   ~AppRuntime();
 };
 
+// Per-node paint transform in scene layout coordinates (matches
+// NodeTransform in frame_snapshot.cpp): the public 2x3 matrix is applied about
+// the node's layout center. Keeps caret/IME/pointer geometry aligned with the
+// same paint transform used by hit-testing.
+inline Affine2D NodeSceneTransform(const Node& node) {
+  if ((node.paint_flags & kNodePaintIdentityTransform) != 0) {
+    return AffineIdentity();
+  }
+  Affine2D transform;
+  std::memcpy(transform.m, node.style.transform, sizeof(transform.m));
+  const float cx = node.layout.x + node.layout.w * 0.5f;
+  const float cy = node.layout.y + node.layout.h * 0.5f;
+  return AffineMultiply(AffineTranslate(cx, cy),
+                        AffineMultiply(transform, AffineTranslate(-cx, -cy)));
+}
+
+inline Affine2D AccumulatedSceneTransform(const wy_context* ctx, const Node& node) {
+  Affine2D result = AffineIdentity();
+  const Node* current = &node;
+  for (uint32_t depth = 0; current != nullptr && depth < 4096; ++depth) {
+    if ((current->paint_flags & kNodePaintIdentityTransform) == 0) {
+      result = AffineMultiply(NodeSceneTransform(*current), result);
+    }
+    if (ctx == nullptr || current->parent == 0) {
+      break;
+    }
+    current = ctx->nodes.Get(current->parent);
+  }
+  return result;
+}
+
+inline wy_rect TransformSceneRect(const Affine2D& transform, const wy_rect& rect) {
+  const float xs[4] = {rect.x, rect.x + rect.w, rect.x, rect.x + rect.w};
+  const float ys[4] = {rect.y, rect.y, rect.y + rect.h, rect.y + rect.h};
+  float min_x = 0.0f;
+  float min_y = 0.0f;
+  float max_x = 0.0f;
+  float max_y = 0.0f;
+  for (int index = 0; index < 4; ++index) {
+    float x = 0.0f;
+    float y = 0.0f;
+    AffineApply(transform, xs[index], ys[index], &x, &y);
+    if (index == 0) {
+      min_x = max_x = x;
+      min_y = max_y = y;
+    } else {
+      min_x = std::min(min_x, x);
+      min_y = std::min(min_y, y);
+      max_x = std::max(max_x, x);
+      max_y = std::max(max_y, y);
+    }
+  }
+  return wy_rect{min_x, min_y, max_x - min_x, max_y - min_y};
+}
+
+// Maps a scene-space pointer coordinate back into the node's retained layout
+// coordinate space, undoing every ancestor and own paint transform. Callers
+// use this before comparing pointer positions with node/track/thumb layouts.
+inline bool MapScenePointToNodeLayout(const wy_context* ctx, const Node& node, float x, float y,
+                                      float* out_x, float* out_y) {
+  if (out_x == nullptr || out_y == nullptr) {
+    return false;
+  }
+  const Affine2D transform = AccumulatedSceneTransform(ctx, node);
+  Affine2D inverse;
+  if (!AffineInvert(transform, &inverse)) {
+    return false;
+  }
+  AffineApply(inverse, x, y, out_x, out_y);
+  return std::isfinite(*out_x) && std::isfinite(*out_y);
+}
+
 Node* FindNode(wy_context* ctx, wy_node id);
 const Node* FindNode(const wy_context* ctx, wy_node id);
 // Hit-tests the scene while undoing per-node paint transforms, so translated
@@ -1240,7 +1312,10 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   }
   const float height = InputCaretBarHeight(box.style);
   const float top = InputCaretTopOffset(box.style);
-  data.caret_rect = wy_rect{box.origin.x + caret.x, box.origin.y + caret.y + top, 1.0f, height};
+  // Local metrics live in retained layout coordinates; map them through the
+  // same ancestor/text transforms used for painting so a client ScrollView or
+  // any transformed subtree reports scene-space caret and IME geometry.
+  const wy_rect local_caret{box.origin.x + caret.x, box.origin.y + caret.y + top, 1.0f, height};
   // The IME candidate window must stay anchored to the visible field. With
   // horizontal scrolling the text origin can sit left of the content box, so
   // clamp the reported line area to the inner viewport.
@@ -1250,7 +1325,11 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   const float area_width = std::max(0.0f, std::min(box.width, inner_right - inner_left));
   const float area_x =
       std::clamp(box.origin.x, inner_left, std::max(inner_left, inner_right - area_width));
-  data.ime_area = wy_rect{area_x, box.origin.y + caret.y, area_width, height};
+  const wy_rect local_ime{area_x, box.origin.y + caret.y, area_width, height};
+  const Affine2D transform =
+      box.text_node != nullptr ? AccumulatedSceneTransform(ctx, *box.text_node) : AffineIdentity();
+  data.caret_rect = TransformSceneRect(transform, local_caret);
+  data.ime_area = TransformSceneRect(transform, local_ime);
 }
 
 // Refreshes the computed caret rectangle and IME candidate area from the live

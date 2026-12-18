@@ -4911,6 +4911,87 @@ void TestScrollbarAndNestedWheelContainment() {
   Check(window->ui().ok(), "containment wheel ui ok");
 }
 
+void TestScrollViewInputImeAreaFollowsScroll() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 360;
+  app_options.height = 260;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "scroll ime application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 360;
+  window_options.native.height = 260;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "scroll ime window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  wy_context* ctx = window->context().native_handle();
+  auto scroll = std::make_unique<wenyi::ui::ScrollView>(root, 140.0f);
+  scroll->viewport().width(320.0f).height(140.0f);
+  scroll->content().gap(4.0f).padding(4.0f);
+  std::vector<std::unique_ptr<wenyi::ui::Text>> rows;
+  for (int index = 0; index < 16; ++index) {
+    rows.push_back(
+        std::make_unique<wenyi::ui::Text>(scroll->content(), "row " + std::to_string(index)));
+    rows.back()->height(24.0f);
+  }
+  auto input = std::make_unique<wenyi::ui::Input>(scroll->content(), "Type here");
+  input->width(220.0f).height(32.0f);
+  input->value("hello");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll ime initial commit");
+  scroll->sync();
+  Check(scroll->maximum() > 0.0f, "scroll ime range");
+  const auto input_layout = input->layout();
+  const auto viewport_layout = scroll->viewport().layout();
+  CheckOk(input_layout, "scroll ime input layout");
+  CheckOk(viewport_layout, "scroll ime viewport layout");
+  if (!input_layout.ok() || !viewport_layout.ok()) {
+    return;
+  }
+  const float target = std::clamp(input_layout.value().y - viewport_layout.value().y - 16.0f, 0.0f,
+                                  scroll->maximum());
+  scroll->scroll_to(target);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll ime scrolled commit");
+  Check(scroll->offset() > 0.0f, "scroll ime applied offset");
+
+  input->focus(true);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll ime focus commit");
+  auto query_rect = [&](uint32_t property) {
+    wy_value value = wy_value_zero();
+    const wy_status status = wy_component_get(ctx, input->handle(), property, &value);
+    Check(status == WY_OK && value.kind == WY_VALUE_RECT, "scroll ime query rect");
+    return status == WY_OK && value.kind == WY_VALUE_RECT ? value.rect : wy_rect{};
+  };
+  const wy_rect raw_layout = query_rect(WY_PROP_LAYOUT_RECT);
+  const wy_rect ime = query_rect(WY_PROP_IME_AREA);
+  const float visible_y = raw_layout.y - scroll->offset();
+  Check(
+      visible_y >= viewport_layout.value().y - 0.5f &&
+          visible_y + raw_layout.h <= viewport_layout.value().y + viewport_layout.value().h + 0.5f,
+      "scroll ime input visible inside viewport");
+  Check(ime.y >= visible_y - 0.5f && ime.y + ime.h <= visible_y + raw_layout.h + 0.5f,
+        "scroll ime area follows scrolled visual input");
+  Check(ime.y < visible_y + raw_layout.h, "scroll ime area is not at pre-scroll layout");
+
+  // Scrolling the focused input's container must republish the transformed
+  // scene-space IME area by the same delta.
+  const float before_y = ime.y;
+  const float next_target = std::clamp(target - 24.0f, 0.0f, scroll->maximum());
+  const float offset_delta = next_target - scroll->offset();
+  scroll->scroll_to(next_target);
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll ime second scroll commit");
+  const wy_rect ime_after = query_rect(WY_PROP_IME_AREA);
+  Check(std::fabs((ime_after.y - before_y) + offset_delta) <= 0.5f,
+        "scroll ime area tracks focused container scroll delta");
+  Check(window->ui().ok(), "scroll ime ui ok");
+}
+
 void TestClientRunLoopAndPostQueue() {
   wenyi::client::Config config;
   config.width = 240;
@@ -5027,6 +5108,7 @@ int main() {
   TestIconButtonGlyphPointerActivation();
   TestProgressExplicitExtents();
   TestTextAreaEditingAndModalDefaults();
+  TestScrollViewInputImeAreaFollowsScroll();
   TestScrollbarAndNestedWheelContainment();
   TestClientRunLoopAndPostQueue();
 

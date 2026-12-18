@@ -4552,6 +4552,247 @@ void TestCoreRangePointerInteraction() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreTransformedSubtreeGeometry() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  constexpr float kShiftX = -150.0f;
+  constexpr float kShiftY = -800.0f;
+  wy_style parent_style = {};
+  wy_style_init(&parent_style);
+  SetStyleBox(&parent_style, 0.0f, 0.0f, 640.0f, 480.0f);
+  parent_style.transform[4] = kShiftX;
+  parent_style.transform[5] = kShiftY;
+  wy_component_desc parent_desc = wy_component_desc_zero();
+  parent_desc.type_id = WY_TYPE_CONTAINER;
+  parent_desc.parent = root;
+  parent_desc.style = &parent_style;
+  wy_component parent = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
+  if (parent == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+
+  // A text input inside a translated client-ScrollView-shaped parent: layout
+  // stays at raw coordinates while the visible transform moves the subtree.
+  wy_style input_style = {};
+  wy_style_init(&input_style);
+  SetStyleBox(&input_style, 250.0f, 860.0f, 240.0f, 32.0f);
+  wy_text_style input_text = {};
+  wy_text_style_init(&input_text);
+  input_text.size = 14.0f;
+  input_text.line_height = 18.0f;
+  input_text.wrap = 0;
+  wy_component_desc input_desc = wy_component_desc_zero();
+  input_desc.type_id = WY_TYPE_INPUT;
+  input_desc.parent = parent;
+  input_desc.style = &input_style;
+  input_desc.text_style = &input_text;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &input_desc, &input), WY_OK);
+  if (input == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "hello world", 11), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 11), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, input);
+  const wenyi::Node* node = wenyi::FindNode(ctx, input);
+  WY_TEST_CHECK(data != nullptr && node != nullptr);
+  if (data != nullptr && node != nullptr) {
+    const wy_rect visual =
+        wy_rect{node->layout.x + kShiftX, node->layout.y + kShiftY, node->layout.w, node->layout.h};
+    WY_TEST_CHECK(node->layout.y > 480.0f);
+    WY_TEST_CHECK(data->ime_area.x >= visual.x - 0.5f &&
+                  data->ime_area.x + data->ime_area.w <= visual.x + visual.w + 0.5f);
+    WY_TEST_CHECK(data->ime_area.y >= visual.y - 0.5f &&
+                  data->ime_area.y + data->ime_area.h <= visual.y + visual.h + 0.5f);
+    WY_TEST_CHECK(data->ime_area.y < visual.y + visual.h);
+    WY_TEST_CHECK(data->caret_rect.x >= visual.x - 0.5f &&
+                  data->caret_rect.x + data->caret_rect.w <= visual.x + visual.w + 0.5f);
+    WY_TEST_CHECK(data->caret_rect.y >= visual.y - 0.5f &&
+                  data->caret_rect.y + data->caret_rect.h <= visual.y + visual.h + 0.5f);
+
+    wy_rect queried_ime = {};
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, input, WY_QUERY_IME_AREA, nullptr, 0,
+                                        &CopyRectQueryThunk, &queried_ime),
+                     WY_OK);
+    WY_TEST_CHECK(std::fabs(queried_ime.x - data->ime_area.x) < 0.01f);
+    WY_TEST_CHECK(std::fabs(queried_ime.y - data->ime_area.y) < 0.01f);
+    wy_rect queried_caret = {};
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, input, WY_QUERY_CARET_RECT, nullptr, 0,
+                                        &CopyRectQueryThunk, &queried_caret),
+                     WY_OK);
+    WY_TEST_CHECK(std::fabs(queried_caret.x - data->caret_rect.x) < 0.01f);
+    WY_TEST_CHECK(std::fabs(queried_caret.y - data->caret_rect.y) < 0.01f);
+
+    // Query points and pointer clicks are scene coordinates and must undo the
+    // ancestor transform before mapping into the text box.
+    const float center_y = visual.y + visual.h * 0.5f;
+    wy_value right_point = wy_value_rect(wy_rect{visual.x + visual.w - 4.0f, center_y, 1.0f, 1.0f});
+    int64_t offset = -1;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, input, WY_QUERY_TEXT_OFFSET_AT, &right_point, 1,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<int64_t*>(user) = item->value.i64;
+                           return WY_QUERY_STOP;
+                         },
+                         &offset),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(offset, 11);
+    wy_value left_point = wy_value_rect(wy_rect{visual.x + 4.0f, center_y, 1.0f, 1.0f});
+    offset = -1;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, input, WY_QUERY_TEXT_OFFSET_AT, &left_point, 1,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<int64_t*>(user) = item->value.i64;
+                           return WY_QUERY_STOP;
+                         },
+                         &offset),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(offset, 0);
+
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                               visual.x + visual.w - 4.0f, center_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64ForTest(ctx, input, WY_PROP_CARET), 11);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, visual.x + visual.w - 4.0f,
+                                               center_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, visual.x + 4.0f, center_y, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64ForTest(ctx, input, WY_PROP_CARET), 0);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, visual.x + 4.0f, center_y, 1), WY_OK);
+
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_START, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_END, 11), WY_OK);
+    SelectionRectCollector selected;
+    selected.bounds = visual;
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, input, WY_QUERY_SELECTION_RECTS, nullptr, 0,
+                                        &CollectSelectionRectThunk, &selected),
+                     WY_OK);
+    WY_TEST_CHECK(selected.items >= 1 && selected.inside);
+  }
+
+  // Range pointer geometry inside the same transformed subtree maps through
+  // the inverse transform before comparing against the internal track.
+  wy_style range_style = {};
+  wy_style_init(&range_style);
+  SetStyleBox(&range_style, 220.0f, 980.0f, 200.0f, 24.0f);
+  wy_component_desc range_desc = wy_component_desc_zero();
+  range_desc.type_id = WY_TYPE_RANGE;
+  range_desc.parent = parent;
+  range_desc.style = &range_style;
+  wy_component range = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &range_desc, &range), WY_OK);
+  WY_TEST_CHECK(range != 0);
+  if (range != 0) {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 1.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.0), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    wenyi::ComponentData* range_data = wenyi::DataFor(ctx, range);
+    WY_TEST_CHECK(range_data != nullptr && range_data->track_node != 0 &&
+                  range_data->thumb_node != 0);
+    if (range_data != nullptr) {
+      const wenyi::Node* track = wenyi::FindNode(ctx, range_data->track_node);
+      const wenyi::Node* thumb = wenyi::FindNode(ctx, range_data->thumb_node);
+      WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+      if (track != nullptr && thumb != nullptr) {
+        const float travel = track->layout.w - thumb->layout.w;
+        const float scene_x = track->layout.x + thumb->layout.w * 0.5f + travel * 0.5f + kShiftX;
+        const float scene_y = track->layout.y + track->layout.h * 0.5f + kShiftY;
+        WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, scene_x, scene_y, 1),
+                         WY_OK);
+        WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, range, WY_PROP_VALUE) - 0.5) <= 0.06);
+        WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, scene_x, scene_y, 1),
+                         WY_OK);
+      }
+    }
+  }
+
+  // A tooltip anchored to a transformed subtree follows the anchor's visible
+  // rect and updates again when the ancestor transform changes.
+  wy_style anchor_style = {};
+  wy_style_init(&anchor_style);
+  SetStyleBox(&anchor_style, 250.0f, 1080.0f, 80.0f, 30.0f);
+  wy_component_desc anchor_desc = wy_component_desc_zero();
+  anchor_desc.type_id = WY_TYPE_CONTAINER;
+  anchor_desc.parent = parent;
+  anchor_desc.style = &anchor_style;
+  wy_component anchor = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &anchor_desc, &anchor), WY_OK);
+  wy_style tip_style = {};
+  wy_style_init(&tip_style);
+  tip_style.width.kind = WY_LENGTH_PX;
+  tip_style.width.value = 120.0f;
+  tip_style.height.kind = WY_LENGTH_PX;
+  tip_style.height.value = 32.0f;
+  wy_component_desc tip_desc = wy_component_desc_zero();
+  tip_desc.type_id = WY_TYPE_TOOLTIP;
+  tip_desc.parent = root;
+  tip_desc.style = &tip_style;
+  wy_component tooltip = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &tip_desc, &tooltip), WY_OK);
+  if (anchor != 0 && tooltip != 0) {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    wy_rect tip_rect = wy_node_get_layout(ctx, tooltip);
+    WY_TEST_CHECK(std::fabs(tip_rect.x - 80.0f) < 0.1f);
+    WY_TEST_CHECK(std::fabs(tip_rect.y - 314.0f) < 0.1f);
+    wy_style shifted = parent_style;
+    shifted.transform[5] = -900.0f;
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, parent, &shifted), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    tip_rect = wy_node_get_layout(ctx, tooltip);
+    WY_TEST_CHECK(std::fabs(tip_rect.x - 80.0f) < 0.1f);
+    WY_TEST_CHECK(std::fabs(tip_rect.y - 214.0f) < 0.1f);
+
+    // Raw node transform edits are paint-only for layout; they must still
+    // refresh the focused input's scene-space IME metrics and anchored overlay
+    // placement.
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const float ime_before_raw_shift = data != nullptr ? data->ime_area.y : 0.0f;
+    const wenyi::Node* parent_node = wenyi::FindNode(ctx, parent);
+    WY_TEST_CHECK(parent_node != nullptr);
+    wy_style raw_shift = {};
+    if (parent_node != nullptr) {
+      raw_shift = parent_node->style;
+    }
+    raw_shift.transform[5] = -950.0f;
+    WY_TEST_CHECK_EQ(wy_node_set_style(ctx, parent, &raw_shift), WY_OK);
+    tip_rect = wy_node_get_layout(ctx, tooltip);
+    WY_TEST_CHECK(std::fabs(tip_rect.y - 164.0f) < 0.1f);
+    if (data != nullptr) {
+      wenyi::ComponentData* current = wenyi::DataFor(ctx, input);
+      WY_TEST_CHECK(current != nullptr);
+      if (current != nullptr) {
+        WY_TEST_CHECK(current->ime_area.y < ime_before_raw_shift - 0.5f);
+      }
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -4610,6 +4851,7 @@ int main() {
   TestCoreModalViewportCentering();
   TestCoreOverlayPlacement();
   TestCoreRangePointerInteraction();
+  TestCoreTransformedSubtreeGeometry();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

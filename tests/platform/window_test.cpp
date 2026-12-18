@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <string>
@@ -1592,6 +1593,122 @@ void TestRealImeFontSync() {
   wy_window_destroy(window);
   wy_context_destroy(ctx);
 }
+
+// Real Windows IME candidate-area gate: a focused Input inside a translated
+// subtree must publish transformed scene coordinates to SDL3/IMM instead of
+// the raw pre-transform layout (which pushes the candidate offscreen).
+void TestRealImeAreaFollowsTransform() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 360;
+  config.height = 220;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.headless = 0;
+  config.allow_software_fallback = 1;
+  config.font_dir = WY_TEST_FONT_DIR;
+  wy_context* ctx = nullptr;
+  if (wy_context_create_ex(&config, &ctx) != WY_OK || ctx == nullptr) {
+    std::printf("real Windows IME area check skipped: context unavailable\n");
+    return;
+  }
+  wy_info info = {};
+  if (wy_context_get_info(ctx, &info) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
+    std::printf("real Windows IME area check skipped: SDL3 platform adapter unavailable\n");
+    wy_context_destroy(ctx);
+    return;
+  }
+  const std::string title = "wenyi ime area " + std::to_string(GetCurrentProcessId());
+  const std::wstring wide_title(title.begin(), title.end());
+  wy_window_desc desc = {};
+  wy_window_desc_init(&desc);
+  desc.title = title.c_str();
+  desc.width = 360;
+  desc.height = 220;
+  desc.hidden = 1;
+  wy_window* window = nullptr;
+  if (wy_window_create(ctx, &desc, &window) != WY_OK || window == nullptr) {
+    std::printf("real Windows IME area check skipped: window unavailable (%s)\n",
+                wy_context_last_error(ctx));
+    wy_context_destroy(ctx);
+    return;
+  }
+  HWND hwnd = FindWindowW(nullptr, wide_title.c_str());
+  wy_context* scene = wy_window_context(window);
+  WY_TEST_CHECK(hwnd != nullptr && scene != nullptr);
+  if (hwnd == nullptr || scene == nullptr) {
+    wy_window_destroy(window);
+    wy_context_destroy(ctx);
+    return;
+  }
+  constexpr float kShiftY = -800.0f;
+  wy_style parent_style = AbsoluteComponentStyle(0.0f, 0.0f, 360.0f, 220.0f);
+  parent_style.transform[5] = kShiftY;
+  wy_component parent = 0;
+  wy_component_desc parent_desc = wy_component_desc_zero();
+  parent_desc.type_id = WY_TYPE_CONTAINER;
+  parent_desc.parent = wy_context_root(scene);
+  parent_desc.style = &parent_style;
+  WY_TEST_CHECK_EQ(wy_component_create(scene, &parent_desc, &parent), WY_OK);
+  wy_style input_style = AbsoluteComponentStyle(20.0f, 860.0f, 180.0f, 32.0f);
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.line_height = 18.0f;
+  text_style.wrap = 0;
+  const wy_component input =
+      CreateComponent(scene, WY_TYPE_INPUT, parent, &input_style, &text_style);
+  if (parent != 0 && input != 0) {
+    WY_TEST_CHECK_EQ(wy_component_set_str(scene, input, WY_PROP_TEXT, "ime area", 8), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(scene, input, WY_PROP_CARET, 8), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(scene, input, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(scene, WY_COMMIT_FORCE) != 0);
+
+    const wy_rect layout = ComponentRect(scene, input, WY_PROP_LAYOUT_RECT);
+    const wy_rect ime = ComponentRect(scene, input, WY_PROP_IME_AREA);
+    const wy_rect visual{layout.x, layout.y + kShiftY, layout.w, layout.h};
+    WY_TEST_CHECK(ime.y >= visual.y - 0.5f && ime.y + ime.h <= visual.y + visual.h + 0.5f);
+    WY_TEST_CHECK(ime.y < visual.y + visual.h);
+
+    wy_scale_info scale = {};
+    WY_TEST_CHECK_EQ(wy_context_get_scale_info(scene, &scale), WY_OK);
+    const LONG expected_left =
+        static_cast<LONG>(std::lround(ime.x * scale.render_scale + scale.content_offset_x));
+    const LONG expected_top =
+        static_cast<LONG>(std::lround(ime.y * scale.render_scale + scale.content_offset_y));
+    const LONG expected_right = static_cast<LONG>(
+        std::lround((ime.x + ime.w) * scale.render_scale + scale.content_offset_x));
+    const LONG expected_bottom = static_cast<LONG>(
+        std::lround((ime.y + ime.h) * scale.render_scale + scale.content_offset_y));
+    HIMC himc = ImmGetContext(hwnd);
+    WY_TEST_CHECK(himc != nullptr);
+    if (himc != nullptr) {
+      COMPOSITIONFORM composition = {};
+      CANDIDATEFORM candidate = {};
+      const bool have_composition = ImmGetCompositionWindow(himc, &composition) != FALSE;
+      const bool have_candidate = ImmGetCandidateWindow(himc, 0, &candidate) != FALSE;
+      ImmReleaseContext(hwnd, himc);
+      WY_TEST_CHECK(have_composition);
+      WY_TEST_CHECK(have_candidate);
+      if (have_composition) {
+        WY_TEST_CHECK_EQ(composition.dwStyle, CFS_RECT);
+        WY_TEST_CHECK(std::labs(composition.rcArea.left - expected_left) <= 1);
+        WY_TEST_CHECK(std::labs(composition.rcArea.top - expected_top) <= 1);
+        WY_TEST_CHECK(std::labs(composition.rcArea.right - expected_right) <= 1);
+        WY_TEST_CHECK(std::labs(composition.rcArea.bottom - expected_bottom) <= 1);
+        WY_TEST_CHECK(composition.rcArea.top >= 0 &&
+                      composition.rcArea.bottom <= scale.physical_height + 1);
+      }
+      if (have_candidate) {
+        WY_TEST_CHECK(candidate.rcArea.top >= 0 &&
+                      candidate.rcArea.bottom <= scale.physical_height + 1);
+      }
+    }
+  }
+  wy_window_destroy(window);
+  wy_context_destroy(ctx);
+}
 #endif
 
 int TestRealTwoWindows() {
@@ -2266,6 +2383,10 @@ int main(int argc, char** argv) {
   }
 #if defined(_WIN32)
   TestRealImeFontSync();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  TestRealImeAreaFollowsTransform();
   if (wenyi_test::Failures() != 0) {
     return 1;
   }

@@ -10,6 +10,11 @@
 
 namespace wenyi::gpu {
 
+// Stable key for one rasterized glyph: font resource, fallback face, glyph id
+// or codepoint, quantized pixel size and subpixel phase all participate.
+uint64_t GlyphAtlasKey(wy_font font, uint32_t face, uint32_t glyph, bool by_codepoint,
+                       int pixel_size, int phase_x, int phase_y);
+
 // Returns the atlas entry for `key`, packing `bitmap` into a new shelf cell
 // when the key is not cached. The key must cover the font resource, face,
 // glyph/codepoint, pixel size and subpixel phase. `apply_contrast` gamma-corrects

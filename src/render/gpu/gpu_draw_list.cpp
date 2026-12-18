@@ -248,19 +248,29 @@ uint64_t MixKey(uint64_t value) {
   return value ^ (value >> 31);
 }
 
+}  // namespace
+
 // A glyph atlas entry is unique per font resource, fallback face, glyph id or
 // codepoint, quantized pixel size and subpixel phase. The face index is part of
 // the key because the same numeric glyph id means different outlines in
 // different faces of the coverage chain.
-uint64_t GlyphKey(wy_font font, uint32_t face, uint32_t glyph, bool by_codepoint, int pixel_size,
-                  int phase_x, int phase_y) {
-  const uint64_t descriptor =
-      static_cast<uint64_t>(glyph) | (static_cast<uint64_t>(face & 0xffu) << 32) |
-      (static_cast<uint64_t>(by_codepoint ? 1u : 0u) << 40) |
-      (static_cast<uint64_t>(phase_x & 3) << 41) | (static_cast<uint64_t>(phase_y & 3) << 43);
-  return MixKey(static_cast<uint64_t>(font) ^ MixKey(descriptor) ^
-                MixKey(static_cast<uint64_t>(static_cast<uint32_t>(pixel_size))));
+uint64_t GlyphAtlasKey(wy_font font, uint32_t face, uint32_t glyph, bool by_codepoint,
+                       int pixel_size, int phase_x, int phase_y) {
+  // Fold each field through a distinct odd multiplier and an avalanche step.
+  // Combining independent hash outputs with XOR let symmetric fields cancel
+  // (for example glyph 42 at size 21 collided with glyph 21 at size 42, and
+  // glyph == size reduced to the same key for every value).
+  const uint64_t flags =
+      static_cast<uint64_t>(face & 0xffu) | (static_cast<uint64_t>(by_codepoint ? 1u : 0u) << 8) |
+      (static_cast<uint64_t>(phase_x & 3) << 9) | (static_cast<uint64_t>(phase_y & 3) << 11);
+  uint64_t key = MixKey(static_cast<uint64_t>(font) ^ 0x243f6a8885a308d3ull);
+  key = MixKey(key ^ (static_cast<uint64_t>(glyph) * 0x9e3779b97f4a7c15ull));
+  key = MixKey(key ^ (flags * 0xbf58476d1ce4e5b9ull));
+  return MixKey(key ^
+                (static_cast<uint64_t>(static_cast<uint32_t>(pixel_size)) * 0x94d049bb133111ebull));
 }
+
+namespace {
 
 void IncludeSegmentBounds(const GpuSegment& segment, Bounds* bounds) {
   if (bounds == nullptr) {
@@ -556,7 +566,7 @@ SDL_GPUTexture* DrawList::GlyphFallbackTexture(wy_font font_handle, uint32_t fac
                                                bool apply_contrast) {
   const int pixel_size_int = std::max(1, static_cast<int>(std::lround(pixel_size)));
   const uint64_t key =
-      GlyphKey(font_handle, face, glyph, by_codepoint, pixel_size_int, phase_x, phase_y);
+      GlyphAtlasKey(font_handle, face, glyph, by_codepoint, pixel_size_int, phase_x, phase_y);
   const auto found = state_.glyph_textures.find(key);
   if (found != state_.glyph_textures.end()) {
     return found->second;
@@ -1100,8 +1110,8 @@ bool DrawList::EmitText(wy_context* ctx, const PaintText& text, Target* target, 
         }
         const int phase_y = 0;
         const int physical_size_int = std::max(1, static_cast<int>(std::lround(physical_size)));
-        const uint64_t key = GlyphKey(text.style.font, glyph.face, glyph.glyph, glyph.by_codepoint,
-                                      physical_size_int, phase_x, phase_y);
+        const uint64_t key = GlyphAtlasKey(text.style.font, glyph.face, glyph.glyph,
+                                           glyph.by_codepoint, physical_size_int, phase_x, phase_y);
         GlyphAtlasEntry entry;
         if (LookupGlyphAtlasEntry(state_, key, &entry)) {
           append_atlas_entry(entry, raster_origin_x, raster_origin_y);

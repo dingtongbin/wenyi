@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 
+#include "render/gpu/gpu_glyph_atlas.h"
 #include "render/gpu/gpu_internal.h"
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_diagnostics.h"
@@ -79,7 +80,33 @@ bool Check(bool condition, const char* message) {
   return condition;
 }
 
+bool CheckGlyphAtlasKeySeparation() {
+  using wenyi::gpu::GlyphAtlasKey;
+  const uint64_t base = GlyphAtlasKey(3, 0, 42, false, 21, 0, 0);
+  bool ok = true;
+  // Glyph ids and pixel sizes must not mix symmetrically: these pairs used to
+  // collide and swap glyph bitmaps in the GPU atlas.
+  ok = Check(base != GlyphAtlasKey(3, 0, 21, false, 42, 0, 0),
+             "glyph id 42 at 21px differs from glyph id 21 at 42px") &&
+       ok;
+  ok = Check(GlyphAtlasKey(3, 0, 18, false, 21, 0, 0) != GlyphAtlasKey(3, 0, 21, false, 18, 0, 0),
+             "swapped glyph id and pixel size have distinct keys") &&
+       ok;
+  ok = Check(GlyphAtlasKey(3, 0, 21, false, 21, 0, 0) != GlyphAtlasKey(3, 0, 18, false, 18, 0, 0),
+             "equal glyph id and pixel size do not collapse to one key") &&
+       ok;
+  ok = Check(base != GlyphAtlasKey(4, 0, 42, false, 21, 0, 0), "font changes key") && ok;
+  ok = Check(base != GlyphAtlasKey(3, 1, 42, false, 21, 0, 0), "face changes key") && ok;
+  ok = Check(base != GlyphAtlasKey(3, 0, 42, true, 21, 0, 0), "codepoint mode changes key") && ok;
+  ok = Check(base != GlyphAtlasKey(3, 0, 42, false, 21, 1, 0), "phase_x changes key") && ok;
+  ok = Check(base != GlyphAtlasKey(3, 0, 42, false, 21, 0, 1), "phase_y changes key") && ok;
+  return ok;
+}
+
 int Run(const char* driver) {
+  if (!CheckGlyphAtlasKeySeparation()) {
+    return 1;
+  }
   wy_config config = {};
   wy_config_init(&config);
   config.width = 640;

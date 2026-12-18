@@ -153,6 +153,13 @@ void SyncInputCaretMetrics(wy_context* ctx);
 // to the real content extent. Called by commit/capture after LayoutTree.
 void SyncScrollViewports(wy_context* ctx);
 
+// Applies core-owned default placement after final layout and scroll shifts:
+// open Tooltips follow their anchor inside the viewport; open Notifications
+// stack in the viewport's top-right toast area. Explicit edge insets or
+// non-identity transforms keep caller placement, and anchor-less tooltips are
+// untouched. Called at the end of layout and after immediate scroll shifts.
+void SyncOverlayPlacements(wy_context* ctx);
+
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the
 // caller must run LayoutTree once more before painting. This is what makes a

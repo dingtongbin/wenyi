@@ -137,6 +137,7 @@ uint32_t RunLayoutPass(wy_context* ctx) {
   wenyi::SyncTextEditorViewports(ctx);
   wenyi::SyncInputCaretMetrics(ctx);
   wenyi::SyncScrollIndicators(ctx);
+  wenyi::SyncOverlayPlacements(ctx);
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 

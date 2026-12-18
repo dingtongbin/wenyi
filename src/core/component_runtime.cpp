@@ -998,9 +998,9 @@ void ShiftSubtreeY(wy_context* ctx, wy_node node, float dy) {
   if (current == nullptr || dy == 0.0f) {
     return;
   }
-  // Default viewport-centered modals stay fixed to the scene viewport even
-  // when nested under a scrolled content subtree.
-  if (ModalCentersInViewport(*current)) {
+  // Default viewport-centered modals and auto-stacked notifications stay fixed
+  // to the scene viewport even when nested under a scrolled content subtree.
+  if (ModalCentersInViewport(*current) || NotificationAxisAutoPlaced(*current, false)) {
     return;
   }
   current->layout.y += dy;
@@ -2195,6 +2195,153 @@ void SyncScrollViewports(wy_context* ctx) {
       }
     }
   }
+}
+
+namespace {
+
+constexpr float kTooltipAnchorGap = 4.0f;
+constexpr float kNotificationViewportMargin = 16.0f;
+constexpr float kNotificationStackGap = 8.0f;
+
+void ShiftPlacedOverlaySubtree(wy_context* ctx, wy_node id, float dx, float dy) {
+  if (dx == 0.0f && dy == 0.0f) {
+    return;
+  }
+  Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return;
+  }
+  node->layout.x += dx;
+  node->layout.y += dy;
+  for (wy_node child_id : node->children) {
+    Node* child = FindNode(ctx, child_id);
+    if (child == nullptr) {
+      continue;
+    }
+    // Auto-placed overlay axes own their viewport position; keep their own
+    // sync pass authoritative while still shifting explicit child axes.
+    if (ModalCentersInViewport(*child)) {
+      continue;
+    }
+    float child_dx = dx;
+    float child_dy = dy;
+    if (TooltipAxisAutoPlaced(*child, true) || NotificationAxisAutoPlaced(*child, true)) {
+      child_dx = 0.0f;
+    }
+    if (TooltipAxisAutoPlaced(*child, false) || NotificationAxisAutoPlaced(*child, false)) {
+      child_dy = 0.0f;
+    }
+    if (child_dx == 0.0f && child_dy == 0.0f) {
+      continue;
+    }
+    ShiftPlacedOverlaySubtree(ctx, child_id, child_dx, child_dy);
+  }
+}
+
+void PlaceTooltip(wy_context* ctx, const wy_rect& viewport, Node& node, const ComponentData& data) {
+  if (!data.open || !node.visible || node.style.display == WY_DISPLAY_NONE) {
+    return;
+  }
+  const bool auto_x = TooltipAxisAutoPlaced(node, true);
+  const bool auto_y = TooltipAxisAutoPlaced(node, false);
+  if (!auto_x && !auto_y) {
+    return;
+  }
+  const Node* anchor =
+      data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
+  if (anchor == nullptr) {
+    return;
+  }
+  float x = node.layout.x;
+  float y = node.layout.y;
+  if (auto_x) {
+    x = anchor->layout.x + (anchor->layout.w - node.layout.w) * 0.5f;
+    const float max_x = viewport.x + std::max(0.0f, viewport.w - node.layout.w);
+    x = std::clamp(x, viewport.x, max_x);
+  }
+  if (auto_y) {
+    const float viewport_bottom = viewport.y + viewport.h;
+    y = anchor->layout.y + anchor->layout.h + kTooltipAnchorGap;
+    if (y + node.layout.h > viewport_bottom) {
+      y = anchor->layout.y - kTooltipAnchorGap - node.layout.h;
+    }
+    const float max_y = viewport.y + std::max(0.0f, viewport.h - node.layout.h);
+    y = std::clamp(y, viewport.y, max_y);
+  }
+  ShiftPlacedOverlaySubtree(ctx, node.id, x - node.layout.x, y - node.layout.y);
+}
+
+void PlaceNotificationStack(wy_context* ctx, const wy_rect& viewport,
+                            std::vector<Node*>& notifications) {
+  if (notifications.empty()) {
+    return;
+  }
+  std::sort(notifications.begin(), notifications.end(),
+            [](const Node* a, const Node* b) { return a->id < b->id; });
+  float cursor_y = viewport.y + kNotificationViewportMargin;
+  for (Node* node : notifications) {
+    const ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
+    if (data == nullptr) {
+      continue;
+    }
+    const bool auto_x = NotificationAxisAutoPlaced(*node, true);
+    const bool auto_y = NotificationAxisAutoPlaced(*node, false);
+    float x = node->layout.x;
+    float y = node->layout.y;
+    if (auto_x) {
+      x = viewport.x + viewport.w - kNotificationViewportMargin - node->layout.w;
+      const float max_x = viewport.x + std::max(0.0f, viewport.w - node->layout.w);
+      x = std::clamp(x, viewport.x, max_x);
+    }
+    if (auto_y) {
+      const float max_y = viewport.y + std::max(0.0f, viewport.h - node->layout.h);
+      y = std::clamp(cursor_y, viewport.y, max_y);
+      cursor_y += node->layout.h + kNotificationStackGap;
+    }
+    ShiftPlacedOverlaySubtree(ctx, node->id, x - node->layout.x, y - node->layout.y);
+  }
+}
+
+}  // namespace
+
+void SyncOverlayPlacements(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid ||
+      ctx->app.components == nullptr || !ctx->app.components->has_components) {
+    return;
+  }
+  Node* root = FindNode(ctx, SceneRoot(ctx));
+  if (root == nullptr) {
+    return;
+  }
+  const wy_rect viewport = root->layout;
+  thread_local std::vector<Node*> stack;
+  thread_local std::vector<Node*> notifications;
+  stack.clear();
+  notifications.clear();
+  stack.push_back(root);
+  while (!stack.empty()) {
+    Node* node = stack.back();
+    stack.pop_back();
+    if (node != root && node->style.display == WY_DISPLAY_NONE) {
+      continue;
+    }
+    const ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
+    if (data != nullptr) {
+      if (data->type_id == WY_TYPE_TOOLTIP) {
+        PlaceTooltip(ctx, viewport, *node, *data);
+      } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && node->visible &&
+                 node->style.display != WY_DISPLAY_NONE) {
+        notifications.push_back(node);
+      }
+    }
+    for (wy_node child_id : node->children) {
+      Node* child = FindNode(ctx, child_id);
+      if (child != nullptr) {
+        stack.push_back(child);
+      }
+    }
+  }
+  PlaceNotificationStack(ctx, viewport, notifications);
 }
 
 void SyncTextEditorScroll(wy_context* ctx, wy_node id, ComponentData& data, bool reveal_caret) {

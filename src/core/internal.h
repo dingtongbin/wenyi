@@ -521,6 +521,29 @@ inline bool ModalAxisAutoCentered(const Node& node, bool horizontal) {
                     : (style.top.kind == WY_LENGTH_AUTO && style.bottom.kind == WY_LENGTH_AUTO);
 }
 
+// Shared per-axis override rule for Tooltip and Notification default
+// placement: identity transform and no explicit edge inset on that axis.
+inline bool OverlayAxisAutoPlaced(const Node& node, uint32_t type_id, bool horizontal) {
+  if (node.extras == nullptr || !node.extras->component) {
+    return false;
+  }
+  const ComponentData* data = node.extras->component.get();
+  if (data->type_id != type_id || !StyleHasIdentityTransform(node.style)) {
+    return false;
+  }
+  const wy_style& style = node.style;
+  return horizontal ? (style.left.kind == WY_LENGTH_AUTO && style.right.kind == WY_LENGTH_AUTO)
+                    : (style.top.kind == WY_LENGTH_AUTO && style.bottom.kind == WY_LENGTH_AUTO);
+}
+
+inline bool TooltipAxisAutoPlaced(const Node& node, bool horizontal) {
+  return OverlayAxisAutoPlaced(node, WY_TYPE_TOOLTIP, horizontal);
+}
+
+inline bool NotificationAxisAutoPlaced(const Node& node, bool horizontal) {
+  return OverlayAxisAutoPlaced(node, WY_TYPE_NOTIFICATION, horizontal);
+}
+
 // Keep the empty-node footprint inside the 100k-node / 64 MB acceptance budget.
 static_assert(sizeof(Node) <= 512, "Node grew past the 100k-node memory budget");
 

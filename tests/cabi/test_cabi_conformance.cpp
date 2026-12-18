@@ -2837,6 +2837,167 @@ void TestCoreDefectRegressions() {
   wy_context_destroy(ctx);
 }
 
+void TestOverlayPlacementRegressions() {
+  wy_context* ctx = MakeContext(640, 480);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  // Tooltip follows its anchor below/centered, flips above on bottom overflow,
+  // and keeps explicit or anchor-less placement untouched.
+  wy_style anchor_style = Abs(100.0f, 100.0f, 80.0f, 30.0f);
+  wy_component_desc anchor_desc = wy_component_desc_zero();
+  anchor_desc.type_id = WY_TYPE_CONTAINER;
+  anchor_desc.parent = root;
+  anchor_desc.style = &anchor_style;
+  wy_component anchor = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &anchor_desc, &anchor), WY_OK);
+
+  wy_style tooltip_style = {};
+  wy_style_init(&tooltip_style);
+  tooltip_style.width.kind = WY_LENGTH_PX;
+  tooltip_style.width.value = 120.0f;
+  tooltip_style.height.kind = WY_LENGTH_PX;
+  tooltip_style.height.value = 32.0f;
+  wy_component_desc tooltip_desc = wy_component_desc_zero();
+  tooltip_desc.type_id = WY_TYPE_TOOLTIP;
+  tooltip_desc.parent = root;
+  tooltip_desc.style = &tooltip_style;
+  wy_component tooltip = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &tooltip_desc, &tooltip), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  Commit(ctx);
+  wy_rect rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(std::fabs(rect.x - 80.0f) < 0.1f && std::fabs(rect.y - 134.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(rect.w - 120.0f) < 0.1f && std::fabs(rect.h - 32.0f) < 0.1f);
+
+  anchor_style = Abs(200.0f, 430.0f, 80.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &anchor_style), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(std::fabs(rect.x - 180.0f) < 0.1f && std::fabs(rect.y - 394.0f) < 0.1f);
+
+  wy_style explicit_tooltip = tooltip_style;
+  explicit_tooltip.position = WY_POSITION_ABSOLUTE;
+  explicit_tooltip.left.kind = WY_LENGTH_PX;
+  explicit_tooltip.left.value = 30.0f;
+  explicit_tooltip.top.kind = WY_LENGTH_PX;
+  explicit_tooltip.top.value = 40.0f;
+  wy_component_desc explicit_tooltip_desc = tooltip_desc;
+  explicit_tooltip_desc.style = &explicit_tooltip;
+  wy_component explicit_tooltip_handle = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &explicit_tooltip_desc, &explicit_tooltip_handle),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, explicit_tooltip_handle, WY_PROP_ANCHOR, anchor),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, explicit_tooltip_handle, WY_ACTION_SHOW, nullptr, 0, nullptr),
+      WY_OK);
+  wy_component_desc anchorless_desc = tooltip_desc;
+  wy_component anchorless_tooltip = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &anchorless_desc, &anchorless_tooltip), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, anchorless_tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, explicit_tooltip_handle);
+  WY_TEST_CHECK(std::fabs(rect.x - 30.0f) < 0.1f && std::fabs(rect.y - 40.0f) < 0.1f);
+  rect = wy_node_get_layout(ctx, anchorless_tooltip);
+  WY_TEST_CHECK(std::fabs(rect.x) < 0.1f && std::fabs(rect.y) < 0.1f);
+
+  // Notification default top-right placement, stacking, nested parent
+  // independence, explicit override and resize/clamp reflow.
+  wy_style notice_one_style = {};
+  wy_style_init(&notice_one_style);
+  notice_one_style.width.kind = WY_LENGTH_PX;
+  notice_one_style.width.value = 200.0f;
+  notice_one_style.height.kind = WY_LENGTH_PX;
+  notice_one_style.height.value = 50.0f;
+  wy_component_desc notice_desc = wy_component_desc_zero();
+  notice_desc.type_id = WY_TYPE_NOTIFICATION;
+  notice_desc.parent = root;
+  notice_desc.style = &notice_one_style;
+  wy_component notice_one = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &notice_desc, &notice_one), WY_OK);
+  wy_style notice_two_style = notice_one_style;
+  notice_two_style.width.value = 180.0f;
+  notice_two_style.height.value = 40.0f;
+  wy_component_desc notice_two_desc = notice_desc;
+  notice_two_desc.style = &notice_two_style;
+  wy_component notice_two = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &notice_two_desc, &notice_two), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_two, WY_PROP_OPEN, 1), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, notice_one);
+  WY_TEST_CHECK(std::fabs(rect.x - 424.0f) < 0.1f && std::fabs(rect.y - 16.0f) < 0.1f);
+  rect = wy_node_get_layout(ctx, notice_two);
+  WY_TEST_CHECK(std::fabs(rect.x - 444.0f) < 0.1f && std::fabs(rect.y - 74.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_two, WY_PROP_OPEN, 0), WY_OK);
+  Commit(ctx);
+
+  wy_style parent_style = Abs(40.0f, 50.0f, 200.0f, 120.0f);
+  parent_style.padding[0] = parent_style.padding[1] = parent_style.padding[2] =
+      parent_style.padding[3] = 10.0f;
+  wy_component_desc parent_desc = wy_component_desc_zero();
+  parent_desc.type_id = WY_TYPE_CONTAINER;
+  parent_desc.parent = root;
+  parent_desc.style = &parent_style;
+  wy_component parent = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
+  wy_style nested_notice_style = notice_one_style;
+  nested_notice_style.width.value = 160.0f;
+  nested_notice_style.height.value = 30.0f;
+  wy_component_desc nested_desc = wy_component_desc_zero();
+  nested_desc.type_id = WY_TYPE_NOTIFICATION;
+  nested_desc.parent = parent;
+  nested_desc.style = &nested_notice_style;
+  wy_component nested_notice = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &nested_desc, &nested_notice), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, nested_notice, WY_PROP_OPEN, 1), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, nested_notice);
+  WY_TEST_CHECK(std::fabs(rect.x - 464.0f) < 0.1f && std::fabs(rect.y - 16.0f) < 0.1f);
+
+  wy_style explicit_notice = notice_one_style;
+  explicit_notice.width.value = 100.0f;
+  explicit_notice.height.value = 30.0f;
+  explicit_notice.position = WY_POSITION_ABSOLUTE;
+  explicit_notice.left.kind = WY_LENGTH_PX;
+  explicit_notice.left.value = 20.0f;
+  explicit_notice.top.kind = WY_LENGTH_PX;
+  explicit_notice.top.value = 30.0f;
+  wy_component_desc explicit_notice_desc = nested_desc;
+  explicit_notice_desc.style = &explicit_notice;
+  wy_component explicit_notice_handle = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &explicit_notice_desc, &explicit_notice_handle), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_notice_handle, WY_PROP_OPEN, 1), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, explicit_notice_handle);
+  WY_TEST_CHECK(std::fabs(rect.x - 70.0f) < 0.1f && std::fabs(rect.y - 90.0f) < 0.1f);
+
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 800, 600, 1200, 900, 1.5f), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, nested_notice);
+  WY_TEST_CHECK(std::fabs(rect.x - 624.0f) < 0.1f && std::fabs(rect.y - 16.0f) < 0.1f);
+  rect = wy_node_get_layout(ctx, explicit_notice_handle);
+  WY_TEST_CHECK(std::fabs(rect.x - 70.0f) < 0.1f && std::fabs(rect.y - 90.0f) < 0.1f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, nested_notice, WY_PROP_OPEN, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 200, 100, 200, 100, 1.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_two, WY_PROP_OPEN, 1), WY_OK);
+  Commit(ctx);
+  rect = wy_node_get_layout(ctx, notice_one);
+  WY_TEST_CHECK(std::fabs(rect.x) < 0.1f && std::fabs(rect.y - 16.0f) < 0.1f);
+  rect = wy_node_get_layout(ctx, notice_two);
+  WY_TEST_CHECK(std::fabs(rect.x - 4.0f) < 0.1f && std::fabs(rect.y - 60.0f) < 0.1f);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2868,6 +3029,7 @@ int main(int argc, char** argv) {
   TestCard26();
   TestCard27();
   TestCoreDefectRegressions();
+  TestOverlayPlacementRegressions();
 
   const int expected[27] = {9, 5, 5, 6, 5,  4,  5, 5,  6, 6,  8,  10, 8, 9,
                             8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8,  14};

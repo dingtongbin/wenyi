@@ -3961,6 +3961,7 @@ void TestCoreModalViewportCentering() {
   WY_TEST_CHECK(std::fabs(rect.x - 40.0f) < 0.1f && std::fabs(rect.y - 50.0f) < 0.1f);
 
   // Notification and Tooltip semantics stay distinct from Modal centering.
+  // A default notification occupies the top-right toast area, not the center.
   wy_style notice_style = {};
   wy_style_init(&notice_style);
   notice_style.width.kind = WY_LENGTH_PX;
@@ -3976,7 +3977,283 @@ void TestCoreModalViewportCentering() {
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice, WY_PROP_OPEN, 1), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   rect = wy_node_get_layout(ctx, notice);
-  WY_TEST_CHECK(std::fabs(rect.x) < 0.1f && std::fabs(rect.y) < 0.1f);
+  WY_TEST_CHECK(std::fabs(rect.x - 424.0f) < 0.1f && std::fabs(rect.y - 16.0f) < 0.1f);
+
+  wy_context_destroy(ctx);
+}
+
+void TestCoreOverlayPlacement() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto abs_style = [](float x, float y, float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetStyleBox(&style, x, y, w, h);
+    return style;
+  };
+  auto box_style = [](float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = w;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = h;
+    return style;
+  };
+  auto make_component = [&](uint32_t type, wy_component parent, const wy_style* style) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type;
+    desc.parent = parent;
+    desc.style = style;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  auto expect_rect = [&](wy_component component, float x, float y, float w, float h) {
+    const wy_rect rect = wy_node_get_layout(ctx, component);
+    WY_TEST_CHECK(std::fabs(rect.x - x) < 0.1f && std::fabs(rect.y - y) < 0.1f &&
+                  std::fabs(rect.w - w) < 0.1f && std::fabs(rect.h - h) < 0.1f);
+  };
+
+  // Tooltip: centered below the anchor, clamped to the viewport, flipped above
+  // on bottom overflow, and recomputed on anchor movement/resize.
+  wy_style anchor_style = abs_style(100.0f, 100.0f, 80.0f, 30.0f);
+  const wy_component anchor = make_component(WY_TYPE_CONTAINER, root, &anchor_style);
+  wy_style tooltip_style = box_style(120.0f, 32.0f);
+  const wy_component tooltip = make_component(WY_TYPE_TOOLTIP, root, &tooltip_style);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 80.0f, 134.0f, 120.0f, 32.0f);
+  const wenyi::Node* tooltip_node = wenyi::FindNode(ctx, tooltip);
+  WY_TEST_CHECK(tooltip_node != nullptr);
+  if (tooltip_node != nullptr) {
+    WY_TEST_CHECK_EQ(tooltip_node->style.z_index, 30);
+    WY_TEST_CHECK_EQ(tooltip_node->style.position, WY_POSITION_ABSOLUTE);
+  }
+
+  wy_style moved_anchor = abs_style(420.0f, 100.0f, 80.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &moved_anchor), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 400.0f, 134.0f, 120.0f, 32.0f);
+
+  wy_style left_anchor = abs_style(10.0f, 100.0f, 20.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &left_anchor), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 0.0f, 134.0f, 120.0f, 32.0f);
+
+  wy_style right_anchor = abs_style(610.0f, 100.0f, 20.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &right_anchor), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 520.0f, 134.0f, 120.0f, 32.0f);
+
+  wy_style bottom_anchor = abs_style(200.0f, 430.0f, 80.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &bottom_anchor), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 180.0f, 394.0f, 120.0f, 32.0f);
+
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 800, 600, 800, 600, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 180.0f, 464.0f, 120.0f, 32.0f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 180.0f, 394.0f, 120.0f, 32.0f);
+
+  wy_style top_anchor = abs_style(200.0f, 0.0f, 80.0f, 30.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, anchor, &top_anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 40, 640, 40, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 180.0f, 0.0f, 120.0f, 32.0f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(tooltip, 180.0f, 34.0f, 120.0f, 32.0f);
+
+  // Explicit left/top placement stays parent-relative even with an anchor.
+  wy_style explicit_tooltip = box_style(120.0f, 32.0f);
+  explicit_tooltip.position = WY_POSITION_ABSOLUTE;
+  explicit_tooltip.left.kind = WY_LENGTH_PX;
+  explicit_tooltip.left.value = 30.0f;
+  explicit_tooltip.top.kind = WY_LENGTH_PX;
+  explicit_tooltip.top.value = 40.0f;
+  const wy_component explicit_handle = make_component(WY_TYPE_TOOLTIP, root, &explicit_tooltip);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, explicit_handle, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, explicit_handle, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(explicit_handle, 30.0f, 40.0f, 120.0f, 32.0f);
+
+  // A non-identity transform also disables automatic anchored placement.
+  wy_style transform_tooltip = box_style(120.0f, 32.0f);
+  transform_tooltip.transform[4] = 12.0f;
+  transform_tooltip.transform[5] = 18.0f;
+  const wy_component transform_handle = make_component(WY_TYPE_TOOLTIP, root, &transform_tooltip);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, transform_handle, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, transform_handle, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(transform_handle, 0.0f, 0.0f, 120.0f, 32.0f);
+
+  // A tooltip without an anchor keeps its ordinary parent-relative default.
+  wy_style anchorless_style = box_style(120.0f, 32.0f);
+  const wy_component anchorless = make_component(WY_TYPE_TOOLTIP, root, &anchorless_style);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, anchorless, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(anchorless, 0.0f, 0.0f, 120.0f, 32.0f);
+
+  // A single explicit axis overrides that axis only; the other axis remains
+  // anchored.
+  wy_style left_only_tooltip = box_style(120.0f, 32.0f);
+  left_only_tooltip.left.kind = WY_LENGTH_PX;
+  left_only_tooltip.left.value = 30.0f;
+  const wy_component left_only = make_component(WY_TYPE_TOOLTIP, root, &left_only_tooltip);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, left_only, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, left_only, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(left_only, 30.0f, 34.0f, 120.0f, 32.0f);
+
+  // An anchor nested under a scrolled ScrollArea moves with the scroll offset
+  // and the tooltip follows it both immediately and after the next layout.
+  wy_style scroll_style = abs_style(300.0f, 200.0f, 200.0f, 100.0f);
+  const wy_component scroll = make_component(WY_TYPE_SCROLL_AREA, root, &scroll_style);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.width.kind = WY_LENGTH_PERCENT;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 300.0f;
+  content_style.flex_shrink = 0.0f;
+  const wy_component content = make_component(WY_TYPE_CONTAINER, scroll, &content_style);
+  wy_style nested_anchor_style = abs_style(20.0f, 150.0f, 80.0f, 30.0f);
+  const wy_component nested_anchor =
+      make_component(WY_TYPE_CONTAINER, content, &nested_anchor_style);
+  wy_style nested_tooltip_style = box_style(120.0f, 32.0f);
+  const wy_component nested_tooltip = make_component(WY_TYPE_TOOLTIP, root, &nested_tooltip_style);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, nested_tooltip, WY_PROP_ANCHOR, nested_anchor),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, nested_tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(nested_anchor, 320.0f, 350.0f, 80.0f, 30.0f);
+  expect_rect(nested_tooltip, 300.0f, 384.0f, 120.0f, 32.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_OFFSET, 120.0), WY_OK);
+  expect_rect(nested_anchor, 320.0f, 230.0f, 80.0f, 30.0f);
+  expect_rect(nested_tooltip, 300.0f, 264.0f, 120.0f, 32.0f);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(nested_anchor, 320.0f, 230.0f, 80.0f, 30.0f);
+  expect_rect(nested_tooltip, 300.0f, 264.0f, 120.0f, 32.0f);
+
+  // Notification: top-right viewport toast area, deterministic vertical stack
+  // by node id, restacking when hidden, and clamped inside the viewport.
+  wy_style notice_one_style = box_style(200.0f, 50.0f);
+  const wy_component notice_one = make_component(WY_TYPE_NOTIFICATION, root, &notice_one_style);
+  wy_style notice_two_style = box_style(180.0f, 40.0f);
+  const wy_component notice_two = make_component(WY_TYPE_NOTIFICATION, root, &notice_two_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_two, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 424.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 444.0f, 74.0f, 180.0f, 40.0f);
+  const wenyi::Node* notice_node = wenyi::FindNode(ctx, notice_one);
+  WY_TEST_CHECK(notice_node != nullptr);
+  if (notice_node != nullptr) {
+    WY_TEST_CHECK_EQ(notice_node->style.z_index, 50);
+  }
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_two, 444.0f, 16.0f, 180.0f, 40.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 424.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 444.0f, 74.0f, 180.0f, 40.0f);
+
+  // Window resize, device-scale change and page zoom reflow the toast area.
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 800, 600, 1200, 900, 1.5f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 584.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 604.0f, 74.0f, 180.0f, 40.0f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 2.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 184.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 204.0f, 74.0f, 180.0f, 40.0f);
+  WY_TEST_CHECK_EQ(wy_context_set_page_zoom(ctx, 1.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 424.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 444.0f, 74.0f, 180.0f, 40.0f);
+
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 200, 100, 200, 100, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(notice_one, 0.0f, 16.0f, 200.0f, 50.0f);
+  expect_rect(notice_two, 4.0f, 60.0f, 180.0f, 40.0f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 640, 480, 640, 480, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  // A notification nested under a padded parent still uses the viewport toast
+  // area; explicit insets stay parent-relative and participate in auto stack
+  // only on their auto axes.
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_one, WY_PROP_OPEN, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notice_two, WY_PROP_OPEN, 0), WY_OK);
+  wy_style notice_parent_style = abs_style(40.0f, 50.0f, 200.0f, 120.0f);
+  notice_parent_style.padding[0] = 10.0f;
+  notice_parent_style.padding[1] = 10.0f;
+  notice_parent_style.padding[2] = 10.0f;
+  notice_parent_style.padding[3] = 10.0f;
+  const wy_component notice_parent = make_component(WY_TYPE_CONTAINER, root, &notice_parent_style);
+  wy_style nested_notice_style = box_style(160.0f, 30.0f);
+  const wy_component nested_notice =
+      make_component(WY_TYPE_NOTIFICATION, notice_parent, &nested_notice_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, nested_notice, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(nested_notice, 464.0f, 16.0f, 160.0f, 30.0f);
+
+  wy_style explicit_notice_style = box_style(100.0f, 30.0f);
+  explicit_notice_style.position = WY_POSITION_ABSOLUTE;
+  explicit_notice_style.left.kind = WY_LENGTH_PX;
+  explicit_notice_style.left.value = 20.0f;
+  explicit_notice_style.top.kind = WY_LENGTH_PX;
+  explicit_notice_style.top.value = 30.0f;
+  const wy_component explicit_notice =
+      make_component(WY_TYPE_NOTIFICATION, notice_parent, &explicit_notice_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_notice, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(explicit_notice, 70.0f, 90.0f, 100.0f, 30.0f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, nested_notice, WY_PROP_OPEN, 0), WY_OK);
+  wy_style top_only_notice_style = box_style(100.0f, 30.0f);
+  top_only_notice_style.position = WY_POSITION_ABSOLUTE;
+  top_only_notice_style.top.kind = WY_LENGTH_PX;
+  top_only_notice_style.top.value = 250.0f;
+  const wy_component top_only_notice =
+      make_component(WY_TYPE_NOTIFICATION, root, &top_only_notice_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, top_only_notice, WY_PROP_OPEN, 1), WY_OK);
+  wy_style auto_notice_style = box_style(100.0f, 30.0f);
+  const wy_component auto_notice = make_component(WY_TYPE_NOTIFICATION, root, &auto_notice_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, auto_notice, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(top_only_notice, 524.0f, 250.0f, 100.0f, 30.0f);
+  expect_rect(auto_notice, 524.0f, 16.0f, 100.0f, 30.0f);
+
+  wy_style transform_notice_style = box_style(100.0f, 30.0f);
+  transform_notice_style.transform[4] = 10.0f;
+  transform_notice_style.transform[5] = 20.0f;
+  const wy_component transform_notice =
+      make_component(WY_TYPE_NOTIFICATION, root, &transform_notice_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, transform_notice, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  expect_rect(transform_notice, 0.0f, 0.0f, 100.0f, 30.0f);
+  expect_rect(auto_notice, 524.0f, 16.0f, 100.0f, 30.0f);
 
   wy_context_destroy(ctx);
 }
@@ -4331,6 +4608,7 @@ int main() {
   TestTextAreaVerticalScrollAndSelection();
   TestCoreScrollableAndTextAreaRegressions();
   TestCoreModalViewportCentering();
+  TestCoreOverlayPlacement();
   TestCoreRangePointerInteraction();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();

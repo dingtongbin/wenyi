@@ -262,6 +262,7 @@ void SyncScrollVisual(Lookup& lookup) {
     // Apply the offset while the retained layout still describes the content
     // extent; SyncVisual below intentionally invalidates layout via MarkDirty.
     wenyi::SyncScrollViewports(lookup.ctx);
+    wenyi::SyncOverlayPlacements(lookup.ctx);
   }
   SyncVisual(lookup);
   if (had_layout) {
@@ -2917,7 +2918,12 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
         return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "handle is invalid", 23, operation);
       }
       if (prop == WY_PROP_ANCHOR) {
-        data->anchor = value.handle;
+        if (data->anchor != value.handle) {
+          data->anchor = value.handle;
+          // Anchored Tooltip placement depends on the anchor handle; mark the
+          // layout stale so the next commit repositions an open tooltip.
+          wenyi::MarkDirty(lookup.ctx, lookup.id);
+        }
       } else {
         SetFocusScopeField(lookup, value.handle, prop);
       }

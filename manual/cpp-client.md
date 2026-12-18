@@ -76,6 +76,11 @@ Tooltip / Modal / Notification
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
 ```
 
+`ScrollArea` and `ScrollBar` expose vertical/horizontal orientation through
+their public wrappers. `ScrollView` accepts an optional `horizontal` constructor
+flag for a horizontal viewport; both orientations share the same plain
+scrollbar defaults.
+
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate
 component kit, not code in wenyi core.

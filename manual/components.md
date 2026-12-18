@@ -84,6 +84,17 @@ Structured read-only requests such as layout, slots, scroll metrics, item
 queries, accessibility data or visible ranges. Query callbacks receive borrowed
 items; do not retain pointers after the callback returns.
 
+## Scrolling components
+
+`ScrollArea` and `Scrollbar` support vertical and horizontal orientation.
+`ScrollArea` defaults to vertical and accepts `WY_PROP_VERTICAL` to switch to
+horizontal overflow with clipping, wheel scrolling and scrollbar dragging.
+Native scrollbars (including internal `TextArea`, `List`, `ScrollArea` and
+standalone `Scrollbar` indicators) share the plain default 8px thickness,
+transparent track and neutral pill thumb; explicit thickness and style
+overrides remain authoritative. `ProgressBar` indeterminate segments advance
+along the active axis.
+
 ## Events and input
 
 Interactive components use the normal input dispatch path:

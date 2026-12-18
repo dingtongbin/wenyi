@@ -3048,7 +3048,7 @@ int main(int argc, char** argv) {
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
 
-  const int expected[27] = {9, 5, 5, 6, 5,  4,  5, 5,  6, 6,  8,  10, 8, 9,
+  const int expected[27] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8, 9,
                             8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14};
   std::vector<int> counts(27, 0);
   for (const MatrixEntry& entry : g_matrix) {

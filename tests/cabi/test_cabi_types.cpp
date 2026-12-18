@@ -710,6 +710,13 @@ void TestOverlaysAndFocus() {
       WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_TITLE, "Title", 5), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_MESSAGE, "Body", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  wy_value focus_trap = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_FOCUS_TRAP, &focus_trap), WY_OK);
+  WY_TEST_CHECK_EQ(focus_trap.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUS_TRAP, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_FOCUS_TRAP, &focus_trap), WY_OK);
+  WY_TEST_CHECK_EQ(focus_trap.u64, 0u);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, modal, WY_PROP_OPEN, &open), WY_OK);
   WY_TEST_CHECK_EQ(open.u64, 1u);
@@ -726,6 +733,10 @@ void TestOverlaysAndFocus() {
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_str(ctx, notification, WY_PROP_MESSAGE, "Saved", 5), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DELAY_MS, 75), WY_OK);
+  wy_value delay = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, notification, WY_PROP_DELAY_MS, &delay), WY_OK);
+  WY_TEST_CHECK_EQ(delay.i64, 75);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_TICK, nullptr, 0, nullptr),

@@ -965,6 +965,56 @@ wy_node NearestComponentNode(wy_context* ctx, wy_node node) {
   return 0;
 }
 
+bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
+  if ((node.a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
+    return false;
+  }
+  switch (data.type_id) {
+    case WY_TYPE_BUTTON:
+    case WY_TYPE_ICON_BUTTON:
+    case WY_TYPE_CHECKBOX:
+    case WY_TYPE_RADIO:
+    case WY_TYPE_TOGGLE:
+    case WY_TYPE_RANGE:
+    case WY_TYPE_SCROLLBAR:
+    case WY_TYPE_INPUT:
+    case WY_TYPE_TEXT_AREA:
+    case WY_TYPE_LIST:
+    case WY_TYPE_SCROLL_AREA:
+    case WY_TYPE_TOOLTIP:
+    case WY_TYPE_MODAL:
+    case WY_TYPE_NOTIFICATION:
+      return false;
+    default:
+      return true;
+  }
+}
+
+// Default pointer handling belongs to the nearest interactive component.
+// Paint-only descendants (for example an IconButton glyph Text component) must
+// not swallow clicks meant for an interactive ancestor; hit testing and raw
+// event propagation still target the deepest scene node.
+wy_node NearestPointerComponentNode(wy_context* ctx, wy_node node) {
+  wy_node first_component = 0;
+  for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      return first_component;
+    }
+    ComponentData* data = DataFor(ctx, node);
+    if (data != nullptr) {
+      if (first_component == 0) {
+        first_component = node;
+      }
+      if (!IsPassivePointerComponent(*current, *data)) {
+        return node;
+      }
+    }
+    node = current->parent;
+  }
+  return first_component;
+}
+
 wy_node NearestFocusableNode(wy_context* ctx, wy_node node) {
   for (uint32_t depth = 0; node != 0 && depth < 4096; ++depth) {
     const Node* current = FindNode(ctx, node);
@@ -1893,7 +1943,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       if (focusable != 0) {
         FocusNodeFromPointer(ctx, focusable);
       }
-      const wy_node component = NearestComponentNode(ctx, event.target);
+      const wy_node component = NearestPointerComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
       const Node* node = FindNode(ctx, component);
       ClearRangeDrag(runtime);

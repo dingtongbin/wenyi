@@ -720,7 +720,7 @@ class ApiBrowser {
       return false;
     }
     for (size_t index = 0; index < probe_icon_buttons_.size(); ++index) {
-      if (!check(click_page_at(*probe_icon_buttons_[index], 0.25f, 0.5f), "icon button click") ||
+      if (!check(click_page(*probe_icon_buttons_[index]), "icon button center click") ||
           !check(status_has_text(probe_icon_status_, std::string(T("Clicks: ", "点击次数：")) +
                                                          std::to_string(index + 1)),
                  "icon button count status")) {
@@ -728,22 +728,44 @@ class ApiBrowser {
       }
     }
     if (!check(click_page(*probe_icon_focus_), "icon focus control click") ||
-        !check(probe_icon_glyph_->is_focused(), "icon button focused via control")) {
+        !check(probe_icon_glyph_->is_focused(), "icon button focused via control") ||
+        !check(status_has_text(probe_icon_status_,
+                               std::string(T("focused: ", "已聚焦：")) + YesNo(true)),
+               "icon button focus status")) {
       return false;
     }
     if (!check(click_page(*probe_icon_disable_), "icon disable checkbox click") ||
         !check(probe_icon_glyph_->disabled() && probe_icon_texture_->disabled(),
-               "icon buttons disabled via control")) {
+               "icon buttons disabled via control") ||
+        !check(status_has_text(probe_icon_status_,
+                               std::string(T("disabled: ", "已禁用：")) + YesNo(true)),
+               "icon button disabled status")) {
       return false;
     }
-    if (!check(click_page_at(*probe_icon_glyph_, 0.25f, 0.5f), "disabled icon click injection") ||
+    if (!check(click_page(*probe_icon_glyph_), "disabled icon center click injection") ||
         !check(status_has_text(probe_icon_status_, std::string(T("Clicks: ", "点击次数：")) +
                                                        std::to_string(probe_icon_buttons_.size())),
                "disabled icon ignores pointer activation")) {
       return false;
     }
     if (!check(click_page(*probe_icon_disable_), "icon re-enable checkbox click") ||
-        !check(!probe_icon_glyph_->disabled(), "icon buttons re-enabled via control")) {
+        !check(!probe_icon_glyph_->disabled(), "icon buttons re-enabled via control") ||
+        !check(status_has_text(probe_icon_status_,
+                               std::string(T("disabled: ", "已禁用：")) + YesNo(false)),
+               "icon button enabled status")) {
+      return false;
+    }
+    if (!check(click_page(*probe_icon_glyph_), "icon glyph center click") ||
+        !check(
+            status_has_text(probe_icon_status_, std::string(T("Clicks: ", "点击次数：")) +
+                                                    std::to_string(probe_icon_buttons_.size() + 1)),
+            "icon glyph center click count status") ||
+        !check(status_has_text(probe_icon_status_,
+                               std::string(T("last: ", " | 最近：")) + T("glyph", "字形")),
+               "icon glyph center click action status") ||
+        !check(status_has_text(probe_icon_status_,
+                               std::string(T("focused: ", "已聚焦：")) + YesNo(true)),
+               "icon glyph center click focus status")) {
       return false;
     }
 
@@ -1460,8 +1482,9 @@ class ApiBrowser {
                    probe_modal_ != nullptr && probe_modal_status_ != nullptr &&
                    probe_modal_open_ != nullptr && probe_modal_escape_ != nullptr &&
                    probe_modal_backdrop_ != nullptr && probe_modal_modal_ != nullptr &&
-                   probe_notification_ != nullptr && probe_notification_show_ != nullptr &&
-                   probe_notification_hide_ != nullptr && probe_notification_dismiss_ != nullptr &&
+                   probe_modal_focus_trap_ != nullptr && probe_notification_ != nullptr &&
+                   probe_notification_show_ != nullptr && probe_notification_hide_ != nullptr &&
+                   probe_notification_dismiss_ != nullptr &&
                    probe_notification_cycle_duration_ != nullptr &&
                    probe_notification_cycle_delay_ != nullptr &&
                    probe_notification_cycle_queue_ != nullptr,
@@ -1564,7 +1587,21 @@ class ApiBrowser {
       const auto modal_property = [this](uint32_t property) {
         return probe_modal_->component().get_bool(property).value_or(false);
       };
-      if (!check(click_page(*probe_modal_escape_), "modal escape toggle click") ||
+      if (!check(modal_property(WY_PROP_FOCUS_TRAP), "modal focus trap initially enabled") ||
+          !check(status_has_text(probe_modal_status_,
+                                 std::string(T("focus trap: ", "焦点陷阱：")) + YesNo(true)),
+                 "modal focus trap initial status") ||
+          !check(click_page(*probe_modal_focus_trap_), "modal focus trap toggle click") ||
+          !check(!modal_property(WY_PROP_FOCUS_TRAP), "modal focus trap toggled off") ||
+          !check(status_has_text(probe_modal_status_,
+                                 std::string(T("focus trap: ", "焦点陷阱：")) + YesNo(false)),
+                 "modal focus trap off status") ||
+          !check(click_page(*probe_modal_focus_trap_), "modal focus trap toggle back click") ||
+          !check(modal_property(WY_PROP_FOCUS_TRAP), "modal focus trap restored") ||
+          !check(status_has_text(probe_modal_status_,
+                                 std::string(T("focus trap: ", "焦点陷阱：")) + YesNo(true)),
+                 "modal focus trap restored status") ||
+          !check(click_page(*probe_modal_escape_), "modal escape toggle click") ||
           !check(!modal_property(WY_PROP_CLOSE_ON_ESCAPE), "modal escape option toggled off") ||
           !check(click_page(*probe_modal_escape_), "modal escape toggle back click") ||
           !check(modal_property(WY_PROP_CLOSE_ON_ESCAPE), "modal escape option restored") ||
@@ -1583,13 +1620,24 @@ class ApiBrowser {
       if (!check(notice_dismiss != 0, "notification built-in dismiss exists")) {
         return false;
       }
-      if (!check(click_page(*probe_notification_cycle_duration_), "notification duration click") ||
+      if (!check(probe_notification_->component().get_i64(WY_PROP_DELAY_MS).value_or(-1) == 0,
+                 "notification initial delay") ||
+          !check(click_page(*probe_notification_cycle_duration_), "notification duration click") ||
+          !check(probe_notification_->component().get_i64(WY_PROP_DURATION_MS).value_or(0) == 1500,
+                 "notification duration property") ||
           !check(status_has_text(probe_notification_status_, "1500"),
                  "notification duration status") ||
           !check(click_page(*probe_notification_cycle_delay_), "notification delay click") ||
+          !check(probe_notification_->component().get_i64(WY_PROP_DELAY_MS).value_or(0) == 300,
+                 "notification delay property") ||
+          !check(status_has_text(probe_notification_status_,
+                                 std::string(T("delay: ", "延迟：")) + "300"),
+                 "notification delay value status") ||
           !check(status_has_text(probe_notification_status_, T("delay changed", "延迟已改变")),
                  "notification delay control status") ||
           !check(click_page(*probe_notification_cycle_queue_), "notification queue click") ||
+          !check(probe_notification_->component().get_i64(WY_PROP_QUEUE_MAX).value_or(0) == 1,
+                 "notification queue max property") ||
           !check(status_has_text(probe_notification_status_, "/1"),
                  "notification queue max status") ||
           !check(click_page(*probe_notification_show_), "notification show click") ||
@@ -1598,6 +1646,8 @@ class ApiBrowser {
                  "notification show state") ||
           !check(click_page(*probe_notification_cycle_duration_),
                  "notification duration 8000 click") ||
+          !check(probe_notification_->component().get_i64(WY_PROP_DURATION_MS).value_or(0) == 8000,
+                 "notification duration 8000 property") ||
           !check(click_page(*probe_notification_show_), "notification show after duration") ||
           !check(commit(), "notification layout commit") ||
           !check(click_scene(notice_dismiss), "notification built-in dismiss click") ||
@@ -4972,6 +5022,8 @@ class ApiBrowser {
               YesNo(modal->component().get_bool(WY_PROP_CLOSE_ON_BACKDROP).value_or(false)) +
               T(" | modal: ", " | 模态：") +
               YesNo(modal->component().get_bool(WY_PROP_MODAL).value_or(false)) +
+              T(" | focus trap: ", " | 焦点陷阱：") +
+              YesNo(modal->component().get_bool(WY_PROP_FOCUS_TRAP).value_or(false)) +
               T(" | use built-in Confirm/Cancel/Close buttons",
                 " | 请使用对话框内置确认/取消/关闭按钮"));
     };
@@ -5002,9 +5054,11 @@ class ApiBrowser {
     auto* escape = Keep<ui::Checkbox>(*options, T("Close on Escape", "Esc 关闭"), true);
     auto* backdrop = Keep<ui::Checkbox>(*options, T("Close on backdrop", "点击背景关闭"), true);
     auto* modal_flag = Keep<ui::Checkbox>(*options, T("Modal flag", "模态标志"), true);
+    auto* focus_trap = Keep<ui::Checkbox>(*options, T("Focus trap", "焦点陷阱"), true);
     escape->width(170.0f);
     backdrop->width(190.0f);
     modal_flag->width(140.0f);
+    focus_trap->width(140.0f);
     escape->on_change([modal, render](bool value) {
       modal->close_on_escape(value);
       render();
@@ -5017,10 +5071,15 @@ class ApiBrowser {
       modal->modal(value);
       render();
     });
+    focus_trap->on_change([modal, render](bool value) {
+      modal->focus_trap(value);
+      render();
+    });
     probe_modal_open_ = open;
     probe_modal_escape_ = escape;
     probe_modal_backdrop_ = backdrop;
     probe_modal_modal_ = modal_flag;
+    probe_modal_focus_trap_ = focus_trap;
     RegisterProbeAction("wenyi::ui::Modal", open, [this, modal, status]() {
       return modal->open() && status->text().find(T("open: ", "已打开：")) != std::string::npos;
     });
@@ -5608,6 +5667,7 @@ class ApiBrowser {
     probe_modal_escape_ = nullptr;
     probe_modal_backdrop_ = nullptr;
     probe_modal_modal_ = nullptr;
+    probe_modal_focus_trap_ = nullptr;
     probe_notification_ = nullptr;
     probe_notification_show_ = nullptr;
     probe_notification_hide_ = nullptr;
@@ -5784,6 +5844,7 @@ class ApiBrowser {
   ui::Checkbox* probe_modal_escape_ = nullptr;
   ui::Checkbox* probe_modal_backdrop_ = nullptr;
   ui::Checkbox* probe_modal_modal_ = nullptr;
+  ui::Checkbox* probe_modal_focus_trap_ = nullptr;
   ui::Notification* probe_notification_ = nullptr;
   ui::Button* probe_notification_show_ = nullptr;
   ui::Button* probe_notification_hide_ = nullptr;

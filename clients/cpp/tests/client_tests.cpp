@@ -1150,6 +1150,15 @@ void TestNativeWrappers() {
   int modal_hidden = 0;
   wenyi::ui::Modal modal(card, "Confirm", "Continue?");
   check_type(modal, WY_TYPE_MODAL, "modal native type");
+  modal.focus_trap(true);
+  Check(modal.component().get_bool(WY_PROP_FOCUS_TRAP).value_or(false),
+        "modal focus_trap property enabled");
+  modal.focus_trap(false);
+  Check(!modal.component().get_bool(WY_PROP_FOCUS_TRAP).value_or(true),
+        "modal focus_trap property disabled");
+  modal.focus_trap(true);
+  Check(modal.component().get_bool(WY_PROP_FOCUS_TRAP).value_or(false),
+        "modal focus_trap property restored");
   CheckOk(modal.on_confirmed([&confirmed](const wenyi::client::ComponentEvent&) { ++confirmed; }),
           "modal confirm subscription");
   CheckOk(modal.on_canceled([&canceled](const wenyi::client::ComponentEvent&) { ++canceled; }),
@@ -1359,6 +1368,12 @@ void TestNativeWrappers() {
     notification.dismiss_label("Dismiss");
   }
   notification.duration_ms(1000).delay_ms(100).queue_max(4).show();
+  Check(notification.component().get_i64(WY_PROP_DURATION_MS).value_or(0) == 1000,
+        "notification duration property stored");
+  Check(notification.component().get_i64(WY_PROP_DELAY_MS).value_or(0) == 100,
+        "notification delay property stored");
+  Check(notification.component().get_i64(WY_PROP_QUEUE_MAX).value_or(0) == 4,
+        "notification queue_max property stored");
   Check(notification.open() && notification_shown == 1, "notification show");
   Check(notification.remaining_ms() >= 0 && notification.queue_count() >= 0,
         "notification runtime getters");
@@ -4371,6 +4386,131 @@ void TestIconButtonNativeIcon() {
   wy_texture_release(ctx, texture);
 }
 
+void RunIconButtonGlyphPointerScenario(float content_scale, const char* tag) {
+  const auto label = [tag](const char* suffix) {
+    return std::string("icon glyph pointer ") + tag + " " + suffix;
+  };
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 320;
+  app_options.height = 240;
+  app_options.headless = true;
+  app_options.renderer = WY_RENDERER_SOFTWARE;
+  app_options.content_scale = content_scale;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, label("application").c_str());
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 320;
+  window_options.native.height = 240;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, label("window").c_str());
+  if (!window.ok()) {
+    return;
+  }
+  wy_context* ctx = window->context().native_handle();
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f)
+      .height_percent(100.0f)
+      .align_items(wenyi::client::Align::kCenter)
+      .justify_content(wenyi::client::Justify::kCenter);
+  wenyi::ui::IconButton icon(page, "+", 40.0f);
+  int activations = 0;
+  CheckOk(icon.on_activate([&activations](const wenyi::client::ComponentEvent&) { ++activations; }),
+          label("activation subscription").c_str());
+  CheckOk(window->commit(WY_COMMIT_FORCE), label("initial commit").c_str());
+  const auto layout = icon.layout();
+  CheckOk(layout, label("layout").c_str());
+  if (!layout.ok()) {
+    return;
+  }
+  const float cx = layout.value().x + layout.value().w * 0.5f;
+  const float cy = layout.value().y + layout.value().h * 0.5f;
+  const float outside_x = layout.value().x + layout.value().w + 12.0f;
+  const float outside_y = layout.value().y + layout.value().h + 12.0f;
+  const wy_node hit = wy_context_hit_test(ctx, cx, cy);
+  Check(hit != 0 && hit != static_cast<wy_node>(icon.handle()),
+        label("center hits glyph child instead of button").c_str());
+  auto pointer = [&](int32_t type, float x, float y, uint32_t button = 0) {
+    Check(wy_context_inject_pointer(ctx, type, x, y, button) == WY_OK,
+          label("pointer injection").c_str());
+  };
+  auto property = [&](uint32_t prop) { return icon.component().get_bool(prop).value_or(false); };
+  auto computed_background = [&]() -> uint8_t {
+    wy_style style = {};
+    wy_style_init(&style);
+    const wy_status status = wy_component_query(
+        ctx, icon.handle(), WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item != nullptr && item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+            *static_cast<wy_style*>(user) = *static_cast<const wy_style*>(item->data);
+          }
+          return WY_QUERY_STOP;
+        },
+        &style);
+    Check(status == WY_OK, label("computed style query").c_str());
+    return style.background.r;
+  };
+  Check(computed_background() == 0xEF && !property(WY_PROP_HOVERED) && !property(WY_PROP_PRESSED) &&
+            !property(WY_PROP_FOCUSED),
+        label("initial state").c_str());
+
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  Check(property(WY_PROP_HOVERED) && computed_background() == 0xE4,
+        label("glyph center hover").c_str());
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  Check(property(WY_PROP_PRESSED) && property(WY_PROP_FOCUSED) && activations == 0 &&
+            computed_background() == 0xD4,
+        label("glyph center press and focus").c_str());
+  pointer(WY_EVENT_POINTER_MOVE, outside_x, outside_y, 1);
+  pointer(WY_EVENT_POINTER_UP, outside_x, outside_y, 1);
+  Check(activations == 0 && !property(WY_PROP_PRESSED) && !property(WY_PROP_HOVERED),
+        label("press released outside does not activate").c_str());
+
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  pointer(WY_EVENT_POINTER_UP, cx, cy, 1);
+  Check(activations == 1 && !property(WY_PROP_PRESSED) && property(WY_PROP_HOVERED) &&
+            computed_background() == 0xE4,
+        label("glyph center click activates").c_str());
+  pointer(WY_EVENT_POINTER_MOVE, outside_x, outside_y);
+  Check(!property(WY_PROP_HOVERED) && computed_background() == 0xEF,
+        label("pointer leave clears hover").c_str());
+
+  Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+        label("focused key injection").c_str());
+  Check(activations == 2, label("focused glyph button activates from keyboard").c_str());
+
+  icon.enabled(false);
+  CheckOk(window->commit(WY_COMMIT_FORCE), label("disabled commit").c_str());
+  Check(icon.disabled(), label("disabled state").c_str());
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  pointer(WY_EVENT_POINTER_UP, cx, cy, 1);
+  Check(activations == 2 && !property(WY_PROP_PRESSED) && !property(WY_PROP_HOVERED),
+        label("disabled glyph center ignores pointer").c_str());
+  icon.enabled(true);
+  CheckOk(window->commit(WY_COMMIT_FORCE), label("re-enabled commit").c_str());
+
+  const float face_x = layout.value().x + 3.0f;
+  const float face_y = layout.value().y + 3.0f;
+  pointer(WY_EVENT_POINTER_MOVE, cx, cy);
+  pointer(WY_EVENT_POINTER_DOWN, cx, cy, 1);
+  pointer(WY_EVENT_POINTER_MOVE, face_x, face_y, 1);
+  pointer(WY_EVENT_POINTER_UP, face_x, face_y, 1);
+  Check(activations == 3, label("glyph press released on face activates").c_str());
+  pointer(WY_EVENT_POINTER_MOVE, outside_x, outside_y);
+  Check(window->ui().ok(), label("ui ok").c_str());
+}
+
+void TestIconButtonGlyphPointerActivation() {
+  RunIconButtonGlyphPointerScenario(1.0f, "1x");
+  RunIconButtonGlyphPointerScenario(1.5f, "1.5x");
+}
+
 void TestProgressExplicitExtents() {
   wenyi::ui::ApplicationOptions options;
   options.width = 360;
@@ -4884,6 +5024,7 @@ int main() {
   TestDiagnosticsWrapper();
   TestVariantSizeStateContract();
   TestIconButtonNativeIcon();
+  TestIconButtonGlyphPointerActivation();
   TestProgressExplicitExtents();
   TestTextAreaEditingAndModalDefaults();
   TestScrollbarAndNestedWheelContainment();

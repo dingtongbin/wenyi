@@ -135,8 +135,10 @@ and interaction probes are available as CTest targets.
   Confirm/Cancel buttons and top-right close button. Confirm/Cancel/Close
   dispatch the native modal actions, update the status/lifecycle state
   (`confirmed`/`canceled`/`dismissed`, opened/closed), and restore focus to the
-  Open button; Escape and backdrop dismissal remain active. The page no longer
-  exposes external Confirm/Cancel/Close buttons.
+  Open button; Escape and backdrop dismissal remain active, and the
+  close-on-Escape, close-on-backdrop, modal and focus-trap checkboxes toggle
+  the corresponding native properties. The page no longer exposes external
+  Confirm/Cancel/Close buttons.
 - Show the Notification, watch the host tick advance `remaining_ms`/`queue_count`,
   cycle duration/delay/queue-max, and dismiss it from its own in-overlay
   dismiss button or the page controls.

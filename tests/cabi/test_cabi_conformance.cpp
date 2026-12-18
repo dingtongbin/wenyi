@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// CABI-001 27-card / 220-interaction C ABI conformance matrix.
+// CABI-001 27-card / 222-interaction C ABI conformance matrix.
 // Executes every historical card interaction through the current public
 // component C ABI, generic runtime, typed static-inline wrappers and reserved
 // type-26 extension slot. Card 25 (legacy Theme demo) is mapped to the generic
@@ -1839,6 +1839,14 @@ void TestCard21() {
                      WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, second, WY_PROP_FOCUSED), 1u);
   });
+  Interaction(card, "focus trap", "WY_PROP_FOCUS_TRAP set/get + active state", [&]() {
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_FOCUS_TRAP), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_FOCUS_TRAP), 1u);
+    WY_TEST_CHECK((QueryI64(ctx, modal, WY_QUERY_STATE) & WY_COMPONENT_STATE_ACTIVE) != 0);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUS_TRAP, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, modal, WY_PROP_FOCUS_TRAP), 0u);
+  });
   Interaction(card, "escape cancel", "close_on_escape + Escape key", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
     events = Counter{};
@@ -1916,6 +1924,15 @@ void TestCard22() {
   Interaction(card, "queue", "QUEUE_COUNT/remaining_ms", [&]() {
     WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_QUEUE_COUNT), 1);
     WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_REMAINING_MS), 10);
+  });
+  Interaction(card, "delay setter", "WY_PROP_DELAY_MS set/get/validation", [&]() {
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_DELAY_MS), 0);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DELAY_MS, 250), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_DELAY_MS), 250);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DELAY_MS, -1),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(GetI64(ctx, notification, WY_PROP_DELAY_MS), 250);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DELAY_MS, 0), WY_OK);
   });
   Interaction(card, "expiry/tick", "TICK expires and hides", [&]() {
     events = Counter{};
@@ -3032,7 +3049,7 @@ int main(int argc, char** argv) {
   TestOverlayPlacementRegressions();
 
   const int expected[27] = {9, 5, 5, 6, 5,  4,  5, 5,  6, 6,  8,  10, 8, 9,
-                            8, 7, 8, 8, 12, 13, 9, 10, 8, 12, 12, 8,  14};
+                            8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14};
   std::vector<int> counts(27, 0);
   for (const MatrixEntry& entry : g_matrix) {
     if (entry.card >= 1 && entry.card <= 27) {
@@ -3044,8 +3061,8 @@ int main(int argc, char** argv) {
     WY_TEST_CHECK_EQ(counts[static_cast<size_t>(card)], expected[card]);
     total += counts[static_cast<size_t>(card)];
   }
-  WY_TEST_CHECK_EQ(total, 220);
-  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(220));
+  WY_TEST_CHECK_EQ(total, 222);
+  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(222));
 
   if (argc > 1 && argv[1] != nullptr) {
     FILE* trace = std::fopen(argv[1], "wb");
@@ -3056,7 +3073,7 @@ int main(int argc, char** argv) {
         std::fprintf(trace,
                      "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
                      "\"name\":\"%s\",\"route\":\"%s\"}\n",
-                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 220)),
+                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 222)),
                      entry.name.c_str(), entry.route.c_str());
       }
       std::fclose(trace);
@@ -3066,6 +3083,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cabi conformance failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi conformance ok: 27 cards, 203 required / 220 interactions executed\n");
+  std::printf("cabi conformance ok: 27 cards, 203 required / 222 interactions executed\n");
   return 0;
 }

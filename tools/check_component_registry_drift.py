@@ -7,7 +7,7 @@ Cross-checks the canonical component schema, the generated registry table,
 the public component header constants, the ABI lock counts and the schema's
 selfcheck matrix totals. The gate fails on stale generated data, mismatched
 IDs/names, missing reserved type-26 metadata or an inconsistent 27-card /
-220-interaction conformance matrix.
+222-interaction conformance matrix.
 """
 
 from __future__ import annotations
@@ -197,17 +197,17 @@ def main() -> int:
     if set(schema.get("animation_capabilities_current", [])) != EXPECTED_ANIMATION_CURRENT:
         errors.append("animation_capabilities_current drift")
 
-    # 4. Selfcheck matrix: 27 cards / 220 observed interactions.
+    # 4. Selfcheck matrix: 27 cards / 222 observed interactions.
     cards = schema.get("selfcheck_cards", [])
     totals = schema.get("selfcheck_totals", {})
     if len(cards) != 27:
         errors.append(f"selfcheck_cards must have 27 cards, got {len(cards)}")
     observed = sum(int(card.get("observed", 0)) for card in cards)
     required = sum(int(card.get("required", 0)) for card in cards)
-    if observed != 220 or required != 203:
-        errors.append(f"selfcheck matrix totals must be 203 required / 220 observed, got {required}/{observed}")
-    if totals != {"cards": 27, "required": 203, "observed": 220}:
-        errors.append("selfcheck_totals must record 27 cards / 203 required / 220 observed")
+    if observed != 222 or required != 203:
+        errors.append(f"selfcheck matrix totals must be 203 required / 222 observed, got {required}/{observed}")
+    if totals != {"cards": 27, "required": 203, "observed": 222}:
+        errors.append("selfcheck_totals must record 27 cards / 203 required / 222 observed")
 
     # 5. Generated registry table is byte-stable and pinned to this schema hash.
     sys.path.insert(0, str(ROOT / "tools"))
@@ -329,7 +329,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("component registry drift gate ok: schema/generated/header/selfcheck/lock consistent "
-          f"({len(type_ids)} live types + reserved 26, 203/220 matrix, sha256 {schema_hash[:12]})")
+          f"({len(type_ids)} live types + reserved 26, 203/222 matrix, sha256 {schema_hash[:12]})")
     return 0
 
 

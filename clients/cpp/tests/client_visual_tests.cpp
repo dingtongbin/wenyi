@@ -120,6 +120,7 @@ constexpr Rgb kControlFaceHover{0xE4, 0xE4, 0xE4};
 constexpr Rgb kControlFacePressed{0xD4, 0xD4, 0xD4};
 constexpr Rgb kBorderStrong{0x76, 0x76, 0x76};
 constexpr Rgb kBorderDiscrete{0xD9, 0xD9, 0xD9};
+constexpr Rgb kScrollbarThumb{0x9E, 0x9E, 0x9E};
 constexpr Rgb kDisabledInk{0xB0, 0xB0, 0xB0};
 constexpr Rgb kToggleOff{0xC9, 0xC9, 0xC9};
 constexpr Rgb kToggleDisabledOff{0xE5, 0xE5, 0xE5};
@@ -2323,9 +2324,8 @@ void ExpectScrollbarGeometry(const Frame& frame, const wy_rect& rect, bool verti
   const int top = PhysicalFloor(rect.y, scale);
   const int right = PhysicalCeil(rect.x + rect.w, scale) - 1;
   const int bottom = PhysicalCeil(rect.y + rect.h, scale) - 1;
-  const PixelBox thumb = FindPixels(frame, left, top, right, bottom, [](Rgb color) {
-    return Near(color, Rgb{0x76, 0x76, 0x76}, 5);
-  });
+  const PixelBox thumb = FindPixels(frame, left, top, right, bottom,
+                                    [](Rgb color) { return Near(color, kScrollbarThumb, 5); });
   Check(thumb.valid(), label + " scrollbar thumb pixels");
   if (!thumb.valid()) {
     return;
@@ -2348,15 +2348,15 @@ void ExpectScrollbarGeometry(const Frame& frame, const wy_rect& rect, bool verti
     const bool at_start = value <= 0.001;
     if (vertical) {
       const int y = at_start ? top : bottom;
-      ExpectNotFillColor(frame, left, y, Rgb{0x76, 0x76, 0x76},
+      ExpectNotFillColor(frame, left, y, kScrollbarThumb,
                          label + " scrollbar rounded endpoint corner");
-      ExpectNotFillColor(frame, right, y, Rgb{0x76, 0x76, 0x76},
+      ExpectNotFillColor(frame, right, y, kScrollbarThumb,
                          label + " scrollbar rounded endpoint corner");
     } else {
       const int x = at_start ? left : right;
-      ExpectNotFillColor(frame, x, top, Rgb{0x76, 0x76, 0x76},
+      ExpectNotFillColor(frame, x, top, kScrollbarThumb,
                          label + " scrollbar rounded endpoint corner");
-      ExpectNotFillColor(frame, x, bottom, Rgb{0x76, 0x76, 0x76},
+      ExpectNotFillColor(frame, x, bottom, kScrollbarThumb,
                          label + " scrollbar rounded endpoint corner");
     }
   }
@@ -3367,7 +3367,7 @@ void TestFractionalScaleGeometryAcceptance() {
     auto* scroll_mid =
         OwnedElement<ui::ScrollBar>(owned, *scroll_mid_parent, true, 0.5, 0.0, 1.0, 8.0f);
     auto* horizontal_parent = OwnedElement<ui::Container>(owned, page);
-    horizontal_parent->absolute().left(180.0f).top(120.0f).width(160.0f).height(8.0f);
+    horizontal_parent->absolute().left(180.0f).top(106.0f).width(160.0f).height(8.0f);
     auto* horizontal_mid =
         OwnedElement<ui::ScrollBar>(owned, *horizontal_parent, false, 0.5, 0.0, 1.0, 8.0f);
     auto* modal = OwnedElement<ui::Modal>(owned, page, "Confirm", "Continue?");
@@ -3411,7 +3411,7 @@ void TestFractionalScaleGeometryAcceptance() {
                             ExpectRect(*scroll_mid, 550.0f, 20.0f, 8.0f, 100.0f, "scale/scrollMid"),
                             true, 0.5, kScale, "scale/scrollMid");
     ExpectScrollbarGeometry(
-        frame, ExpectRect(*horizontal_mid, 180.0f, 120.0f, 160.0f, 8.0f, "scale/scrollHorizontal"),
+        frame, ExpectRect(*horizontal_mid, 180.0f, 106.0f, 160.0f, 8.0f, "scale/scrollHorizontal"),
         false, 0.5, kScale, "scale/scrollHorizontal");
     ExpectOverlayAnchorRect(*modal, 20.0f, 140.0f, 420.0f, "scale/modal");
     ExpectOverlayAnchorRect(*notification, 460.0f, 140.0f, 320.0f, "scale/notification");
@@ -3512,20 +3512,36 @@ std::vector<ScannedInkLine> ScanDarkLines(const Frame& frame, int x0, int y0, in
 
 PixelBox FindThumbPixels(const Frame& frame, const wy_rect& host, double scale) {
   const float track_x = host.x + host.w - 1.0f - 8.0f - 1.0f;
-  const int x0 = PhysicalFloor(track_x + 1.0f, scale);
-  const int x1 = PhysicalCeil(track_x + 7.0f, scale) - 1;
+  const int x0 = PhysicalFloor(track_x, scale);
+  const int x1 = PhysicalCeil(track_x + 8.0f, scale) - 1;
   const int y0 = PhysicalFloor(host.y + 2.0f, scale);
   const int y1 = PhysicalCeil(host.y + host.h - 2.0f, scale) - 1;
-  return FindPixels(frame, x0, y0, x1, y1, [](Rgb color) { return Near(color, kBorderStrong, 8); });
+  return FindPixels(frame, x0, y0, x1, y1,
+                    [](Rgb color) { return Near(color, kScrollbarThumb, 8); });
 }
 
-PixelBox FindTrackPixels(const Frame& frame, const wy_rect& host, double scale) {
+PixelBox FindTrackPixels(const Frame& frame, const wy_rect& host, double scale,
+                         const PixelBox* thumb = nullptr) {
   const float track_x = host.x + host.w - 1.0f - 8.0f - 1.0f;
   const int x0 = PhysicalFloor(track_x, scale);
   const int x1 = PhysicalCeil(track_x + 8.0f, scale) - 1;
   const int y0 = PhysicalFloor(host.y + 2.0f, scale);
   const int y1 = PhysicalCeil(host.y + host.h - 2.0f, scale) - 1;
-  return FindPixels(frame, x0, y0, x1, y1, [](Rgb color) { return Near(color, kControlFace, 8); });
+  // Chrome-like default scrollbar tracks are transparent; scan the track area
+  // outside the thumb (and its antialias fringe) for any visible track fill.
+  PixelBox box;
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      if (thumb != nullptr && thumb->valid() && x >= thumb->x0 - 2 && x <= thumb->x1 + 2 &&
+          y >= thumb->y0 - 2 && y <= thumb->y1 + 2) {
+        continue;
+      }
+      if (Near(frame.At(x, y), kControlFace, 8)) {
+        box.add(x, y);
+      }
+    }
+  }
+  return box;
 }
 
 void TestTextAreaAndScrollbarVisualAcceptance() {
@@ -3614,16 +3630,18 @@ void TestTextAreaAndScrollbarVisualAcceptance() {
             "area set caret end " + tag);
     Frame overflow_frame = CaptureFrame(*window, "textarea overflow " + tag);
     const PixelBox thumb = FindThumbPixels(overflow_frame, area_rect, scale);
-    const PixelBox track = FindTrackPixels(overflow_frame, area_rect, scale);
+    const PixelBox track = FindTrackPixels(overflow_frame, area_rect, scale, &thumb);
     Check(thumb.valid() && thumb.count > 20, "area overflow scrollbar thumb visible " + tag);
-    Check(track.valid() && track.count > thumb.count,
-          "area overflow scrollbar track visible " + tag);
-    if (thumb.valid() && track.valid()) {
+    Check(!track.valid(), "area overflow scrollbar track stays transparent " + tag);
+    if (thumb.valid()) {
       const double thumb_height = static_cast<double>(thumb.height()) / scale;
+      const double thumb_width = static_cast<double>(thumb.width()) / scale;
       const double thumb_top = static_cast<double>(thumb.y0) / scale;
       const double thumb_left = static_cast<double>(thumb.x0) / scale;
       Check(thumb_height >= 14.0 && thumb_height <= area_rect.h - 20.0,
             "area scrollbar thumb height reflects viewport/content " + tag);
+      Check(std::fabs(thumb_width - 8.0) <= 1.0,
+            "area scrollbar thumb uses the unified 8px thickness " + tag);
       Check(thumb_top > area_rect.y + 10.0f,
             "area scrollbar thumb moved with scroll offset " + tag);
       Check(thumb_left > area_rect.x + area_rect.w - 16.0f,
@@ -3700,18 +3718,21 @@ void TestTextAreaAndScrollbarVisualAcceptance() {
         ExpectRect(*scroll_area, 18.0f, 260.0f, 220.0f, 70.0f, "scrollarea visual rect " + tag);
     const wy_rect short_list_rect =
         ExpectRect(*short_list, 260.0f, 260.0f, 180.0f, 60.0f, "short list visual rect " + tag);
-    Check(FindThumbPixels(lists_frame, list_rect, scale).valid(),
-          "List scrollbar thumb visible " + tag);
-    Check(FindTrackPixels(lists_frame, list_rect, scale).valid(),
-          "List scrollbar track visible " + tag);
-    Check(FindThumbPixels(lists_frame, virtual_rect, scale).valid(),
-          "virtual List scrollbar thumb visible " + tag);
-    Check(FindThumbPixels(lists_frame, area_rect_scroll, scale).valid(),
-          "ScrollArea scrollbar thumb visible " + tag);
+    const PixelBox list_thumb = FindThumbPixels(lists_frame, list_rect, scale);
+    const PixelBox virtual_thumb = FindThumbPixels(lists_frame, virtual_rect, scale);
+    const PixelBox area_thumb = FindThumbPixels(lists_frame, area_rect_scroll, scale);
+    Check(list_thumb.valid(), "List scrollbar thumb visible " + tag);
+    Check(!FindTrackPixels(lists_frame, list_rect, scale, &list_thumb).valid(),
+          "List scrollbar track stays transparent " + tag);
+    Check(virtual_thumb.valid(), "virtual List scrollbar thumb visible " + tag);
+    Check(!FindTrackPixels(lists_frame, virtual_rect, scale, &virtual_thumb).valid(),
+          "virtual List scrollbar track stays transparent " + tag);
+    Check(area_thumb.valid(), "ScrollArea scrollbar thumb visible " + tag);
+    Check(!FindTrackPixels(lists_frame, area_rect_scroll, scale, &area_thumb).valid(),
+          "ScrollArea scrollbar track stays transparent " + tag);
     Check(!FindThumbPixels(lists_frame, short_list_rect, scale).valid(),
           "short List hides scrollbar " + tag);
     // Dragging the List thumb scrolls the list.
-    const PixelBox list_thumb = FindThumbPixels(lists_frame, list_rect, scale);
     if (list_thumb.valid()) {
       const float thumb_x = static_cast<float>(list_thumb.center_x() / scale);
       const float thumb_y = static_cast<float>(list_thumb.center_y() / scale);

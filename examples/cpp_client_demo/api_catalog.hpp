@@ -2144,7 +2144,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "restore()\ntranslate(), scale(), rotate()\nconcat_transform()\nset_opacity(), "
      "set_blend()\nset_blur(), set_shadow()\nclip()\ndraw_image(), "
      "draw_image_nine()\ndraw_text()\nCanvas()\noperator bool()\noperator=()\n~Canvas()",
-     false},
+     true},
     {"wenyi::client::EventPhase", "C++ Client · Events", "EventPhase",
      "Capture or target/bubble phase reported on component events.",
      "组件事件报告的捕获或目标/冒泡阶段。", "kCapture\nkTarget\nkBubble", false},
@@ -2770,21 +2770,22 @@ inline constexpr ApiEntry kApiEntries[] = {
      "dismiss()\ntick(seconds)\non_shown(), on_hidden()",
      true},
     {"wenyi::ui::Modal", "C++ UI · Overlays", "Modal",
-     "Native modal dialog with title/message, open state, escape/backdrop dismissal, focus trap "
-     "and lifecycle events.",
-     "原生模态对话框，支持标题/消息、打开状态、Esc/背景关闭、焦点捕获与生命周期事件。",
+     "Native modal dialog with title/message, open state, escape/backdrop dismissal, focus trap, "
+     "built-in close and footer Confirm/Cancel buttons, and lifecycle events.",
+     "原生模态对话框，支持标题/消息、打开状态、Esc/背景关闭、焦点捕获、内置关闭按钮与底部确认/"
+     "取消按钮，以及生命周期事件。",
      "Modal(parent, title, message)\ntitle(), message()\nopen()\nmodal(), "
-     "close_on_escape()\nclose_on_backdrop(), "
-     "focus_trap()\nreturn_focus(Element&)\nconfirm_label(), cancel_label()\nconfirm(), cancel(), "
-     "dismiss()\non_confirmed(), on_canceled(), on_dismissed()\non_opened(), on_closed(), "
-     "on_shown(), on_hidden()",
+     "close_on_escape()\nclose_on_backdrop(), focus_trap()\nreturn_focus(Element&)\nclose_label(), "
+     "confirm_label(), cancel_label()\nconfirm(), cancel(), dismiss()\non_confirmed(), "
+     "on_canceled(), on_dismissed()\non_opened(), on_closed(), on_shown(), on_hidden()",
      true},
     {"wenyi::ui::Notification", "C++ UI · Overlays", "Notification",
-     "Native transient notification with message, duration/delay, queue limits, show/hide/dismiss "
-     "and lifecycle events.",
-     "原生瞬时通知，支持消息、持续时间/延迟、队列限制、显示/隐藏/关闭与生命周期事件。",
+     "Native transient notification with message, duration/delay, queue limits, show/hide/dismiss, "
+     "built-in dismiss button and lifecycle events.",
+     "原生瞬时通知，支持消息、持续时间/延迟、队列限制、显示/隐藏/"
+     "关闭、内置关闭按钮与生命周期事件。",
      "Notification(parent, message)\nmessage()\nduration_ms(), delay_ms(), "
-     "queue_max()\nopen()\nshow(), hide(), dismiss()\nremaining_ms(), "
+     "queue_max()\ndismiss_label()\nopen()\nshow(), hide(), dismiss()\nremaining_ms(), "
      "queue_count()\ntick(seconds)\non_shown(), on_hidden(), on_dismissed()",
      true},
     {"wenyi::ui::State", "C++ UI · Reactive", "State<T>",

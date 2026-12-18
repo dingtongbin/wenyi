@@ -7,8 +7,11 @@
 // Core owns open/close state, intrinsic placement/z-index, internal text,
 // tooltip hover delay and modal Escape/backdrop dismissal. Wrappers expose the
 // properties/actions and typed event subscriptions without adding an input
-// layer or faking overlay behavior. Modal composes one plain child Button that
-// invokes the public dismiss action through the modal component contract.
+// layer or faking overlay behavior. Modal composes plain public button children
+// inside its content box: a top-right close control and a footer Confirm/Cancel
+// pair that invoke the modal actions through the modal component contract.
+// Notification composes a plain public dismiss button inside its content box
+// that invokes the public dismiss action.
 
 #include <cstdint>
 #include <memory>
@@ -129,6 +132,7 @@ class Modal : public Element {
     // It dispatches the native dismiss action through the parent contract.
     close_button_ =
         std::make_unique<Button>(*this, "\xC3\x97", ButtonVariant::kOutline, ControlSize::kSmall);
+    close_button_->debug_name("modal.close");
     close_button_->a11y(client::A11yRole::kButton, "Close");
     close_button_->tooltip("Close");
     client::Style close_style = close_button_->style();
@@ -143,8 +147,37 @@ class Modal : public Element {
     const wy_component modal_handle = component().handle();
     UiContext* ui_context = &ui();
     (void)close_button_->on_activate([modal_handle, ui_context](const client::ComponentEvent&) {
-      client::Component modal = client::Component::view(ui_context->context(), modal_handle);
-      ui_context->report(modal.as_void(modal.invoke(WY_ACTION_DISMISS)), "modal.close");
+      InvokeModalAction(modal_handle, ui_context, WY_ACTION_DISMISS, "modal.close");
+    });
+
+    // The footer actions are ordinary public Button children inside the modal
+    // column, so they participate in modal layout, focus traversal and event
+    // bubbling instead of living as external page controls.
+    client::Style footer_style;
+    footer_style.display(client::Display::kRow)
+        .align_items(client::Align::kCenter)
+        .justify_content(client::Justify::kEnd)
+        .gap(detail::space(2))
+        .width_percent(100.0f)
+        .flex_shrink(0.0f);
+    footer_ = std::make_unique<Row>(*this, footer_style);
+    confirm_label_ = "Confirm";
+    cancel_label_ = "Cancel";
+    component().set_str(WY_PROP_CONFIRM_LABEL, confirm_label_);
+    component().set_str(WY_PROP_CANCEL_LABEL, cancel_label_);
+    confirm_button_ = std::make_unique<Button>(*footer_, confirm_label_, ButtonVariant::kSolid,
+                                               ControlSize::kMedium);
+    confirm_button_->debug_name("modal.confirm");
+    SetButtonLabel(*confirm_button_, confirm_label_);
+    (void)confirm_button_->on_activate([modal_handle, ui_context](const client::ComponentEvent&) {
+      InvokeModalAction(modal_handle, ui_context, WY_ACTION_CONFIRM, "modal.confirm");
+    });
+    cancel_button_ = std::make_unique<Button>(*footer_, cancel_label_, ButtonVariant::kOutline,
+                                              ControlSize::kMedium);
+    cancel_button_->debug_name("modal.cancel");
+    SetButtonLabel(*cancel_button_, cancel_label_);
+    (void)cancel_button_->on_activate([modal_handle, ui_context](const client::ComponentEvent&) {
+      InvokeModalAction(modal_handle, ui_context, WY_ACTION_CANCEL, "modal.cancel");
     });
   }
 
@@ -193,13 +226,30 @@ class Modal : public Element {
     return *this;
   }
 
+  Modal& close_label(std::string_view value) {
+    close_label_ = value.empty() ? std::string("Close") : std::string(value);
+    if (close_button_) {
+      close_button_->a11y(client::A11yRole::kButton, close_label_);
+      close_button_->tooltip(close_label_);
+    }
+    return *this;
+  }
+
   Modal& confirm_label(std::string_view value) {
     component().set_str(WY_PROP_CONFIRM_LABEL, value);
+    confirm_label_ = value.empty() ? std::string("Confirm") : std::string(value);
+    if (confirm_button_) {
+      SetButtonLabel(*confirm_button_, confirm_label_);
+    }
     return *this;
   }
 
   Modal& cancel_label(std::string_view value) {
     component().set_str(WY_PROP_CANCEL_LABEL, value);
+    cancel_label_ = value.empty() ? std::string("Cancel") : std::string(value);
+    if (cancel_button_) {
+      SetButtonLabel(*cancel_button_, cancel_label_);
+    }
     return *this;
   }
 
@@ -274,6 +324,18 @@ class Modal : public Element {
     return client::success();
   }
 
+  static void InvokeModalAction(wy_component modal_handle, UiContext* ui_context, uint32_t action,
+                                const char* operation) {
+    client::Component modal = client::Component::view(ui_context->context(), modal_handle);
+    ui_context->report(modal.as_void(modal.invoke(action)), operation);
+  }
+
+  static void SetButtonLabel(Button& button, std::string_view label) {
+    button.label(label);
+    button.a11y(client::A11yRole::kButton, label);
+    button.tooltip(label);
+  }
+
   static client::Style modal_style() {
     client::Style style;
     style.width(420.0f)
@@ -287,6 +349,12 @@ class Modal : public Element {
   }
 
   std::unique_ptr<Button> close_button_;
+  std::unique_ptr<Row> footer_;
+  std::unique_ptr<Button> confirm_button_;
+  std::unique_ptr<Button> cancel_button_;
+  std::string close_label_ = "Close";
+  std::string confirm_label_ = "Confirm";
+  std::string cancel_label_ = "Cancel";
   std::vector<client::Subscription> subscriptions_;
 };
 
@@ -297,6 +365,29 @@ class Notification : public Element {
     text_style(detail::label_style(detail::kText));
     component().set_str(WY_PROP_MESSAGE, message);
     a11y(client::A11yRole::kStatus, message);
+
+    // The dismiss action is an ordinary public Button child laid out below the
+    // message in the notification column, so it never covers the message text.
+    client::Style footer_style;
+    footer_style.display(client::Display::kRow)
+        .align_items(client::Align::kCenter)
+        .justify_content(client::Justify::kEnd)
+        .gap(detail::space(2))
+        .width_percent(100.0f)
+        .flex_shrink(0.0f);
+    footer_ = std::make_unique<Row>(*this, footer_style);
+    dismiss_label_ = "Dismiss";
+    dismiss_button_ = std::make_unique<Button>(*footer_, dismiss_label_, ButtonVariant::kOutline,
+                                               ControlSize::kSmall);
+    dismiss_button_->debug_name("notification.dismiss");
+    SetButtonLabel(*dismiss_button_, dismiss_label_);
+    const wy_component notification_handle = component().handle();
+    UiContext* ui_context = &ui();
+    (void)dismiss_button_->on_activate([notification_handle,
+                                        ui_context](const client::ComponentEvent&) {
+      client::Component item = client::Component::view(ui_context->context(), notification_handle);
+      ui_context->report(item.as_void(item.invoke(WY_ACTION_DISMISS)), "notification.dismiss");
+    });
   }
 
   Notification& message(std::string_view value) {
@@ -317,6 +408,14 @@ class Notification : public Element {
 
   Notification& queue_max(int64_t value) {
     component().set_i64(WY_PROP_QUEUE_MAX, value);
+    return *this;
+  }
+
+  Notification& dismiss_label(std::string_view value) {
+    dismiss_label_ = value.empty() ? std::string("Dismiss") : std::string(value);
+    if (dismiss_button_) {
+      SetButtonLabel(*dismiss_button_, dismiss_label_);
+    }
     return *this;
   }
 
@@ -392,6 +491,12 @@ class Notification : public Element {
     return client::success();
   }
 
+  static void SetButtonLabel(Button& button, std::string_view label) {
+    button.label(label);
+    button.a11y(client::A11yRole::kButton, label);
+    button.tooltip(label);
+  }
+
   static client::Style notification_style() {
     client::Style style;
     style.width(320.0f)
@@ -404,6 +509,9 @@ class Notification : public Element {
     return style;
   }
 
+  std::unique_ptr<Row> footer_;
+  std::unique_ptr<Button> dismiss_button_;
+  std::string dismiss_label_ = "Dismiss";
   std::vector<client::Subscription> subscriptions_;
 };
 

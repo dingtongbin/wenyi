@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -99,6 +100,53 @@ void CheckOk(const wenyi::client::Result<T>& result, const char* label) {
                  wenyi::client::status_name(result.status()).c_str(),
                  result.error().operation.c_str(), result.error().message.c_str());
   }
+}
+
+std::vector<wy_component> ChildComponents(wy_context* context, wy_component parent) {
+  std::vector<wy_component> children;
+  if (context == nullptr || parent == 0) {
+    return children;
+  }
+  const wy_status status = wy_component_query(
+      context, parent, WY_QUERY_CHILDREN, nullptr, 0,
+      [](void* user, const wy_query_item* item) -> wy_status {
+        if (item != nullptr && item->value.kind == WY_VALUE_HANDLE) {
+          static_cast<std::vector<wy_component>*>(user)->push_back(
+              static_cast<wy_component>(item->value.handle));
+        }
+        return WY_OK;
+      },
+      &children);
+  if (status != WY_OK) {
+    children.clear();
+  }
+  return children;
+}
+
+wy_component FindComponentByDebugName(wy_context* context, wy_component root,
+                                      std::string_view debug_name) {
+  if (context == nullptr || root == 0 || debug_name.empty()) {
+    return 0;
+  }
+  std::vector<wy_component> stack;
+  stack.push_back(root);
+  while (!stack.empty()) {
+    const wy_component current = stack.back();
+    stack.pop_back();
+    if (current == 0) {
+      continue;
+    }
+    wy_str name = {};
+    if (wy_component_get_str(context, current, WY_PROP_DEBUG_NAME, &name) == WY_OK &&
+        wenyi::client::view(name) == debug_name) {
+      return current;
+    }
+    const std::vector<wy_component> children = ChildComponents(context, current);
+    for (auto it = children.rbegin(); it != children.rend(); ++it) {
+      stack.push_back(*it);
+    }
+  }
+  return 0;
 }
 
 void TestContextAndResult() {
@@ -1094,6 +1142,8 @@ void TestNativeWrappers() {
   Check(!tooltip.open() && tooltip_hidden >= 2, "tooltip dismiss action");
 
   int confirmed = 0;
+  int canceled = 0;
+  int modal_dismissed = 0;
   int modal_opened = 0;
   int modal_closed = 0;
   int modal_shown = 0;
@@ -1102,6 +1152,11 @@ void TestNativeWrappers() {
   check_type(modal, WY_TYPE_MODAL, "modal native type");
   CheckOk(modal.on_confirmed([&confirmed](const wenyi::client::ComponentEvent&) { ++confirmed; }),
           "modal confirm subscription");
+  CheckOk(modal.on_canceled([&canceled](const wenyi::client::ComponentEvent&) { ++canceled; }),
+          "modal canceled subscription");
+  CheckOk(modal.on_dismissed(
+              [&modal_dismissed](const wenyi::client::ComponentEvent&) { ++modal_dismissed; }),
+          "modal dismissed subscription");
   CheckOk(
       modal.on_opened([&modal_opened](const wenyi::client::ComponentEvent&) { ++modal_opened; }),
       "modal opened subscription");
@@ -1113,19 +1168,159 @@ void TestNativeWrappers() {
   CheckOk(
       modal.on_hidden([&modal_hidden](const wenyi::client::ComponentEvent&) { ++modal_hidden; }),
       "modal hidden subscription");
+
+  wy_context* native_ctx = window->context().native_handle();
+  wenyi::client::Context& client_context = window->context();
+  const wy_component modal_close =
+      FindComponentByDebugName(native_ctx, modal.handle(), "modal.close");
+  const wy_component modal_confirm =
+      FindComponentByDebugName(native_ctx, modal.handle(), "modal.confirm");
+  const wy_component modal_cancel =
+      FindComponentByDebugName(native_ctx, modal.handle(), "modal.cancel");
+  Check(modal_close != 0 && modal_confirm != 0 && modal_cancel != 0,
+        "modal built-in close/confirm/cancel buttons exist");
+  auto button_str = [&](wy_component handle, uint32_t property, const char* label) {
+    const auto value = wenyi::client::Component::view(client_context, handle).get_str(property);
+    CheckOk(value, label);
+    return value.ok() ? value.value() : std::string();
+  };
+  if (modal_close != 0 && modal_confirm != 0 && modal_cancel != 0) {
+    Check(button_str(modal_close, WY_PROP_LABEL, "modal close glyph") == "\xC3\x97",
+          "modal close button keeps the multiplication-sign glyph");
+    Check(button_str(modal_close, WY_PROP_A11Y_NAME, "modal close default a11y") == "Close",
+          "modal close default accessible name");
+    Check(button_str(modal_close, WY_PROP_TOOLTIP, "modal close default tooltip") == "Close",
+          "modal close default tooltip");
+    Check(button_str(modal_confirm, WY_PROP_LABEL, "modal confirm default label") == "Confirm",
+          "modal confirm default label");
+    Check(button_str(modal_confirm, WY_PROP_A11Y_NAME, "modal confirm default a11y") == "Confirm",
+          "modal confirm default accessible name");
+    Check(button_str(modal_confirm, WY_PROP_TOOLTIP, "modal confirm default tooltip") == "Confirm",
+          "modal confirm default tooltip");
+    Check(button_str(modal_cancel, WY_PROP_LABEL, "modal cancel default label") == "Cancel",
+          "modal cancel default label");
+    Check(button_str(modal_cancel, WY_PROP_A11Y_NAME, "modal cancel default a11y") == "Cancel",
+          "modal cancel default accessible name");
+    Check(button_str(modal_cancel, WY_PROP_TOOLTIP, "modal cancel default tooltip") == "Cancel",
+          "modal cancel default tooltip");
+    const auto confirm_property = modal.component().get_str(WY_PROP_CONFIRM_LABEL);
+    const auto cancel_property = modal.component().get_str(WY_PROP_CANCEL_LABEL);
+    Check(confirm_property.ok() && confirm_property.value() == "Confirm",
+          "modal default confirm property");
+    Check(cancel_property.ok() && cancel_property.value() == "Cancel",
+          "modal default cancel property");
+  }
+  modal.confirm_label("Accept").cancel_label("Discard").close_label("Dismiss dialog");
+  if (modal_close != 0 && modal_confirm != 0 && modal_cancel != 0) {
+    Check(button_str(modal_confirm, WY_PROP_LABEL, "modal confirm custom label") == "Accept",
+          "confirm_label updates built-in confirm button");
+    Check(button_str(modal_confirm, WY_PROP_A11Y_NAME, "modal confirm custom a11y") == "Accept",
+          "confirm_label updates confirm accessible name");
+    Check(button_str(modal_confirm, WY_PROP_TOOLTIP, "modal confirm custom tooltip") == "Accept",
+          "confirm_label updates confirm tooltip");
+    Check(button_str(modal_cancel, WY_PROP_LABEL, "modal cancel custom label") == "Discard",
+          "cancel_label updates built-in cancel button");
+    Check(button_str(modal_cancel, WY_PROP_A11Y_NAME, "modal cancel custom a11y") == "Discard",
+          "cancel_label updates cancel accessible name");
+    Check(button_str(modal_cancel, WY_PROP_TOOLTIP, "modal cancel custom tooltip") == "Discard",
+          "cancel_label updates cancel tooltip");
+    Check(
+        button_str(modal_close, WY_PROP_A11Y_NAME, "modal close custom a11y") == "Dismiss dialog" &&
+            button_str(modal_close, WY_PROP_TOOLTIP, "modal close custom tooltip") ==
+                "Dismiss dialog" &&
+            button_str(modal_close, WY_PROP_LABEL, "modal close glyph after label") == "\xC3\x97",
+        "close_label updates close accessible name/tooltip without changing the glyph");
+    const auto confirm_property = modal.component().get_str(WY_PROP_CONFIRM_LABEL);
+    const auto cancel_property = modal.component().get_str(WY_PROP_CANCEL_LABEL);
+    Check(confirm_property.ok() && confirm_property.value() == "Accept",
+          "confirm_label updates modal property");
+    Check(cancel_property.ok() && cancel_property.value() == "Discard",
+          "cancel_label updates modal property");
+  }
   modal.open(true);
   Check(modal.open() && modal_opened >= 1 && modal_shown >= 1, "modal open property");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "modal built-in button layout commit");
+  if (modal_close != 0 && modal_confirm != 0 && modal_cancel != 0) {
+    const auto modal_rect = modal.layout();
+    CheckOk(modal_rect, "modal layout with built-in buttons");
+    if (modal_rect.ok()) {
+      const wy_rect outer = modal_rect.value();
+      auto inside = [&](const wy_rect& child) {
+        return child.w > 0.0f && child.h > 0.0f && child.x >= outer.x - 0.05f &&
+               child.y >= outer.y - 0.05f && child.x + child.w <= outer.x + outer.w + 0.05f &&
+               child.y + child.h <= outer.y + outer.h + 0.05f;
+      };
+      const auto close_rect = wenyi::client::Component::view(client_context, modal_close).layout();
+      const auto confirm_rect =
+          wenyi::client::Component::view(client_context, modal_confirm).layout();
+      const auto cancel_rect =
+          wenyi::client::Component::view(client_context, modal_cancel).layout();
+      CheckOk(close_rect, "modal close button layout");
+      CheckOk(confirm_rect, "modal confirm button layout");
+      CheckOk(cancel_rect, "modal cancel button layout");
+      if (close_rect.ok()) {
+        Check(inside(close_rect.value()), "modal close button inside modal content");
+      }
+      if (confirm_rect.ok()) {
+        Check(inside(confirm_rect.value()), "modal confirm button inside modal content");
+        Check(confirm_rect.value().y > outer.y + 20.0f,
+              "modal confirm button sits in the footer below the title/message");
+      }
+      if (cancel_rect.ok()) {
+        Check(inside(cancel_rect.value()), "modal cancel button inside modal content");
+      }
+      if (confirm_rect.ok() && cancel_rect.ok()) {
+        Check(cancel_rect.value().x >= confirm_rect.value().x + confirm_rect.value().w - 0.05f,
+              "modal cancel button follows confirm button in the footer row");
+        Check(std::fabs(cancel_rect.value().y - confirm_rect.value().y) <= 0.05f,
+              "modal footer buttons share one row");
+      }
+    }
+    CheckOk(modal.component().invoke(WY_ACTION_FOCUS_FIRST), "modal focus first");
+    Check(wenyi::client::Component::view(client_context, modal_close)
+              .get_bool(WY_PROP_FOCUSED)
+              .value_or(false),
+          "modal built-in close button is in the focus order");
+    CheckOk(modal.component().invoke(WY_ACTION_FOCUS_NEXT), "modal focus next");
+    Check(wenyi::client::Component::view(client_context, modal_confirm)
+              .get_bool(WY_PROP_FOCUSED)
+              .value_or(false),
+          "modal built-in confirm button is in the focus order");
+    CheckOk(modal.component().invoke(WY_ACTION_FOCUS_NEXT), "modal focus next again");
+    Check(wenyi::client::Component::view(client_context, modal_cancel)
+              .get_bool(WY_PROP_FOCUSED)
+              .value_or(false),
+          "modal built-in cancel button is in the focus order");
+  }
   modal.confirm();
   Check(confirmed == 1, "modal confirm event");
   Check(!modal.open() && modal_closed >= 1 && modal_hidden >= 1, "modal closes on confirm");
   modal.open(true);
   modal.dismiss();
-  Check(!modal.open() && modal_hidden >= 2, "modal dismiss action");
+  Check(!modal.open() && modal_dismissed == 1 && modal_hidden >= 2, "modal dismiss action");
+  if (modal_confirm != 0 && modal_cancel != 0 && modal_close != 0) {
+    modal.open(true);
+    CheckOk(wenyi::client::Component::view(client_context, modal_confirm).activate(),
+            "modal built-in confirm activation");
+    Check(!modal.open() && confirmed == 2 && modal_closed >= 2,
+          "modal built-in confirm closes and emits confirmed/closed");
+    modal.open(true);
+    CheckOk(wenyi::client::Component::view(client_context, modal_cancel).activate(),
+            "modal built-in cancel activation");
+    Check(!modal.open() && canceled >= 1 && modal_closed >= 3,
+          "modal built-in cancel closes and emits canceled/closed");
+    modal.open(true);
+    CheckOk(wenyi::client::Component::view(client_context, modal_close).activate(),
+            "modal built-in close activation");
+    Check(!modal.open() && modal_dismissed >= 2 && modal_hidden >= 3,
+          "modal built-in close dismisses and emits dismissed/hidden");
+  }
 
   wenyi::ui::Notification notification(card, "Saved");
   check_type(notification, WY_TYPE_NOTIFICATION, "notification native type");
   int notification_shown = 0;
   int notification_hidden = 0;
+  int notification_dismissed = 0;
   CheckOk(notification.on_shown([&notification_shown](const wenyi::client::ComponentEvent&) {
     ++notification_shown;
   }),
@@ -1134,12 +1329,64 @@ void TestNativeWrappers() {
     ++notification_hidden;
   }),
           "notification hidden subscription");
-  notification.duration_ms(1000).queue_max(4).show();
+  CheckOk(
+      notification.on_dismissed([&notification_dismissed](const wenyi::client::ComponentEvent&) {
+        ++notification_dismissed;
+      }),
+      "notification dismissed subscription");
+  const wy_component notification_dismiss =
+      FindComponentByDebugName(native_ctx, notification.handle(), "notification.dismiss");
+  Check(notification_dismiss != 0, "notification built-in dismiss button exists");
+  if (notification_dismiss != 0) {
+    Check(button_str(notification_dismiss, WY_PROP_LABEL, "notification dismiss default label") ==
+              "Dismiss",
+          "notification dismiss default label");
+    Check(button_str(notification_dismiss, WY_PROP_A11Y_NAME,
+                     "notification dismiss default a11y") == "Dismiss",
+          "notification dismiss default accessible name");
+    Check(button_str(notification_dismiss, WY_PROP_TOOLTIP,
+                     "notification dismiss default tooltip") == "Dismiss",
+          "notification dismiss default tooltip");
+    notification.dismiss_label("Close notice");
+    Check(button_str(notification_dismiss, WY_PROP_LABEL, "notification dismiss custom label") ==
+              "Close notice",
+          "dismiss_label updates built-in dismiss button");
+    Check(button_str(notification_dismiss, WY_PROP_A11Y_NAME, "notification dismiss custom a11y") ==
+                  "Close notice" &&
+              button_str(notification_dismiss, WY_PROP_TOOLTIP,
+                         "notification dismiss custom tooltip") == "Close notice",
+          "dismiss_label updates accessible name and tooltip");
+    notification.dismiss_label("Dismiss");
+  }
+  notification.duration_ms(1000).delay_ms(100).queue_max(4).show();
   Check(notification.open() && notification_shown == 1, "notification show");
   Check(notification.remaining_ms() >= 0 && notification.queue_count() >= 0,
         "notification runtime getters");
   notification.hide();
   Check(!notification.open() && notification_hidden >= 1, "notification hide");
+  if (notification_dismiss != 0) {
+    notification.show();
+    CheckOk(window->commit(WY_COMMIT_FORCE), "notification built-in button layout commit");
+    const auto notification_rect = notification.layout();
+    const auto dismiss_rect =
+        wenyi::client::Component::view(client_context, notification_dismiss).layout();
+    CheckOk(notification_rect, "notification layout with built-in dismiss button");
+    CheckOk(dismiss_rect, "notification dismiss button layout");
+    if (notification_rect.ok() && dismiss_rect.ok()) {
+      const wy_rect outer = notification_rect.value();
+      const wy_rect button = dismiss_rect.value();
+      Check(button.w > 0.0f && button.h > 0.0f && button.x >= outer.x - 0.05f &&
+                button.y >= outer.y - 0.05f && button.x + button.w <= outer.x + outer.w + 0.05f &&
+                button.y + button.h <= outer.y + outer.h + 0.05f,
+            "notification dismiss button stays inside notification content");
+      Check(button.y > outer.y + 20.0f,
+            "notification dismiss button sits below the message instead of covering it");
+    }
+    CheckOk(wenyi::client::Component::view(client_context, notification_dismiss).activate(),
+            "notification built-in dismiss activation");
+    Check(!notification.open() && notification_dismissed >= 1 && notification_hidden >= 2,
+          "notification built-in dismiss emits dismissed/hidden");
+  }
 
   wenyi::ui::List list(card, 100.0f, 24.0f);
   check_type(list, WY_TYPE_LIST, "list native type");
@@ -4350,14 +4597,19 @@ void TestTextAreaEditingAndModalDefaults() {
   auto tooltip_rect = tooltip->layout();
   CheckOk(notification_rect, "notification layout");
   CheckOk(tooltip_rect, "tooltip layout");
+  // Placement is owned by core; only verify functional bounds here so core
+  // placement work is not duplicated or over-constrained in the client tests.
   if (notification_rect.ok()) {
-    Check(std::fabs(notification_rect.value().x) < 0.05f &&
-              std::fabs(notification_rect.value().y) < 0.05f,
-          "notification is not viewport-centered");
+    const wy_rect rect = notification_rect.value();
+    Check(rect.w > 0.0f && rect.h > 0.0f && rect.x >= -0.05f && rect.y >= -0.05f &&
+              rect.x + rect.w <= 800.05f && rect.y + rect.h <= 600.05f,
+          "notification layout is non-empty and inside the viewport");
   }
   if (tooltip_rect.ok()) {
-    Check(std::fabs(tooltip_rect.value().x) < 0.05f && std::fabs(tooltip_rect.value().y) < 0.05f,
-          "tooltip is not viewport-centered");
+    const wy_rect rect = tooltip_rect.value();
+    Check(rect.w > 0.0f && rect.h > 0.0f && rect.x >= -0.05f && rect.y >= -0.05f &&
+              rect.x + rect.w <= 800.05f && rect.y + rect.h <= 600.05f,
+          "tooltip layout is non-empty and inside the viewport");
   }
   Check(window->ui().ok(), "editing/modal ui ok");
 }

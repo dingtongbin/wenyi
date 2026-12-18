@@ -12,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,53 @@ void CheckOk(const client::Result<T>& result, const std::string& label) {
                  result.error().operation.c_str(), result.error().message.c_str());
     ++failures;
   }
+}
+
+std::vector<wy_component> ChildComponents(wy_context* context, wy_component parent) {
+  std::vector<wy_component> children;
+  if (context == nullptr || parent == 0) {
+    return children;
+  }
+  const wy_status status = wy_component_query(
+      context, parent, WY_QUERY_CHILDREN, nullptr, 0,
+      [](void* user, const wy_query_item* item) -> wy_status {
+        if (item != nullptr && item->value.kind == WY_VALUE_HANDLE) {
+          static_cast<std::vector<wy_component>*>(user)->push_back(
+              static_cast<wy_component>(item->value.handle));
+        }
+        return WY_OK;
+      },
+      &children);
+  if (status != WY_OK) {
+    children.clear();
+  }
+  return children;
+}
+
+wy_component FindComponentByDebugName(wy_context* context, wy_component root,
+                                      std::string_view debug_name) {
+  if (context == nullptr || root == 0 || debug_name.empty()) {
+    return 0;
+  }
+  std::vector<wy_component> stack;
+  stack.push_back(root);
+  while (!stack.empty()) {
+    const wy_component current = stack.back();
+    stack.pop_back();
+    if (current == 0) {
+      continue;
+    }
+    wy_str name = {};
+    if (wy_component_get_str(context, current, WY_PROP_DEBUG_NAME, &name) == WY_OK &&
+        client::view(name) == debug_name) {
+      return current;
+    }
+    const std::vector<wy_component> children = ChildComponents(context, current);
+    for (auto it = children.rbegin(); it != children.rend(); ++it) {
+      stack.push_back(*it);
+    }
+  }
+  return 0;
 }
 
 struct Rgb {
@@ -2347,7 +2395,7 @@ void ExpectListGeometry(const Frame& frame, const wy_rect& rect, float item_heig
 
 void ExpectOverlayContentGeometry(const Frame& frame, const wy_rect& rect, float pad_left,
                                   float pad_right, float pad_top, float pad_bottom, bool two_lines,
-                                  double scale, const std::string& label) {
+                                  double scale, const std::string& label, float footer_top = 0.0f) {
   const int left = PhysicalFloor(rect.x, scale);
   const int top = PhysicalFloor(rect.y, scale);
   const int right = PhysicalCeil(rect.x + rect.w, scale) - 1;
@@ -2358,9 +2406,32 @@ void ExpectOverlayContentGeometry(const Frame& frame, const wy_rect& rect, float
   const int background_luma = Luma(background);
   Check(Neutral(background, 6), label + " surface is neutral");
   const int inset = std::max(1, PhysicalRound(2.0f, scale));
+  const auto is_ink = [&](Rgb color) { return std::abs(Luma(color) - background_luma) >= 60; };
+  // All visible content, including footer controls, stays inside the overlay
+  // padding box.
+  const PixelBox content =
+      FindPixels(frame, left + inset, top + inset, right - inset, bottom - inset, is_ink);
+  Check(content.valid() && content.count >= 12, label + " readable internal content");
+  if (content.valid()) {
+    ExpectPixelInside(content, left + 1, top + 1, right - 1, bottom - 1,
+                      label + " internal content inside box");
+    const double left_inset = static_cast<double>(content.x0) / scale - rect.x;
+    const double right_inset =
+        static_cast<double>(rect.x + rect.w) - static_cast<double>(content.x1 + 1) / scale;
+    const double top_inset = static_cast<double>(content.y0) / scale - rect.y;
+    const double bottom_inset =
+        static_cast<double>(rect.y + rect.h) - static_cast<double>(content.y1 + 1) / scale;
+    Check(left_inset >= pad_left, label + " internal content left padding");
+    Check(right_inset >= pad_right, label + " internal content right padding");
+    Check(top_inset >= pad_top, label + " internal content top padding");
+    Check(bottom_inset >= pad_bottom, label + " internal content bottom padding");
+  }
+  const bool has_footer = footer_top > rect.y;
+  const int text_bottom = has_footer
+                              ? std::min(bottom - inset, PhysicalFloor(footer_top, scale) - inset)
+                              : bottom - inset;
   const PixelBox ink =
-      FindPixels(frame, left + inset, top + inset, right - inset, bottom - inset,
-                 [&](Rgb color) { return std::abs(Luma(color) - background_luma) >= 60; });
+      FindPixels(frame, left + inset, top + inset, right - inset, text_bottom, is_ink);
   Check(ink.valid() && ink.count >= 12, label + " readable internal text");
   if (!ink.valid()) {
     return;
@@ -2378,13 +2449,13 @@ void ExpectOverlayContentGeometry(const Frame& frame, const wy_rect& rect, float
   Check(top_inset >= pad_top, label + " internal text top padding");
   Check(bottom_inset >= pad_bottom, label + " internal text bottom padding");
   if (two_lines) {
-    const int split = PhysicalFloor(static_cast<float>(rect.y + rect.h * 0.5f), scale);
+    const float text_top = rect.y + pad_top;
+    const float text_limit = has_footer ? footer_top : rect.y + rect.h - pad_bottom;
+    const int split = PhysicalFloor((text_top + std::max(text_top, text_limit)) * 0.5f, scale);
     const PixelBox upper =
-        FindPixels(frame, left + inset, top + inset, right - inset, split - 1,
-                   [&](Rgb color) { return std::abs(Luma(color) - background_luma) >= 60; });
+        FindPixels(frame, left + inset, top + inset, right - inset, split - 1, is_ink);
     const PixelBox lower =
-        FindPixels(frame, left + inset, split, right - inset, bottom - inset,
-                   [&](Rgb color) { return std::abs(Luma(color) - background_luma) >= 60; });
+        FindPixels(frame, left + inset, split, right - inset, text_bottom, is_ink);
     Check(upper.valid() && upper.height() >= static_cast<int>(8.0 * scale),
           label + " title line present");
     Check(lower.valid() && lower.height() >= static_cast<int>(8.0 * scale),
@@ -2396,6 +2467,84 @@ void ExpectOverlayContentGeometry(const Frame& frame, const wy_rect& rect, float
             label + " title and message do not overlap");
     }
   }
+}
+
+struct OverlayControlGeometry {
+  wy_rect confirm;
+  wy_rect cancel;
+  wy_rect close;
+  wy_rect dismiss;
+  bool has_confirm = false;
+  bool has_cancel = false;
+  bool has_close = false;
+  bool has_dismiss = false;
+  float footer_top = 0.0f;
+};
+
+void ExpectButtonHasLabel(const Frame& frame, const wy_rect& rect, Rgb face, bool light_label,
+                          const std::string& label) {
+  const int left = static_cast<int>(std::floor(rect.x)) + 4;
+  const int top = static_cast<int>(std::floor(rect.y)) + 4;
+  const int right = static_cast<int>(std::floor(rect.x + rect.w)) - 5;
+  const int bottom = static_cast<int>(std::floor(rect.y + rect.h)) - 5;
+  const Contrast contrast = CountContrast(frame, left, top, right, bottom, Luma(face), 40);
+  if (light_label) {
+    Check(contrast.brighter >= 8, label + " light label pixels");
+    Check(contrast.darker <= 2, label + " label has no dark pixels");
+  } else {
+    Check(contrast.darker >= 8, label + " dark label pixels");
+    Check(contrast.brighter <= 2, label + " label has no light pixels");
+  }
+}
+
+OverlayControlGeometry ExpectOverlayControls(client::Context& context, ui::Element& overlay,
+                                             const wy_rect& outer, const std::string& label) {
+  OverlayControlGeometry controls;
+  wy_context* native_context = context.native_handle();
+  const wy_component confirm_handle =
+      FindComponentByDebugName(native_context, overlay.handle(), "modal.confirm");
+  const wy_component cancel_handle =
+      FindComponentByDebugName(native_context, overlay.handle(), "modal.cancel");
+  const wy_component close_handle =
+      FindComponentByDebugName(native_context, overlay.handle(), "modal.close");
+  const wy_component dismiss_handle =
+      FindComponentByDebugName(native_context, overlay.handle(), "notification.dismiss");
+  auto rect_for = [&](wy_component handle, wy_rect* out, bool* present,
+                      const std::string& control_label) {
+    if (handle == 0) {
+      return;
+    }
+    *present = true;
+    const auto layout = client::Component::view(context, handle).layout();
+    CheckOk(layout, label + " " + control_label + " layout");
+    if (!layout.ok()) {
+      return;
+    }
+    *out = layout.value();
+    const wy_rect& rect = *out;
+    Check(rect.w > 0.0f && rect.h > 0.0f && rect.x >= outer.x - 0.05f &&
+              rect.y >= outer.y - 0.05f && rect.x + rect.w <= outer.x + outer.w + 0.05f &&
+              rect.y + rect.h <= outer.y + outer.h + 0.05f,
+          label + " " + control_label + " stays inside overlay content");
+  };
+  rect_for(confirm_handle, &controls.confirm, &controls.has_confirm, "confirm button");
+  rect_for(cancel_handle, &controls.cancel, &controls.has_cancel, "cancel button");
+  rect_for(close_handle, &controls.close, &controls.has_close, "close button");
+  rect_for(dismiss_handle, &controls.dismiss, &controls.has_dismiss, "dismiss button");
+  if (controls.has_confirm && controls.has_cancel) {
+    Check(controls.cancel.x >= controls.confirm.x + controls.confirm.w - 0.05f,
+          label + " cancel follows confirm in footer");
+    Check(std::fabs(controls.cancel.y - controls.confirm.y) <= 0.05f,
+          label + " footer buttons share a row");
+    Check(controls.confirm.y > outer.y + outer.h * 0.35f,
+          label + " footer buttons sit below the text area");
+    controls.footer_top = controls.confirm.y;
+  } else if (controls.has_dismiss) {
+    Check(controls.dismiss.y > outer.y + outer.h * 0.35f,
+          label + " dismiss button sits below the message");
+    controls.footer_top = controls.dismiss.y;
+  }
+  return controls;
 }
 
 void TestChoiceGeometryAcceptance() {
@@ -2997,13 +3146,38 @@ void TestDisplayGeometryAcceptance() {
     ExpectOverlayAnchorRect(*tooltip, 460.0f, 260.0f, 0.0f, "geometry/tooltip");
     const wy_rect modal_rect = LayoutRect(*modal, "geometry/modal");
     const OverlayPadding modal_pad = PaddingOf(*modal);
+    const OverlayControlGeometry modal_controls =
+        ExpectOverlayControls(window->context(), *modal, modal_rect, "geometry/modal");
+    Check(modal_controls.has_confirm && modal_controls.has_cancel && modal_controls.has_close,
+          "geometry/modal built-in close/confirm/cancel controls present");
     ExpectOverlayContentGeometry(frame, modal_rect, modal_pad.left, modal_pad.right, modal_pad.top,
-                                 modal_pad.bottom, true, 1.0, "geometry/modal");
+                                 modal_pad.bottom, true, 1.0, "geometry/modal",
+                                 modal_controls.footer_top);
+    if (modal_controls.has_confirm) {
+      ExpectButtonFace(frame, modal_controls.confirm, kPrimary, "geometry/modal confirm face");
+      ExpectButtonHasLabel(frame, modal_controls.confirm, kPrimary, true,
+                           "geometry/modal confirm label");
+    }
+    if (modal_controls.has_cancel) {
+      ExpectButtonFace(frame, modal_controls.cancel, kControlFace, "geometry/modal cancel face");
+      ExpectButtonHasLabel(frame, modal_controls.cancel, kControlFace, false,
+                           "geometry/modal cancel label");
+    }
     const wy_rect notification_rect = LayoutRect(*notification, "geometry/notification");
     const OverlayPadding notification_pad = PaddingOf(*notification);
+    const OverlayControlGeometry notification_controls = ExpectOverlayControls(
+        window->context(), *notification, notification_rect, "geometry/notification");
+    Check(notification_controls.has_dismiss, "geometry/notification dismiss control present");
     ExpectOverlayContentGeometry(frame, notification_rect, notification_pad.left,
                                  notification_pad.right, notification_pad.top,
-                                 notification_pad.bottom, false, 1.0, "geometry/notification");
+                                 notification_pad.bottom, false, 1.0, "geometry/notification",
+                                 notification_controls.footer_top);
+    if (notification_controls.has_dismiss) {
+      ExpectButtonFace(frame, notification_controls.dismiss, kControlFace,
+                       "geometry/notification dismiss face");
+      ExpectButtonHasLabel(frame, notification_controls.dismiss, kControlFace, false,
+                           "geometry/notification dismiss label");
+    }
     const wy_rect tooltip_rect = LayoutRect(*tooltip, "geometry/tooltip");
     const OverlayPadding tooltip_pad = PaddingOf(*tooltip);
     ExpectOverlayContentGeometry(frame, tooltip_rect, tooltip_pad.left, tooltip_pad.right,
@@ -3203,7 +3377,7 @@ void TestFractionalScaleGeometryAcceptance() {
     notification->absolute().left(460.0f).top(140.0f);
     notification->show();
     auto* tooltip = OwnedElement<ui::Tooltip>(owned, page, "Tooltip text");
-    tooltip->absolute().left(460.0f).top(205.0f);
+    tooltip->absolute().left(460.0f).top(240.0f);
     tooltip->show();
 
     Frame frame = CaptureFrame(*window, "fractional list geometry");
@@ -3241,16 +3415,25 @@ void TestFractionalScaleGeometryAcceptance() {
         false, 0.5, kScale, "scale/scrollHorizontal");
     ExpectOverlayAnchorRect(*modal, 20.0f, 140.0f, 420.0f, "scale/modal");
     ExpectOverlayAnchorRect(*notification, 460.0f, 140.0f, 320.0f, "scale/notification");
-    ExpectOverlayAnchorRect(*tooltip, 460.0f, 205.0f, 0.0f, "scale/tooltip");
+    ExpectOverlayAnchorRect(*tooltip, 460.0f, 240.0f, 0.0f, "scale/tooltip");
     const wy_rect modal_rect = LayoutRect(*modal, "scale/modal");
     const OverlayPadding modal_pad = PaddingOf(*modal);
+    const OverlayControlGeometry modal_controls =
+        ExpectOverlayControls(window->context(), *modal, modal_rect, "scale/modal");
+    Check(modal_controls.has_confirm && modal_controls.has_cancel && modal_controls.has_close,
+          "scale/modal built-in close/confirm/cancel controls present");
     ExpectOverlayContentGeometry(frame, modal_rect, modal_pad.left, modal_pad.right, modal_pad.top,
-                                 modal_pad.bottom, true, kScale, "scale/modal");
+                                 modal_pad.bottom, true, kScale, "scale/modal",
+                                 modal_controls.footer_top);
     const wy_rect notification_rect = LayoutRect(*notification, "scale/notification");
     const OverlayPadding notification_pad = PaddingOf(*notification);
+    const OverlayControlGeometry notification_controls = ExpectOverlayControls(
+        window->context(), *notification, notification_rect, "scale/notification");
+    Check(notification_controls.has_dismiss, "scale/notification dismiss control present");
     ExpectOverlayContentGeometry(frame, notification_rect, notification_pad.left,
                                  notification_pad.right, notification_pad.top,
-                                 notification_pad.bottom, false, kScale, "scale/notification");
+                                 notification_pad.bottom, false, kScale, "scale/notification",
+                                 notification_controls.footer_top);
     const wy_rect tooltip_rect = LayoutRect(*tooltip, "scale/tooltip");
     const OverlayPadding tooltip_pad = PaddingOf(*tooltip);
     ExpectOverlayContentGeometry(frame, tooltip_rect, tooltip_pad.left, tooltip_pad.right,
@@ -3594,8 +3777,12 @@ void TestModalCenteringVisualAcceptance() {
                    tag.c_str(), expected_x, expected_y, rect.x, rect.y);
     }
     const OverlayPadding pad = PaddingOf(*modal);
+    const OverlayControlGeometry controls =
+        ExpectOverlayControls(window->context(), *modal, rect, "modal centered controls " + tag);
+    Check(controls.has_confirm && controls.has_cancel && controls.has_close,
+          "modal centered built-in close/confirm/cancel controls present " + tag);
     ExpectOverlayContentGeometry(frame, rect, pad.left, pad.right, pad.top, pad.bottom, true, scale,
-                                 "modal centered content " + tag);
+                                 "modal centered content " + tag, controls.footer_top);
     const PixelBox ink =
         FindPixels(frame, 0, 0, static_cast<int>(frame.width) - 1,
                    static_cast<int>(frame.height) - 1, [](Rgb color) { return Luma(color) < 100; });
@@ -3616,8 +3803,13 @@ void TestModalCenteringVisualAcceptance() {
     Check(std::fabs(resized_rect.x - (800.0f - resized_rect.w) * 0.5f) <= 0.1f &&
               std::fabs(resized_rect.y - (600.0f - resized_rect.h) * 0.5f) <= 0.1f,
           "modal recenters after viewport resize " + tag);
+    const OverlayControlGeometry resized_controls = ExpectOverlayControls(
+        window->context(), *modal, resized_rect, "modal resized controls " + tag);
+    Check(resized_controls.has_confirm && resized_controls.has_cancel && resized_controls.has_close,
+          "modal resized built-in close/confirm/cancel controls present " + tag);
     ExpectOverlayContentGeometry(resized, resized_rect, pad.left, pad.right, pad.top, pad.bottom,
-                                 true, scale, "modal resized content " + tag);
+                                 true, scale, "modal resized content " + tag,
+                                 resized_controls.footer_top);
     auto* fixed = OwnedElement<ui::Modal>(owned, page, "Fixed", "Explicit");
     fixed->absolute().left(20.0f).top(160.0f);
     fixed->open(true);

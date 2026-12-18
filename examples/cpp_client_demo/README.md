@@ -10,25 +10,37 @@ The demo is an interactive capability showcase built only from plain native base
 components. A top navigation bar provides the project GitHub link and an
 English/Chinese single-language switch (English by default). The slim left
 sidebar groups the live component categories (App, Layout, Controls, Form,
-Display, Data & Scroll, Overlays, Reactive) and keeps the full API reference
-categories in an expandable secondary section.
+Display, Data & Scroll, Overlays, Reactive, and C++ Client · Runtime for the
+public Canvas drawing demo) and keeps the full API reference categories in an
+expandable secondary section.
 
 Selecting a component category opens a live demos page with real interactive
 instances and short usage/status labels. Every demoable entry has a live native
-demo: the real second native top-level window path, buttons, icon buttons,
-inputs, text areas, form controls, range, list, scroll views/area/bar, modal,
-notification, tooltip, text, badge, progress bar, spinner, layout/composition
-primitives, reactive state and binding helpers, plus the two additive C ABI
-capability probes (`wy_app_supports`, `wy_diagnostics_schema_version`). Inputs
-support focus, typing, keyboard editing, IME composition, clear and read-only
-state; buttons and icon buttons show click counts and enabled/focus state; form
-controls keep real checked, selected and numeric state; scroll demos use wheel,
-drag and button actions; overlays expose open/close/confirm/cancel/dismiss paths
-and lifecycle state, and the Modal wrapper includes its own built-in close
-button. Tooltip, Modal and Notification are in-window scene-tree overlays; the
-multi-window demo opens a separate native top-level window through
-`Application::create_window` with its own plain content and close button, and
-integrates its window events and commit/present with the client frame loop.
+demo: the real second native top-level window path, buttons and icon buttons
+(all variants/sizes plus glyph and public texture icon paths), inputs and text
+areas (sizes, keyboard/IME, editing actions, read-only/disabled/secure,
+max length, multiline Enter and overflow scroll), form controls (checked,
+indeterminate, grouped, sizes, disabled, pointer/keyboard/button range), range,
+virtualized and plain lists, scroll views/area/bar (vertical and horizontal),
+modal, notification, tooltip, text, badge, progress bar (horizontal/vertical/
+indeterminate/tick), spinner, layout/composition primitives, reactive state and
+binding helpers (including `bind_value` on both Input and TextArea), the public
+`wenyi::client::Canvas` custom-drawing demo, plus the two additive C ABI
+capability probes (`wy_app_supports`, `wy_diagnostics_schema_version`).
+
+Overlays expose open/close/confirm/cancel/dismiss paths and lifecycle state.
+The Modal wrapper includes its own built-in top-right close button and footer
+Confirm/Cancel buttons; users operate those modal-owned buttons. The
+Notification wrapper includes its own in-overlay dismiss button. Tooltip,
+Modal, Notification and the `ui::Overlay` helper are in-window scene-tree
+overlays, not child windows. Overlay placement is core-owned: Modal centers in
+the window viewport, Tooltip is anchor-relative, and Notification uses the
+core top-right toast/stacking placement; explicit style edges override
+placement where supported. The `ui::Overlay` helper centers its content in the
+stage/window area and carries its own close button. The multi-window demo opens
+a separate native top-level window through `Application::create_window` with
+its own plain content and close button, and integrates its window events and
+commit/present with the client frame loop.
 
 Each component category has an `API reference` mode button that switches the
 page to the full catalog entry list (summary, public signatures, and the live
@@ -41,9 +53,10 @@ The catalog is static and generated from the public headers by
 `tools/generate_demo_api_catalog.py`. It currently contains 537 entries across
 33 category records (Overview plus 32 category pages): 374 C ABI exports (200
 app = 152 core + 48 component, 123 app runtime, 51 diagnostics), 137 public
-C++ client/UI types (118 classes/structs + 19 enums), 973 public methods
-(owner/name) and 25 public free functions. Forty-one entries have live demo
-branches: 39 UI component/helper demos plus the two additive C ABI probes.
+C++ client/UI types (118 classes/structs + 19 enums), 975 public methods
+(owner/name) and 25 public free functions. Forty-two entries have live demo
+branches: 40 UI/client component or helper demos (including `wenyi::client::Canvas`)
+plus the two additive C ABI probes.
 
 `tools/check_demo_api_coverage.py` compares the catalog with every `WY_API`
 export in `wenyi.h`, `wenyi_components.h`, `wenyi_app.h` and
@@ -55,10 +68,10 @@ duplicate catalog/branch identifiers, and runs as CTest
 `wenyi_demo_api_coverage`.
 
 The demo uses only public `wenyi::ui` elements and `wenyi::client` value types.
-It creates no raw nodes, performs no custom drawing, imports no SDL/Win32, and
-adds no theme, custom palette, card, shadow, animation, frame pacing or
-demo-local performance shortcut. All components keep their plain browser-like
-native defaults.
+It creates no raw nodes, performs custom drawing only through the public
+`wenyi::client::Canvas` wrapper, imports no SDL/Win32, and adds no theme,
+custom palette, card, shadow, animation, frame pacing or demo-local performance
+shortcut. All components keep their plain browser-like native defaults.
 
 ## Run
 
@@ -85,9 +98,14 @@ opens a category page; an ASCII entry id is the portable key when the Windows
 command-line code page cannot carry the category name's middle dot.
 `--language en|zh` selects the initial page language (default `en`).
 `--api-reference` opens the selected category directly in API reference mode.
-`--interaction-probe` runs a headless public-API verification across the
-interactive controls, the Modal built-in close button, every category in both
-page modes, and both languages. `--multi-window-probe` runs a visible client
+`--interaction-probe` runs a headless public-API verification that injects
+real pointer, key, text and wheel input across the live controls, drives every
+live demo's registered real control (including Modal built-in Confirm/Cancel/Close,
+Notification built-in dismiss, Overlay close/show, Tooltip hover/delay, IconButton
+texture path, TextArea multiline/overflow scroll, Range pointer drag, ScrollView
+thumb drag, horizontal ScrollBar drag, reactive bindings and public Canvas
+redraw), and walks every category in both page modes and both languages.
+`--multi-window-probe` runs a visible client
 loop that opens a real second native window, checks its native window count and
 metrics, closes it through its own close button, reopens it and closes it
 through the window close-request event, then exits cleanly.
@@ -113,7 +131,22 @@ and interaction probes are available as CTest targets.
 - Overview and the App category expose the real multi-window capability: open a
   second native top-level window with its own title, status text and close
   button, close it from either window, and observe main-window status updates.
-- The Modal overlay carries its own top-right close button; activating it
-  dispatches the native modal dismiss action, updates the demo status to
-  `dismissed`/`已关闭`, and fires the `on_dismissed`/`on_closed` lifecycle events.
+- Open the Modal from the page, then operate its own built-in footer
+  Confirm/Cancel buttons and top-right close button. Confirm/Cancel/Close
+  dispatch the native modal actions, update the status/lifecycle state
+  (`confirmed`/`canceled`/`dismissed`, opened/closed), and restore focus to the
+  Open button; Escape and backdrop dismissal remain active. The page no longer
+  exposes external Confirm/Cancel/Close buttons.
+- Show the Notification, watch the host tick advance `remaining_ms`/`queue_count`,
+  cycle duration/delay/queue-max, and dismiss it from its own in-overlay
+  dismiss button or the page controls.
+- Hover or click the Tooltip anchor to test the host-tick delay path; show,
+  hide, dismiss and cycle the configured delay from the page controls.
+- The Overlay helper fills its stage as a centered scene-tree overlay with an
+  internal close button; close it and re-enable it from the base-layer checkbox.
+- Edit the Input and TextArea with real focus, typing, Enter newlines,
+  overflow scrolling, IME composition and undo/redo/clipboard actions; toggle
+  read-only, disabled, secure and max-length controls and observe status.
+- Draw on the public Canvas demo (shapes, paths, text, transform, clip, texture
+  and redraw) from the `C++ Client · Runtime` category.
 - The catalog summary reports `clicks`, `name` and `progress` state.

@@ -824,17 +824,28 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       }
       default_background(wy_color{0xE5, 0xE5, 0xE5, 0xFF});
       break;
-    case WY_TYPE_SCROLLBAR:
+    case WY_TYPE_SCROLLBAR: {
       style.display = WY_DISPLAY_BLOCK;
+      const double thickness = EffectiveScrollbarThickness(data);
       if (data.vertical) {
-        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(thickness));
         SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
       } else {
         SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
-        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(thickness));
       }
-      default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
+      // The default track is transparent; an explicit component/state style
+      // background remains authoritative.
+      if (!data.background_set && !data.has_explicit_style && style.background.a == 0) {
+        style.background = kScrollbarTrackColor;
+      }
+      if (!data.has_explicit_style && !data.border_set && style.border_radius[0] == 0.0f &&
+          style.border_radius[1] == 0.0f && style.border_radius[2] == 0.0f &&
+          style.border_radius[3] == 0.0f) {
+        SetRadius(style.border_radius, static_cast<float>(thickness * 0.5));
+      }
       break;
+    }
     case WY_TYPE_BUTTON:
     case WY_TYPE_ICON_BUTTON:
       style.display = WY_DISPLAY_ROW;
@@ -1056,6 +1067,22 @@ void ShiftSubtreeY(wy_context* ctx, wy_node node, float dy) {
   current->layout.y += dy;
   for (wy_node child : current->children) {
     ShiftSubtreeY(ctx, child, dy);
+  }
+}
+
+void ShiftSubtreeX(wy_context* ctx, wy_node node, float dx) {
+  Node* current = FindNode(ctx, node);
+  if (current == nullptr || dx == 0.0f) {
+    return;
+  }
+  // Viewport-centered modals and auto-placed notifications stay fixed to the
+  // scene viewport even when nested under horizontally scrolled content.
+  if (ModalCentersInViewport(*current) || NotificationAxisAutoPlaced(*current, true)) {
+    return;
+  }
+  current->layout.x += dx;
+  for (wy_node child : current->children) {
+    ShiftSubtreeX(ctx, child, dx);
   }
 }
 
@@ -1594,8 +1621,9 @@ ScrollMetrics ScrollMetricsFor(wy_context* ctx, ComponentData& data, const Node&
     }
     case WY_TYPE_LIST:
     case WY_TYPE_SCROLL_AREA: {
-      const double viewport =
-          data.viewport_extent > 0.0 ? data.viewport_extent : static_cast<double>(node.layout.h);
+      const bool horizontal = data.type_id == WY_TYPE_SCROLL_AREA && !data.vertical;
+      const double layout_extent = static_cast<double>(horizontal ? node.layout.w : node.layout.h);
+      const double viewport = data.viewport_extent > 0.0 ? data.viewport_extent : layout_extent;
       const double content = std::max(0.0, data.content_extent);
       const double max_offset = std::max(0.0, data.max_offset);
       metrics.eligible = true;
@@ -1771,7 +1799,10 @@ bool UpdateScrollbarThumbDrag(wy_context* ctx, wy_node component, ComponentData&
   if (node == nullptr || track == nullptr || thumb == nullptr) {
     return false;
   }
-  const double travel = static_cast<double>(track->layout.h - thumb->layout.h);
+  const bool horizontal = data.type_id == WY_TYPE_SCROLL_AREA && !data.vertical;
+  const float track_extent = horizontal ? track->layout.w : track->layout.h;
+  const float thumb_extent = horizontal ? thumb->layout.w : thumb->layout.h;
+  const double travel = static_cast<double>(track_extent - thumb_extent);
   if (travel <= 0.5) {
     return false;
   }
@@ -1781,9 +1812,10 @@ bool UpdateScrollbarThumbDrag(wy_context* ctx, wy_node component, ComponentData&
     return false;
   }
   const ComponentRuntime& runtime = Runtime(ctx);
-  const float top = local_y - runtime.scrollbar_grab_y;
+  const float pointer = (horizontal ? local_x : local_y) - runtime.scrollbar_grab_axis;
+  const double track_origin = horizontal ? track->layout.x : track->layout.y;
   const double fraction =
-      std::clamp((static_cast<double>(top) - track->layout.y) / travel, 0.0, 1.0);
+      std::clamp((static_cast<double>(pointer) - track_origin) / travel, 0.0, 1.0);
   const ScrollMetrics metrics = ScrollMetricsFor(ctx, data, *node);
   if (!metrics.eligible || metrics.max_offset <= 0.0) {
     return false;
@@ -1847,66 +1879,106 @@ void SyncScrollIndicators(wy_context* ctx) {
       UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
       return;
     }
+    const bool horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
     const float border_left = node.style.border_width[3];
     const float border_right = node.style.border_width[1];
     const float border_top = node.style.border_width[0];
     const float border_bottom = node.style.border_width[2];
-    const float available_width = std::max(0.0f, node.layout.w - border_left - border_right);
-    const double requested_thickness =
-        data->type_id == WY_TYPE_SCROLL_AREA && data->thickness > 0.0 ? data->thickness : 8.0;
-    float track_width = static_cast<float>(std::clamp(
-        requested_thickness, 4.0, std::max(4.0, static_cast<double>(available_width) - 1.0)));
-    if (track_width > available_width) {
-      track_width = std::max(2.0f, available_width);
+    const double requested_thickness = data->type_id == WY_TYPE_SCROLL_AREA
+                                           ? EffectiveScrollbarThickness(*data)
+                                           : static_cast<double>(kScrollbarDefaultThickness);
+    wy_rect track_rect{};
+    wy_rect thumb_rect{};
+    if (!horizontal) {
+      const float available_width = std::max(0.0f, node.layout.w - border_left - border_right);
+      const float track_width =
+          static_cast<float>(std::min(requested_thickness, static_cast<double>(available_width)));
+      const float track_height = std::max(0.0f, node.layout.h - border_top - border_bottom - 2.0f);
+      if (available_width > 0.0f && track_width > 0.0f && track_height > 2.0f) {
+        const float track_x =
+            std::max(node.layout.x + border_left,
+                     node.layout.x + node.layout.w - border_right - track_width - 1.0f);
+        const float track_y = node.layout.y + border_top + 1.0f;
+        const double ratio =
+            std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
+        const float min_thumb =
+            std::min(track_height, static_cast<float>(kScrollbarMinThumbExtent));
+        const float thumb_height =
+            std::clamp(static_cast<float>(track_height * ratio), min_thumb, track_height);
+        const float travel = std::max(0.0f, track_height - thumb_height);
+        const double fraction = metrics.max_offset > 0.0
+                                    ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
+                                    : 0.0;
+        const float thumb_y = track_y + travel * static_cast<float>(fraction);
+        track_rect = wy_rect{track_x, track_y, track_width, track_height};
+        thumb_rect = wy_rect{track_x, thumb_y, track_width, thumb_height};
+      }
+    } else {
+      const float available_height = std::max(0.0f, node.layout.h - border_top - border_bottom);
+      const float track_height =
+          static_cast<float>(std::min(requested_thickness, static_cast<double>(available_height)));
+      const float track_width = std::max(0.0f, node.layout.w - border_left - border_right - 2.0f);
+      if (available_height > 0.0f && track_height > 0.0f && track_width > 2.0f) {
+        const float track_x = node.layout.x + border_left + 1.0f;
+        const float track_y =
+            std::max(node.layout.y + border_top,
+                     node.layout.y + node.layout.h - border_bottom - track_height - 1.0f);
+        const double ratio =
+            std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
+        const float min_thumb = std::min(track_width, static_cast<float>(kScrollbarMinThumbExtent));
+        const float thumb_width =
+            std::clamp(static_cast<float>(track_width * ratio), min_thumb, track_width);
+        const float travel = std::max(0.0f, track_width - thumb_width);
+        const double fraction = metrics.max_offset > 0.0
+                                    ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
+                                    : 0.0;
+        const float thumb_x = track_x + travel * static_cast<float>(fraction);
+        track_rect = wy_rect{track_x, track_y, track_width, track_height};
+        thumb_rect = wy_rect{thumb_x, track_y, thumb_width, track_height};
+      }
     }
-    const float track_height = std::max(0.0f, node.layout.h - border_top - border_bottom - 2.0f);
-    if (track_width <= 0.0f || track_height <= 2.0f) {
+    if (track_rect.w <= 0.0f || track_rect.h <= 0.0f || thumb_rect.w <= 0.0f ||
+        thumb_rect.h <= 0.0f) {
       UpdateIndicatorNode(ctx, node, track, wy_rect{}, wy_color{}, 0.0f, false);
       UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
       return;
     }
-    const float track_x =
-        std::max(node.layout.x + border_left,
-                 node.layout.x + node.layout.w - border_right - track_width - 1.0f);
-    const float track_y = node.layout.y + border_top + 1.0f;
-    const float thumb_width = std::max(2.0f, track_width - 2.0f);
-    const float thumb_x = track_x + (track_width - thumb_width) * 0.5f;
-    const double ratio =
-        std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
-    const float min_thumb = std::min(track_height, 16.0f);
-    const float thumb_height =
-        std::clamp(static_cast<float>(track_height * ratio), min_thumb, track_height);
-    const float travel = std::max(0.0f, track_height - thumb_height);
-    const double fraction =
-        metrics.max_offset > 0.0 ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0) : 0.0;
-    const float thumb_y = track_y + travel * static_cast<float>(fraction);
-    const float track_radius = std::min(track_width * 0.5f, 4.0f);
-    const float thumb_radius = std::min(thumb_width * 0.5f, 4.0f);
-    UpdateIndicatorNode(ctx, node, track, wy_rect{track_x, track_y, track_width, track_height},
-                        wy_color{0xEF, 0xEF, 0xEF, 0xFF}, track_radius, true);
-    UpdateIndicatorNode(ctx, node, thumb, wy_rect{thumb_x, thumb_y, thumb_width, thumb_height},
-                        wy_color{0x76, 0x76, 0x76, 0xFF}, thumb_radius, true);
+    const float radius = std::min(track_rect.w, track_rect.h) * 0.5f;
+    UpdateIndicatorNode(ctx, node, track, track_rect, kScrollbarTrackColor, radius, true);
+    UpdateIndicatorNode(ctx, node, thumb, thumb_rect, kScrollbarThumbColor, radius, true);
   });
 }
 
 bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double delta_y) {
-  (void)delta_x;
-  if (ctx == nullptr || !IsOwnerThread(ctx) || !std::isfinite(delta_y) || delta_y == 0.0) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !std::isfinite(delta_x) || !std::isfinite(delta_y) ||
+      (delta_x == 0.0 && delta_y == 0.0)) {
     return false;
   }
   for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
     ComponentData* data = DataFor(ctx, target);
     if (data != nullptr) {
       if (data->type_id == WY_TYPE_TEXT_AREA) {
-        if (ScrollTextAreaNodeBy(ctx, target, delta_y)) {
+        if (delta_y != 0.0 && ScrollTextAreaNodeBy(ctx, target, delta_y)) {
           return true;
         }
-      } else if (data->type_id == WY_TYPE_LIST || data->type_id == WY_TYPE_SCROLL_AREA) {
+      } else if (data->type_id == WY_TYPE_LIST) {
         Node* node = FindNode(ctx, target);
-        if (node != nullptr) {
+        if (node != nullptr && delta_y != 0.0) {
           const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
           if (metrics.eligible && metrics.max_offset > 0.01) {
             wy_value argument = wy_value_f64(delta_y);
+            wy_component_invoke(ctx, target, WY_ACTION_SCROLL_BY, &argument, 1, nullptr);
+            SyncScrollIndicators(ctx);
+            return true;
+          }
+        }
+      } else if (data->type_id == WY_TYPE_SCROLL_AREA) {
+        Node* node = FindNode(ctx, target);
+        const double delta = data->vertical ? delta_y : (delta_x != 0.0 ? delta_x : delta_y);
+        if (node != nullptr && delta != 0.0) {
+          const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
+          if (metrics.eligible && metrics.max_offset > 0.01) {
+            wy_value argument = wy_value_f64(delta);
             wy_component_invoke(ctx, target, WY_ACTION_SCROLL_BY, &argument, 1, nullptr);
             SyncScrollIndicators(ctx);
             return true;
@@ -1974,17 +2046,22 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_component = component;
         runtime.scrollbar_pointer_id = event.pointer_id;
         runtime.scrollbar_drag_thumb = false;
-        runtime.scrollbar_grab_y = 0.0f;
+        runtime.scrollbar_grab_axis = 0.0f;
+        const bool horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
         if (event.target == data->scrollbar_thumb_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           runtime.scrollbar_drag_thumb = true;
-          runtime.scrollbar_grab_y = thumb != nullptr ? local_y - thumb->layout.y : 0.0f;
+          runtime.scrollbar_grab_axis = thumb != nullptr ? (horizontal ? local_x - thumb->layout.x
+                                                                       : local_y - thumb->layout.y)
+                                                         : 0.0f;
         } else if (event.target == data->scrollbar_track_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
           if (thumb != nullptr && metrics.eligible && metrics.viewport > 0.0) {
             const double page = std::max(1.0, metrics.viewport * 0.9);
-            const double target = metrics.offset + (local_y < thumb->layout.y ? -page : page);
+            const bool before_thumb =
+                horizontal ? local_x < thumb->layout.x : local_y < thumb->layout.y;
+            const double target = metrics.offset + (before_thumb ? -page : page);
             SetScrollableOffsetAbsolute(ctx, component, *data, target);
           }
         }
@@ -1993,7 +2070,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       runtime.scrollbar_component = 0;
       runtime.scrollbar_pointer_id = -1;
       runtime.scrollbar_drag_thumb = false;
-      runtime.scrollbar_grab_y = 0.0f;
+      runtime.scrollbar_grab_axis = 0.0f;
       if (component != 0 && data != nullptr && node != nullptr) {
         runtime.pressed_component = component;
         runtime.pressed_node = event.target;
@@ -2045,7 +2122,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           runtime.scrollbar_component = 0;
           runtime.scrollbar_pointer_id = -1;
           runtime.scrollbar_drag_thumb = false;
-          runtime.scrollbar_grab_y = 0.0f;
+          runtime.scrollbar_grab_axis = 0.0f;
           return;
         }
         if (runtime.scrollbar_drag_thumb) {
@@ -2106,7 +2183,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
         runtime.scrollbar_drag_thumb = false;
-        runtime.scrollbar_grab_y = 0.0f;
+        runtime.scrollbar_grab_axis = 0.0f;
         ClearRangeDrag(runtime);
         return;
       }
@@ -2137,7 +2214,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
         runtime.scrollbar_drag_thumb = false;
-        runtime.scrollbar_grab_y = 0.0f;
+        runtime.scrollbar_grab_axis = 0.0f;
       }
       if (runtime.pressed_node != 0) {
         SetPressedChain(ctx, runtime.pressed_node, false);
@@ -2248,6 +2325,7 @@ void SyncScrollViewports(wy_context* ctx) {
         data->scroll_applied_offset = 0.0;
       }
       const double applied_offset = data->scroll_applied_offset;
+      const bool horizontal = !data->vertical;
       double content_extent = 0.0;
       for (wy_node child : node->children) {
         if (child == data->scrollbar_track_node || child == data->scrollbar_thumb_node) {
@@ -2257,12 +2335,20 @@ void SyncScrollViewports(wy_context* ctx) {
         if (child_node == nullptr || child_node->style.display == WY_DISPLAY_NONE) {
           continue;
         }
-        content_extent =
-            std::max(content_extent, static_cast<double>(child_node->layout.y) + applied_offset +
-                                         static_cast<double>(child_node->layout.h) -
-                                         static_cast<double>(node->layout.y));
+        if (horizontal) {
+          content_extent =
+              std::max(content_extent, static_cast<double>(child_node->layout.x) + applied_offset +
+                                           static_cast<double>(child_node->layout.w) -
+                                           static_cast<double>(node->layout.x));
+        } else {
+          content_extent =
+              std::max(content_extent, static_cast<double>(child_node->layout.y) + applied_offset +
+                                           static_cast<double>(child_node->layout.h) -
+                                           static_cast<double>(node->layout.y));
+        }
       }
-      const double viewport = std::max(0.0, static_cast<double>(node->layout.h));
+      const double viewport =
+          std::max(0.0, static_cast<double>(horizontal ? node->layout.w : node->layout.h));
       data->viewport_extent = viewport;
       data->content_extent = std::max(0.0, content_extent);
       const double auto_max = std::max(0.0, content_extent - viewport);
@@ -2274,7 +2360,11 @@ void SyncScrollViewports(wy_context* ctx) {
           if (child == data->scrollbar_track_node || child == data->scrollbar_thumb_node) {
             continue;
           }
-          ShiftSubtreeY(ctx, child, static_cast<float>(-delta));
+          if (horizontal) {
+            ShiftSubtreeX(ctx, child, static_cast<float>(-delta));
+          } else {
+            ShiftSubtreeY(ctx, child, static_cast<float>(-delta));
+          }
         }
         data->scroll_applied_offset = data->offset;
       }

@@ -2017,9 +2017,11 @@ void TestCard23() {
     const wy_scroll_metrics metrics = QueryScroll(ctx, area);
     WY_TEST_CHECK(metrics.content_extent >= 190.0);
     WY_TEST_CHECK(std::fabs(metrics.max_offset - 160.0) < 1e-6);
-    // ScrollArea is vertical-only by contract; WY_PROP_VERTICAL belongs to
-    // Scrollbar and is outside this type contract.
-    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, 1), WY_ERR_NOT_FOUND);
+    // ScrollArea defaults to vertical and accepts the shared orientation
+    // property contract.
+    WY_TEST_CHECK_EQ(GetBool(ctx, area, WY_PROP_VERTICAL), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, area, WY_PROP_VERTICAL), 1u);
   });
   Interaction(card, "wheel", "inject wheel scrolls offset", [&]() {
     events = Counter{};
@@ -2765,7 +2767,7 @@ void TestCoreDefectRegressions() {
         }
         const uint8_t* pixel =
             pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
-        if (pixel[0] == 118 && pixel[1] == 118 && pixel[2] == 118) {
+        if (pixel[0] == 158 && pixel[1] == 158 && pixel[2] == 158) {
           ++overflow_thumb;
         }
         const int sx = x + 300;
@@ -2775,7 +2777,7 @@ void TestCoreDefectRegressions() {
         }
         const uint8_t* sp =
             short_pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(sx) * 4;
-        if (sp[0] == 118 && sp[1] == 118 && sp[2] == 118) {
+        if (sp[0] == 158 && sp[1] == 158 && sp[2] == 158) {
           ++short_thumb;
         }
       }

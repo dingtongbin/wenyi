@@ -4896,6 +4896,904 @@ void TestCoreScrollAreaWheelAndThumbDrag() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreProgressBarAxisGeometry() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style h_style = {};
+  wy_style_init(&h_style);
+  SetStyleBox(&h_style, 20.0f, 20.0f, 120.0f, 20.0f);
+  wy_component_desc h_desc = wy_component_desc_zero();
+  h_desc.type_id = WY_TYPE_PROGRESS_BAR;
+  h_desc.parent = root;
+  h_desc.style = &h_style;
+  wy_component hbar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &h_desc, &hbar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, hbar, WY_PROP_PROGRESS, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* h_host = wenyi::FindNode(ctx, hbar);
+  wenyi::ComponentData* h_data = wenyi::DataFor(ctx, hbar);
+  const wenyi::Node* h_fill = h_data != nullptr ? wenyi::FindNode(ctx, h_data->fill_node) : nullptr;
+  WY_TEST_CHECK(h_host != nullptr && h_data != nullptr && h_fill != nullptr);
+  if (h_host != nullptr && h_data != nullptr && h_fill != nullptr) {
+    WY_TEST_CHECK_EQ(h_fill->style.width.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(h_fill->style.width.value - 25.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(h_fill->style.height.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(h_fill->style.height.value - 100.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(h_fill->layout.w - 30.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs(h_fill->layout.h - 20.0f) < 0.5f);
+  }
+
+  wy_style v_style = {};
+  wy_style_init(&v_style);
+  SetStyleBox(&v_style, 180.0f, 20.0f, 20.0f, 120.0f);
+  wy_component_desc v_desc = wy_component_desc_zero();
+  v_desc.type_id = WY_TYPE_PROGRESS_BAR;
+  v_desc.parent = root;
+  v_desc.style = &v_style;
+  wy_component vbar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &v_desc, &vbar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, vbar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vbar, WY_PROP_PROGRESS, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* v_host = wenyi::FindNode(ctx, vbar);
+  wenyi::ComponentData* v_data = wenyi::DataFor(ctx, vbar);
+  const wenyi::Node* v_fill = v_data != nullptr ? wenyi::FindNode(ctx, v_data->fill_node) : nullptr;
+  WY_TEST_CHECK(v_host != nullptr && v_data != nullptr && v_fill != nullptr);
+  if (v_host != nullptr && v_data != nullptr && v_fill != nullptr) {
+    WY_TEST_CHECK_EQ(v_fill->style.width.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(v_fill->style.width.value - 100.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(v_fill->style.height.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(v_fill->style.height.value - 25.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.w - 20.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.h - 30.0f) < 0.5f);
+  }
+
+  auto tick = [&](wy_component component, double milliseconds) {
+    wy_value argument = wy_value_f64(milliseconds);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, component, WY_ACTION_TICK, &argument, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  };
+
+  // Horizontal indeterminate: 30% wide segment travels across 70% of the track.
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, hbar, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  auto refresh_fill = [&](wy_component component) {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, component);
+    return data != nullptr ? wenyi::FindNode(ctx, data->fill_node) : nullptr;
+  };
+  h_fill = refresh_fill(hbar);
+  WY_TEST_CHECK(h_fill != nullptr);
+  if (h_fill != nullptr && h_host != nullptr) {
+    WY_TEST_CHECK_EQ(h_fill->style.position, WY_POSITION_ABSOLUTE);
+    WY_TEST_CHECK_EQ(h_fill->style.width.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(h_fill->style.width.value - 30.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(h_fill->style.height.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(h_fill->style.height.value - 100.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(h_fill->style.left.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(h_fill->style.left.value - 0.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(h_fill->style.top.kind, WY_LENGTH_PX);
+    WY_TEST_CHECK(std::fabs(h_fill->style.top.value - 0.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(h_fill->layout.w - 36.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs(h_fill->layout.h - 20.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs((h_fill->layout.x - h_host->layout.x) - 0.0f) < 0.5f);
+  }
+  tick(hbar, 600.0);
+  h_fill = refresh_fill(hbar);
+  WY_TEST_CHECK(h_fill != nullptr);
+  if (h_fill != nullptr && h_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(h_fill->style.left.value - 35.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(h_fill->style.top.value - 0.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((h_fill->layout.x - h_host->layout.x) - 42.0f) < 0.5f);
+  }
+  tick(hbar, 600.0);
+  h_fill = refresh_fill(hbar);
+  WY_TEST_CHECK(h_fill != nullptr);
+  if (h_fill != nullptr && h_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(h_fill->style.left.value - 0.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((h_fill->layout.x - h_host->layout.x) - 0.0f) < 0.5f);
+  }
+  tick(hbar, 300.0);
+  h_fill = refresh_fill(hbar);
+  WY_TEST_CHECK(h_fill != nullptr);
+  if (h_fill != nullptr && h_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(h_fill->style.left.value - 17.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((h_fill->layout.x - h_host->layout.x) - 21.0f) < 0.5f);
+  }
+
+  // Vertical indeterminate uses the vertical axis and toggling WY_PROP_VERTICAL
+  // while indeterminate keeps advancing the phase on the new axis.
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, vbar, WY_PROP_INDETERMINATE, 1), WY_OK);
+  tick(vbar, 300.0);
+  v_fill = refresh_fill(vbar);
+  WY_TEST_CHECK(v_fill != nullptr);
+  if (v_fill != nullptr && v_host != nullptr) {
+    WY_TEST_CHECK_EQ(v_fill->style.position, WY_POSITION_ABSOLUTE);
+    WY_TEST_CHECK_EQ(v_fill->style.width.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(v_fill->style.width.value - 100.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(v_fill->style.height.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(v_fill->style.height.value - 30.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(v_fill->style.left.kind, WY_LENGTH_PX);
+    WY_TEST_CHECK(std::fabs(v_fill->style.left.value - 0.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(v_fill->style.top.kind, WY_LENGTH_PERCENT);
+    WY_TEST_CHECK(std::fabs(v_fill->style.top.value - 17.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.w - 20.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.h - 36.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.x - v_host->layout.x) - 0.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.y - v_host->layout.y) - 21.0f) < 0.5f);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, vbar, WY_PROP_VERTICAL, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  v_fill = refresh_fill(vbar);
+  WY_TEST_CHECK(v_fill != nullptr);
+  if (v_fill != nullptr && v_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(v_fill->style.width.value - 30.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(v_fill->style.height.value - 100.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(v_fill->style.left.value - 17.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.w - 6.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs(v_fill->layout.h - 120.0f) < 0.5f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.x - v_host->layout.x) - 3.5f) < 0.5f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.y - v_host->layout.y) - 0.0f) < 0.5f);
+  }
+  tick(vbar, 600.0);
+  v_fill = refresh_fill(vbar);
+  WY_TEST_CHECK(v_fill != nullptr);
+  if (v_fill != nullptr && v_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(v_fill->style.left.value - 52.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.x - v_host->layout.x) - 10.5f) < 0.5f);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, vbar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  v_fill = refresh_fill(vbar);
+  WY_TEST_CHECK(v_fill != nullptr);
+  if (v_fill != nullptr && v_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(v_fill->style.top.value - 52.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.y - v_host->layout.y) - 63.0f) < 0.5f);
+  }
+  tick(vbar, 600.0);
+  v_fill = refresh_fill(vbar);
+  WY_TEST_CHECK(v_fill != nullptr);
+  if (v_fill != nullptr && v_host != nullptr) {
+    WY_TEST_CHECK(std::fabs(v_fill->style.top.value - 17.5f) < 0.01f);
+    WY_TEST_CHECK(std::fabs((v_fill->layout.y - v_host->layout.y) - 21.0f) < 0.5f);
+  }
+
+  wy_context_destroy(ctx);
+}
+
+struct ScrollEventProbe {
+  uint32_t event_id = 0;
+  double payload = 0.0;
+  int count = 0;
+};
+
+int32_t WY_CALL ScrollEventProbeCallback(void* user, const wy_component_event* event) {
+  ScrollEventProbe* probe = static_cast<ScrollEventProbe*>(user);
+  if (probe != nullptr && event != nullptr) {
+    probe->event_id = event->event_id;
+    if (event->payload.kind == WY_VALUE_F64) {
+      probe->payload = event->payload.f64;
+    }
+    ++probe->count;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+wy_status WY_CALL CopyScrollMetricsThunk(void* user, const wy_query_item* item) {
+  if (user == nullptr || item == nullptr || item->data == nullptr ||
+      item->data_size < sizeof(wy_scroll_metrics)) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *static_cast<wy_scroll_metrics*>(user) = *static_cast<const wy_scroll_metrics*>(item->data);
+  return WY_QUERY_STOP;
+}
+
+wy_scroll_metrics QueryScrollMetricsForTest(wy_context* ctx, wy_component component) {
+  wy_scroll_metrics metrics = {};
+  metrics.struct_size = WY_SCROLL_METRICS_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, component, WY_QUERY_SCROLL_METRICS, nullptr, 0,
+                                      CopyScrollMetricsThunk, &metrics),
+                   WY_OK);
+  return metrics;
+}
+
+void TestCoreUnifiedScrollbarDefaults() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  auto check_internal_bar = [&](wy_component component, bool horizontal, float thickness) {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, component);
+    WY_TEST_CHECK(data != nullptr);
+    if (data == nullptr) {
+      return;
+    }
+    const wenyi::Node* track = wenyi::FindNode(ctx, data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track == nullptr || thumb == nullptr) {
+      return;
+    }
+    WY_TEST_CHECK(track->visible && thumb->visible);
+    WY_TEST_CHECK(track->style.background.a == 0);
+    WY_TEST_CHECK(thumb->style.background.r == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.g == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.b == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.a == 0xFF);
+    const float radius = thickness * 0.5f;
+    for (int corner = 0; corner < 4; ++corner) {
+      WY_TEST_CHECK(std::fabs(track->style.border_radius[corner] - radius) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->style.border_radius[corner] - radius) < 0.01f);
+    }
+    if (horizontal) {
+      WY_TEST_CHECK(std::fabs(track->layout.h - thickness) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.h - thickness) < 0.01f);
+      WY_TEST_CHECK_EQ(track->style.height.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(track->style.height.value - thickness) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.height.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(thumb->style.height.value - thickness) < 0.01f);
+    } else {
+      WY_TEST_CHECK(std::fabs(track->layout.w - thickness) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.w - thickness) < 0.01f);
+      WY_TEST_CHECK_EQ(track->style.width.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(track->style.width.value - thickness) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.width.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(thumb->style.width.value - thickness) < 0.01f);
+    }
+  };
+
+  // Multiline TextArea with overflowing text.
+  wy_style text_area_style = {};
+  wy_style_init(&text_area_style);
+  SetStyleBox(&text_area_style, 20.0f, 20.0f, 180.0f, 100.0f);
+  wy_text_style text_area_text = {};
+  wy_text_style_init(&text_area_text);
+  text_area_text.size = 14.0f;
+  text_area_text.line_height = 16.0f;
+  text_area_text.wrap = 1;
+  wy_component_desc text_area_desc = wy_component_desc_zero();
+  text_area_desc.type_id = WY_TYPE_TEXT_AREA;
+  text_area_desc.parent = root;
+  text_area_desc.style = &text_area_style;
+  text_area_desc.text_style = &text_area_text;
+  wy_component text_area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &text_area_desc, &text_area), WY_OK);
+  std::string area_text;
+  for (int line = 0; line < 24; ++line) {
+    if (!area_text.empty()) {
+      area_text.push_back('\n');
+    }
+    area_text += "Line " + std::to_string(line);
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, text_area, WY_PROP_TEXT, area_text.data(),
+                                        static_cast<uint32_t>(area_text.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  check_internal_bar(text_area, false, 8.0f);
+
+  // List with overflowing rows.
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  SetStyleBox(&list_style, 220.0f, 20.0f, 180.0f, 100.0f);
+  wy_component_desc list_desc = wy_component_desc_zero();
+  list_desc.type_id = WY_TYPE_LIST;
+  list_desc.parent = root;
+  list_desc.style = &list_style;
+  wy_component list = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &list_desc, &list), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 24.0), WY_OK);
+  for (int item = 0; item < 20; ++item) {
+    const std::string label = "Row " + std::to_string(item);
+    wy_value argument = wy_value_str(label.data(), static_cast<uint32_t>(label.size()));
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_APPEND_ITEM, &argument, 1, nullptr),
+                     WY_OK);
+  }
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  check_internal_bar(list, false, 8.0f);
+
+  // Vertical ScrollArea.
+  wy_style vertical_style = {};
+  wy_style_init(&vertical_style);
+  SetStyleBox(&vertical_style, 420.0f, 20.0f, 180.0f, 100.0f);
+  wy_component_desc vertical_desc = wy_component_desc_zero();
+  vertical_desc.type_id = WY_TYPE_SCROLL_AREA;
+  vertical_desc.parent = root;
+  vertical_desc.style = &vertical_style;
+  wy_component vertical_area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &vertical_desc, &vertical_area), WY_OK);
+  wy_style tall_style = {};
+  wy_style_init(&tall_style);
+  SetStyleBox(&tall_style, 0.0f, 0.0f, 100.0f, 500.0f);
+  wy_component_desc tall_desc = wy_component_desc_zero();
+  tall_desc.type_id = WY_TYPE_CONTAINER;
+  tall_desc.parent = vertical_area;
+  tall_desc.style = &tall_style;
+  wy_component tall_content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &tall_desc, &tall_content), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  check_internal_bar(vertical_area, false, 8.0f);
+  {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, vertical_area);
+    const wenyi::Node* track =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_track_node) : nullptr;
+    WY_TEST_CHECK(data != nullptr && track != nullptr);
+    if (data != nullptr && track != nullptr) {
+      // The transparent track stays hit-testable.
+      const float tx = track->layout.x + track->layout.w * 0.5f;
+      const float ty = track->layout.y + track->layout.h - 2.0f;
+      WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, tx, ty) == data->scrollbar_track_node);
+    }
+  }
+
+  // Horizontal ScrollArea.
+  wy_style horizontal_style = {};
+  wy_style_init(&horizontal_style);
+  SetStyleBox(&horizontal_style, 20.0f, 150.0f, 180.0f, 100.0f);
+  wy_component_desc horizontal_desc = wy_component_desc_zero();
+  horizontal_desc.type_id = WY_TYPE_SCROLL_AREA;
+  horizontal_desc.parent = root;
+  horizontal_desc.style = &horizontal_style;
+  wy_component horizontal_area = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &horizontal_desc, &horizontal_area), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, horizontal_area, WY_PROP_VERTICAL, 0), WY_OK);
+  wy_style wide_style = {};
+  wy_style_init(&wide_style);
+  SetStyleBox(&wide_style, 0.0f, 0.0f, 1000.0f, 100.0f);
+  wy_component_desc wide_desc = wy_component_desc_zero();
+  wide_desc.type_id = WY_TYPE_CONTAINER;
+  wide_desc.parent = horizontal_area;
+  wide_desc.style = &wide_style;
+  wy_component wide_content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &wide_desc, &wide_content), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  check_internal_bar(horizontal_area, true, 8.0f);
+
+  // Explicit WY_PROP_THICKNESS overrides preserve the unified styling.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vertical_area, WY_PROP_THICKNESS, 12.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, horizontal_area, WY_PROP_THICKNESS, 12.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, vertical_area, WY_PROP_THICKNESS) - 12.0) < 0.01);
+  check_internal_bar(vertical_area, false, 12.0f);
+  check_internal_bar(horizontal_area, true, 12.0f);
+
+  // Standalone Scrollbar follows the same defaults and keeps its proportional
+  // value mapping.
+  wy_component_desc bar_desc = wy_component_desc_zero();
+  bar_desc.type_id = WY_TYPE_SCROLLBAR;
+  bar_desc.parent = root;
+  wy_component vertical_bar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &bar_desc, &vertical_bar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, vertical_bar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vertical_bar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vertical_bar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vertical_bar, WY_PROP_VALUE, 50.0), WY_OK);
+  wy_component horizontal_bar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &bar_desc, &horizontal_bar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, horizontal_bar, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, horizontal_bar, WY_PROP_MAX, 100.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, horizontal_bar, WY_PROP_VALUE, 50.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  auto check_standalone_bar = [&](wy_component component, bool vertical) {
+    const wenyi::Node* host = wenyi::FindNode(ctx, component);
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, component);
+    const wenyi::Node* thumb =
+        data != nullptr && data->thumb_node != 0 ? wenyi::FindNode(ctx, data->thumb_node) : nullptr;
+    WY_TEST_CHECK(host != nullptr && data != nullptr && thumb != nullptr);
+    if (host == nullptr || data == nullptr || thumb == nullptr) {
+      return;
+    }
+    WY_TEST_CHECK(host->style.background.a == 0);
+    for (int corner = 0; corner < 4; ++corner) {
+      WY_TEST_CHECK(std::fabs(host->style.border_radius[corner] - 4.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->style.border_radius[corner] - 4.0f) < 0.01f);
+    }
+    WY_TEST_CHECK(thumb->style.background.r == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.g == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.b == 0x9E);
+    WY_TEST_CHECK(thumb->style.background.a == 0xFF);
+    if (vertical) {
+      WY_TEST_CHECK_EQ(host->style.width.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(host->style.width.value - 8.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(host->style.height.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(host->style.height.value - 100.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.width.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.width.value - 100.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.height.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.height.value - 20.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.top.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.top.value - 40.0f) < 0.01f);
+    } else {
+      WY_TEST_CHECK_EQ(host->style.width.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(host->style.width.value - 100.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(host->style.height.kind, WY_LENGTH_PX);
+      WY_TEST_CHECK(std::fabs(host->style.height.value - 8.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.width.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.width.value - 20.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.height.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.height.value - 100.0f) < 0.01f);
+      WY_TEST_CHECK_EQ(thumb->style.left.kind, WY_LENGTH_PERCENT);
+      WY_TEST_CHECK(std::fabs(thumb->style.left.value - 40.0f) < 0.01f);
+    }
+  };
+  check_standalone_bar(vertical_bar, true);
+  check_standalone_bar(horizontal_bar, false);
+
+  // Explicit thickness and background style overrides stay authoritative.
+  wy_style explicit_bar_style = {};
+  wy_style_init(&explicit_bar_style);
+  SetStyleBox(&explicit_bar_style, 560.0f, 20.0f, 60.0f, 80.0f);
+  explicit_bar_style.background = wy_color{12, 34, 56, 255};
+  wy_component_desc explicit_bar_desc = bar_desc;
+  explicit_bar_desc.style = &explicit_bar_style;
+  wy_component explicit_bar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &explicit_bar_desc, &explicit_bar), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_bar, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, explicit_bar, WY_PROP_THICKNESS, 12.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  {
+    const wenyi::Node* host = wenyi::FindNode(ctx, explicit_bar);
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, explicit_bar);
+    const wenyi::Node* thumb =
+        data != nullptr && data->thumb_node != 0 ? wenyi::FindNode(ctx, data->thumb_node) : nullptr;
+    WY_TEST_CHECK(host != nullptr && data != nullptr && thumb != nullptr);
+    if (host != nullptr && data != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(host->style.background.r == 12);
+      WY_TEST_CHECK(host->style.background.g == 34);
+      WY_TEST_CHECK(host->style.background.b == 56);
+      WY_TEST_CHECK(host->style.background.a == 255);
+      WY_TEST_CHECK(std::fabs(host->style.width.value - 12.0f) < 0.01f);
+      for (int corner = 0; corner < 4; ++corner) {
+        WY_TEST_CHECK(std::fabs(thumb->style.border_radius[corner] - 6.0f) < 0.01f);
+      }
+      WY_TEST_CHECK(thumb->style.background.r == 0x9E);
+      WY_TEST_CHECK(thumb->style.background.a == 0xFF);
+    }
+  }
+
+  // Internal minimum thumb extent is 24px on both axes (clamped to the track)
+  // while larger proportionally derived thumbs keep the viewport/content ratio.
+  auto create_area_with_content = [&](float x, float y, float width, float height, bool vertical,
+                                      float content_width, float content_height,
+                                      wy_component* out_area) {
+    wy_style area_style = {};
+    wy_style_init(&area_style);
+    SetStyleBox(&area_style, x, y, width, height);
+    wy_component_desc area_desc = wy_component_desc_zero();
+    area_desc.type_id = WY_TYPE_SCROLL_AREA;
+    area_desc.parent = root;
+    area_desc.style = &area_style;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &area_desc, out_area), WY_OK);
+    if (!vertical) {
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, *out_area, WY_PROP_VERTICAL, 0), WY_OK);
+    }
+    wy_style content_style = {};
+    wy_style_init(&content_style);
+    SetStyleBox(&content_style, 0.0f, 0.0f, content_width, content_height);
+    wy_component_desc content_desc = wy_component_desc_zero();
+    content_desc.type_id = WY_TYPE_CONTAINER;
+    content_desc.parent = *out_area;
+    content_desc.style = &content_style;
+    wy_component content = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  };
+
+  wy_component min_vertical = 0;
+  create_area_with_content(20.0f, 280.0f, 180.0f, 100.0f, true, 100.0f, 5000.0f, &min_vertical);
+  {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, min_vertical);
+    const wenyi::Node* track =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_track_node) : nullptr;
+    const wenyi::Node* thumb =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_thumb_node) : nullptr;
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(std::fabs(track->layout.h - (100.0f - 2.0f)) < 0.5f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.h - 24.0f) < 0.5f);
+    }
+  }
+  wy_component min_horizontal = 0;
+  create_area_with_content(220.0f, 280.0f, 180.0f, 100.0f, false, 5000.0f, 100.0f, &min_horizontal);
+  {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, min_horizontal);
+    const wenyi::Node* track =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_track_node) : nullptr;
+    const wenyi::Node* thumb =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_thumb_node) : nullptr;
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(std::fabs(track->layout.w - (180.0f - 2.0f)) < 0.5f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.w - 24.0f) < 0.5f);
+    }
+  }
+  wy_component proportional_vertical = 0;
+  create_area_with_content(420.0f, 280.0f, 180.0f, 100.0f, true, 100.0f, 200.0f,
+                           &proportional_vertical);
+  {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, proportional_vertical);
+    const wenyi::Node* track =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_track_node) : nullptr;
+    const wenyi::Node* thumb =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_thumb_node) : nullptr;
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(std::fabs(thumb->layout.h - track->layout.h * 0.5f) < 0.5f);
+    }
+  }
+  wy_component short_vertical = 0;
+  create_area_with_content(420.0f, 150.0f, 180.0f, 20.0f, true, 100.0f, 1000.0f, &short_vertical);
+  {
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, short_vertical);
+    const wenyi::Node* track =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_track_node) : nullptr;
+    const wenyi::Node* thumb =
+        data != nullptr ? wenyi::FindNode(ctx, data->scrollbar_thumb_node) : nullptr;
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr);
+    if (track != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(std::fabs(track->layout.h - 18.0f) < 0.5f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.h - track->layout.h) < 0.5f);
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
+void TestCoreHorizontalScrollArea() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style scroll_style = {};
+  wy_style_init(&scroll_style);
+  SetStyleBox(&scroll_style, 20.0f, 40.0f, 300.0f, 120.0f);
+  wy_component_desc scroll_desc = wy_component_desc_zero();
+  scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
+  scroll_desc.parent = root;
+  scroll_desc.style = &scroll_style;
+  wy_component scroll = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &scroll_desc, &scroll), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, scroll, WY_PROP_VERTICAL), 1);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scroll, WY_PROP_VERTICAL, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, scroll, WY_PROP_VERTICAL), 0);
+
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  SetStyleBox(&content_style, 0.0f, 0.0f, 800.0f, 400.0f);
+  wy_component_desc content_desc = wy_component_desc_zero();
+  content_desc.type_id = WY_TYPE_CONTAINER;
+  content_desc.parent = scroll;
+  content_desc.style = &content_style;
+  wy_component content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
+
+  wy_style ensure_style = {};
+  wy_style_init(&ensure_style);
+  SetStyleBox(&ensure_style, 320.0f, 10.0f, 80.0f, 40.0f);
+  wy_component_desc ensure_desc = wy_component_desc_zero();
+  ensure_desc.type_id = WY_TYPE_CONTAINER;
+  ensure_desc.parent = scroll;
+  ensure_desc.style = &ensure_style;
+  wy_component ensure_target = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &ensure_desc, &ensure_target), WY_OK);
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect host_rect = wy_node_get_layout(ctx, scroll);
+  const wenyi::Node* host = wenyi::FindNode(ctx, scroll);
+  const wenyi::Node* content_node = wenyi::FindNode(ctx, content);
+  WY_TEST_CHECK(host != nullptr && content_node != nullptr);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_VIEWPORT_EXTENT) - 300.0) <= 0.5);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_CONTENT_EXTENT) - 800.0) <= 0.5);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 500.0) <= 0.5);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 0.0) <= 0.5);
+  if (content_node != nullptr && host != nullptr) {
+    WY_TEST_CHECK(std::fabs(content_node->layout.x - host->layout.x) <= 0.5f);
+    WY_TEST_CHECK(std::fabs(content_node->layout.w - 800.0f) <= 0.5f);
+  }
+  {
+    const wy_scroll_metrics metrics = QueryScrollMetricsForTest(ctx, scroll);
+    WY_TEST_CHECK(std::fabs(metrics.viewport_extent - 300.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(metrics.content_extent - 800.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(metrics.max_offset - 500.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(metrics.offset) <= 0.5);
+  }
+
+  // Clipping and hit testing stay inside the horizontal viewport.
+  {
+    const wy_node inside =
+        wenyi::HitTestSceneNode(ctx, root, host_rect.x + 80.0f, host_rect.y + 80.0f);
+    WY_TEST_CHECK(inside != 0 && (inside == scroll || wenyi::IsDescendant(ctx, scroll, inside)));
+    const wy_node outside =
+        wenyi::HitTestSceneNode(ctx, root, host_rect.x + 600.0f, host_rect.y + 80.0f);
+    WY_TEST_CHECK(outside != scroll && !wenyi::IsDescendant(ctx, scroll, outside));
+  }
+
+  ScrollEventProbe probe;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, scroll, WY_EVENT_SCROLLED,
+                                                ScrollEventProbeCallback, &probe, &subscription),
+                   WY_OK);
+  auto reset_probe = [&]() { probe = ScrollEventProbe{}; };
+
+  // SCROLL_TO / SCROLL_BY / ENSURE_VISIBLE operate on horizontal metrics and
+  // emit the active-axis offset in WY_EVENT_SCROLLED.
+  reset_probe();
+  {
+    wy_value argument = wy_value_f64(100.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &argument, 1, nullptr),
+                     WY_OK);
+  }
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 100.0) <= 0.5);
+  WY_TEST_CHECK(probe.count >= 1 && probe.event_id == WY_EVENT_SCROLLED);
+  WY_TEST_CHECK(std::fabs(probe.payload - 100.0) <= 0.5);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  content_node = wenyi::FindNode(ctx, content);
+  WY_TEST_CHECK(content_node != nullptr && host != nullptr);
+  if (content_node != nullptr && host != nullptr) {
+    WY_TEST_CHECK(std::fabs((content_node->layout.x - host->layout.x) + 100.0f) <= 0.5f);
+  }
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 500.0) <= 0.5);
+  reset_probe();
+  {
+    wy_value argument = wy_value_f64(-20.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_BY, &argument, 1, nullptr),
+                     WY_OK);
+  }
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 80.0) <= 0.5);
+  WY_TEST_CHECK(probe.count >= 1 && std::fabs(probe.payload - 80.0) <= 0.5);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  content_node = wenyi::FindNode(ctx, content);
+  if (content_node != nullptr && host != nullptr) {
+    WY_TEST_CHECK(std::fabs((content_node->layout.x - host->layout.x) + 80.0f) <= 0.5f);
+  }
+
+  {
+    wy_value zero = wy_value_f64(0.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    reset_probe();
+    wy_value target = wy_value_handle(ensure_target);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, scroll, WY_ACTION_ENSURE_VISIBLE, &target, 1, nullptr), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 320.0) <= 0.5);
+    WY_TEST_CHECK(probe.count >= 1 && std::fabs(probe.payload - 320.0) <= 0.5);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const wenyi::Node* target_node = wenyi::FindNode(ctx, ensure_target);
+    WY_TEST_CHECK(target_node != nullptr && host != nullptr);
+    if (target_node != nullptr && host != nullptr) {
+      WY_TEST_CHECK(std::fabs((target_node->layout.x - host->layout.x) - 0.0f) <= 0.5f);
+    }
+  }
+  {
+    wy_value zero = wy_value_f64(0.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  }
+
+  // Repeated wheel deltas with commits reach max monotonically without
+  // shrinking the unscrolled content extent.
+  auto wheel_axis = [&](float dx, float dy) {
+    double previous = 0.0;
+    for (int step = 0; step < 14; ++step) {
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_wheel(ctx, host_rect.x + 50.0f, host_rect.y + 50.0f, dx, dy, 0), WY_OK);
+      WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+      const double offset = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+      WY_TEST_CHECK(offset >= previous - 0.01);
+      WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 500.0) <= 0.5);
+      WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_CONTENT_EXTENT) - 800.0) <= 0.5);
+      previous = offset;
+    }
+    WY_TEST_CHECK(std::fabs(previous - 500.0) <= 0.5);
+  };
+  wheel_axis(40.0f, 0.0f);
+  {
+    wy_value zero = wy_value_f64(0.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  }
+  wheel_axis(0.0f, 40.0f);
+  {
+    wy_value zero = wy_value_f64(0.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  }
+
+  // Track click pages by x and thumb dragging follows 25/50/75/100% of the
+  // horizontal travel monotonically to max_offset.
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, scroll);
+  WY_TEST_CHECK(data != nullptr && data->scrollbar_track_node != 0 &&
+                data->scrollbar_thumb_node != 0);
+  if (data != nullptr && data->scrollbar_track_node != 0 && data->scrollbar_thumb_node != 0) {
+    const wenyi::Node* track = wenyi::FindNode(ctx, data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr && track->visible && thumb->visible);
+    if (track != nullptr && thumb != nullptr) {
+      const float track_center_y = track->layout.y + track->layout.h * 0.5f;
+      const float track_right_x = track->layout.x + track->layout.w - 2.0f;
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, track_right_x, track_center_y, 1),
+          WY_OK);
+      WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 270.0) <= 1.0);
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, track_right_x, track_center_y, 1),
+          WY_OK);
+    }
+  }
+  {
+    wy_value zero = wy_value_f64(0.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  }
+  data = wenyi::DataFor(ctx, scroll);
+  WY_TEST_CHECK(data != nullptr);
+  if (data != nullptr) {
+    const wenyi::Node* track = wenyi::FindNode(ctx, data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr && track->visible && thumb->visible);
+    if (track != nullptr && thumb != nullptr) {
+      const float track_center_y = track->layout.y + track->layout.h * 0.5f;
+      const float travel = track->layout.w - thumb->layout.w;
+      const float grab = thumb->layout.w * 0.5f;
+      const float press_x = thumb->layout.x + grab;
+      WY_TEST_CHECK(travel > 10.0f);
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, press_x, track_center_y, 1), WY_OK);
+      const float fractions[] = {0.25f, 0.5f, 0.75f, 1.0f};
+      double drag_previous = 0.0;
+      for (float fraction : fractions) {
+        const float x = track->layout.x + grab + travel * fraction;
+        WY_TEST_CHECK_EQ(
+            wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, track_center_y, 1), WY_OK);
+        WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+        const double offset = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+        WY_TEST_CHECK(offset >= drag_previous - 0.01);
+        WY_TEST_CHECK(std::fabs(offset - static_cast<double>(fraction) * 500.0) <= 1.0);
+        drag_previous = offset;
+      }
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, track->layout.x + grab + travel,
+                                    track_center_y, 1),
+          WY_OK);
+    }
+  }
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 500.0) <= 0.5);
+
+  // Switching orientation invalidates layout and removes the stale axis shift.
+  {
+    wy_value offset = wy_value_f64(100.0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &offset, 1, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    content_node = wenyi::FindNode(ctx, content);
+    host = wenyi::FindNode(ctx, scroll);
+    WY_TEST_CHECK(content_node != nullptr && host != nullptr);
+    if (content_node != nullptr && host != nullptr) {
+      WY_TEST_CHECK(std::fabs((content_node->layout.x - host->layout.x) + 100.0f) <= 0.5f);
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scroll, WY_PROP_VERTICAL, 1), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    content_node = wenyi::FindNode(ctx, content);
+    host = wenyi::FindNode(ctx, scroll);
+    WY_TEST_CHECK(content_node != nullptr && host != nullptr);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_VIEWPORT_EXTENT) - 120.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_CONTENT_EXTENT) - 400.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 280.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - 100.0) <= 0.5);
+    if (content_node != nullptr && host != nullptr) {
+      WY_TEST_CHECK(std::fabs(content_node->layout.x - host->layout.x) <= 0.5f);
+      WY_TEST_CHECK(std::fabs((content_node->layout.y - host->layout.y) + 100.0f) <= 0.5f);
+    }
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scroll, WY_PROP_VERTICAL, 0), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    content_node = wenyi::FindNode(ctx, content);
+    host = wenyi::FindNode(ctx, scroll);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_VIEWPORT_EXTENT) - 300.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_CONTENT_EXTENT) - 800.0) <= 0.5);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - 500.0) <= 0.5);
+    if (content_node != nullptr && host != nullptr) {
+      WY_TEST_CHECK(std::fabs((content_node->layout.x - host->layout.x) + 100.0f) <= 0.5f);
+      WY_TEST_CHECK(std::fabs(content_node->layout.y - host->layout.y) <= 0.5f);
+    }
+  }
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+
+  // Transformed horizontal ScrollArea maps scene pointer coordinates back onto
+  // the horizontal thumb axis before applying drag fractions.
+  wy_style transformed_style = {};
+  wy_style_init(&transformed_style);
+  SetStyleBox(&transformed_style, 60.0f, 220.0f, 300.0f, 120.0f);
+  transformed_style.transform[4] = 30.0f;
+  transformed_style.transform[5] = 15.0f;
+  wy_component_desc transformed_desc = wy_component_desc_zero();
+  transformed_desc.type_id = WY_TYPE_SCROLL_AREA;
+  transformed_desc.parent = root;
+  transformed_desc.style = &transformed_style;
+  wy_component transformed = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &transformed_desc, &transformed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, transformed, WY_PROP_VERTICAL, 0), WY_OK);
+  wy_style wide_child_style = {};
+  wy_style_init(&wide_child_style);
+  SetStyleBox(&wide_child_style, 0.0f, 0.0f, 800.0f, 400.0f);
+  wy_component_desc wide_child_desc = wy_component_desc_zero();
+  wide_child_desc.type_id = WY_TYPE_CONTAINER;
+  wide_child_desc.parent = transformed;
+  wide_child_desc.style = &wide_child_style;
+  wy_component wide_child = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &wide_child_desc, &wide_child), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, transformed);
+  WY_TEST_CHECK(data != nullptr && data->scrollbar_track_node != 0 &&
+                data->scrollbar_thumb_node != 0);
+  if (data != nullptr) {
+    const wenyi::Node* track = wenyi::FindNode(ctx, data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr && track->visible && thumb->visible);
+    if (track != nullptr && thumb != nullptr) {
+      const float travel = track->layout.w - thumb->layout.w;
+      const float grab = thumb->layout.w * 0.5f;
+      const float local_center_y = track->layout.y + track->layout.h * 0.5f;
+      const float press_x = thumb->layout.x + grab;
+      const wy_node hit =
+          wenyi::HitTestSceneNode(ctx, root, press_x + 30.0f, local_center_y + 15.0f);
+      WY_TEST_CHECK(hit == data->scrollbar_thumb_node);
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, press_x + 30.0f,
+                                                 local_center_y + 15.0f, 1),
+                       WY_OK);
+      const float x_half = track->layout.x + grab + travel * 0.5f + 30.0f;
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x_half, local_center_y + 15.0f, 1),
+          WY_OK);
+      WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+      WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, transformed, WY_PROP_OFFSET) - 250.0) <= 1.0);
+      const float x_full = track->layout.x + grab + travel + 30.0f;
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x_full, local_center_y + 15.0f, 1),
+          WY_OK);
+      WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+      WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, transformed, WY_PROP_OFFSET) - 500.0) <= 1.0);
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x_full, local_center_y + 15.0f, 1),
+          WY_OK);
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -4956,6 +5854,9 @@ int main() {
   TestCoreRangePointerInteraction();
   TestCoreTransformedSubtreeGeometry();
   TestCoreScrollAreaWheelAndThumbDrag();
+  TestCoreProgressBarAxisGeometry();
+  TestCoreUnifiedScrollbarDefaults();
+  TestCoreHorizontalScrollArea();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

@@ -13,6 +13,20 @@
 
 namespace wenyi {
 
+// Shared plain default scrollbar style for native internal scrollbars and the
+// standalone Scrollbar component. Track chrome is transparent; the thumb is a
+// neutral pill spanning the full thickness.
+inline constexpr float kScrollbarDefaultThickness = 8.0f;
+inline constexpr float kScrollbarMinThumbExtent = 24.0f;
+inline constexpr wy_color kScrollbarTrackColor = {0, 0, 0, 0};
+inline constexpr wy_color kScrollbarThumbColor = {0x9E, 0x9E, 0x9E, 0xFF};
+
+// Scrollbar thickness falls back to the default when no positive explicit
+// WY_PROP_THICKNESS override is present.
+inline double EffectiveScrollbarThickness(const ComponentData& data) {
+  return data.thickness > 0.0 ? data.thickness : static_cast<double>(kScrollbarDefaultThickness);
+}
+
 struct ComponentSubscription {
   uint64_t id = 0;
   wy_component target = 0;
@@ -78,7 +92,8 @@ struct ComponentRuntime {
   wy_node scrollbar_component = 0;
   int32_t scrollbar_pointer_id = -1;
   bool scrollbar_drag_thumb = false;
-  float scrollbar_grab_y = 0.0f;
+  // Press-time thumb grab offset along the active axis (x when horizontal).
+  float scrollbar_grab_axis = 0.0f;
   /* Core-owned Range pointer drag state. Kept separate from the pressed
    * activation state so a press on the value-text child or a sibling child
    * outside the internal track never starts slider tracking. */

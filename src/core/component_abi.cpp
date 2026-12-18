@@ -1451,19 +1451,31 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       }
       if (data->indeterminate) {
         // Deterministic indeterminate segment: a 30% fill travels across the
-        // remaining 70% as WY_ACTION_TICK advances tick_accum_ms. The initial
-        // state is a valid static segment at the start of the track.
+        // remaining 70% along the active axis as WY_ACTION_TICK advances
+        // tick_accum_ms. The initial state is a valid static segment at the
+        // start of the track.
         const double cycle_ms = 1200.0;
         const double phase = std::fmod(std::max(0.0, data->tick_accum_ms), cycle_ms) / cycle_ms;
         style.position = WY_POSITION_ABSOLUTE;
-        style.width.kind = WY_LENGTH_PERCENT;
-        style.width.value = 30.0f;
-        style.height.kind = WY_LENGTH_PERCENT;
-        style.height.value = 100.0f;
-        style.left.kind = WY_LENGTH_PERCENT;
-        style.left.value = static_cast<float>(phase * 70.0);
-        style.top.kind = WY_LENGTH_PX;
-        style.top.value = 0.0f;
+        if (data->vertical) {
+          style.width.kind = WY_LENGTH_PERCENT;
+          style.width.value = 100.0f;
+          style.height.kind = WY_LENGTH_PERCENT;
+          style.height.value = 30.0f;
+          style.left.kind = WY_LENGTH_PX;
+          style.left.value = 0.0f;
+          style.top.kind = WY_LENGTH_PERCENT;
+          style.top.value = static_cast<float>(phase * 70.0);
+        } else {
+          style.width.kind = WY_LENGTH_PERCENT;
+          style.width.value = 30.0f;
+          style.height.kind = WY_LENGTH_PERCENT;
+          style.height.value = 100.0f;
+          style.left.kind = WY_LENGTH_PERCENT;
+          style.left.value = static_cast<float>(phase * 70.0);
+          style.top.kind = WY_LENGTH_PX;
+          style.top.value = 0.0f;
+        }
       } else {
         const double clamped = std::clamp(data->progress, 0.0, 1.0);
         if (data->vertical) {
@@ -1536,9 +1548,10 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       }
       wy_style style = {};
       wy_style_init(&style);
-      style.background = data->background_set ? data->background : wy_color{0x76, 0x76, 0x76, 255};
+      style.background = data->background_set ? data->background : wenyi::kScrollbarThumbColor;
+      const float radius = static_cast<float>(wenyi::EffectiveScrollbarThickness(*data) * 0.5);
       for (int corner = 0; corner < 4; ++corner) {
-        style.border_radius[corner] = InnerCornerRadius(lookup.node->style, corner);
+        style.border_radius[corner] = radius;
       }
       if (data->vertical) {
         style.width.kind = WY_LENGTH_PERCENT;
@@ -2422,19 +2435,39 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       }
       data->thickness = number;
       UpdateOverlayVisuals(lookup);
+      if (lookup.type == WY_TYPE_SCROLLBAR) {
+        UpdateFeedbackVisuals(lookup);
+      }
       return WY_OK;
     case WY_PROP_VERTICAL: {
-      // ScrollArea is vertical-only by contract; the orientation property is
-      // part of the Scrollbar contract only.
-      if (lookup.type != WY_TYPE_SCROLLBAR) {
+      if (lookup.type != WY_TYPE_SCROLL_AREA && lookup.type != WY_TYPE_SCROLLBAR) {
         break;
       }
       bool parsed = false;
       if (!ValidBoolValue(value, &parsed)) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "vertical expects bool", 10, operation);
       }
-      data->vertical = parsed;
+      if (lookup.type == WY_TYPE_SCROLL_AREA) {
+        if (data->vertical != parsed) {
+          data->vertical = parsed;
+          // Content layouts carry the applied shift along the old axis; reset
+          // the bookkeeping and invalidate layout so a fresh pass clears stale
+          // shifts before the new active axis is measured.
+          data->scroll_applied_offset = 0.0;
+          data->scroll_layout_pass = UINT64_MAX;
+          data->viewport_extent = 0.0;
+          data->content_extent = 0.0;
+          if (!data->max_offset_set) {
+            data->max_offset = 0.0;
+          }
+        }
+      } else {
+        data->vertical = parsed;
+      }
       SyncVisual(lookup);
+      if (lookup.type == WY_TYPE_SCROLLBAR) {
+        UpdateFeedbackVisuals(lookup);
+      }
       return WY_OK;
     }
     case WY_PROP_VALUE:
@@ -3366,12 +3399,16 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
     case WY_PROP_MAX_OFFSET:
       result = MakeF64(data == nullptr ? 0.0 : data->max_offset);
       break;
-    case WY_PROP_VIEWPORT_EXTENT:
-      result = MakeF64(
-          data == nullptr ? 0.0
-                          : (data->viewport_extent > 0.0 ? data->viewport_extent : node->layout.h));
+    case WY_PROP_VIEWPORT_EXTENT: {
+      const bool horizontal =
+          data != nullptr && data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
+      const float layout_extent = horizontal ? node->layout.w : node->layout.h;
+      result = MakeF64(data == nullptr
+                           ? 0.0
+                           : (data->viewport_extent > 0.0 ? data->viewport_extent : layout_extent));
       result.flags |= WY_VALUE_FLAG_READ_ONLY;
       break;
+    }
     case WY_PROP_CONTENT_EXTENT:
       result = MakeF64(data == nullptr ? 0.0 : data->content_extent);
       result.flags |= WY_VALUE_FLAG_READ_ONLY;
@@ -3892,17 +3929,19 @@ bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data)
   if (ctx == nullptr || host == 0) {
     return false;
   }
+  const float thickness = kScrollbarDefaultThickness;
+  const float radius = thickness * 0.5f;
   wy_style track_style = {};
   wy_style_init(&track_style);
   track_style.display = WY_DISPLAY_BLOCK;
   track_style.position = WY_POSITION_ABSOLUTE;
   track_style.width.kind = WY_LENGTH_PX;
-  track_style.width.value = 8.0f;
+  track_style.width.value = thickness;
   track_style.height.kind = WY_LENGTH_PX;
   track_style.height.value = 0.0f;
-  track_style.background = wy_color{0xEF, 0xEF, 0xEF, 0xFF};
+  track_style.background = kScrollbarTrackColor;
   for (int corner = 0; corner < 4; ++corner) {
-    track_style.border_radius[corner] = 4.0f;
+    track_style.border_radius[corner] = radius;
   }
   const wy_node track_id = CreateNode(ctx, host, WY_NODE_BOX, &track_style);
   if (track_id == 0) {
@@ -3918,12 +3957,12 @@ bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data)
   thumb_style.display = WY_DISPLAY_BLOCK;
   thumb_style.position = WY_POSITION_ABSOLUTE;
   thumb_style.width.kind = WY_LENGTH_PX;
-  thumb_style.width.value = 6.0f;
+  thumb_style.width.value = thickness;
   thumb_style.height.kind = WY_LENGTH_PX;
-  thumb_style.height.value = 16.0f;
-  thumb_style.background = wy_color{0x76, 0x76, 0x76, 0xFF};
+  thumb_style.height.value = kScrollbarMinThumbExtent;
+  thumb_style.background = kScrollbarThumbColor;
   for (int corner = 0; corner < 4; ++corner) {
-    thumb_style.border_radius[corner] = 3.0f;
+    thumb_style.border_radius[corner] = radius;
   }
   const wy_node thumb_id = CreateNode(ctx, host, WY_NODE_BOX, &thumb_style);
   if (thumb_id == 0) {
@@ -4280,10 +4319,11 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     case WY_TYPE_SCROLLBAR:
       lookup.data->min_value = 0.0;
       lookup.data->max_value = 1.0;
-      lookup.data->thickness = 8.0;
+      lookup.data->thickness = wenyi::kScrollbarDefaultThickness;
       break;
     case WY_TYPE_SCROLL_AREA:
-      lookup.data->thickness = 8.0;
+      lookup.data->thickness = wenyi::kScrollbarDefaultThickness;
+      lookup.data->vertical = true;
       break;
     case WY_TYPE_SPINNER:
       lookup.data->size = 28.0;
@@ -5158,7 +5198,10 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_ERR_INVALID_HANDLE;
       }
       if (lookup.type == WY_TYPE_SCROLL_AREA) {
-        const double relative = static_cast<double>(target->layout.y - lookup.node->layout.y);
+        const bool horizontal = !lookup.data->vertical;
+        const double relative =
+            static_cast<double>(horizontal ? target->layout.x - lookup.node->layout.x
+                                           : target->layout.y - lookup.node->layout.y);
         lookup.data->offset = std::clamp(relative, 0.0, std::max(0.0, lookup.data->max_offset));
         SyncScrollVisual(lookup);
         wy_value payload = MakeF64(lookup.data->offset);

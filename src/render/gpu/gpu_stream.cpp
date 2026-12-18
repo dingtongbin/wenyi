@@ -19,7 +19,7 @@ void ReleaseCachedTexture(SDL_GPUDevice* device, SDL_GPUTexture** texture) {
   }
 }
 
-void ShutdownGpuAtExit() {
+[[maybe_unused]] void ShutdownGpuAtExit() {
   GpuState& state = State();
   // When the application already called SDL_Quit, SDL has invalidated its
   // objects and SDL_DestroyGPUDevice is no longer safe to call. The OS reclaims
@@ -57,11 +57,21 @@ bool RegisterGpuExitHandler(GpuState& state) {
   if (state.exit_handler_registered) {
     return true;
   }
+#if defined(_WIN32) && defined(WY_BUILDING_LIBRARY)
+  // Windows invokes a DLL's atexit handlers during DLL_PROCESS_DETACH while
+  // the loader lock is held. SDL's GPU device teardown is not safe in that
+  // context and fail-fasts the process for hosts such as Go that exit through
+  // ExitProcess instead of the DLL CRT. The OS reclaims the warm device during
+  // process teardown, so skip registering the DLL exit handler on Windows.
+  state.exit_handler_registered = true;
+  return true;
+#else
   if (std::atexit(ShutdownGpuAtExit) != 0) {
     return false;
   }
   state.exit_handler_registered = true;
   return true;
+#endif
 }
 
 void ClearTextureCaches(GpuState& state) {

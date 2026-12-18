@@ -834,6 +834,9 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
         SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(thickness));
       }
+      // A scrollbar's thickness is intrinsic geometry; flex layouts must not
+      // collapse it to zero next to a full-width sibling.
+      style.flex_shrink = 0.0f;
       // The default track is transparent; an explicit component/state style
       // background remains authoritative.
       if (!data.background_set && !data.has_explicit_style && style.background.a == 0) {

@@ -5370,6 +5370,54 @@ void TestCoreUnifiedScrollbarDefaults() {
     }
   }
 
+  // Standalone scrollbars keep their intrinsic thickness in a flex row even
+  // when a sibling claims the full row width.
+  {
+    wy_style row_style = {};
+    wy_style_init(&row_style);
+    SetStyleBox(&row_style, 20.0f, 380.0f, 300.0f, 80.0f);
+    row_style.display = WY_DISPLAY_ROW;
+    row_style.gap = 8.0f;
+    wy_component_desc row_desc = wy_component_desc_zero();
+    row_desc.type_id = WY_TYPE_ROW;
+    row_desc.parent = root;
+    row_desc.style = &row_style;
+    wy_component row = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &row_desc, &row), WY_OK);
+
+    wy_component_desc row_bar_desc = bar_desc;
+    row_bar_desc.parent = row;
+    wy_component row_bar = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &row_bar_desc, &row_bar), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, row_bar, WY_PROP_VERTICAL, 1), WY_OK);
+
+    wy_style sibling_style = {};
+    wy_style_init(&sibling_style);
+    sibling_style.width.kind = WY_LENGTH_PERCENT;
+    sibling_style.width.value = 100.0f;
+    sibling_style.height.kind = WY_LENGTH_PERCENT;
+    sibling_style.height.value = 100.0f;
+    sibling_style.flex_shrink = 0.0f;
+    wy_component_desc sibling_desc = wy_component_desc_zero();
+    sibling_desc.type_id = WY_TYPE_CONTAINER;
+    sibling_desc.parent = row;
+    sibling_desc.style = &sibling_style;
+    wy_component sibling = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &sibling_desc, &sibling), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+    const wenyi::Node* host = wenyi::FindNode(ctx, row_bar);
+    wenyi::ComponentData* data = wenyi::DataFor(ctx, row_bar);
+    const wenyi::Node* thumb =
+        data != nullptr && data->thumb_node != 0 ? wenyi::FindNode(ctx, data->thumb_node) : nullptr;
+    WY_TEST_CHECK(host != nullptr && thumb != nullptr);
+    if (host != nullptr && thumb != nullptr) {
+      WY_TEST_CHECK(std::fabs(host->layout.w - 8.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(host->layout.h - 80.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.w - 8.0f) < 0.01f);
+    }
+  }
+
   // Internal minimum thumb extent is 24px on both axes (clamped to the track)
   // while larger proportionally derived thumbs keep the viewport/content ratio.
   auto create_area_with_content = [&](float x, float y, float width, float height, bool vertical,

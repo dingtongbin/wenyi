@@ -4793,6 +4793,109 @@ void TestCoreTransformedSubtreeGeometry() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreScrollAreaWheelAndThumbDrag() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style scroll_style = {};
+  wy_style_init(&scroll_style);
+  SetStyleBox(&scroll_style, 20.0f, 20.0f, 300.0f, 140.0f);
+  wy_component_desc scroll_desc = wy_component_desc_zero();
+  scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
+  scroll_desc.parent = root;
+  scroll_desc.style = &scroll_style;
+  wy_component scroll = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &scroll_desc, &scroll), WY_OK);
+  if (scroll == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  for (int index = 0; index < 16; ++index) {
+    wy_style row_style = {};
+    wy_style_init(&row_style);
+    row_style.width.kind = WY_LENGTH_PERCENT;
+    row_style.width.value = 100.0f;
+    row_style.height.kind = WY_LENGTH_PX;
+    row_style.height.value = 24.0f;
+    row_style.flex_shrink = 0.0f;
+    wy_component_desc row_desc = wy_component_desc_zero();
+    row_desc.type_id = WY_TYPE_TEXT;
+    row_desc.parent = scroll;
+    row_desc.style = &row_style;
+    wy_component row = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &row_desc, &row), WY_OK);
+  }
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect scroll_rect = wy_node_get_layout(ctx, scroll);
+  const double max_offset = GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET);
+  WY_TEST_CHECK(std::fabs(max_offset - 244.0) <= 0.5);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_CONTENT_EXTENT) - 384.0) <= 0.5);
+
+  // Repeated wheel steps with a commit between them must keep the true
+  // unscrolled content extent instead of shrinking max_offset as content moves.
+  double previous = 0.0;
+  for (int step = 0; step < 12; ++step) {
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_wheel(ctx, scroll_rect.x + 60.0f, scroll_rect.y + 60.0f, 0.0f, 40.0f, 0),
+        WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const double offset = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+    WY_TEST_CHECK(offset >= previous - 0.01);
+    WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) - max_offset) <= 0.5);
+    previous = offset;
+  }
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) - max_offset) <= 0.5);
+
+  // Dragging the internal thumb to successive fractions of its travel must
+  // follow the pointer monotonically all the way to max_offset.
+  wy_value zero = wy_value_f64(0.0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, scroll, WY_ACTION_SCROLL_TO, &zero, 1, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, scroll);
+  WY_TEST_CHECK(data != nullptr && data->scrollbar_track_node != 0 &&
+                data->scrollbar_thumb_node != 0);
+  if (data != nullptr) {
+    const wenyi::Node* track = wenyi::FindNode(ctx, data->scrollbar_track_node);
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, data->scrollbar_thumb_node);
+    WY_TEST_CHECK(track != nullptr && thumb != nullptr && track->visible && thumb->visible);
+    if (track != nullptr && thumb != nullptr) {
+      const float center_x = thumb->layout.x + thumb->layout.w * 0.5f;
+      const float grab_y = thumb->layout.h * 0.5f;
+      const float press_y = thumb->layout.y + grab_y;
+      const float travel = track->layout.h - thumb->layout.h;
+      WY_TEST_CHECK(travel > 10.0f);
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, center_x, press_y, 1),
+                       WY_OK);
+      const float fractions[] = {0.25f, 0.5f, 0.75f, 1.0f};
+      double drag_previous = 0.0;
+      for (float fraction : fractions) {
+        const float y = track->layout.y + grab_y + travel * fraction;
+        WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, center_x, y, 1),
+                         WY_OK);
+        WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+        const double offset = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+        WY_TEST_CHECK(offset >= drag_previous - 0.01);
+        WY_TEST_CHECK(std::fabs(offset - static_cast<double>(fraction) * max_offset) <= 1.0);
+        drag_previous = offset;
+      }
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, center_x,
+                                                 track->layout.y + grab_y + travel, 1),
+                       WY_OK);
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -4852,6 +4955,7 @@ int main() {
   TestCoreOverlayPlacement();
   TestCoreRangePointerInteraction();
   TestCoreTransformedSubtreeGeometry();
+  TestCoreScrollAreaWheelAndThumbDrag();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

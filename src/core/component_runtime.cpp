@@ -2238,6 +2238,16 @@ void SyncScrollViewports(wy_context* ctx) {
     stack.pop_back();
     ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
     if (data != nullptr && data->type_id == WY_TYPE_SCROLL_AREA) {
+      // A fresh layout pass resets all node layouts to unscrolled positions.
+      // Otherwise children still include the previous applied translation, so
+      // remove that translation when measuring the content extent; otherwise
+      // max_offset shrinks by the current offset on every immediate scroll
+      // action and caps wheel/drag progress halfway through the content.
+      if (data->scroll_layout_pass != ctx->layout_passes) {
+        data->scroll_layout_pass = ctx->layout_passes;
+        data->scroll_applied_offset = 0.0;
+      }
+      const double applied_offset = data->scroll_applied_offset;
       double content_extent = 0.0;
       for (wy_node child : node->children) {
         if (child == data->scrollbar_track_node || child == data->scrollbar_thumb_node) {
@@ -2247,9 +2257,10 @@ void SyncScrollViewports(wy_context* ctx) {
         if (child_node == nullptr || child_node->style.display == WY_DISPLAY_NONE) {
           continue;
         }
-        content_extent = std::max(
-            content_extent,
-            static_cast<double>(child_node->layout.y + child_node->layout.h - node->layout.y));
+        content_extent =
+            std::max(content_extent, static_cast<double>(child_node->layout.y) + applied_offset +
+                                         static_cast<double>(child_node->layout.h) -
+                                         static_cast<double>(node->layout.y));
       }
       const double viewport = std::max(0.0, static_cast<double>(node->layout.h));
       data->viewport_extent = viewport;
@@ -2257,10 +2268,6 @@ void SyncScrollViewports(wy_context* ctx) {
       const double auto_max = std::max(0.0, content_extent - viewport);
       data->max_offset = data->max_offset_set ? std::max(data->max_offset, auto_max) : auto_max;
       data->offset = std::clamp(data->offset, 0.0, std::max(0.0, data->max_offset));
-      if (data->scroll_layout_pass != ctx->layout_passes) {
-        data->scroll_layout_pass = ctx->layout_passes;
-        data->scroll_applied_offset = 0.0;
-      }
       const double delta = data->offset - data->scroll_applied_offset;
       if (std::fabs(delta) > 1.0e-9) {
         for (wy_node child : node->children) {

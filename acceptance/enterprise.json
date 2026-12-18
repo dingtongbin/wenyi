@@ -1165,7 +1165,7 @@
         "docs/adr/0011-permanent-c-abi/component.schema.json",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_conformance executes the complete 27-card / 220-interaction matrix (203 required plus 17 additional observed interactions) and writes a deterministic JSONL trace, covering all 25 current 2D types, generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 200-symbol app ABI remains 152 core + 48 component with zero extra exports. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_conformance executes the complete 27-card / 222-interaction matrix (203 required plus 19 additional observed interactions) and writes a deterministic JSONL trace, covering all 25 current 2D types, generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 200-symbol app ABI remains 152 core + 48 component with zero extra exports. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-002",
@@ -1190,7 +1190,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 25 current types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 200-symbol app ABI or 123 runtime / 51 diagnostics tiers. The 220-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
+      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 25 current types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 200-symbol app ABI or 123 runtime / 51 diagnostics tiers. The 222-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
     },
     {
       "id": "CABI-003",
@@ -1215,7 +1215,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/ABI.md"
       ],
-      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 25 live type metadata records, reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 27-card / 203-required / 220-observed matrix inventory, schema selfcheck totals, and the 200 app / 48 component / 123 app_runtime / 51 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 25 live type metadata records, reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 27-card / 203-required / 222-observed matrix inventory, schema selfcheck totals, and the 200 app / 48 component / 123 app_runtime / 51 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-004",

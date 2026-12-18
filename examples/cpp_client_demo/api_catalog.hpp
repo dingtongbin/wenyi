@@ -2735,30 +2735,32 @@ inline constexpr ApiEntry kApiEntries[] = {
      "last_materialized()\n~List()",
      true},
     {"wenyi::ui::ScrollView", "C++ UI · Data & Scroll", "ScrollView",
-     "Client-owned scroll viewport: clip layer, translated content, wheel handling and scrollbar "
-     "thumb.",
-     "客户端自有滚动视口：裁剪层、平移内容、滚轮处理与滚动条拇指。",
-     "ScrollView(parent, height, viewport_style)\nviewport(), content(), thumb(), "
+     "Client-owned vertical or horizontal scroll viewport: clip layer, translated content, wheel "
+     "handling and Chrome-like scrollbar thumb.",
+     "客户端自有的垂直或水平滚动视口：裁剪层、平移内容、滚轮处理与 Chrome 风格滚动条拇指。",
+     "ScrollView(parent, height, viewport_style, horizontal)\nviewport(), content(), thumb(), "
      "track()\nsync()\nscroll_to(offset)\noffset(), maximum()\noperator=()\n~ScrollView()",
      true},
     {"wenyi::ui::ScrollState", "C++ UI · Data & Scroll", "ScrollState",
-     "ScrollHook implementation that owns the viewport offset, thumb geometry and pointer drag.",
-     "拥有视口偏移、拇指几何与指针拖动的 ScrollHook 实现。",
+     "ScrollHook implementation that owns the active-axis viewport offset, thumb geometry and "
+     "pointer drag.",
+     "拥有活动轴视口偏移、拇指几何与指针拖动的 ScrollHook 实现。",
      "wheel(delta_y)\npointer_down/move/up/"
      "cancel()\nset_offset(value)\napply()\nsync_layout(viewport_h, "
      "content_h)\npointer_cancel()\npointer_move()\npointer_up()",
      false},
     {"wenyi::ui::ScrollArea", "C++ UI · Data & Scroll", "ScrollArea",
-     "Native scroll area with offset/extent properties and scroll actions; content is clipped by "
-     "core.",
-     "原生滚动区域，提供偏移/范围属性与滚动动作；内容由核心裁剪。",
+     "Native vertical or horizontal scroll area with offset/extent properties, orientation and "
+     "scroll actions; content is clipped by core.",
+     "原生垂直或水平滚动区域，提供偏移/范围属性、方向与滚动动作；内容由核心裁剪。",
      "ScrollArea(parent, height)\noffset()\nviewport_extent(), "
-     "content_extent()\nmax_offset()\nscroll_to(), "
+     "content_extent()\nmax_offset()\nvertical()\nscroll_to(), "
      "scroll_by()\nensure_visible(Element&)\non_scroll(callback)",
      true},
     {"wenyi::ui::ScrollBar", "C++ UI · Data & Scroll", "ScrollBar",
-     "Native scrollbar with value/min/max, thickness, orientation and drag state.",
-     "原生滚动条，支持值/最小/最大、厚度、方向与拖动状态。",
+     "Native scrollbar with Chrome-like defaults, value/min/max, thickness, orientation and drag "
+     "state.",
+     "采用 Chrome 风格默认外观的原生滚动条，支持值/最小/最大、厚度、方向与拖动状态。",
      "ScrollBar(parent, vertical, value, min, max, thickness)\nvalue(), minimum(), "
      "maximum()\nthickness(), vertical()\ndragging()\nincrement(), "
      "decrement()\non_change(callback)",

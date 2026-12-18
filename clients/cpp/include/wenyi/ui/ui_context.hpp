@@ -274,7 +274,7 @@ class UiContext {
         std::shared_ptr<ScrollHook> hook = found->second.lock();
         if (!hook) {
           scrolls_.erase(found);
-        } else if (hook->wheel(event.delta_y)) {
+        } else if (hook->wheel(event.delta_y != 0.0f ? event.delta_y : event.delta_x)) {
           return true;
         }
       }

@@ -21,9 +21,11 @@ demo: the real second native top-level window path, buttons and icon buttons
 areas (sizes, keyboard/IME, editing actions, read-only/disabled/secure,
 max length, multiline Enter and overflow scroll), form controls (checked,
 indeterminate, grouped, sizes, disabled, pointer/keyboard/button range), range,
-virtualized and plain lists, scroll views/area/bar (vertical and horizontal),
-modal, notification, tooltip, text, badge, progress bar (horizontal/vertical/
-indeterminate/tick), spinner, layout/composition primitives, reactive state and
+virtualized and plain lists, vertical and horizontal ScrollView/ScrollArea
+scroll overflow and vertical/horizontal ScrollBar (unified Chrome-like 8px
+defaults), modal, notification, tooltip, text, badge, progress bar
+(horizontal/vertical/indeterminate/tick), spinner, layout/composition
+primitives, reactive state and
 binding helpers (including `bind_value` on both Input and TextArea), the public
 `wenyi::client::Canvas` custom-drawing demo, plus the two additive C ABI
 capability probes (`wy_app_supports`, `wy_diagnostics_schema_version`).
@@ -53,7 +55,7 @@ The catalog is static and generated from the public headers by
 `tools/generate_demo_api_catalog.py`. It currently contains 537 entries across
 33 category records (Overview plus 32 category pages): 374 C ABI exports (200
 app = 152 core + 48 component, 123 app runtime, 51 diagnostics), 137 public
-C++ client/UI types (118 classes/structs + 19 enums), 975 public methods
+C++ client/UI types (118 classes/structs + 19 enums), 976 public methods
 (owner/name) and 25 public free functions. Forty-two entries have live demo
 branches: 40 UI/client component or helper demos (including `wenyi::client::Canvas`)
 plus the two additive C ABI probes.
@@ -102,9 +104,11 @@ command-line code page cannot carry the category name's middle dot.
 real pointer, key, text and wheel input across the live controls, drives every
 live demo's registered real control (including Modal built-in Confirm/Cancel/Close,
 Notification built-in dismiss, Overlay close/show, Tooltip hover/delay, IconButton
-texture path, TextArea multiline/overflow scroll, Range pointer drag, ScrollView
-thumb drag, horizontal ScrollBar drag, reactive bindings and public Canvas
-redraw), and walks every category in both page modes and both languages.
+texture path, TextArea multiline/overflow scroll, Range pointer drag, vertical
+and horizontal ScrollView thumb drag/wheel/buttons, horizontal ScrollArea
+wheel/buttons/ensure_visible, horizontal ScrollBar drag, reactive bindings and
+public Canvas redraw), and walks every category in both page modes and both
+languages.
 `--multi-window-probe` runs a visible client
 loop that opens a real second native window, checks its native window count and
 metrics, closes it through its own close button, reopens it and closes it

@@ -660,10 +660,11 @@ class ScrollState final : public ScrollHook {
   wy_component thumb = 0;
   client::Style content_base;
   client::Style thumb_base;
+  bool horizontal = false;
   float offset = 0.0f;
   float maximum = 0.0f;
-  float viewport_height = 0.0f;
-  float content_height = 0.0f;
+  float viewport_extent = 0.0f;
+  float content_extent = 0.0f;
   float applied_offset_ = -1.0f;
   float applied_viewport_ = -1.0f;
   float applied_content_ = -1.0f;
@@ -702,15 +703,16 @@ class ScrollState final : public ScrollHook {
     if (!viewport_rect.ok()) {
       return false;
     }
-    const float local_y = event.y - viewport_rect.value().y;
-    const float top = thumb_top();
-    if (on_thumb || (local_y >= top && local_y <= top + thumb_height())) {
-      drag_grab_y_ = local_y - top;
+    const float local =
+        horizontal ? event.x - viewport_rect.value().x : event.y - viewport_rect.value().y;
+    const float start = thumb_start();
+    if (on_thumb || (local >= start && local <= start + thumb_extent())) {
+      drag_grab_ = local - start;
       dragging_ = true;
       return true;
     }
-    const float page = std::max(1.0f, viewport_height * 0.9f);
-    set_offset(local_y < top ? offset - page : offset + page);
+    const float page = std::max(1.0f, viewport_extent * 0.9f);
+    set_offset(local < start ? offset - page : offset + page);
     return true;
   }
 
@@ -724,21 +726,22 @@ class ScrollState final : public ScrollHook {
     if (!viewport_rect.ok()) {
       return false;
     }
-    const float local_y = event.y - viewport_rect.value().y;
-    set_offset(offset_for_thumb_top(local_y - drag_grab_y_));
+    const float local =
+        horizontal ? event.x - viewport_rect.value().x : event.y - viewport_rect.value().y;
+    set_offset(offset_for_thumb_start(local - drag_grab_));
     return true;
   }
 
   bool pointer_up(const client::PointerEvent& event) override {
     (void)event;
     dragging_ = false;
-    drag_grab_y_ = 0.0f;
+    drag_grab_ = 0.0f;
     return true;
   }
 
   void pointer_cancel() override {
     dragging_ = false;
-    drag_grab_y_ = 0.0f;
+    drag_grab_ = 0.0f;
   }
 
   void set_offset(float value) {
@@ -750,19 +753,23 @@ class ScrollState final : public ScrollHook {
     if (context == nullptr || content == 0) {
       return;
     }
-    if (offset == applied_offset_ && viewport_height == applied_viewport_ &&
-        content_height == applied_content_) {
+    if (offset == applied_offset_ && viewport_extent == applied_viewport_ &&
+        content_extent == applied_content_) {
       return;
     }
     applied_offset_ = offset;
-    applied_viewport_ = viewport_height;
-    applied_content_ = content_height;
+    applied_viewport_ = viewport_extent;
+    applied_content_ = content_extent;
     client::Component content_component = client::Component::view(*context, content);
     client::Style translated = content_base;
-    translated.translate(0.0f, -offset);
+    if (horizontal) {
+      translated.translate(-offset, 0.0f);
+    } else {
+      translated.translate(0.0f, -offset);
+    }
     content_component.set_style(translated);
 
-    const bool overflow = maximum > 0.0f && viewport_height > 0.0f;
+    const bool overflow = maximum > 0.0f && viewport_extent > 0.0f;
     if (indicators_visible_ != overflow) {
       indicators_visible_ = overflow;
       if (track != 0) {
@@ -778,23 +785,24 @@ class ScrollState final : public ScrollHook {
       return;
     }
     client::Style style = thumb_base;
-    style.height(thumb_height()).top(thumb_top());
+    if (horizontal) {
+      style.width(thumb_extent()).left(thumb_start());
+    } else {
+      style.height(thumb_extent()).top(thumb_start());
+    }
     thumb_component.set_style(style);
     thumb_component.set_bool(WY_PROP_VISIBLE, true);
   }
 
-  void sync_layout(float viewport_h, float content_h) {
-    viewport_height = viewport_h;
-    content_height = content_h;
-    maximum = std::max(0.0f, content_h - viewport_h);
+  void sync_layout(float viewport_value, float content_value) {
+    viewport_extent = viewport_value;
+    content_extent = content_value;
+    maximum = std::max(0.0f, content_value - viewport_value);
     offset = std::clamp(offset, 0.0f, maximum);
     apply();
   }
 
  private:
-  static constexpr float kThumbMargin = 4.0f;
-  static constexpr float kMinThumbHeight = 24.0f;
-
   void refresh_layout() {
     if (context == nullptr || viewport == 0 || content == 0) {
       return;
@@ -804,73 +812,102 @@ class ScrollState final : public ScrollHook {
     const client::Result<wy_rect> content_rect =
         client::Component::view(*context, content).layout();
     if (viewport_rect.ok() && content_rect.ok()) {
-      sync_layout(viewport_rect.value().h, content_rect.value().h);
+      sync_layout(horizontal ? viewport_rect.value().w : viewport_rect.value().h,
+                  horizontal ? content_rect.value().w : content_rect.value().h);
     }
   }
 
-  float thumb_height() const {
-    if (viewport_height <= 0.0f) {
-      return kMinThumbHeight;
+  float thumb_extent() const {
+    if (viewport_extent <= 0.0f) {
+      return 0.0f;
     }
-    const float ratio = viewport_height / std::max(content_height, 1.0f);
-    return std::max(kMinThumbHeight, viewport_height * ratio);
+    const float ratio = viewport_extent / std::max(content_extent, 1.0f);
+    const float minimum = std::min(detail::kScrollbarMinThumbExtent, viewport_extent);
+    return std::clamp(viewport_extent * ratio, minimum, viewport_extent);
   }
 
-  float thumb_travel() const {
-    return std::max(0.0f, viewport_height - thumb_height() - kThumbMargin * 2.0f);
-  }
+  float thumb_travel() const { return std::max(0.0f, viewport_extent - thumb_extent()); }
 
-  float thumb_top() const {
+  float thumb_start() const {
     if (maximum <= 0.0f) {
-      return kThumbMargin;
+      return 0.0f;
     }
-    return kThumbMargin + thumb_travel() * std::clamp(offset / maximum, 0.0f, 1.0f);
+    return thumb_travel() * std::clamp(offset / maximum, 0.0f, 1.0f);
   }
 
-  float offset_for_thumb_top(float top) const {
+  float offset_for_thumb_start(float start) const {
     const float travel = thumb_travel();
     if (maximum <= 0.0f || travel <= 0.0f) {
       return 0.0f;
     }
-    const float fraction = std::clamp((top - kThumbMargin) / travel, 0.0f, 1.0f);
+    const float fraction = std::clamp(start / travel, 0.0f, 1.0f);
     return fraction * maximum;
   }
 
   bool dragging_ = false;
   bool indicators_visible_ = false;
-  float drag_grab_y_ = 0.0f;
+  float drag_grab_ = 0.0f;
 };
 
 // A client-owned scroll viewport: generic Component + overflow clip + transform
-// + wheel handling + a slim client-drawn scrollbar thumb. Native
+// + wheel handling + a Chrome-like client-drawn scrollbar thumb. Native
 // ScrollArea/Scrollbar are creatable in core; this client composition remains
-// for client-owned styling and scroll behavior.
+// for client-owned styling and scroll behavior. The optional horizontal flag
+// switches to row content, horizontal translation, active-axis extents and a
+// bottom scrollbar with identical geometry and colors.
 class ScrollView {
  public:
-  explicit ScrollView(Element& parent, float height = 0.0f, client::Style viewport_style = {})
+  explicit ScrollView(Element& parent, float height = 0.0f, client::Style viewport_style = {},
+                      bool horizontal = false)
       : ui_(&parent.ui()),
         viewport_(parent, make_viewport_style(std::move(viewport_style), height)),
-        content_(std::make_unique<Column>(viewport_, content_style())) {
+        content_(make_content(viewport_, horizontal)) {
     state_ = std::make_shared<ScrollState>();
     state_->context = &ui_->context();
+    state_->horizontal = horizontal;
     state_->viewport = viewport_.handle();
     state_->content = content_->handle();
     state_->content_base = content_->style();
 
     client::Style track_style;
-    track_style.absolute().right(0.0f).top(0.0f).width(12.0f).height_percent(100.0f).z_index(19);
+    if (horizontal) {
+      track_style.absolute()
+          .left(0.0f)
+          .bottom(0.0f)
+          .width_percent(100.0f)
+          .height(detail::kScrollbarThickness)
+          .radius(detail::kScrollbarThumbRadius)
+          .background(client::transparent())
+          .z_index(19);
+    } else {
+      track_style.absolute()
+          .right(0.0f)
+          .top(0.0f)
+          .width(detail::kScrollbarThickness)
+          .height_percent(100.0f)
+          .radius(detail::kScrollbarThumbRadius)
+          .background(client::transparent())
+          .z_index(19);
+    }
     track_ = std::make_unique<Container>(viewport_, track_style);
     state_->track = track_->handle();
 
     client::Style thumb_style;
     thumb_style.absolute()
-        .right(4.0f)
-        .top(4.0f)
-        .width(4.0f)
-        .height(24.0f)
-        .radius(2.0f)
-        .background(detail::kBorderStrong)
+        .radius(detail::kScrollbarThumbRadius)
+        .background(detail::kScrollbarThumb)
         .z_index(20);
+    if (horizontal) {
+      thumb_style.left(0.0f)
+          .bottom(0.0f)
+          .width(detail::kScrollbarMinThumbExtent)
+          .height(detail::kScrollbarThickness);
+    } else {
+      thumb_style.right(0.0f)
+          .top(0.0f)
+          .width(detail::kScrollbarThickness)
+          .height(detail::kScrollbarMinThumbExtent);
+    }
     state_->thumb_base = thumb_style;
     thumb_ = std::make_unique<Container>(viewport_, thumb_style);
     state_->thumb = thumb_->handle();
@@ -919,7 +956,8 @@ class ScrollView {
     const client::Result<wy_rect> viewport_rect = viewport_.layout();
     const client::Result<wy_rect> content_rect = content_->layout();
     if (viewport_rect.ok() && content_rect.ok()) {
-      state_->sync_layout(viewport_rect.value().h, content_rect.value().h);
+      state_->sync_layout(state_->horizontal ? viewport_rect.value().w : viewport_rect.value().h,
+                          state_->horizontal ? content_rect.value().w : content_rect.value().h);
       if (have_layout_passes) {
         state_->synced_layout_passes_ = layout_passes;
         state_->synced_layout_valid_ = true;
@@ -945,18 +983,35 @@ class ScrollView {
     return style;
   }
 
-  static client::Style content_style() {
+  static client::Style content_style(bool horizontal) {
     client::Style style;
-    style.width_percent(100.0f)
-        .display(client::Display::kColumn)
-        .align_items(client::Align::kStretch)
-        .flex_shrink(0.0f);
+    if (horizontal) {
+      // A horizontal strip keeps the viewport height but grows to the sum of
+      // its children instead of stretching to the viewport width.
+      style.height_percent(100.0f)
+          .display(client::Display::kRow)
+          .align_items(client::Align::kStretch)
+          .align_self(client::Align::kStart)
+          .flex_shrink(0.0f);
+    } else {
+      style.width_percent(100.0f)
+          .display(client::Display::kColumn)
+          .align_items(client::Align::kStretch)
+          .flex_shrink(0.0f);
+    }
     return style;
+  }
+
+  static std::unique_ptr<Element> make_content(Element& viewport, bool horizontal) {
+    if (horizontal) {
+      return std::make_unique<Row>(viewport, content_style(true));
+    }
+    return std::make_unique<Column>(viewport, content_style(false));
   }
 
   UiContext* ui_ = nullptr;
   Container viewport_;
-  std::unique_ptr<Column> content_;
+  std::unique_ptr<Element> content_;
   std::unique_ptr<Container> track_;
   std::unique_ptr<Container> thumb_;
   std::shared_ptr<ScrollState> state_;

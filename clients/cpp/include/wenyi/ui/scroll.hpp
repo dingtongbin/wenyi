@@ -5,11 +5,10 @@
 // Scroll wrappers over native ScrollArea (10) and Scrollbar (11).
 //
 // Scrollbar has a real intrinsic thumb and exposes vertical/horizontal
-// orientation. ScrollArea is vertical-only by its core type contract: it
-// exposes offset/max_offset, extents and the public scroll actions, and the
-// core applies the offset to the content subtree after layout. The client-owned
-// ScrollView remains available for compositions that need an explicit clipping
-// + transform layer.
+// orientation. ScrollArea exposes offset/max_offset, extents, orientation and
+// the public scroll actions; the core applies the active-axis offset to the
+// content subtree after layout. ScrollView remains available for compositions
+// that need an explicit clipping + transform layer.
 
 #include <cstdint>
 #include <string_view>
@@ -66,14 +65,27 @@ class ScrollBar : public Element {
   }
 
   ScrollBar& thickness(float value) {
-    component().set_f64(WY_PROP_THICKNESS, value);
+    const client::Result<void> result = component().set_f64(WY_PROP_THICKNESS, value);
+    ui().report(result, "scrollbar.thickness");
+    if (result.ok()) {
+      const double resolved = component().get_f64(WY_PROP_THICKNESS).value_or(value);
+      client::Style updated = style();
+      apply_dimensions(updated, vertical(), static_cast<float>(resolved));
+      style(updated);
+    }
     return *this;
   }
 
   ScrollBar& vertical(bool value) {
-    component().set_bool(WY_PROP_VERTICAL, value);
-    const double thickness_value = component().get_f64(WY_PROP_THICKNESS).value_or(8.0);
-    style(scrollbar_style(value, static_cast<float>(thickness_value)));
+    const client::Result<void> result = component().set_bool(WY_PROP_VERTICAL, value);
+    ui().report(result, "scrollbar.vertical");
+    if (result.ok()) {
+      const double thickness_value =
+          component().get_f64(WY_PROP_THICKNESS).value_or(detail::kScrollbarThickness);
+      client::Style updated = style();
+      apply_dimensions(updated, value, static_cast<float>(thickness_value));
+      style(updated);
+    }
     return *this;
   }
 
@@ -113,16 +125,20 @@ class ScrollBar : public Element {
   }
 
  private:
+  static void apply_dimensions(client::Style& style, bool vertical, float thickness) {
+    if (vertical) {
+      style.width(thickness).height_percent(100.0f);
+    } else {
+      style.width_percent(100.0f).height(thickness);
+    }
+  }
+
   static client::Style scrollbar_style(bool vertical, float thickness) {
     client::Style style;
-    const float resolved = thickness > 0.0f ? thickness : 8.0f;
-    if (vertical) {
-      style.width(resolved).height_percent(100.0f);
-    } else {
-      style.width_percent(100.0f).height(resolved);
-    }
-    style.background(detail::kSurfaceSunken);
-    style.radius(detail::kRadiusPill);
+    const float resolved = thickness > 0.0f ? thickness : detail::kScrollbarThickness;
+    apply_dimensions(style, vertical, resolved);
+    style.background(client::transparent());
+    style.radius(detail::kScrollbarThumbRadius);
     return style;
   }
 
@@ -134,6 +150,15 @@ class ScrollArea : public Element {
   explicit ScrollArea(Element& parent, float height = 180.0f)
       : Element(parent.ui(), parent.handle(), WY_TYPE_SCROLL_AREA, scrollarea_style(height)) {
     a11y(client::A11yRole::kGeneric, "Scroll area");
+  }
+
+  ScrollArea& vertical(bool value) {
+    ui().report(component().set_bool(WY_PROP_VERTICAL, value), "scroll_area.vertical");
+    return *this;
+  }
+
+  bool vertical() const {
+    return const_cast<ScrollArea*>(this)->component().get_bool(WY_PROP_VERTICAL).value_or(true);
   }
 
   ScrollArea& offset(double value) {

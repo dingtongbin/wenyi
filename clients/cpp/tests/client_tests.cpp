@@ -1527,13 +1527,13 @@ void TestClientScrollInteraction() {
   const float pointer_x = thumb_rect.value().x + thumb_rect.value().w * 0.5f;
   const float pointer_y = thumb_rect.value().y + thumb_rect.value().h * 0.5f;
   const float grab = pointer_y - thumb_rect.value().y;
-  const float travel = viewport_rect.value().h - thumb_rect.value().h - 8.0f;
+  const float travel = viewport_rect.value().h - thumb_rect.value().h;
   Check(travel > 0.0f, "scroll thumb travel");
 
   Check(wy_context_inject_pointer(window->context().native_handle(), WY_EVENT_POINTER_DOWN,
                                   pointer_x, pointer_y, 1) == WY_OK,
         "scroll thumb pointer down");
-  const float half_top = viewport_rect.value().y + 4.0f + travel * 0.5f + grab;
+  const float half_top = viewport_rect.value().y + travel * 0.5f + grab;
   Check(wy_context_inject_pointer(window->context().native_handle(), WY_EVENT_POINTER_MOVE,
                                   pointer_x, half_top, 1) == WY_OK,
         "scroll thumb pointer move half");
@@ -2146,9 +2146,11 @@ void TestCoreBlockerClientWrappers() {
   Check(dismissed >= 1, "notification dismiss event delivered");
 
   wenyi::ui::ScrollArea area(page, 80.0f);
-  Check(wy_component_set_bool(window->context().native_handle(), area.component().handle(),
-                              WY_PROP_VERTICAL, 1) == WY_ERR_NOT_FOUND,
-        "scroll area vertical property is outside its contract");
+  Check(area.vertical(), "scroll area defaults to vertical");
+  area.vertical(false);
+  Check(!area.vertical(), "scroll area switches to horizontal orientation");
+  area.vertical(true);
+  Check(area.vertical(), "scroll area restores vertical orientation");
   area.max_offset(120.0).scroll_to(30.0);
   Check(area.offset() > 20.0, "scroll area vertical offset works");
   CheckOk(window->commit(WY_COMMIT_FORCE), "blocker final commit");
@@ -4911,6 +4913,378 @@ void TestScrollbarAndNestedWheelContainment() {
   Check(window->ui().ok(), "containment wheel ui ok");
 }
 
+void TestClientScrollbarStyleDefaults() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 520;
+  app_options.height = 420;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "scrollbar defaults application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 520;
+  window_options.native.height = 420;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "scrollbar defaults window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f);
+
+  wenyi::ui::ScrollView view(page, 120.0f);
+  view.viewport().width(300.0f).height(120.0f);
+  for (int index = 0; index < 3; ++index) {
+    wenyi::ui::Text(view.content(), "short row " + std::to_string(index)).height(20.0f);
+  }
+  const wy_style& track_style = view.track().style().wy();
+  const wy_style& thumb_style = view.thumb().style().wy();
+  Check(track_style.background.a == 0, "scroll view track is transparent");
+  Check(track_style.width.kind == WY_LENGTH_PX && std::fabs(track_style.width.value - 8.0f) < 0.01f,
+        "scroll view track is 8px wide");
+  Check(thumb_style.background.r == 0x9E && thumb_style.background.g == 0x9E &&
+            thumb_style.background.b == 0x9E && thumb_style.background.a == 0xFF,
+        "scroll view thumb uses the Chrome gray");
+  Check(thumb_style.width.kind == WY_LENGTH_PX && std::fabs(thumb_style.width.value - 8.0f) < 0.01f,
+        "scroll view thumb is 8px wide");
+  Check(thumb_style.border_radius[0] == 4.0f && thumb_style.border_radius[1] == 4.0f &&
+            thumb_style.border_radius[2] == 4.0f && thumb_style.border_radius[3] == 4.0f,
+        "scroll view thumb is a pill with radius 4");
+  Check(!view.track().is_visible() && !view.thumb().is_visible(),
+        "scroll view hides scrollbar before overflow");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll view underflow commit");
+  view.sync();
+  Check(view.maximum() <= 0.01f, "scroll view underflow has no range");
+  Check(!view.track().is_visible() && !view.thumb().is_visible(),
+        "scroll view keeps scrollbar hidden without overflow");
+
+  for (int index = 0; index < 40; ++index) {
+    wenyi::ui::Text(view.content(), "tall row " + std::to_string(index)).height(80.0f);
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll view overflow layout");
+  view.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll view overflow style commit");
+  view.sync();
+  Check(view.maximum() > 2000.0f, "scroll view tall overflow range");
+  Check(view.track().is_visible() && view.thumb().is_visible(),
+        "scroll view shows scrollbar on overflow");
+  const auto viewport_rect = view.viewport().layout();
+  const auto track_rect = view.track().layout();
+  const auto thumb_rect = view.thumb().layout();
+  Check(viewport_rect.ok() && track_rect.ok() && thumb_rect.ok(), "scroll view scrollbar layouts");
+  if (viewport_rect.ok() && track_rect.ok() && thumb_rect.ok()) {
+    Check(std::fabs(track_rect.value().w - 8.0f) < 0.01f &&
+              std::fabs(track_rect.value().h - 120.0f) < 0.01f &&
+              std::fabs(track_rect.value().x + track_rect.value().w -
+                        (viewport_rect.value().x + viewport_rect.value().w)) < 0.01f,
+          "scroll view track fills the viewport edge");
+    Check(std::fabs(thumb_rect.value().w - 8.0f) < 0.01f &&
+              std::fabs(thumb_rect.value().h - 24.0f) < 0.05f,
+          "scroll view thumb clamps to the 24px minimum");
+    Check(std::fabs(thumb_rect.value().x + thumb_rect.value().w -
+                    (viewport_rect.value().x + viewport_rect.value().w)) < 0.01f &&
+              std::fabs(thumb_rect.value().y - viewport_rect.value().y) < 0.01f,
+          "scroll view thumb starts at the track origin");
+  }
+  view.scroll_to(view.maximum());
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scroll view thumb end commit");
+  const auto thumb_end = view.thumb().layout();
+  if (viewport_rect.ok() && thumb_end.ok()) {
+    Check(std::fabs(thumb_end.value().y + thumb_end.value().h -
+                    (viewport_rect.value().y + viewport_rect.value().h)) < 0.05f,
+          "scroll view thumb end aligns with the track end");
+  }
+
+  wenyi::ui::ScrollBar bar(page, true, 0.5, 0.0, 1.0);
+  const wy_style& bar_style = bar.style().wy();
+  Check(bar_style.background.a == 0, "scroll bar wrapper track is transparent");
+  Check(bar_style.width.kind == WY_LENGTH_PX && std::fabs(bar_style.width.value - 8.0f) < 0.01f,
+        "scroll bar wrapper defaults to 8px");
+  Check(bar_style.border_radius[0] == 4.0f, "scroll bar wrapper uses pill radius");
+  Check(std::fabs(bar.component().get_f64(WY_PROP_THICKNESS).value_or(0.0) - 8.0) < 0.01,
+        "scroll bar native thickness defaults to 8px");
+  bar.thickness(12.0f);
+  Check(std::fabs(bar.component().get_f64(WY_PROP_THICKNESS).value_or(0.0) - 12.0) < 0.01 &&
+            bar.style().wy().width.kind == WY_LENGTH_PX &&
+            std::fabs(bar.style().wy().width.value - 12.0f) < 0.01f,
+        "scroll bar explicit thickness updates the cross axis");
+  bar.background(wenyi::client::Color::rgb(0x202020));
+  bar.vertical(false);
+  const wy_style& rotated = bar.style().wy();
+  Check(!bar.vertical(), "scroll bar wrapper switches horizontal");
+  Check(
+      rotated.background.r == 0x20 && rotated.background.g == 0x20 && rotated.background.b == 0x20,
+      "scroll bar orientation keeps explicit background");
+  Check(rotated.width.kind == WY_LENGTH_PERCENT && rotated.height.kind == WY_LENGTH_PX &&
+            std::fabs(rotated.height.value - 12.0f) < 0.01f,
+        "scroll bar horizontal dimensions follow thickness");
+
+  wenyi::ui::ScrollBar horizontal_bar(page, false, 0.5, 0.0, 1.0);
+  const wy_style& horizontal_style = horizontal_bar.style().wy();
+  Check(horizontal_style.background.a == 0 && horizontal_style.width.kind == WY_LENGTH_PERCENT &&
+            horizontal_style.height.kind == WY_LENGTH_PX &&
+            std::fabs(horizontal_style.height.value - 8.0f) < 0.01f,
+        "horizontal scroll bar wrapper defaults to 8px and transparent track");
+
+  wenyi::ui::ScrollArea area(page, 72.0f);
+  Check(area.vertical(), "scroll area wrapper defaults to vertical");
+  const wy_style& area_style = area.style().wy();
+  Check(area_style.height.kind == WY_LENGTH_PX &&
+            std::fabs(area_style.height.value - 72.0f) < 0.01f &&
+            area_style.overflow_x == WY_OVERFLOW_HIDDEN &&
+            area_style.overflow_y == WY_OVERFLOW_HIDDEN,
+        "scroll area wrapper keeps its clipped default style");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "scrollbar defaults final commit");
+  Check(window->ui().ok(), "scrollbar defaults ui ok");
+}
+
+void TestHorizontalScrollViewInteraction() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 520;
+  app_options.height = 360;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "horizontal scroll application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 520;
+  window_options.native.height = 360;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "horizontal scroll window");
+  if (!window.ok()) {
+    return;
+  }
+  wy_context* ctx = window->context().native_handle();
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f).gap(0.0f);
+
+  wenyi::ui::ScrollView outer(page, 260.0f);
+  outer.viewport().width(420.0f).height(260.0f);
+  outer.content().gap(0.0f);
+  wenyi::ui::ScrollView inner(outer.content(), 120.0f, {}, true);
+  inner.viewport().width(300.0f).height(120.0f);
+  inner.content().gap(8.0f);
+  std::vector<std::unique_ptr<wenyi::ui::Text>> items;
+  for (int index = 0; index < 16; ++index) {
+    items.push_back(
+        std::make_unique<wenyi::ui::Text>(inner.content(), "Column " + std::to_string(index)));
+    items.back()->width(120.0f).height(32.0f).flex_shrink(0.0f);
+  }
+  std::vector<std::unique_ptr<wenyi::ui::Text>> fillers;
+  for (int index = 0; index < 24; ++index) {
+    fillers.push_back(std::make_unique<wenyi::ui::Text>(outer.content(),
+                                                        "outer filler " + std::to_string(index)));
+    fillers.back()->height(48.0f);
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll layout commit");
+  outer.sync();
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll synced commit");
+  outer.sync();
+  inner.sync();
+  Check(inner.maximum() > 1000.0f, "horizontal scroll view range");
+  Check(outer.maximum() > 500.0f, "horizontal containment outer range");
+
+  const wy_style& track_style = inner.track().style().wy();
+  const wy_style& thumb_style = inner.thumb().style().wy();
+  Check(track_style.background.a == 0 && track_style.width.kind == WY_LENGTH_PERCENT &&
+            track_style.height.kind == WY_LENGTH_PX &&
+            std::fabs(track_style.height.value - 8.0f) < 0.01f,
+        "horizontal scroll track is transparent 8px high");
+  Check(thumb_style.background.r == 0x9E && thumb_style.background.g == 0x9E &&
+            thumb_style.background.b == 0x9E && thumb_style.background.a == 0xFF &&
+            thumb_style.height.kind == WY_LENGTH_PX &&
+            std::fabs(thumb_style.height.value - 8.0f) < 0.01f &&
+            thumb_style.border_radius[0] == 4.0f,
+        "horizontal scroll thumb matches the vertical Chrome style");
+
+  const auto viewport_rect = inner.viewport().layout();
+  CheckOk(viewport_rect, "horizontal scroll viewport layout");
+  if (!viewport_rect.ok()) {
+    return;
+  }
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll thumb layout commit");
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll final layout commit");
+  const auto track_rect = inner.track().layout();
+  const auto thumb_rect = inner.thumb().layout();
+  Check(track_rect.ok() && thumb_rect.ok(), "horizontal scroll indicator layouts");
+  if (track_rect.ok() && thumb_rect.ok()) {
+    Check(std::fabs(track_rect.value().h - 8.0f) < 0.01f &&
+              std::fabs(track_rect.value().w - viewport_rect.value().w) < 0.01f &&
+              std::fabs(track_rect.value().y + track_rect.value().h -
+                        (viewport_rect.value().y + viewport_rect.value().h)) < 0.01f,
+          "horizontal scroll track spans the bottom edge");
+    const float content_width = inner.content().layout().ok() ? inner.content().layout().value().w
+                                                              : viewport_rect.value().w;
+    const float expected_thumb = std::clamp(
+        viewport_rect.value().w * (viewport_rect.value().w / std::max(content_width, 1.0f)),
+        std::min(24.0f, viewport_rect.value().w), viewport_rect.value().w);
+    Check(std::fabs(thumb_rect.value().h - 8.0f) < 0.01f &&
+              std::fabs(thumb_rect.value().w - expected_thumb) < 0.5f &&
+              thumb_rect.value().w >= 24.0f &&
+              std::fabs(thumb_rect.value().y - track_rect.value().y) < 0.01f &&
+              std::fabs(thumb_rect.value().x - viewport_rect.value().x) < 0.01f,
+          "horizontal scroll thumb matches proportional travel geometry");
+  }
+
+  float previous_offset = -1.0f;
+  const float fractions[] = {0.25f, 0.5f, 0.75f, 1.0f};
+  for (float fraction : fractions) {
+    const float target = inner.maximum() * fraction;
+    inner.scroll_to(target);
+    Check(std::fabs(inner.offset() - target) < 0.01f, "horizontal scroll_to active axis target");
+    Check(inner.offset() >= previous_offset, "horizontal scroll_to offsets stay monotonic");
+    previous_offset = inner.offset();
+  }
+  Check(std::fabs(inner.offset() - inner.maximum()) < 0.01f,
+        "horizontal scroll_to reaches maximum");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll end commit");
+  const auto content_style = inner.content().component().get_style();
+  CheckOk(content_style, "horizontal scroll content applied style");
+  if (content_style.ok()) {
+    const wy_style& applied = content_style.value().wy();
+    Check(std::fabs(applied.transform[4] + inner.maximum()) < 0.01f &&
+              std::fabs(applied.transform[5]) < 0.01f,
+          "horizontal scroll translates content on the x axis");
+  }
+  const auto thumb_end = inner.thumb().layout();
+  Check(thumb_end.ok(), "horizontal scroll thumb end layout");
+  if (thumb_end.ok()) {
+    Check(std::fabs(thumb_end.value().x + thumb_end.value().w -
+                    (viewport_rect.value().x + viewport_rect.value().w)) < 0.5f,
+          "horizontal scroll thumb end reaches the track end");
+  }
+
+  inner.scroll_to(0.0f);
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal scroll wheel reset commit");
+  const float wheel_x = viewport_rect.value().x + viewport_rect.value().w * 0.5f;
+  const float wheel_y = viewport_rect.value().y + viewport_rect.value().h * 0.5f;
+  Check(wy_context_inject_wheel(ctx, wheel_x, wheel_y, 48.0f, 0.0f, 0) == WY_OK,
+        "horizontal scroll wheel x inject");
+  Check(std::fabs(inner.offset() - 48.0f) < 0.01f, "horizontal wheel delta_x advances active axis");
+  Check(wy_context_inject_wheel(ctx, wheel_x, wheel_y, 0.0f, 48.0f, 0) == WY_OK,
+        "horizontal scroll wheel y inject");
+  Check(std::fabs(inner.offset() - 96.0f) < 0.01f,
+        "horizontal viewport maps wheel delta_y to the active axis");
+  Check(wy_context_inject_wheel(ctx, wheel_x, wheel_y, 0.0f, -96.0f, 0) == WY_OK,
+        "horizontal scroll wheel back inject");
+  Check(std::fabs(inner.offset()) < 0.01f, "horizontal wheel scrolls back to zero");
+  Check(std::fabs(outer.offset()) < 0.01f, "horizontal wheel stays contained in inner view");
+
+  outer.scroll_to(0.0f);
+  outer.sync();
+  inner.scroll_to(0.0f);
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal containment reset commit");
+  outer.sync();
+  inner.sync();
+  Check(wy_context_inject_wheel(ctx, wheel_x, wheel_y, 48.0f, 0.0f, 0) == WY_OK,
+        "horizontal containment wheel inject");
+  Check(inner.offset() > 0.0f && std::fabs(outer.offset()) < 0.01f,
+        "nested horizontal wheel scrolls inner without outer");
+  inner.scroll_to(inner.maximum());
+  inner.sync();
+  outer.scroll_to(0.0f);
+  outer.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal boundary reset commit");
+  outer.sync();
+  inner.sync();
+  Check(wy_context_inject_wheel(ctx, wheel_x, wheel_y, 48.0f, 0.0f, 0) == WY_OK,
+        "horizontal boundary wheel inject");
+  Check(std::fabs(outer.offset()) < 0.01f, "horizontal boundary wheel remains contained");
+  {
+    const auto outer_viewport = outer.viewport().layout();
+    CheckOk(outer_viewport, "outer viewport layout for filler wheel");
+    if (outer_viewport.ok()) {
+      const float filler_x = outer_viewport.value().x + 12.0f;
+      const float filler_y = outer_viewport.value().y + outer_viewport.value().h - 16.0f;
+      Check(wy_context_inject_wheel(ctx, filler_x, filler_y, 0.0f, 48.0f, 0) == WY_OK,
+            "outer filler wheel inject");
+      Check(outer.offset() > 0.0f, "outer viewport scrolls over its own content");
+    }
+  }
+
+  outer.scroll_to(0.0f);
+  outer.sync();
+  inner.scroll_to(0.0f);
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal drag reset commit");
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal drag thumb commit");
+  const auto drag_viewport = inner.viewport().layout();
+  const auto drag_thumb = inner.thumb().layout();
+  Check(drag_viewport.ok() && drag_thumb.ok(), "horizontal drag layouts");
+  if (drag_viewport.ok() && drag_thumb.ok()) {
+    const float travel = drag_viewport.value().w - drag_thumb.value().w;
+    Check(travel > 0.0f, "horizontal thumb travel");
+    const float pointer_x = drag_thumb.value().x + drag_thumb.value().w * 0.5f;
+    const float pointer_y = drag_thumb.value().y + drag_thumb.value().h * 0.5f;
+    const float grab = pointer_x - drag_thumb.value().x;
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, pointer_x, pointer_y, 1) == WY_OK,
+          "horizontal thumb pointer down");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE,
+                                    drag_viewport.value().x + travel * 0.5f + grab, pointer_y,
+                                    1) == WY_OK,
+          "horizontal thumb pointer move half");
+    Check(std::fabs(inner.offset() - inner.maximum() * 0.5f) < 1.0f,
+          "horizontal thumb midpoint maps to half offset");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE,
+                                    drag_viewport.value().x + drag_viewport.value().w + 80.0f,
+                                    pointer_y, 1) == WY_OK,
+          "horizontal thumb pointer move beyond end");
+    Check(std::fabs(inner.offset() - inner.maximum()) < 0.01f,
+          "horizontal thumb drag clamps to maximum");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
+                                    drag_viewport.value().x + drag_viewport.value().w + 80.0f,
+                                    pointer_y, 1) == WY_OK,
+          "horizontal thumb pointer up");
+    const float released = inner.offset();
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, drag_viewport.value().x + 20.0f,
+                                    pointer_y, 0) == WY_OK,
+          "horizontal pointer move after release");
+    Check(std::fabs(inner.offset() - released) < 0.01f,
+          "horizontal pointer release ends thumb capture");
+  }
+
+  inner.scroll_to(inner.maximum() * 0.5f);
+  inner.sync();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "horizontal track click commit");
+  const auto track_viewport = inner.viewport().layout();
+  CheckOk(track_viewport, "horizontal track click layout");
+  if (track_viewport.ok()) {
+    const float track_y = track_viewport.value().y + track_viewport.value().h - 4.0f;
+    const float before_right = inner.offset();
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                    track_viewport.value().x + track_viewport.value().w - 3.0f,
+                                    track_y, 1) == WY_OK,
+          "horizontal track pointer down right");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
+                                    track_viewport.value().x + track_viewport.value().w - 3.0f,
+                                    track_y, 1) == WY_OK,
+          "horizontal track pointer up right");
+    Check(inner.offset() > before_right, "horizontal track click pages right");
+    const float before_left = inner.offset();
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, track_viewport.value().x + 3.0f,
+                                    track_y, 1) == WY_OK,
+          "horizontal track pointer down left");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, track_viewport.value().x + 3.0f,
+                                    track_y, 1) == WY_OK,
+          "horizontal track pointer up left");
+    Check(inner.offset() < before_left, "horizontal track click pages left");
+  }
+  Check(window->ui().ok(), "horizontal scroll ui ok");
+}
+
 void TestScrollViewInputImeAreaFollowsScroll() {
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 360;
@@ -5093,6 +5467,8 @@ int main() {
   TestEditorKeyRepeat();
   TestNativeWrappers();
   TestClientScrollInteraction();
+  TestClientScrollbarStyleDefaults();
+  TestHorizontalScrollViewInteraction();
   TestScrollViewHoverAfterWheel();
   TestDefaultStyleContract();
   TestButtonPointerFeedback();

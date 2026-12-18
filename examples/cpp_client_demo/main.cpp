@@ -192,6 +192,18 @@ struct DemoTooltipBinding {
   std::function<void()> refresh;
 };
 
+struct ScrollViewStatusEntry {
+  ui::ScrollView* scroll = nullptr;
+  ui::Text* status = nullptr;
+  bool horizontal = false;
+};
+
+struct ScrollAreaStatusEntry {
+  ui::ScrollArea* scroll = nullptr;
+  ui::Text* status = nullptr;
+  bool horizontal = false;
+};
+
 // Plain native content of the second top-level window opened by the demo.
 // It owns only public ui wrappers; the window scene owns the native nodes.
 class SecondaryWindowContent {
@@ -330,18 +342,21 @@ class ApiBrowser {
       scroll->sync();
     }
     for (auto& entry : page_scroll_status_) {
-      const std::string text = std::string(T("Offset: ", "偏移：")) +
-                               FormatNumber(entry.first->offset(), 0) + T(" / max ", " / 最大 ") +
-                               FormatNumber(entry.first->maximum(), 0) +
+      const std::string label =
+          entry.horizontal ? T("Horizontal offset: ", "水平偏移：") : T("Offset: ", "偏移：");
+      const std::string text = label + FormatNumber(entry.scroll->offset(), 0) +
+                               T(" / max ", " / 最大 ") + FormatNumber(entry.scroll->maximum(), 0) +
                                T(" | wheel/thumb drag/buttons", " | 滚轮/拖动拇指/按钮");
-      SetTextIfChanged(entry.second, text);
+      SetTextIfChanged(entry.status, text);
     }
     for (auto& entry : page_scroll_area_status_) {
-      const std::string text = std::string(T("Offset: ", "偏移：")) +
-                               FormatNumber(entry.first->offset(), 0) + T(" / max ", " / 最大 ") +
-                               FormatNumber(entry.first->max_offset(), 0) +
+      const std::string label =
+          entry.horizontal ? T("Horizontal offset: ", "水平偏移：") : T("Offset: ", "偏移：");
+      const std::string text = label + FormatNumber(entry.scroll->offset(), 0) +
+                               T(" / max ", " / 最大 ") +
+                               FormatNumber(entry.scroll->max_offset(), 0) +
                                T(" | wheel/keys/buttons", " | 滚轮/按键/按钮");
-      SetTextIfChanged(entry.second, text);
+      SetTextIfChanged(entry.status, text);
     }
     if (sidebar_scroll_ != nullptr) {
       sidebar_scroll_->sync();
@@ -1282,8 +1297,13 @@ class ApiBrowser {
                    probe_list_plain_remove_ != nullptr && probe_list_plain_update_ != nullptr &&
                    probe_list_plain_clear_ != nullptr && probe_scroll_view_ != nullptr &&
                    probe_scroll_view_down_ != nullptr && probe_scroll_view_top_ != nullptr &&
-                   probe_scroll_area_ != nullptr && probe_scroll_area_down_ != nullptr &&
-                   probe_scroll_area_top_ != nullptr && probe_scroll_area_end_ != nullptr &&
+                   probe_scroll_view_horizontal_ != nullptr &&
+                   probe_scroll_view_h_right_ != nullptr && probe_scroll_view_h_left_ != nullptr &&
+                   probe_scroll_view_h_status_ != nullptr && probe_scroll_area_ != nullptr &&
+                   probe_scroll_area_down_ != nullptr && probe_scroll_area_top_ != nullptr &&
+                   probe_scroll_area_end_ != nullptr && probe_scroll_area_horizontal_ != nullptr &&
+                   probe_scroll_area_h_right_ != nullptr && probe_scroll_area_h_left_ != nullptr &&
+                   probe_scroll_area_h_end_ != nullptr && probe_scroll_area_h_status_ != nullptr &&
                    probe_scroll_bar_ != nullptr && probe_scroll_bar_horizontal_ != nullptr &&
                    probe_scroll_bar_up_ != nullptr && probe_scroll_bar_down_ != nullptr &&
                    probe_scroll_bar_h_up_ != nullptr && probe_scroll_bar_h_down_ != nullptr,
@@ -1410,6 +1430,73 @@ class ApiBrowser {
         !check(probe_scroll_view_->offset() > 0.0f, "scroll view down offset")) {
       return false;
     }
+    probe_scroll_view_horizontal_->scroll_to(0.0f);
+    probe_scroll_view_horizontal_->sync();
+    if (!check(probe_scroll_view_horizontal_->maximum() > 0.0f, "horizontal scroll view range") ||
+        !check(click_page(*probe_scroll_view_h_right_), "horizontal scroll view right click") ||
+        !check(probe_scroll_view_horizontal_->offset() > 0.0f,
+               "horizontal scroll view right offset") ||
+        !check(status_has(probe_scroll_view_h_status_, "Horizontal offset: ", "水平偏移："),
+               "horizontal scroll view status") ||
+        !check(click_page(*probe_scroll_view_h_left_), "horizontal scroll view left click") ||
+        !check(std::fabs(probe_scroll_view_horizontal_->offset()) < 0.01f,
+               "horizontal scroll view left offset")) {
+      return false;
+    }
+    {
+      scroll_to_show(probe_scroll_view_horizontal_->viewport());
+      if (!check(commit(), "horizontal scroll view layout commit")) {
+        return false;
+      }
+      const auto viewport = probe_scroll_view_horizontal_->viewport().layout();
+      if (!check(viewport.ok(), "horizontal scroll view layout")) {
+        return false;
+      }
+      const float scene_x = viewport.value().x + 20.0f;
+      const float scene_y = viewport.value().y + 20.0f - detail_scroll_->offset();
+      if (!check(wy_context_inject_wheel(ctx, scene_x, scene_y, 48.0f, 0.0f, 0) == WY_OK,
+                 "horizontal scroll view wheel x") ||
+          !check(probe_scroll_view_horizontal_->offset() > 0.0f,
+                 "horizontal scroll view dx offset") ||
+          !check(wy_context_inject_wheel(ctx, scene_x, scene_y, 0.0f, -48.0f, 0) == WY_OK,
+                 "horizontal scroll view wheel back") ||
+          !check(std::fabs(probe_scroll_view_horizontal_->offset()) < 0.01f,
+                 "horizontal scroll view wheel reset")) {
+        return false;
+      }
+    }
+    probe_scroll_view_horizontal_->scroll_to(0.0f);
+    probe_scroll_view_horizontal_->sync();
+    if (!check(commit(), "horizontal scroll view drag commit")) {
+      return false;
+    }
+    probe_scroll_view_horizontal_->sync();
+    if (!check(commit(), "horizontal scroll view thumb layout commit")) {
+      return false;
+    }
+    {
+      scroll_to_show(probe_scroll_view_horizontal_->viewport());
+      if (!check(commit(), "horizontal scroll view drag scene commit")) {
+        return false;
+      }
+      const auto thumb_rect = probe_scroll_view_horizontal_->thumb().layout();
+      const auto viewport_rect = probe_scroll_view_horizontal_->viewport().layout();
+      if (!check(thumb_rect.ok() && viewport_rect.ok() && thumb_rect.value().w > 0.0f &&
+                     thumb_rect.value().w < viewport_rect.value().w,
+                 "horizontal scroll view thumb layout")) {
+        return false;
+      }
+      const float thumb_x = thumb_rect.value().x + thumb_rect.value().w * 0.5f;
+      const float thumb_y =
+          thumb_rect.value().y + thumb_rect.value().h * 0.5f - detail_scroll_->offset();
+      const float drag_x = thumb_x + (viewport_rect.value().w - thumb_rect.value().w) * 0.35f;
+      if (!check(drag_pointer(thumb_x, thumb_y, drag_x, thumb_y),
+                 "horizontal scroll view thumb drag") ||
+          !check(probe_scroll_view_horizontal_->offset() > 0.0f,
+                 "horizontal scroll view thumb drag offset")) {
+        return false;
+      }
+    }
     if (!check(click_page(*probe_scroll_area_down_), "scroll area down click") ||
         !check(probe_scroll_area_->offset() > 0.0, "scroll area down offset")) {
       return false;
@@ -1433,6 +1520,50 @@ class ApiBrowser {
                  "scroll area ensure visible offset") ||
           !check(status_has(probe_scroll_area_status_, "Offset: ", "偏移："),
                  "scroll area status")) {
+        return false;
+      }
+    }
+    if (!check(!probe_scroll_area_horizontal_->vertical(), "horizontal scroll area mode") ||
+        !check(probe_scroll_area_horizontal_->max_offset() > 0.0, "horizontal scroll area range")) {
+      return false;
+    }
+    probe_scroll_area_horizontal_->scroll_to(0.0);
+    if (!check(commit(), "horizontal scroll area reset commit")) {
+      return false;
+    }
+    if (!check(click_page(*probe_scroll_area_h_right_), "horizontal scroll area right click") ||
+        !check(probe_scroll_area_horizontal_->offset() > 0.0,
+               "horizontal scroll area right offset") ||
+        !check(status_has(probe_scroll_area_h_status_, "Horizontal offset: ", "水平偏移："),
+               "horizontal scroll area status") ||
+        !check(click_page(*probe_scroll_area_h_left_), "horizontal scroll area left click") ||
+        !check(std::fabs(probe_scroll_area_horizontal_->offset()) < 0.01,
+               "horizontal scroll area left offset") ||
+        !check(click_page(*probe_scroll_area_h_end_), "horizontal scroll area show last click") ||
+        !check(probe_scroll_area_horizontal_->offset() > 0.0,
+               "horizontal scroll area show last offset")) {
+      return false;
+    }
+    {
+      probe_scroll_area_horizontal_->scroll_to(0.0);
+      if (!check(commit(), "horizontal scroll area wheel reset commit")) {
+        return false;
+      }
+      scroll_to_show(*probe_scroll_area_horizontal_);
+      if (!check(commit(), "horizontal scroll area layout commit")) {
+        return false;
+      }
+      const auto area_rect = probe_scroll_area_horizontal_->layout();
+      if (!check(area_rect.ok(), "horizontal scroll area layout")) {
+        return false;
+      }
+      const float scene_x = area_rect.value().x + area_rect.value().w * 0.5f;
+      const float scene_y =
+          area_rect.value().y + area_rect.value().h * 0.5f - detail_scroll_->offset();
+      if (!check(wy_context_inject_wheel(ctx, scene_x, scene_y, 48.0f, 48.0f, 0) == WY_OK,
+                 "horizontal scroll area wheel") ||
+          !check(probe_scroll_area_horizontal_->offset() > 0.0,
+                 "horizontal scroll area wheel offset")) {
         return false;
       }
     }
@@ -2139,11 +2270,12 @@ class ApiBrowser {
           "列表支持选择、滚动、通知/刷新与指标状态；另有普通列表的添加/移除/更新/清空。");
     }
     if (key == "wenyi::ui::ScrollView") {
-      return T("Scroll with the wheel, thumb drag, or buttons.", "使用滚轮、拇指拖动或按钮滚动。");
+      return T("Scroll vertically or horizontally with the wheel, thumb drag, or buttons.",
+               "使用滚轮、拇指拖动或按钮垂直或水平滚动。");
     }
     if (key == "wenyi::ui::ScrollArea") {
-      return T("Scroll clipped content with wheel, keys, or buttons.",
-               "使用滚轮、按键或按钮滚动裁剪内容。");
+      return T("Scroll clipped vertical or horizontal content with wheel, keys, or buttons.",
+               "使用滚轮、按键或按钮滚动裁剪的垂直或水平内容。");
     }
     if (key == "wenyi::ui::ScrollBar") {
       return T("Vertical and horizontal scrollbars with drag and step buttons.",
@@ -2965,8 +3097,8 @@ class ApiBrowser {
     return text;
   }
 
-  ui::ScrollView* KeepScroll(ui::Element& parent, float height) {
-    auto owned = std::make_unique<ui::ScrollView>(parent, height, client::Style{});
+  ui::ScrollView* KeepScroll(ui::Element& parent, float height, bool horizontal = false) {
+    auto owned = std::make_unique<ui::ScrollView>(parent, height, client::Style{}, horizontal);
     ui::ScrollView* raw = owned.get();
     page_scroll_views_.push_back(std::move(owned));
     return raw;
@@ -4774,7 +4906,7 @@ class ApiBrowser {
                                    FormatNumber(scroll->maximum(), 0) +
                                    T(" | wheel/thumb drag/buttons", " | 滚轮/拖动拇指/按钮"));
     };
-    page_scroll_status_.push_back({scroll, status});
+    page_scroll_status_.push_back({scroll, status, false});
     auto* buttons = Keep<ui::Row>(area, row_style());
     auto* down = Keep<ui::Button>(*buttons, T("Scroll down", "向下滚动"));
     auto* top = Keep<ui::Button>(*buttons, T("Back to top", "回到顶部"));
@@ -4794,7 +4926,55 @@ class ApiBrowser {
       return scroll->offset() > 0.0f &&
              status->text().find(T("Offset: ", "偏移：")) != std::string::npos;
     });
+
+    ui::ScrollView* horizontal = KeepScroll(area, 120.0f, true);
+    probe_scroll_view_horizontal_ = horizontal;
+    horizontal->viewport().width_percent(100.0f);
+    horizontal->content().gap(8.0f);
+    for (int index = 1; index <= 16; ++index) {
+      auto* item = Keep<ui::Text>(
+          horizontal->content(),
+          std::string(T("ScrollView column ", "ScrollView 列 ")) + std::to_string(index),
+          ui::TextRole::kBody);
+      item->width(120.0f).height(32.0f).flex_shrink(0.0f);
+    }
+    horizontal->sync();
+    auto* h_status = KeepBlockText(area, "", ui::TextRole::kBody);
+    probe_scroll_view_h_status_ = h_status;
+    auto render_h = [this, horizontal, h_status]() {
+      SetTextIfChanged(
+          h_status, std::string(T("Horizontal offset: ", "水平偏移：")) +
+                        FormatNumber(horizontal->offset(), 0) + T(" / max ", " / 最大 ") +
+                        FormatNumber(horizontal->maximum(), 0) +
+                        T(" | horizontal wheel/thumb drag/buttons", " | 水平滚轮/拖动拇指/按钮"));
+    };
+    page_scroll_status_.push_back({horizontal, h_status, true});
+    auto* h_buttons = Keep<ui::Row>(area, row_style());
+    auto* right = Keep<ui::Button>(*h_buttons, T("Scroll right", "向右滚动"));
+    auto* left = Keep<ui::Button>(*h_buttons, T("Back left", "回到左侧"));
+    right->on_activate([horizontal, render_h](const client::ComponentEvent&) {
+      horizontal->scroll_to(std::min(horizontal->maximum(), horizontal->offset() + 112.0f));
+      horizontal->sync();
+      render_h();
+    });
+    left->on_activate([horizontal, render_h](const client::ComponentEvent&) {
+      horizontal->scroll_to(0.0f);
+      horizontal->sync();
+      render_h();
+    });
+    probe_scroll_view_h_right_ = right;
+    probe_scroll_view_h_left_ = left;
+    RegisterProbeAction("wenyi::ui::ScrollView.horizontal", right, [this, horizontal, h_status]() {
+      return horizontal->offset() > 0.0f &&
+             h_status->text().find(T("Horizontal offset: ", "水平偏移：")) != std::string::npos;
+    });
+    RegisterProbeAction(
+        "wenyi::ui::ScrollView.horizontal.back", left, [this, horizontal, h_status]() {
+          return std::fabs(horizontal->offset()) < 0.01f &&
+                 h_status->text().find(T("Horizontal offset: ", "水平偏移：")) != std::string::npos;
+        });
     render();
+    render_h();
   }
 
   void BuildScrollAreaDemo(ui::Element& area) {
@@ -4818,7 +4998,7 @@ class ApiBrowser {
                                    FormatNumber(scroll->max_offset(), 0) +
                                    T(" | wheel/keys/buttons", " | 滚轮/按键/按钮"));
     };
-    page_scroll_area_status_.push_back({scroll, status});
+    page_scroll_area_status_.push_back({scroll, status, false});
     (void)scroll->on_scroll([render](double) { render(); });
     auto* buttons = Keep<ui::Row>(area, row_style());
     auto* down = Keep<ui::Button>(*buttons, T("Scroll down", "向下滚动"));
@@ -4846,7 +5026,71 @@ class ApiBrowser {
       return scroll->offset() > 0.0 &&
              status->text().find(T("Offset: ", "偏移：")) != std::string::npos;
     });
+
+    auto* horizontal = Keep<ui::ScrollArea>(area, 72.0f);
+    horizontal->vertical(false);
+    probe_scroll_area_horizontal_ = horizontal;
+    auto* strip = Keep<ui::Row>(*horizontal, client::Style{}
+                                                 .display(client::Display::kRow)
+                                                 .align_items(client::Align::kCenter)
+                                                 .gap(8.0f)
+                                                 .width(2040.0f)
+                                                 .height(48.0f)
+                                                 .flex_shrink(0.0f));
+    ui::Text* h_last = nullptr;
+    for (int index = 1; index <= 16; ++index) {
+      h_last = Keep<ui::Text>(
+          *strip, std::string(T("ScrollArea column ", "ScrollArea 列 ")) + std::to_string(index),
+          ui::TextRole::kBody);
+      h_last->width(120.0f).height(32.0f).flex_shrink(0.0f);
+    }
+    auto* h_status = KeepBlockText(area, "", ui::TextRole::kBody);
+    probe_scroll_area_h_status_ = h_status;
+    auto render_h = [this, horizontal, h_status]() {
+      SetTextIfChanged(h_status, std::string(T("Horizontal offset: ", "水平偏移：")) +
+                                     FormatNumber(horizontal->offset(), 0) +
+                                     T(" / max ", " / 最大 ") +
+                                     FormatNumber(horizontal->max_offset(), 0) +
+                                     T(" | horizontal wheel/buttons", " | 水平滚轮/按钮"));
+    };
+    page_scroll_area_status_.push_back({horizontal, h_status, true});
+    (void)horizontal->on_scroll([render_h](double) { render_h(); });
+    auto* h_buttons = Keep<ui::Row>(area, row_style());
+    auto* h_right = Keep<ui::Button>(*h_buttons, T("Scroll right", "向右滚动"));
+    auto* h_left = Keep<ui::Button>(*h_buttons, T("Back left", "回到左侧"));
+    auto* h_end = Keep<ui::Button>(*h_buttons, T("Show last", "显示最后一项"));
+    h_right->on_activate([horizontal, render_h](const client::ComponentEvent&) {
+      horizontal->scroll_by(160.0);
+      render_h();
+    });
+    h_left->on_activate([horizontal, render_h](const client::ComponentEvent&) {
+      horizontal->scroll_to(0.0);
+      render_h();
+    });
+    h_end->on_activate([horizontal, h_last, render_h](const client::ComponentEvent&) {
+      if (h_last != nullptr) {
+        horizontal->ensure_visible(*h_last);
+      }
+      render_h();
+    });
+    probe_scroll_area_h_right_ = h_right;
+    probe_scroll_area_h_left_ = h_left;
+    probe_scroll_area_h_end_ = h_end;
+    RegisterProbeAction(
+        "wenyi::ui::ScrollArea.horizontal", h_right, [this, horizontal, h_status]() {
+          return horizontal->offset() > 0.0 && !horizontal->vertical() &&
+                 h_status->text().find(T("Horizontal offset: ", "水平偏移：")) != std::string::npos;
+        });
+    RegisterProbeAction(
+        "wenyi::ui::ScrollArea.horizontal.back", h_left, [this, horizontal, h_status]() {
+          return std::fabs(horizontal->offset()) < 0.01 && !horizontal->vertical() &&
+                 h_status->text().find(T("Horizontal offset: ", "水平偏移：")) != std::string::npos;
+        });
+    RegisterProbeAction("wenyi::ui::ScrollArea.horizontal.last", h_end, [this, horizontal]() {
+      return horizontal->offset() > 0.0 && !horizontal->vertical();
+    });
     render();
+    render_h();
   }
 
   void BuildScrollBarDemo(ui::Element& area) {
@@ -4860,7 +5104,6 @@ class ApiBrowser {
     auto* down = Keep<ui::Button>(*columns, T("Decrement", "减少"));
     auto* horizontal = Keep<ui::ScrollBar>(area, false, 40.0, 0.0, 100.0);
     horizontal->width(220.0f);
-    horizontal->height(14.0f);
     probe_scroll_bar_horizontal_ = horizontal;
     auto* h_controls = Keep<ui::Row>(area, row_style());
     auto* h_up = Keep<ui::Button>(*h_controls, T("Horizontal increment", "水平增加"));
@@ -5518,8 +5761,8 @@ class ApiBrowser {
   std::vector<std::unique_ptr<ui::Element>> page_elements_;
   std::vector<std::unique_ptr<ui::Element>> page_overlays_;
   std::vector<std::unique_ptr<ui::ScrollView>> page_scroll_views_;
-  std::vector<std::pair<ui::ScrollView*, ui::Text*>> page_scroll_status_;
-  std::vector<std::pair<ui::ScrollArea*, ui::Text*>> page_scroll_area_status_;
+  std::vector<ScrollViewStatusEntry> page_scroll_status_;
+  std::vector<ScrollAreaStatusEntry> page_scroll_area_status_;
   std::vector<std::unique_ptr<DemoState>> page_demo_states_;
   std::vector<ui::Spinner*> page_spinners_;
   std::vector<ui::ProgressBar*> page_progress_bars_;
@@ -5642,11 +5885,20 @@ class ApiBrowser {
     probe_scroll_view_ = nullptr;
     probe_scroll_view_down_ = nullptr;
     probe_scroll_view_top_ = nullptr;
+    probe_scroll_view_horizontal_ = nullptr;
+    probe_scroll_view_h_right_ = nullptr;
+    probe_scroll_view_h_left_ = nullptr;
+    probe_scroll_view_h_status_ = nullptr;
     probe_scroll_area_ = nullptr;
     probe_scroll_area_down_ = nullptr;
     probe_scroll_area_top_ = nullptr;
     probe_scroll_area_end_ = nullptr;
     probe_scroll_area_status_ = nullptr;
+    probe_scroll_area_horizontal_ = nullptr;
+    probe_scroll_area_h_right_ = nullptr;
+    probe_scroll_area_h_left_ = nullptr;
+    probe_scroll_area_h_end_ = nullptr;
+    probe_scroll_area_h_status_ = nullptr;
     probe_scroll_bar_ = nullptr;
     probe_scroll_bar_horizontal_ = nullptr;
     probe_scroll_bar_up_ = nullptr;
@@ -5819,11 +6071,20 @@ class ApiBrowser {
   ui::ScrollView* probe_scroll_view_ = nullptr;
   ui::Button* probe_scroll_view_down_ = nullptr;
   ui::Button* probe_scroll_view_top_ = nullptr;
+  ui::ScrollView* probe_scroll_view_horizontal_ = nullptr;
+  ui::Button* probe_scroll_view_h_right_ = nullptr;
+  ui::Button* probe_scroll_view_h_left_ = nullptr;
+  ui::Text* probe_scroll_view_h_status_ = nullptr;
   ui::ScrollArea* probe_scroll_area_ = nullptr;
   ui::Button* probe_scroll_area_down_ = nullptr;
   ui::Button* probe_scroll_area_top_ = nullptr;
   ui::Button* probe_scroll_area_end_ = nullptr;
   ui::Text* probe_scroll_area_status_ = nullptr;
+  ui::ScrollArea* probe_scroll_area_horizontal_ = nullptr;
+  ui::Button* probe_scroll_area_h_right_ = nullptr;
+  ui::Button* probe_scroll_area_h_left_ = nullptr;
+  ui::Button* probe_scroll_area_h_end_ = nullptr;
+  ui::Text* probe_scroll_area_h_status_ = nullptr;
   ui::ScrollBar* probe_scroll_bar_ = nullptr;
   ui::ScrollBar* probe_scroll_bar_horizontal_ = nullptr;
   ui::Button* probe_scroll_bar_up_ = nullptr;

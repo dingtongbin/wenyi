@@ -56,13 +56,9 @@ float DistanceToSegment(float x, float y, float ax, float ay, float bx, float by
   return std::hypot(x - (ax + dx * t), y - (ay + dy * t));
 }
 
-// Appends the end point of a quadratic curve after subdividing until the
-// control point is within `tolerance` of each chord. The curve lies inside the
-// convex hull of its control points, so this bounds the distance from the curve
-// to the emitted polyline, not merely the distance to one infinite chord line.
 template <typename AddPoint>
-void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2, float tolerance,
-                     AddPoint&& add_point) {
+void AppendQuadraticAdaptive(float x0, float y0, float x1, float y1, float x2, float y2,
+                             float tolerance, AddPoint&& add_point) {
   struct Task {
     float x0;
     float y0;
@@ -72,8 +68,6 @@ void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2,
     float y2;
     int depth;
   };
-  // Depth-first subdivision never holds more than kMaxCurveDepth + 1 pending
-  // halves, so a fixed stack avoids a heap allocation per flattened curve.
   std::array<Task, kMaxCurveDepth + 4> stack;
   int stack_size = 1;
   stack[0] = Task{x0, y0, x1, y1, x2, y2, 0};
@@ -97,15 +91,14 @@ void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2,
     const float mx = (ax + bx) * 0.5f;
     const float my = (ay + by) * 0.5f;
     const int depth = task.depth + 1;
-    // Push the right half first so the left half is emitted in parameter order.
     stack[stack_size++] = Task{mx, my, bx, by, task.x2, task.y2, depth};
     stack[stack_size++] = Task{task.x0, task.y0, ax, ay, mx, my, depth};
   }
 }
 
 template <typename AddPoint>
-void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
-                 float tolerance, AddPoint&& add_point) {
+void AppendCubicAdaptive(float x0, float y0, float x1, float y1, float x2, float y2, float x3,
+                         float y3, float tolerance, AddPoint&& add_point) {
   struct Task {
     float x0;
     float y0;
@@ -117,8 +110,6 @@ void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, flo
     float y3;
     int depth;
   };
-  // Depth-first subdivision never holds more than kMaxCurveDepth + 1 pending
-  // halves, so a fixed stack avoids a heap allocation per flattened curve.
   std::array<Task, kMaxCurveDepth + 4> stack;
   int stack_size = 1;
   stack[0] = Task{x0, y0, x1, y1, x2, y2, x3, y3, 0};
@@ -155,27 +146,95 @@ void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, flo
   }
 }
 
-// Largest angular step whose circular sagitta stays within `tolerance`. The
-// step is capped at 45 degrees so even tiny ellipses keep at least eight
-// segments and a visually round outline.
-float ArcStep(float radius, float tolerance) {
-  if (!(radius > tolerance) || tolerance <= 0.0f) {
-    return kPi * 0.25f;
+// The software supersampled reference flattens every quadratic with 16 uniform
+// chords and every cubic with 24 uniform chords. The GPU path starts from the
+// same uniform vertices so ordinary UI curves rasterize the identical
+// polyline; intervals whose control-polygon flatness can exceed the physical
+// pixel tolerance are adaptively refined instead of losing accuracy on large
+// high-DPI curves.
+template <typename AddPoint>
+void AppendQuadratic(float x0, float y0, float x1, float y1, float x2, float y2, float tolerance,
+                     AddPoint&& add_point) {
+  constexpr int kSteps = 16;
+  float prev_x = x0;
+  float prev_y = y0;
+  for (int index = 1; index <= kSteps; ++index) {
+    const float t0 = static_cast<float>(index - 1) / static_cast<float>(kSteps);
+    const float t1 = static_cast<float>(index) / static_cast<float>(kSteps);
+    const float u = 1.0f - t1;
+    const float ex = u * u * x0 + 2.0f * u * t1 * x1 + t1 * t1 * x2;
+    const float ey = u * u * y0 + 2.0f * u * t1 * y1 + t1 * t1 * y2;
+    const float u0 = 1.0f - t0;
+    const float dx0 = 2.0f * (u0 * (x1 - x0) + t0 * (x2 - x1));
+    const float dy0 = 2.0f * (u0 * (y1 - y0) + t0 * (y2 - y1));
+    const float dt = t1 - t0;
+    const float cx = prev_x + 0.5f * dt * dx0;
+    const float cy = prev_y + 0.5f * dt * dy0;
+    const float flatness = DistanceToSegment(cx, cy, prev_x, prev_y, ex, ey);
+    // A quadratic deviates from its chord by at most half its control-point
+    // distance, so this keeps the physical error within tolerance while
+    // preserving the reference vertices whenever they are already accurate.
+    if (flatness * 0.5f <= tolerance) {
+      add_point(ex, ey);
+    } else {
+      AppendQuadraticAdaptive(prev_x, prev_y, cx, cy, ex, ey, tolerance, add_point);
+    }
+    prev_x = ex;
+    prev_y = ey;
   }
-  const float ratio = std::clamp(1.0f - tolerance / radius, -1.0f, 1.0f);
-  const float step = 2.0f * std::acos(ratio);
-  return std::clamp(step, 0.0001f, kPi * 0.25f);
 }
 
 template <typename AddPoint>
-void AppendArc(float cx, float cy, float rx, float ry, float start_angle, float sweep,
-               float tolerance, bool include_start, AddPoint&& add_point) {
-  if (rx <= 0.0f || ry <= 0.0f || sweep == 0.0f) {
+void AppendCubic(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
+                 float tolerance, AddPoint&& add_point) {
+  constexpr int kSteps = 24;
+  float prev_x = x0;
+  float prev_y = y0;
+  for (int index = 1; index <= kSteps; ++index) {
+    const float t0 = static_cast<float>(index - 1) / static_cast<float>(kSteps);
+    const float t1 = static_cast<float>(index) / static_cast<float>(kSteps);
+    const float t = t1;
+    const float u = 1.0f - t;
+    const float ex =
+        u * u * u * x0 + 3.0f * u * u * t * x1 + 3.0f * u * t * t * x2 + t * t * t * x3;
+    const float ey =
+        u * u * u * y0 + 3.0f * u * u * t * y1 + 3.0f * u * t * t * y2 + t * t * t * y3;
+    const float u0 = 1.0f - t0;
+    const float dx0 =
+        3.0f * (u0 * u0 * (x1 - x0) + 2.0f * u0 * t0 * (x2 - x1) + t0 * t0 * (x3 - x2));
+    const float dy0 =
+        3.0f * (u0 * u0 * (y1 - y0) + 2.0f * u0 * t0 * (y2 - y1) + t0 * t0 * (y3 - y2));
+    const float u1 = 1.0f - t1;
+    const float dx1 =
+        3.0f * (u1 * u1 * (x1 - x0) + 2.0f * u1 * t1 * (x2 - x1) + t1 * t1 * (x3 - x2));
+    const float dy1 =
+        3.0f * (u1 * u1 * (y1 - y0) + 2.0f * u1 * t1 * (y2 - y1) + t1 * t1 * (y3 - y2));
+    const float dt = t1 - t0;
+    const float c1x = prev_x + dt * dx0 / 3.0f;
+    const float c1y = prev_y + dt * dy0 / 3.0f;
+    const float c2x = ex - dt * dx1 / 3.0f;
+    const float c2y = ey - dt * dy1 / 3.0f;
+    const float flatness = std::max(DistanceToSegment(c1x, c1y, prev_x, prev_y, ex, ey),
+                                    DistanceToSegment(c2x, c2y, prev_x, prev_y, ex, ey));
+    // A cubic deviates from its chord by at most 3/4 of the largest
+    // control-point distance, so the base reference vertices are kept whenever
+    // their worst-case physical error is already within tolerance.
+    if (flatness * 0.75f <= tolerance) {
+      add_point(ex, ey);
+    } else {
+      AppendCubicAdaptive(prev_x, prev_y, c1x, c1y, c2x, c2y, ex, ey, tolerance, add_point);
+    }
+    prev_x = ex;
+    prev_y = ey;
+  }
+}
+
+template <typename AddPoint>
+void AppendArc(float cx, float cy, float rx, float ry, float start_angle, float sweep, int count,
+               bool include_start, AddPoint&& add_point) {
+  if (rx <= 0.0f || ry <= 0.0f || sweep == 0.0f || count <= 0) {
     return;
   }
-  const float step = ArcStep(std::max(rx, ry), tolerance);
-  int count = static_cast<int>(std::ceil(std::fabs(sweep) / step));
-  count = std::clamp(count, 2, kMaxCurveSegments);
   const int first = include_start ? 0 : 1;
   for (int index = first; index <= count; ++index) {
     const float angle = start_angle + sweep * static_cast<float>(index) / static_cast<float>(count);
@@ -339,13 +398,13 @@ void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
           const float y1 = rect.y + rect.h;
           begin_contour(x0 + rx, y0);
           add_point(x1 - rx, y0);
-          AppendArc(x1 - rx, y0 + ry, rx, ry, -kPi * 0.5f, kPi * 0.5f, tolerance, false, add_point);
+          AppendArc(x1 - rx, y0 + ry, rx, ry, -kPi * 0.5f, kPi * 0.5f, 8, false, add_point);
           add_point(x1, y1 - ry);
-          AppendArc(x1 - rx, y1 - ry, rx, ry, 0.0f, kPi * 0.5f, tolerance, false, add_point);
+          AppendArc(x1 - rx, y1 - ry, rx, ry, 0.0f, kPi * 0.5f, 8, false, add_point);
           add_point(x0 + rx, y1);
-          AppendArc(x0 + rx, y1 - ry, rx, ry, kPi * 0.5f, kPi * 0.5f, tolerance, false, add_point);
+          AppendArc(x0 + rx, y1 - ry, rx, ry, kPi * 0.5f, kPi * 0.5f, 8, false, add_point);
           add_point(x0, y0 + ry);
-          AppendArc(x0 + rx, y0 + ry, rx, ry, kPi, kPi * 0.5f, tolerance, false, add_point);
+          AppendArc(x0 + rx, y0 + ry, rx, ry, kPi, kPi * 0.5f, 8, false, add_point);
           close_contour(true);
         } else {
           begin_contour(rect.x, rect.y);
@@ -365,7 +424,7 @@ void FlattenPath(const std::vector<PathVerb>& verbs, bool fill, float tolerance,
         const float ry = verb.kind == PathVerbKind::kEllipse ? std::max(0.0f, verb.values[3]) : rx;
         if (rx > 0.0f && ry > 0.0f) {
           begin_contour(cx + rx, cy);
-          AppendArc(cx, cy, rx, ry, 0.0f, 2.0f * kPi, tolerance, false, add_point);
+          AppendArc(cx, cy, rx, ry, 0.0f, 2.0f * kPi, 64, false, add_point);
           close_contour(true);
         }
         break;
@@ -418,6 +477,98 @@ float MaxTransformScale(const Affine2D& transform) {
   return std::sqrt(std::max(0.0f, mean + spread));
 }
 
+namespace {
+
+bool SamePoint(float ax, float ay, float bx, float by) {
+  return std::fabs(ax - bx) <= 0.001f && std::fabs(ay - by) <= 0.001f;
+}
+
+}  // namespace
+
+// Round joins and caps make a stroke exactly the union of capsules around its
+// flattened centerline segments, so the fragment shader can evaluate one true
+// signed distance instead of a min of overlapping primitive distances (whose
+// internal butt ends otherwise cut coverage inside the stroke). Miter and
+// bevel joins diverge from round joins by O(half_width * turn_angle^2), so the
+// same capsule field is also safe for closed or round-capped strokes whose
+// joins are nearly collinear; sharp-corner joins keep the exact primitive
+// union, and non-round caps on open contours keep it as well.
+bool StrokeUsesCapsuleCoverage(const PaintPath& path, const std::vector<GpuSegment>& segments) {
+  if (!path.stroke) {
+    return false;
+  }
+  constexpr float kSmoothJoinRadians = 0.34906585f;  // 20 degrees
+  bool have_segment = false;
+  bool all_closed = true;
+  bool smooth_joins = true;
+  float chain_start_x = 0.0f;
+  float chain_start_y = 0.0f;
+  float prev_end_x = 0.0f;
+  float prev_end_y = 0.0f;
+  float prev_dir_x = 0.0f;
+  float prev_dir_y = 0.0f;
+  bool prev_has_dir = false;
+  for (const GpuSegment& segment : segments) {
+    if (static_cast<int>(segment.a[2]) != 0) {
+      continue;
+    }
+    const float ax = segment.a[0];
+    const float ay = segment.a[1];
+    const float bx = segment.b[0];
+    const float by = segment.b[1];
+    if (!have_segment) {
+      chain_start_x = ax;
+      chain_start_y = ay;
+      have_segment = true;
+    } else if (!SamePoint(prev_end_x, prev_end_y, ax, ay)) {
+      if (!SamePoint(prev_end_x, prev_end_y, chain_start_x, chain_start_y)) {
+        all_closed = false;
+      }
+      chain_start_x = ax;
+      chain_start_y = ay;
+      prev_has_dir = false;
+    } else if (prev_has_dir) {
+      const float dx = bx - ax;
+      const float dy = by - ay;
+      const float len = std::hypot(dx, dy);
+      if (len > 1.0e-6f) {
+        const float nx = dx / len;
+        const float ny = dy / len;
+        const float dot = std::clamp(prev_dir_x * nx + prev_dir_y * ny, -1.0f, 1.0f);
+        if (std::acos(dot) > kSmoothJoinRadians) {
+          smooth_joins = false;
+        }
+      }
+    }
+    const float dx = bx - ax;
+    const float dy = by - ay;
+    const float len = std::hypot(dx, dy);
+    if (len > 1.0e-6f) {
+      prev_dir_x = dx / len;
+      prev_dir_y = dy / len;
+      prev_has_dir = true;
+    } else {
+      prev_has_dir = false;
+    }
+    prev_end_x = bx;
+    prev_end_y = by;
+  }
+  if (!have_segment) {
+    return false;
+  }
+  if (!SamePoint(prev_end_x, prev_end_y, chain_start_x, chain_start_y)) {
+    all_closed = false;
+  }
+  const bool round_caps = path.cap == WY_CAP_ROUND;
+  if (!round_caps && !all_closed) {
+    return false;
+  }
+  if (path.join == WY_JOIN_ROUND) {
+    return true;
+  }
+  return smooth_joins;
+}
+
 bool BuildPathGeometryWithScratch(const std::vector<PathVerb>& verbs, const PaintPath& path,
                                   float device_scale, std::vector<GpuSegment>* segments,
                                   Bounds* bounds, std::vector<PathPoint>* points,
@@ -440,7 +591,19 @@ bool BuildPathGeometryWithScratch(const std::vector<PathVerb>& verbs, const Pain
     }
     const float half = std::max(0.25f, path.stroke_width * 0.5f);
     const wenyi::StrokeGeometry geometry = wenyi::BuildStrokeGeometry(path, flatten);
-    return EncodeStrokeGeometry(geometry, half, segments, bounds);
+    if (!EncodeStrokeGeometry(geometry, half, segments, bounds)) {
+      return false;
+    }
+    if (StrokeUsesCapsuleCoverage(path, *segments)) {
+      // Capsule coverage reads only centerline segments; discard join/cap
+      // circles and wedges so the fragment loop sees one primitive per chord.
+      segments->erase(std::remove_if(segments->begin(), segments->end(),
+                                     [](const GpuSegment& segment) {
+                                       return static_cast<int>(segment.a[2]) != 0;
+                                     }),
+                      segments->end());
+    }
+    return !segments->empty();
   }
   for (const PathContourRange& contour : *contours) {
     AppendContourSegments(*points, contour, segments, bounds, 0, 0);

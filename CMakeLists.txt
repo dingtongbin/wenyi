@@ -1420,6 +1420,8 @@ if(WY_BUILD_TESTS)
     target_link_libraries(wenyi_gpu_output_color_space_acceptance PRIVATE wenyi::wenyi)
     add_executable(wenyi_gpu_stroke_join_acceptance tests/gpu/gpu_stroke_join_acceptance.cpp)
     target_link_libraries(wenyi_gpu_stroke_join_acceptance PRIVATE wenyi::wenyi)
+    add_executable(wenyi_gpu_curve_aa_acceptance tests/gpu/gpu_curve_aa_acceptance.cpp)
+    target_link_libraries(wenyi_gpu_curve_aa_acceptance PRIVATE wenyi::wenyi)
     add_executable(wenyi_hdr_output_gate tests/gpu/hdr_output_gate.cpp)
     target_include_directories(wenyi_hdr_output_gate PRIVATE ${SDL3_GPU_INCLUDE_DIRS})
     target_link_libraries(wenyi_hdr_output_gate PRIVATE wenyi::wenyi)
@@ -1461,6 +1463,7 @@ if(WY_BUILD_TESTS)
       target_compile_options(wenyi_gpu_damage_acceptance PRIVATE -Wall -Wextra -Wpedantic)
       target_compile_options(wenyi_gpu_output_color_space_acceptance PRIVATE -Wall -Wextra -Wpedantic)
       target_compile_options(wenyi_gpu_stroke_join_acceptance PRIVATE -Wall -Wextra -Wpedantic)
+      target_compile_options(wenyi_gpu_curve_aa_acceptance PRIVATE -Wall -Wextra -Wpedantic)
       target_compile_options(wenyi_hdr_output_gate PRIVATE -Wall -Wextra -Wpedantic)
       target_compile_options(wenyi_hdr_output_pixel_acceptance PRIVATE -Wall -Wextra -Wpedantic)
       target_compile_options(wenyi_gpu_tile_composition_acceptance PRIVATE -Wall -Wextra -Wpedantic)
@@ -1485,6 +1488,7 @@ if(WY_BUILD_TESTS)
       SKIP_RETURN_CODE 77
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME wenyi_gpu_stroke_join_acceptance COMMAND wenyi_gpu_stroke_join_acceptance)
+    add_test(NAME wenyi_gpu_curve_aa_acceptance COMMAND wenyi_gpu_curve_aa_acceptance)
     add_test(NAME wenyi_hdr_output COMMAND wenyi_hdr_output_gate)
     add_test(NAME wenyi_hdr_output_pixel COMMAND wenyi_hdr_output_pixel_acceptance)
     add_test(NAME wenyi_hdr_output_pixel_d3d12
@@ -1523,6 +1527,7 @@ if(WY_BUILD_TESTS)
     set_tests_properties(wenyi_gpu_damage_acceptance PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(wenyi_gpu_output_color_space_acceptance PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(wenyi_gpu_stroke_join_acceptance PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(wenyi_gpu_curve_aa_acceptance PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(wenyi_hdr_output PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(wenyi_hdr_output_pixel PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(wenyi_hdr_output_pixel_d3d12 PROPERTIES SKIP_RETURN_CODE 77)
@@ -1624,6 +1629,8 @@ if(WY_BUILD_TESTS)
         COMMAND wenyi_gpu_lifecycle_acceptance d3d12)
       add_test(NAME wenyi_gpu_stroke_join_acceptance_d3d12
         COMMAND wenyi_gpu_stroke_join_acceptance d3d12)
+      add_test(NAME wenyi_gpu_curve_aa_acceptance_d3d12
+        COMMAND wenyi_gpu_curve_aa_acceptance d3d12)
       add_test(NAME wenyi_hdr_output_d3d12 COMMAND wenyi_hdr_output_gate d3d12)
       add_test(NAME wenyi_hdr_output_pixel_d3d12_offscreen
         COMMAND wenyi_hdr_output_pixel_acceptance offscreen d3d12)
@@ -1643,6 +1650,7 @@ if(WY_BUILD_TESTS)
         wenyi_gpu_damage_acceptance_d3d12
         wenyi_gpu_lifecycle_acceptance_d3d12
         wenyi_gpu_stroke_join_acceptance_d3d12
+        wenyi_gpu_curve_aa_acceptance_d3d12
         wenyi_hdr_output_d3d12
         wenyi_gpu_output_color_space_acceptance_d3d12
         wenyi_hdr_output_pixel_d3d12_offscreen

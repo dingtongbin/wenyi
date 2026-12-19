@@ -54,47 +54,6 @@ using gpu::StageTimer;
 using gpu::UploadTexture;
 using gpu::Vertex;
 
-namespace {
-
-// Swapchain acquisition owns the blocking display wait and its counters. The
-// present path never uses non-blocking acquisition, so a full backlog applies
-// backpressure instead of growing an unbounded command queue.
-bool AcquireSwapchain(wy_context* ctx, SDL_GPUCommandBuffer* command, SDL_Window* window,
-                      SDL_GPUTexture** texture, Uint32* width, Uint32* height) {
-  if (ctx == nullptr || command == nullptr || window == nullptr || texture == nullptr ||
-      width == nullptr || height == nullptr) {
-    return false;
-  }
-  for (int attempt = 0; attempt < 2; ++attempt) {
-    ++ctx->present_stats.present_acquires;
-    ++ctx->present_stats.present_waits;
-    SDL_GPUTexture* acquired = nullptr;
-    Uint32 acquired_width = 0;
-    Uint32 acquired_height = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(command, window, &acquired, &acquired_width,
-                                                &acquired_height)) {
-      return false;
-    }
-    if (acquired != nullptr && acquired_width > 0 && acquired_height > 0) {
-      *texture = acquired;
-      *width = acquired_width;
-      *height = acquired_height;
-      return true;
-    }
-    // A visible window can pass through an Android surface/swapchain recreation
-    // where SDL marks the surface lost and returns a null texture once. Retry so
-    // SDL can rebuild its surface and swapchain against the new native window
-    // instead of failing the whole present (and forcing the application to quit
-    // when it returns from the background).
-    if ((SDL_GetWindowFlags(window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) != 0) {
-      return false;
-    }
-  }
-  return false;
-}
-
-}  // namespace
-
 bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
                        void* present_window) {
   if (ctx == nullptr || (out == nullptr && present_window == nullptr) || frame.width == 0 ||
@@ -234,8 +193,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       Uint32 swapchain_height = 0;
       stage.WaitBegin();
       const bool acquired =
-          AcquireSwapchain(ctx, present_command, static_cast<SDL_Window*>(present_window),
-                           &swapchain_texture, &swapchain_width, &swapchain_height);
+          gpu::AcquireSwapchain(ctx, present_command, static_cast<SDL_Window*>(present_window),
+                                &swapchain_texture, &swapchain_width, &swapchain_height);
       stage.WaitEnd();
       if (!acquired) {
         SDL_CancelGPUCommandBuffer(present_command);
@@ -376,8 +335,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       // Acquire after recording so the display wait overlaps CPU recording.
       stage.WaitBegin();
       const bool acquired =
-          AcquireSwapchain(ctx, command, static_cast<SDL_Window*>(present_window),
-                           &swapchain_texture, &swapchain_width, &swapchain_height);
+          gpu::AcquireSwapchain(ctx, command, static_cast<SDL_Window*>(present_window),
+                                &swapchain_texture, &swapchain_width, &swapchain_height);
       stage.WaitEnd();
       if (!acquired) {
         cleanup();

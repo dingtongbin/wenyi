@@ -796,6 +796,10 @@ bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int
 // Resolves the cached swapchain format of an attached window and ensures the
 // output pipelines match it. Queries the window only if the cache is cold.
 bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window);
+// Acquires the window swapchain with one retry when SDL returns a null texture
+// after an Android surface recreation. Updates present acquire/wait counters.
+bool AcquireSwapchain(wy_context* ctx, SDL_GPUCommandBuffer* command, SDL_Window* window,
+                      SDL_GPUTexture** texture, Uint32* width, Uint32* height);
 // Configures the HDR10/BT.2020 PQ conversion pipeline against an offscreen
 // R10G10B10A2 target without requiring an HDR10 swapchain. Used to verify the
 // conversion shader on backends whose composition path is unavailable.

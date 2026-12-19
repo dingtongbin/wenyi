@@ -22,7 +22,7 @@ areas (sizes, keyboard/IME, editing actions, read-only/disabled/secure,
 max length, multiline Enter and overflow scroll), form controls (checked,
 indeterminate, grouped, sizes, disabled, pointer/keyboard/button range), range,
 virtualized and plain lists, vertical and horizontal ScrollView/ScrollArea
-scroll overflow and vertical/horizontal ScrollBar (unified Chrome-like 8px
+scroll overflow and vertical/horizontal ScrollBar (unified Chrome-like 4px
 defaults), modal, notification, tooltip, text, badge, progress bar
 (horizontal/vertical/indeterminate/tick), spinner, layout/composition
 primitives, reactive state and

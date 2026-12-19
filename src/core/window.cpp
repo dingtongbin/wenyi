@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <new>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "adapters/chrome_hit_test.h"
 #include "adapters/platform_adapter.h"
+#include "core/component_runtime.h"
 #include "core/events_internal.h"
 #include "core/internal.h"
 #include "core/window_internal.h"
@@ -20,6 +22,13 @@ namespace {
 constexpr int32_t kMaxWindowDimension = 8192;
 constexpr int32_t kWindowDecorationMarginX = 32;
 constexpr int32_t kWindowDecorationMarginY = 48;
+constexpr uint64_t kContentInsetsPollIntervalNs = 100u * 1000u * 1000u;
+
+uint64_t SteadyClockNowNs() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
+}
 
 uint32_t FindDisplayIndex(wy_context* ctx, void* display, uint32_t fallback) {
   if (ctx == nullptr || ctx->platform == nullptr || display == nullptr) {
@@ -133,6 +142,39 @@ bool QueryWindowMetrics(wy_window* window) {
   return true;
 }
 
+void ApplyWindowContentInsets(wy_window* window) {
+  if (window == nullptr || window->scene == nullptr || window->platform_window == nullptr ||
+      window->scene->platform == nullptr) {
+    return;
+  }
+  window->content_insets_poll_ns = SteadyClockNowNs();
+  PlatformInsets insets;
+  if (!window->scene->platform->window_content_insets(window->platform_window, &insets)) {
+    insets = {};
+  }
+  wy_context* scene = window->scene;
+  const float scale = scene->render_scale > 0.0f ? scene->render_scale : 1.0f;
+  auto to_layout = [scale](float pixels) {
+    return std::isfinite(pixels) && pixels > 0.0f ? pixels / scale : 0.0f;
+  };
+  const wy_insets next{to_layout(insets.top), to_layout(insets.right), to_layout(insets.bottom),
+                       to_layout(insets.left)};
+  const wy_insets& previous = scene->root_insets;
+  if (previous.top == next.top && previous.right == next.right && previous.bottom == next.bottom &&
+      previous.left == next.left) {
+    return;
+  }
+  const bool viewport_shrank = next.top > previous.top || next.right > previous.right ||
+                               next.bottom > previous.bottom || next.left > previous.left;
+  scene->root_insets = next;
+  scene->layout_valid = false;
+  scene->dirty = true;
+  scene->frame_requested = true;
+  if (viewport_shrank) {
+    scene->reveal_focused_editor = true;
+  }
+}
+
 void ApplyWindowMetrics(wy_window* window) {
   if (window == nullptr || window->scene == nullptr || !QueryWindowMetrics(window)) {
     return;
@@ -151,6 +193,7 @@ void ApplyWindowMetrics(wy_window* window) {
   // same logical layout viewport and therefore does not relayout.
   wy_context_resize(window->scene, window->logical_width, window->logical_height,
                     window->pixel_width, window->pixel_height, window->content_scale);
+  ApplyWindowContentInsets(window);
   // Screen-space accessibility bounds depend on position, size and scale.
   A11ySync(window->scene);
 }
@@ -317,6 +360,25 @@ void DestroyContextWindow(wy_context* ctx) {
   while (!ctx->app.windows.empty()) {
     wy_window_destroy(ctx->app.windows.back());
   }
+}
+
+}  // namespace wenyi
+
+namespace wenyi {
+
+void RefreshWindowContentInsets(wy_window* window) { ApplyWindowContentInsets(window); }
+
+void PollWindowContentInsets(wy_window* window) {
+  if (window == nullptr || window->scene == nullptr || window->platform_window == nullptr ||
+      window->scene->platform == nullptr || window->minimized || !window->visible) {
+    return;
+  }
+  const uint64_t now = SteadyClockNowNs();
+  if (window->content_insets_poll_ns != 0 &&
+      now < window->content_insets_poll_ns + kContentInsetsPollIntervalNs) {
+    return;
+  }
+  ApplyWindowContentInsets(window);
 }
 
 }  // namespace wenyi
@@ -937,6 +999,7 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
     // A dialog callback destroyed the window; the handle is no longer valid.
     return WY_OK;
   }
+  wenyi::PollWindowContentInsets(window);
   wy_window_event_init(out);
   if (!window->pending_events.empty()) {
     *out = window->pending_events.front();
@@ -987,9 +1050,15 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
         wy_context_request_frame(window->scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_EXPOSED, out, timestamp);
       case wenyi::PlatformEventType::kWindowFocusGained:
+        wenyi::RefreshWindowContentInsets(window);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_FOCUS_GAINED, out, timestamp);
       case wenyi::PlatformEventType::kWindowFocusLost:
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_FOCUS_LOST, out, timestamp);
+      case wenyi::PlatformEventType::kWindowSafeAreaChanged:
+      case wenyi::PlatformEventType::kScreenKeyboardShown:
+      case wenyi::PlatformEventType::kScreenKeyboardHidden:
+        wenyi::RefreshWindowContentInsets(window);
+        return wenyi::FinishEvent(window, WY_WINDOW_EVENT_RESIZED, out, timestamp);
       case wenyi::PlatformEventType::kWindowResized:
         if (platform_event.window_width > 0 && platform_event.window_height > 0) {
           window->logical_width = platform_event.window_width;
@@ -1131,7 +1200,8 @@ void wy_window_request_frame(wy_window* window) {
 
 uint8_t wy_window_needs_frame(wy_window* window) {
   return window != nullptr && window->scene != nullptr &&
-                 (window->scene->dirty || window->scene->frame_requested)
+                 (window->scene->dirty || window->scene->frame_requested ||
+                  wenyi::HasActiveTimeBasedMotion(window->scene))
              ? 1
              : 0;
 }

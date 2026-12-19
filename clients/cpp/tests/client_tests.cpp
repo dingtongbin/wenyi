@@ -4944,16 +4944,16 @@ void TestClientScrollbarStyleDefaults() {
   const wy_style& track_style = view.track().style().wy();
   const wy_style& thumb_style = view.thumb().style().wy();
   Check(track_style.background.a == 0, "scroll view track is transparent");
-  Check(track_style.width.kind == WY_LENGTH_PX && std::fabs(track_style.width.value - 8.0f) < 0.01f,
-        "scroll view track is 8px wide");
+  Check(track_style.width.kind == WY_LENGTH_PX && std::fabs(track_style.width.value - 4.0f) < 0.01f,
+        "scroll view track is 4px wide");
   Check(thumb_style.background.r == 0x9E && thumb_style.background.g == 0x9E &&
             thumb_style.background.b == 0x9E && thumb_style.background.a == 0xFF,
         "scroll view thumb uses the Chrome gray");
-  Check(thumb_style.width.kind == WY_LENGTH_PX && std::fabs(thumb_style.width.value - 8.0f) < 0.01f,
-        "scroll view thumb is 8px wide");
-  Check(thumb_style.border_radius[0] == 4.0f && thumb_style.border_radius[1] == 4.0f &&
-            thumb_style.border_radius[2] == 4.0f && thumb_style.border_radius[3] == 4.0f,
-        "scroll view thumb is a pill with radius 4");
+  Check(thumb_style.width.kind == WY_LENGTH_PX && std::fabs(thumb_style.width.value - 4.0f) < 0.01f,
+        "scroll view thumb is 4px wide");
+  Check(thumb_style.border_radius[0] == 2.0f && thumb_style.border_radius[1] == 2.0f &&
+            thumb_style.border_radius[2] == 2.0f && thumb_style.border_radius[3] == 2.0f,
+        "scroll view thumb is a pill with radius 2");
   Check(!view.track().is_visible() && !view.thumb().is_visible(),
         "scroll view hides scrollbar before overflow");
   CheckOk(window->commit(WY_COMMIT_FORCE), "scroll view underflow commit");
@@ -4977,12 +4977,12 @@ void TestClientScrollbarStyleDefaults() {
   const auto thumb_rect = view.thumb().layout();
   Check(viewport_rect.ok() && track_rect.ok() && thumb_rect.ok(), "scroll view scrollbar layouts");
   if (viewport_rect.ok() && track_rect.ok() && thumb_rect.ok()) {
-    Check(std::fabs(track_rect.value().w - 8.0f) < 0.01f &&
+    Check(std::fabs(track_rect.value().w - 4.0f) < 0.01f &&
               std::fabs(track_rect.value().h - 120.0f) < 0.01f &&
               std::fabs(track_rect.value().x + track_rect.value().w -
                         (viewport_rect.value().x + viewport_rect.value().w)) < 0.01f,
           "scroll view track fills the viewport edge");
-    Check(std::fabs(thumb_rect.value().w - 8.0f) < 0.01f &&
+    Check(std::fabs(thumb_rect.value().w - 4.0f) < 0.01f &&
               std::fabs(thumb_rect.value().h - 24.0f) < 0.05f,
           "scroll view thumb clamps to the 24px minimum");
     Check(std::fabs(thumb_rect.value().x + thumb_rect.value().w -
@@ -5002,11 +5002,11 @@ void TestClientScrollbarStyleDefaults() {
   wenyi::ui::ScrollBar bar(page, true, 0.5, 0.0, 1.0);
   const wy_style& bar_style = bar.style().wy();
   Check(bar_style.background.a == 0, "scroll bar wrapper track is transparent");
-  Check(bar_style.width.kind == WY_LENGTH_PX && std::fabs(bar_style.width.value - 8.0f) < 0.01f,
-        "scroll bar wrapper defaults to 8px");
-  Check(bar_style.border_radius[0] == 4.0f, "scroll bar wrapper uses pill radius");
-  Check(std::fabs(bar.component().get_f64(WY_PROP_THICKNESS).value_or(0.0) - 8.0) < 0.01,
-        "scroll bar native thickness defaults to 8px");
+  Check(bar_style.width.kind == WY_LENGTH_PX && std::fabs(bar_style.width.value - 4.0f) < 0.01f,
+        "scroll bar wrapper defaults to 4px");
+  Check(bar_style.border_radius[0] == 2.0f, "scroll bar wrapper uses pill radius");
+  Check(std::fabs(bar.component().get_f64(WY_PROP_THICKNESS).value_or(0.0) - 4.0) < 0.01,
+        "scroll bar native thickness defaults to 4px");
   bar.thickness(12.0f);
   Check(std::fabs(bar.component().get_f64(WY_PROP_THICKNESS).value_or(0.0) - 12.0) < 0.01 &&
             bar.style().wy().width.kind == WY_LENGTH_PX &&
@@ -5027,8 +5027,8 @@ void TestClientScrollbarStyleDefaults() {
   const wy_style& horizontal_style = horizontal_bar.style().wy();
   Check(horizontal_style.background.a == 0 && horizontal_style.width.kind == WY_LENGTH_PERCENT &&
             horizontal_style.height.kind == WY_LENGTH_PX &&
-            std::fabs(horizontal_style.height.value - 8.0f) < 0.01f,
-        "horizontal scroll bar wrapper defaults to 8px and transparent track");
+            std::fabs(horizontal_style.height.value - 4.0f) < 0.01f,
+        "horizontal scroll bar wrapper defaults to 4px and transparent track");
 
   wenyi::ui::ScrollArea area(page, 72.0f);
   Check(area.vertical(), "scroll area wrapper defaults to vertical");
@@ -5097,13 +5097,13 @@ void TestHorizontalScrollViewInteraction() {
   const wy_style& thumb_style = inner.thumb().style().wy();
   Check(track_style.background.a == 0 && track_style.width.kind == WY_LENGTH_PERCENT &&
             track_style.height.kind == WY_LENGTH_PX &&
-            std::fabs(track_style.height.value - 8.0f) < 0.01f,
-        "horizontal scroll track is transparent 8px high");
+            std::fabs(track_style.height.value - 4.0f) < 0.01f,
+        "horizontal scroll track is transparent 4px high");
   Check(thumb_style.background.r == 0x9E && thumb_style.background.g == 0x9E &&
             thumb_style.background.b == 0x9E && thumb_style.background.a == 0xFF &&
             thumb_style.height.kind == WY_LENGTH_PX &&
-            std::fabs(thumb_style.height.value - 8.0f) < 0.01f &&
-            thumb_style.border_radius[0] == 4.0f,
+            std::fabs(thumb_style.height.value - 4.0f) < 0.01f &&
+            thumb_style.border_radius[0] == 2.0f,
         "horizontal scroll thumb matches the vertical Chrome style");
 
   const auto viewport_rect = inner.viewport().layout();
@@ -5118,7 +5118,7 @@ void TestHorizontalScrollViewInteraction() {
   const auto thumb_rect = inner.thumb().layout();
   Check(track_rect.ok() && thumb_rect.ok(), "horizontal scroll indicator layouts");
   if (track_rect.ok() && thumb_rect.ok()) {
-    Check(std::fabs(track_rect.value().h - 8.0f) < 0.01f &&
+    Check(std::fabs(track_rect.value().h - 4.0f) < 0.01f &&
               std::fabs(track_rect.value().w - viewport_rect.value().w) < 0.01f &&
               std::fabs(track_rect.value().y + track_rect.value().h -
                         (viewport_rect.value().y + viewport_rect.value().h)) < 0.01f,
@@ -5128,7 +5128,7 @@ void TestHorizontalScrollViewInteraction() {
     const float expected_thumb = std::clamp(
         viewport_rect.value().w * (viewport_rect.value().w / std::max(content_width, 1.0f)),
         std::min(24.0f, viewport_rect.value().w), viewport_rect.value().w);
-    Check(std::fabs(thumb_rect.value().h - 8.0f) < 0.01f &&
+    Check(std::fabs(thumb_rect.value().h - 4.0f) < 0.01f &&
               std::fabs(thumb_rect.value().w - expected_thumb) < 0.5f &&
               thumb_rect.value().w >= 24.0f &&
               std::fabs(thumb_rect.value().y - track_rect.value().y) < 0.01f &&

@@ -1017,17 +1017,22 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MIN, 0.0), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scrollbar, WY_PROP_MAX, 100.0), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, 0) != 0);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 126.0f, 150.0f, 1), WY_OK);
+  const wy_rect scrollbar_rect = wy_node_get_layout(ctx, scrollbar);
+  const float scrollbar_x = scrollbar_rect.x + scrollbar_rect.w * 0.5f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, scrollbar_x, 150.0f, 1),
+                   WY_OK);
   wy_value dragging = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
   WY_TEST_CHECK_EQ(dragging.u64, 1u);
   wy_value scrollbar_at_down = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_at_down), WY_OK);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 126.0f, 200.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, scrollbar_x, 190.0f, 1),
+                   WY_OK);
   wy_value scrollbar_value = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_VALUE, &scrollbar_value), WY_OK);
   WY_TEST_CHECK(scrollbar_value.f64 > scrollbar_at_down.f64);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 126.0f, 200.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, scrollbar_x, 190.0f, 1),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, scrollbar, WY_PROP_DRAGGING, &dragging), WY_OK);
   WY_TEST_CHECK_EQ(dragging.u64, 0u);
 
@@ -1421,8 +1426,7 @@ void TestFocusVisibleStateFlag() {
     WY_TEST_CHECK_EQ(wy_component_query(
                          ctx, component, WY_QUERY_STATE, nullptr, 0,
                          [](void* user, const wy_query_item* item) -> wy_status {
-                           *static_cast<uint32_t*>(user) =
-                               static_cast<uint32_t>(item->value.u64);
+                           *static_cast<uint32_t*>(user) = static_cast<uint32_t>(item->value.u64);
                            return WY_QUERY_STOP;
                          },
                          &queried),
@@ -1455,10 +1459,8 @@ void TestFocusVisibleStateFlag() {
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 40.0f, 1), WY_OK);
 
   /* Text inputs keep their focus treatment visible for pointer focus too. */
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 100.0f, 0),
-                   WY_OK);
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 100.0f, 100.0f, 1),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 100.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 100.0f, 100.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 100.0f, 100.0f, 1), WY_OK);
   state = state_of(input);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);

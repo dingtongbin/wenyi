@@ -90,7 +90,7 @@ items; do not retain pointers after the callback returns.
 `ScrollArea` defaults to vertical and accepts `WY_PROP_VERTICAL` to switch to
 horizontal overflow with clipping, wheel scrolling and scrollbar dragging.
 Native scrollbars (including internal `TextArea`, `List`, `ScrollArea` and
-standalone `Scrollbar` indicators) share the plain default 8px thickness,
+standalone `Scrollbar` indicators) share the plain default 4px thickness,
 transparent track and neutral pill thumb; explicit thickness and style
 overrides remain authoritative. `ProgressBar` indeterminate segments advance
 along the active axis.

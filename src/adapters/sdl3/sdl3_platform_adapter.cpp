@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 #include <SDL3/SDL.h>
+#if defined(__ANDROID__)
+#include <SDL3/SDL_system.h>
+#include <jni.h>
+#endif
 
 #if defined(_WIN32)
 // clang-format off
@@ -51,6 +55,139 @@ void EnsureProcessDpiAwareness() {
   SetProcessDPIAware();
 #endif
 }
+
+#if defined(__ANDROID__)
+// Queries WindowInsets.Type.systemBars() | displayCutout() and the IME bottom
+// inset from the SDL host Activity. Values are physical pixels. SDL's safe-area
+// callback includes side system-gesture exclusion zones, which must not shrink
+// application content, and excludes the IME height; this bridge keeps both
+// boundaries accurate. Returns false when the JNI route is unavailable so the
+// adapter can fall back to SDL's safe area.
+bool AndroidQueryContentInsets(int* out_left, int* out_top, int* out_right, int* out_bottom,
+                               int* out_ime_bottom) {
+  if (out_left == nullptr || out_top == nullptr || out_right == nullptr || out_bottom == nullptr ||
+      out_ime_bottom == nullptr) {
+    return false;
+  }
+  *out_left = 0;
+  *out_top = 0;
+  *out_right = 0;
+  *out_bottom = 0;
+  *out_ime_bottom = 0;
+  JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+  if (env == nullptr) {
+    return false;
+  }
+  jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+  if (activity == nullptr) {
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    return false;
+  }
+  bool ok = false;
+  if (env->PushLocalFrame(64) == 0) {
+    do {
+      jclass activity_class = env->GetObjectClass(activity);
+      jmethodID get_window =
+          activity_class != nullptr
+              ? env->GetMethodID(activity_class, "getWindow", "()Landroid/view/Window;")
+              : nullptr;
+      jobject window =
+          get_window != nullptr ? env->CallObjectMethod(activity, get_window) : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (window == nullptr) {
+        break;
+      }
+      jclass window_class = env->GetObjectClass(window);
+      jmethodID get_decor = window_class != nullptr ? env->GetMethodID(window_class, "getDecorView",
+                                                                       "()Landroid/view/View;")
+                                                    : nullptr;
+      jobject decor = get_decor != nullptr ? env->CallObjectMethod(window, get_decor) : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (decor == nullptr) {
+        break;
+      }
+      jclass view_class = env->GetObjectClass(decor);
+      jmethodID get_root_insets =
+          view_class != nullptr
+              ? env->GetMethodID(view_class, "getRootWindowInsets", "()Landroid/view/WindowInsets;")
+              : nullptr;
+      jobject insets =
+          get_root_insets != nullptr ? env->CallObjectMethod(decor, get_root_insets) : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (insets == nullptr) {
+        break;
+      }
+      jclass window_insets_class = env->FindClass("android/view/WindowInsets");
+      jclass type_class = env->FindClass("android/view/WindowInsets$Type");
+      jclass graphics_insets_class = env->FindClass("android/graphics/Insets");
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (window_insets_class == nullptr || type_class == nullptr ||
+          graphics_insets_class == nullptr) {
+        break;
+      }
+      jmethodID get_insets =
+          env->GetMethodID(window_insets_class, "getInsets", "(I)Landroid/graphics/Insets;");
+      jmethodID system_bars = env->GetStaticMethodID(type_class, "systemBars", "()I");
+      jmethodID display_cutout = env->GetStaticMethodID(type_class, "displayCutout", "()I");
+      jmethodID ime_type = env->GetStaticMethodID(type_class, "ime", "()I");
+      jfieldID left_field = env->GetFieldID(graphics_insets_class, "left", "I");
+      jfieldID top_field = env->GetFieldID(graphics_insets_class, "top", "I");
+      jfieldID right_field = env->GetFieldID(graphics_insets_class, "right", "I");
+      jfieldID bottom_field = env->GetFieldID(graphics_insets_class, "bottom", "I");
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (get_insets == nullptr || system_bars == nullptr || display_cutout == nullptr ||
+          ime_type == nullptr || left_field == nullptr || top_field == nullptr ||
+          right_field == nullptr || bottom_field == nullptr) {
+        break;
+      }
+      const jint safe_mask = env->CallStaticIntMethod(type_class, system_bars) |
+                             env->CallStaticIntMethod(type_class, display_cutout);
+      const jint ime_mask = env->CallStaticIntMethod(type_class, ime_type);
+      jobject safe = env->CallObjectMethod(insets, get_insets, safe_mask);
+      jobject ime = env->CallObjectMethod(insets, get_insets, ime_mask);
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        break;
+      }
+      if (safe != nullptr) {
+        *out_left = std::max(0, static_cast<int>(env->GetIntField(safe, left_field)));
+        *out_top = std::max(0, static_cast<int>(env->GetIntField(safe, top_field)));
+        *out_right = std::max(0, static_cast<int>(env->GetIntField(safe, right_field)));
+        *out_bottom = std::max(0, static_cast<int>(env->GetIntField(safe, bottom_field)));
+      }
+      if (ime != nullptr) {
+        *out_ime_bottom = std::max(0, static_cast<int>(env->GetIntField(ime, bottom_field)));
+      }
+      ok = true;
+    } while (false);
+    env->PopLocalFrame(nullptr);
+  } else {
+    env->ExceptionClear();
+  }
+  env->DeleteLocalRef(activity);
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+  return ok;
+}
+#endif
 
 #if defined(_WIN32)
 PlatformSystemTheme QuerySystemTheme();
@@ -162,9 +299,13 @@ SDL_WindowID EventWindowId(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
     case SDL_EVENT_WINDOW_MOUSE_ENTER:
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
       return event.window.windowID;
+    case SDL_EVENT_SCREEN_KEYBOARD_SHOWN:
+    case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
+      return 0;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
       return event.key.windowID;
@@ -945,6 +1086,48 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     out->logical_width = logical_width;
     out->logical_height = logical_height;
     return true;
+  }
+
+  bool window_content_insets(void* window, PlatformInsets* out) override {
+    if (!initialized_ || window == nullptr || out == nullptr) {
+      return false;
+    }
+    *out = {};
+#if defined(__ANDROID__)
+    auto* sdl_window = static_cast<SDL_Window*>(window);
+    int width = 0;
+    int height = 0;
+    if (!SDL_GetWindowSizeInPixels(sdl_window, &width, &height) || width <= 0 || height <= 0) {
+      return false;
+    }
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    int ime_bottom = 0;
+    if (AndroidQueryContentInsets(&left, &top, &right, &bottom, &ime_bottom)) {
+      out->left = std::clamp(static_cast<float>(left), 0.0f, static_cast<float>(width));
+      out->top = std::clamp(static_cast<float>(top), 0.0f, static_cast<float>(height));
+      out->right = std::clamp(static_cast<float>(right), 0.0f, static_cast<float>(width));
+      out->bottom = std::clamp(static_cast<float>(std::max(bottom, ime_bottom)), 0.0f,
+                               static_cast<float>(height));
+      return true;
+    }
+    SDL_Rect safe = {};
+    if (SDL_GetWindowSafeArea(sdl_window, &safe) && safe.w > 0 && safe.h > 0) {
+      const float right_margin = static_cast<float>(width - (safe.x + safe.w));
+      const float bottom_margin = static_cast<float>(height - (safe.y + safe.h));
+      out->left = std::clamp(static_cast<float>(safe.x), 0.0f, static_cast<float>(width));
+      out->top = std::clamp(static_cast<float>(safe.y), 0.0f, static_cast<float>(height));
+      out->right = std::clamp(right_margin, 0.0f, static_cast<float>(width));
+      out->bottom = std::clamp(bottom_margin, 0.0f, static_cast<float>(height));
+      return true;
+    }
+    return false;
+#else
+    (void)window;
+    return false;
+#endif
   }
 
   bool window_minimized(void* window) override {
@@ -2200,6 +2383,15 @@ bool NormalizeEvent(const SDL_Event& event, PlatformEvent* out) {
       return true;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
       out->type = PlatformEventType::kWindowCloseRequested;
+      return true;
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+      out->type = PlatformEventType::kWindowSafeAreaChanged;
+      return true;
+    case SDL_EVENT_SCREEN_KEYBOARD_SHOWN:
+      out->type = PlatformEventType::kScreenKeyboardShown;
+      return true;
+    case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
+      out->type = PlatformEventType::kScreenKeyboardHidden;
       return true;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
       out->type = PlatformEventType::kWindowPixelSizeChanged;

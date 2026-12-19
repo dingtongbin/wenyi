@@ -236,11 +236,52 @@ workspace, arm64-v8a only, 4,465,609 bytes):
   Chinese via the on-device fallback font. Evidence screenshots:
   `vant_home2.png`, `vant_components.png`, `vant_resume.png`,
   `vant_rotation.png`.
-- Gaps still open for this row: `AccessibilityNodeInfo` bridge, safe-area/
-  cutout insets in the frozen app ABI (content still starts under the 104px
-  status bar/cutout), full QWERTY/CJK composition commit/candidate assertions,
-  bundled Android CJK/RTL/emoji corpus and color emoji, release signing/AAB,
-  CI, performance budgets and device-loss/soak.
+- Mobile interaction fixes (emulator x86_64 API 35, clean debug APK, 2026-12-19):
+  pointer/touch drag scrolling for native `ScrollArea`/`List`, click
+  cancellation after drag slop, wider touch hit target for internal
+  scrollbars, backspace/delete/caret/home/end key handling for `Input`/
+  `TextArea` (UTF-8 codepoint and selection aware), automatic root layout
+  insets from SDL safe area plus Android `WindowInsets.Type.ime()` (no public
+  app ABI field added; root background keeps the full window), throttled
+  inset polling to catch delayed/stale IME callbacks, and focused-editor
+  reveal inside its scroll parent when the keyboard contracts the viewport.
+  Emulator evidence: swipe moved the gallery content, tapping the first
+  patterns `Input` opened the soft keyboard (`mInputShown=true`), Back hid it
+  and the layout restored, tapping the same field reopened it, typing and
+  Backspace/Delete updated the field, and a lower `TextArea` scroll-revealed
+  above the IME; `build/android_evidence/emulator_mobile_fixes/clean/`.
+  Core C ABI and unit tests `wenyi_cabi_communication` and `wenyi_tests` cover
+  the pointer/editor-key/inset layout behavior. Real-device rerun of keyboard/
+  delete/inset interaction paths remains pending; the prior real-device
+  evidence above remains the earlier physical-device evidence.
+- Mobile scrollbar and scroll-response changes (2026-12-19): default core
+  scrollbar thickness is now 4dp (`ViewConfiguration.SCROLL_BAR_SIZE` on
+  Android is 4 dips), half the previous 8dp, keeping the neutral rounded
+  transparent-track style and wider touch hit target. ScrollArea offset changes
+  no longer call `ApplyStateStyle`/`MarkDirty`/`InvalidateLayout`: immediate
+  scrolling is paint-only and scoped to the changed viewport/indicator.
+  `ApplyStateStyle` now skips layout invalidation when the computed style is
+  unchanged and uses paint-only dirtying for paint-only style changes. Touch
+  drags sample velocity and release launches a core-owned inertial fling
+  (exponential decay 4.2/s, stop threshold 24 logical px/s) advanced by
+  `wy_window_frame(dt)`; the Go `Window.Run` loop drives `WindowFrame` when
+  core motion/frame state requires it. Unit/C ABI tests cover paint-only
+  scrolling, fling acceleration/cancellation and editor keys.
+  Real-device evidence (vivo V2301A): scrollbar thumb width measured 27px
+  (old 8dp) -> 13px (new 4dp, density 3.5); `screenrecord` frame extraction
+  shows continued decelerating motion after finger release (settled in ~1s);
+  a temporary stage diagnostic build showed scroll frames with `layout=0`,
+  paint ~150-250us, encode ~1.5-3ms, submit ~0.7ms. Evidence:
+  `build/android_evidence/real_device/scroll_smooth/` and
+  `build/android_evidence/emulator_mobile_fixes/scroll_smooth/`. Pending
+  optimization (explicitly paused): SDL `SDL_WaitForGPUSwapchain` prewait was
+  measured at ~17-20ms, keeping scrolling frames around 21-24ms on the 60Hz
+  display (~42-48fps); reaching stable 60fps/browser-like present pacing is
+  still open.
+- Gaps still open for this row: `AccessibilityNodeInfo` bridge, full
+  QWERTY/CJK composition commit/candidate assertions, bundled Android
+  CJK/RTL/emoji corpus and color emoji, release signing/AAB, CI, 60fps present
+  pacing/performance budgets and device-loss/soak.
 
 ## Known gaps and blockers (honest `partial` status)
 
@@ -254,11 +295,25 @@ workspace, arm64-v8a only, 4,465,609 bytes):
   `src/adapters/android/android_platform_support.cpp`, which returns false and
   reports state `kNotWired`. A Java `AccessibilityNodeProvider`/JNI bridge is
   required before enabling it.
-- **Safe area / cutouts**: SDL3 exposes `SDL_GetWindowSafeArea`, but the frozen
-  public app C ABI has no safe-area field and core does not inset content. On
-  the real device the 104px top cutout/status bar covers the start of the probe
-  content; the same behavior is visible in `emulator_final_*.png` and
-  `core_final_resume.png`.
+- **Safe area / cutouts / keyboard**: core now queries `SDL_GetWindowSafeArea`
+  plus Android `WindowInsets.Type.ime()` through the platform adapter and
+  applies the insets as implicit root content insets in layout; the scene root
+  border box stays full-window for background painting. Insets are polled
+  (throttled) and refreshed on SDL safe-area/keyboard events so delayed or
+  stale show/hide callbacks do not leave the content squeezed. The frozen app
+  C ABI still has no public safe-area field (no ABI change was needed). The
+  emulator verifies content starts below system bars and reflows above the
+  IME; a physical-device rerun of this new behavior is still pending.
+- **Touch, scroll and editing**: `ScrollArea`/`List` accept pointer/touch drag
+  scrolling with click cancellation, text editors accept native
+  backspace/delete/caret keys and selection erase, and focusing/typing with
+  the IME shown reveals the focused field above the keyboard. Scroll offsets
+  are paint-only (no full layout pass), the default scrollbar is 4dp, and
+  touch release runs a core inertial fling. The emulator verified the input,
+  keyboard and inset paths; real-device verification covered the 4dp
+  scrollbar, drag scrolling and fling deceleration, while the latest
+  input/keyboard/inset paths still await a physical-device rerun. 60fps
+  present pacing remains an explicitly paused follow-up.
 - **IME**: the adapter wires `SDL_StartTextInputWithProperties`,
   `SDL_StopTextInput`, `SDL_SetTextInputArea` and SDL3 text-input/editing/
   candidate events, and SDLActivity provides the Android `InputConnection`.
@@ -274,7 +329,11 @@ workspace, arm64-v8a only, 4,465,609 bytes):
   context-recreation soak, multi-window (Android SDL3 supports one window), and
   native drag-drop are not covered.
 - **Packaging/CI/perf**: debug APK only (no release signing/AAB/install-consumer
-  job), no Android CI job, and no Android performance/budget measurements.
+  job), no Android CI job, and no final Android performance budget. First
+  stage measurements exist for scroll frames (paint-only layout=0, paint
+  ~150-250us, encode ~1.5-3ms, submit ~0.7ms) but SDL swapchain prewait
+  (~17-20ms) still limits scrolling to ~42-48fps on the 60Hz device; 60fps
+  present pacing is a known paused follow-up.
 - Desktop-only routes correctly report unavailable/unsupported on Android:
   custom chrome, window parenting/modal, live resize callbacks, cursor shapes,
   pointer capture and drag/drop.

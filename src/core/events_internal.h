@@ -37,6 +37,13 @@ void ApplyPlatformImeArea(wy_context* ctx);
 // Starts or stops platform text input for the focused text node. Stopping also
 // records empty composition/candidate events so transient state is cleared.
 void SetPlatformTextInputFocus(wy_context* ctx, bool focused);
+// Re-requests platform text input for the already-focused text editor. Used
+// when a tap lands on the same field after the OS hid the on-screen keyboard.
+void EnsurePlatformTextInputFocus(wy_context* ctx);
+// Scrolls the focused text editor's nearest ancestor ScrollArea/List just
+// enough to keep it inside the visible content viewport. Returns true when an
+// offset changed.
+bool RevealFocusedEditorInScroll(wy_context* ctx);
 // Emits a pointer-leave for the hovered node and clears hover state. Called on
 // window focus loss, minimize, close and pointer-leave events.
 void ClearPointerHover(wy_context* ctx);

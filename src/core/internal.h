@@ -911,6 +911,15 @@ struct wy_context {
   bool window_pixel_coordinates = false;
   float content_offset_x = 0.0f;
   float content_offset_y = 0.0f;
+  // Platform safe-area/cutout/keyboard insets in layout units. The scene root
+  // still owns the full window border box for background painting; its
+  // children are arranged inside this inset content viewport.
+  wy_insets root_insets = {};
+  // Set when focus moves to a text editor or the visible viewport shrinks
+  // (keyboard/cutout). Consumed once by the next layout pass to reveal the
+  // focused field inside its nearest ScrollArea/List without fighting manual
+  // scrolling on unrelated layout passes.
+  bool reveal_focused_editor = false;
   bool ime_area_valid = false;
   wy_rect ime_area = {};
   float ime_caret_x = 0.0f;

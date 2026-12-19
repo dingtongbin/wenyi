@@ -5235,7 +5235,7 @@ void TestCoreUnifiedScrollbarDefaults() {
                                         static_cast<uint32_t>(area_text.size())),
                    WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
-  check_internal_bar(text_area, false, 8.0f);
+  check_internal_bar(text_area, false, 4.0f);
 
   // List with overflowing rows.
   wy_style list_style = {};
@@ -5255,7 +5255,7 @@ void TestCoreUnifiedScrollbarDefaults() {
                      WY_OK);
   }
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
-  check_internal_bar(list, false, 8.0f);
+  check_internal_bar(list, false, 4.0f);
 
   // Vertical ScrollArea.
   wy_style vertical_style = {};
@@ -5277,7 +5277,7 @@ void TestCoreUnifiedScrollbarDefaults() {
   wy_component tall_content = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &tall_desc, &tall_content), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
-  check_internal_bar(vertical_area, false, 8.0f);
+  check_internal_bar(vertical_area, false, 4.0f);
   {
     wenyi::ComponentData* data = wenyi::DataFor(ctx, vertical_area);
     const wenyi::Node* track =
@@ -5312,7 +5312,7 @@ void TestCoreUnifiedScrollbarDefaults() {
   wy_component wide_content = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &wide_desc, &wide_content), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
-  check_internal_bar(horizontal_area, true, 8.0f);
+  check_internal_bar(horizontal_area, true, 4.0f);
 
   // Explicit WY_PROP_THICKNESS overrides preserve the unified styling.
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, vertical_area, WY_PROP_THICKNESS, 12.0), WY_OK);
@@ -5350,8 +5350,8 @@ void TestCoreUnifiedScrollbarDefaults() {
     }
     WY_TEST_CHECK(host->style.background.a == 0);
     for (int corner = 0; corner < 4; ++corner) {
-      WY_TEST_CHECK(std::fabs(host->style.border_radius[corner] - 4.0f) < 0.01f);
-      WY_TEST_CHECK(std::fabs(thumb->style.border_radius[corner] - 4.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(host->style.border_radius[corner] - 2.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->style.border_radius[corner] - 2.0f) < 0.01f);
     }
     WY_TEST_CHECK(thumb->style.background.r == 0x9E);
     WY_TEST_CHECK(thumb->style.background.g == 0x9E);
@@ -5359,7 +5359,7 @@ void TestCoreUnifiedScrollbarDefaults() {
     WY_TEST_CHECK(thumb->style.background.a == 0xFF);
     if (vertical) {
       WY_TEST_CHECK_EQ(host->style.width.kind, WY_LENGTH_PX);
-      WY_TEST_CHECK(std::fabs(host->style.width.value - 8.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(host->style.width.value - 4.0f) < 0.01f);
       WY_TEST_CHECK_EQ(host->style.height.kind, WY_LENGTH_PERCENT);
       WY_TEST_CHECK(std::fabs(host->style.height.value - 100.0f) < 0.01f);
       WY_TEST_CHECK_EQ(thumb->style.width.kind, WY_LENGTH_PERCENT);
@@ -5372,7 +5372,7 @@ void TestCoreUnifiedScrollbarDefaults() {
       WY_TEST_CHECK_EQ(host->style.width.kind, WY_LENGTH_PERCENT);
       WY_TEST_CHECK(std::fabs(host->style.width.value - 100.0f) < 0.01f);
       WY_TEST_CHECK_EQ(host->style.height.kind, WY_LENGTH_PX);
-      WY_TEST_CHECK(std::fabs(host->style.height.value - 8.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(host->style.height.value - 4.0f) < 0.01f);
       WY_TEST_CHECK_EQ(thumb->style.width.kind, WY_LENGTH_PERCENT);
       WY_TEST_CHECK(std::fabs(thumb->style.width.value - 20.0f) < 0.01f);
       WY_TEST_CHECK_EQ(thumb->style.height.kind, WY_LENGTH_PERCENT);
@@ -5458,9 +5458,9 @@ void TestCoreUnifiedScrollbarDefaults() {
         data != nullptr && data->thumb_node != 0 ? wenyi::FindNode(ctx, data->thumb_node) : nullptr;
     WY_TEST_CHECK(host != nullptr && thumb != nullptr);
     if (host != nullptr && thumb != nullptr) {
-      WY_TEST_CHECK(std::fabs(host->layout.w - 8.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(host->layout.w - 4.0f) < 0.01f);
       WY_TEST_CHECK(std::fabs(host->layout.h - 80.0f) < 0.01f);
-      WY_TEST_CHECK(std::fabs(thumb->layout.w - 8.0f) < 0.01f);
+      WY_TEST_CHECK(std::fabs(thumb->layout.w - 4.0f) < 0.01f);
     }
   }
 
@@ -5888,6 +5888,231 @@ void TestCoreHorizontalScrollArea() {
   wy_context_destroy(ctx);
 }
 
+void TestMobileRootInsetsAndFocusedEditorReveal() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 240;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+
+  // Root insets shift/stretch children while the scene root keeps the full
+  // window border box for background painting.
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.display = WY_DISPLAY_COLUMN;
+  root_style.align_items = WY_ALIGN_STRETCH;
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
+  wy_style panel_style = {};
+  wy_style_init(&panel_style);
+  panel_style.width.kind = WY_LENGTH_PERCENT;
+  panel_style.width.value = 100.0f;
+  panel_style.height.kind = WY_LENGTH_PERCENT;
+  panel_style.height.value = 100.0f;
+  wy_node panel = wy_box_create(ctx, wy_context_root(ctx), &panel_style);
+  WY_TEST_CHECK(panel != 0);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  WY_TEST_CHECK_EQ(wy_node_get_layout(ctx, wy_context_root(ctx)).h, 240.0f);
+  WY_TEST_CHECK_EQ(wy_node_get_layout(ctx, panel).y, 0.0f);
+  ctx->root_insets = wy_insets{20.0f, 4.0f, 30.0f, 10.0f};
+  ctx->layout_valid = false;
+  ctx->dirty = true;
+  ctx->frame_requested = true;
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  const wy_rect root_rect = wy_node_get_layout(ctx, wy_context_root(ctx));
+  const wy_rect panel_rect = wy_node_get_layout(ctx, panel);
+  WY_TEST_CHECK_EQ(root_rect.x, 0.0f);
+  WY_TEST_CHECK_EQ(root_rect.y, 0.0f);
+  WY_TEST_CHECK_EQ(root_rect.w, 320.0f);
+  WY_TEST_CHECK_EQ(root_rect.h, 240.0f);
+  WY_TEST_CHECK_EQ(panel_rect.x, 10.0f);
+  WY_TEST_CHECK_EQ(panel_rect.y, 20.0f);
+  WY_TEST_CHECK_EQ(panel_rect.w, 306.0f);
+  WY_TEST_CHECK_EQ(panel_rect.h, 190.0f);
+
+  ctx->root_insets = {};
+  ctx->layout_valid = false;
+  ctx->dirty = true;
+  ctx->frame_requested = true;
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  wy_node_destroy(ctx, panel);
+
+  // Shrinking the viewport (keyboard) reveals the focused editor inside its
+  // ancestor ScrollArea without leaving it under the IME.
+  wy_style scroll_style = {};
+  wy_style_init(&scroll_style);
+  scroll_style.width.kind = WY_LENGTH_PERCENT;
+  scroll_style.width.value = 100.0f;
+  scroll_style.height.kind = WY_LENGTH_PERCENT;
+  scroll_style.height.value = 100.0f;
+  wy_component_desc scroll_desc = wy_component_desc_zero();
+  scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
+  scroll_desc.parent = wy_context_root(ctx);
+  scroll_desc.style = &scroll_style;
+  wy_component scroll = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &scroll_desc, &scroll), WY_OK);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.width.kind = WY_LENGTH_PERCENT;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 500.0f;
+  content_style.flex_shrink = 0.0f;
+  wy_component_desc content_desc = wy_component_desc_zero();
+  content_desc.type_id = WY_TYPE_CONTAINER;
+  content_desc.parent = scroll;
+  content_desc.style = &content_style;
+  wy_component content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
+  wy_style input_style = {};
+  wy_style_init(&input_style);
+  input_style.position = WY_POSITION_ABSOLUTE;
+  input_style.left.kind = WY_LENGTH_PX;
+  input_style.left.value = 20.0f;
+  input_style.top.kind = WY_LENGTH_PX;
+  input_style.top.value = 180.0f;
+  input_style.width.kind = WY_LENGTH_PX;
+  input_style.width.value = 200.0f;
+  input_style.height.kind = WY_LENGTH_PX;
+  input_style.height.value = 30.0f;
+  wy_component_desc input_desc = wy_component_desc_zero();
+  input_desc.type_id = WY_TYPE_INPUT;
+  input_desc.parent = content;
+  input_desc.style = &input_style;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &input_desc, &input), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_OFFSET, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  WY_TEST_CHECK(std::fabs(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET)) < 0.5);
+
+  // Simulate an IME/keyboard inset contracting the root viewport. Focused
+  // input bottom was 210; visible content height becomes 120 (margin 8).
+  ctx->root_insets = wy_insets{0.0f, 0.0f, 120.0f, 0.0f};
+  ctx->layout_valid = false;
+  ctx->dirty = true;
+  ctx->frame_requested = true;
+  ctx->reveal_focused_editor = true;
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  const double offset = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+  const wy_rect input_rect = wy_node_get_layout(ctx, input);
+  WY_TEST_CHECK(offset > 50.0);
+  WY_TEST_CHECK(input_rect.y >= 7.5f);
+  WY_TEST_CHECK(input_rect.y + input_rect.h <= 112.5f);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreScrollPaintOnlyAndTouchFling() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 240;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style scroll_style = {};
+  wy_style_init(&scroll_style);
+  SetStyleBox(&scroll_style, 20.0f, 20.0f, 200.0f, 100.0f);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  SetStyleBox(&content_style, 0.0f, 0.0f, 200.0f, 400.0f);
+  wy_component_desc scroll_desc = wy_component_desc_zero();
+  scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
+  scroll_desc.parent = root;
+  scroll_desc.style = &scroll_style;
+  wy_component scroll = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &scroll_desc, &scroll), WY_OK);
+  wy_component_desc content_desc = wy_component_desc_zero();
+  content_desc.type_id = WY_TYPE_CONTAINER;
+  content_desc.parent = scroll;
+  content_desc.style = &content_style;
+  wy_component content = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const uint64_t layout_passes = ctx->layout_passes;
+
+  // Touch drag scrolls without invalidating layout; release starts inertia.
+  wenyi::DebugEvent event;
+  event.target = content;
+  event.button = 1;
+  event.pointer_id = 7;
+  event.pointer_type = WY_POINTER_TYPE_TOUCH;
+  event.type = WY_EVENT_POINTER_DOWN;
+  event.x = 120.0f;
+  event.y = 90.0f;
+  event.timestamp = 1.0;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  event.type = WY_EVENT_POINTER_MOVE;
+  event.x = 120.0f;
+  event.y = 70.0f;
+  event.timestamp = 1.03;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  event.x = 120.0f;
+  event.y = 30.0f;
+  event.timestamp = 1.06;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  WY_TEST_CHECK(ctx->layout_valid);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, layout_passes);
+  const double released = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+  WY_TEST_CHECK(released > 55.0);
+  event.type = WY_EVENT_POINTER_UP;
+  event.x = 120.0f;
+  event.y = 30.0f;
+  event.timestamp = 1.08;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  const double after_frame = GetF64ForTest(ctx, scroll, WY_PROP_OFFSET);
+  WY_TEST_CHECK(after_frame > released + 2.0);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, layout_passes);
+  for (int frame = 0; frame < 180 && wenyi::HasActiveTimeBasedMotion(ctx); ++frame) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  }
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(ctx->layout_passes, layout_passes);
+  WY_TEST_CHECK(GetF64ForTest(ctx, scroll, WY_PROP_OFFSET) <=
+                GetF64ForTest(ctx, scroll, WY_PROP_MAX_OFFSET) + 0.01);
+
+  // A new touch press cancels any active inertia instead of drifting away.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_OFFSET, 0.0), WY_OK);
+  event.type = WY_EVENT_POINTER_DOWN;
+  event.x = 120.0f;
+  event.y = 90.0f;
+  event.timestamp = 2.0;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  event.type = WY_EVENT_POINTER_MOVE;
+  event.x = 120.0f;
+  event.y = 70.0f;
+  event.timestamp = 2.03;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  event.y = 30.0f;
+  event.timestamp = 2.06;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  event.type = WY_EVENT_POINTER_UP;
+  event.timestamp = 2.08;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  event.type = WY_EVENT_POINTER_DOWN;
+  event.y = 90.0f;
+  event.timestamp = 2.1;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  event.type = WY_EVENT_POINTER_CANCEL;
+  wenyi::UpdateComponentInteractionState(ctx, event, false);
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -5952,6 +6177,8 @@ int main() {
   TestCoreProgressBarAxisGeometry();
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();
+  TestMobileRootInsetsAndFocusedEditorReveal();
+  TestCoreScrollPaintOnlyAndTouchFling();
   TestChoiceIndicatorVisuals();
   RunTextLayoutTests();
   TestAccessibilityDump();

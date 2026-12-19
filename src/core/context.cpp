@@ -138,6 +138,13 @@ uint32_t RunLayoutPass(wy_context* ctx) {
   wenyi::SyncInputCaretMetrics(ctx);
   wenyi::SyncScrollIndicators(ctx);
   wenyi::SyncOverlayPlacements(ctx);
+  if (ctx->reveal_focused_editor) {
+    ctx->reveal_focused_editor = false;
+    if (wenyi::RevealFocusedEditorInScroll(ctx)) {
+      wenyi::SyncInputCaretMetrics(ctx);
+      wenyi::SyncScrollIndicators(ctx);
+    }
+  }
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 

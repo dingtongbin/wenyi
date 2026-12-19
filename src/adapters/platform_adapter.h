@@ -70,6 +70,11 @@ enum class PlatformEventType : int32_t {
   kDragOver,
   kDragLeave,
   kSystemThemeChanged,
+  // Native client-area geometry changed without changing the surface size:
+  // safe-area/cutout insets, or the on-screen keyboard became visible/hidden.
+  kWindowSafeAreaChanged,
+  kScreenKeyboardShown,
+  kScreenKeyboardHidden,
 };
 
 // Device class for pointer events. Values match the public wy_pointer_type.
@@ -196,6 +201,17 @@ struct PlatformRect {
   float height = 0.0f;
 };
 
+// Client-area insets in physical surface pixels: system/cutout safe area plus
+// visible on-screen keyboard. Core converts them to layout units and applies
+// them to the scene root's children so the full native surface still paints
+// under system chrome.
+struct PlatformInsets {
+  float left = 0.0f;
+  float top = 0.0f;
+  float right = 0.0f;
+  float bottom = 0.0f;
+};
+
 // Monitor description. `display` is an opaque adapter handle. Bounds and work
 // area are in physical desktop pixels; scale is logical-to-physical content
 // scale for that monitor.
@@ -292,6 +308,13 @@ class PlatformAdapter {
   virtual bool supports_live_resize() const { return false; }
   virtual bool window_surface(void* window, PlatformSurface* out) = 0;
   virtual bool window_dpi(void* window, PlatformDpi* out) = 0;
+  // Optional visible-content insets in physical surface pixels (safe area plus
+  // on-screen keyboard). Adapters without the route leave the zero default.
+  virtual bool window_content_insets(void* window, PlatformInsets* out) {
+    (void)window;
+    (void)out;
+    return false;
+  }
   virtual bool window_minimized(void* window) = 0;
   virtual void minimize_window(void* window) = 0;
   virtual void restore_window(void* window) = 0;

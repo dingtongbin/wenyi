@@ -46,9 +46,9 @@ inline constexpr client::Color kOverlayScrim = client::Color(0, 0, 0, 96);
 
 // Chrome-like native scrollbar defaults shared by client scroll views and
 // native scroll wrappers. These are local plain style values, not theme tokens.
-inline constexpr float kScrollbarThickness = 8.0f;
+inline constexpr float kScrollbarThickness = 4.0f;
 inline constexpr float kScrollbarMinThumbExtent = 24.0f;
-inline constexpr float kScrollbarThumbRadius = 4.0f;
+inline constexpr float kScrollbarThumbRadius = 2.0f;
 inline constexpr client::Color kScrollbarThumb = client::Color::rgb(0x9E9E9E);
 
 inline constexpr float kBorderWidth = 1.0f;

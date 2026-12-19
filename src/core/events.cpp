@@ -883,6 +883,29 @@ void SetPlatformTextInputFocus(wy_context* ctx, bool focused) {
   }
 }
 
+void EnsurePlatformTextInputFocus(wy_context* ctx) {
+  if (ctx == nullptr || ctx->platform == nullptr || ctx->native_window == nullptr) {
+    return;
+  }
+  Node* focused_node = FindNode(ctx, ctx->focused);
+  ComponentData* focused_data = DataFor(ctx, ctx->focused);
+  if (focused_node == nullptr || focused_data == nullptr ||
+      !IsFocusedComponentTextEditor(ctx, focused_node->id, *focused_data)) {
+    return;
+  }
+  UpdateInputCaretMetrics(ctx, *focused_node, *focused_data);
+  UpdateFocusedComponentImeState(ctx, focused_node->id, *focused_data, nullptr);
+  const bool secure = FocusedTextInputSecure(ctx);
+  // SDL only redisplays a hidden soft keyboard when StartTextInput is called
+  // again; its screen-keyboard flag can be clear while logical text input is
+  // still marked active after a system Back/gesture dismissal.
+  ctx->text_input_running =
+      ctx->platform->start_text_input(ctx->native_window, focused_node->a11y_input_scope, secure);
+  if (ctx->text_input_running) {
+    ApplyPlatformImeArea(ctx);
+  }
+}
+
 void ClearPointerHover(wy_context* ctx) {
   if (ctx == nullptr || ctx->hover_node == 0) {
     return;

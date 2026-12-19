@@ -16,7 +16,7 @@ namespace wenyi {
 // Shared plain default scrollbar style for native internal scrollbars and the
 // standalone Scrollbar component. Track chrome is transparent; the thumb is a
 // neutral pill spanning the full thickness.
-inline constexpr float kScrollbarDefaultThickness = 8.0f;
+inline constexpr float kScrollbarDefaultThickness = 4.0f;
 inline constexpr float kScrollbarMinThumbExtent = 24.0f;
 inline constexpr wy_color kScrollbarTrackColor = {0, 0, 0, 0};
 inline constexpr wy_color kScrollbarThumbColor = {0x9E, 0x9E, 0x9E, 0xFF};
@@ -94,6 +94,23 @@ struct ComponentRuntime {
   bool scrollbar_drag_thumb = false;
   // Press-time thumb grab offset along the active axis (x when horizontal).
   float scrollbar_grab_axis = 0.0f;
+  /* Core-owned touch/pointer drag scrolling for native ScrollArea/List
+   * content. Press details live separately from button activation so a drag
+   * can cancel the click and a stationary press still activates normally. */
+  wy_node scroll_component = 0;
+  int32_t scroll_pointer_id = -1;
+  bool scroll_active = false;
+  bool scroll_horizontal = false;
+  float scroll_press_x = 0.0f;
+  float scroll_press_y = 0.0f;
+  double scroll_start_offset = 0.0;
+  // Pointer-drag velocity sampling and post-release touch fling. Only one
+  // scrollable flings at a time; a new press or wheel cancels it.
+  double scroll_velocity = 0.0;
+  double scroll_press_time = 0.0;
+  double scroll_last_time = 0.0;
+  wy_node scroll_fling_component = 0;
+  double scroll_fling_velocity = 0.0;
   /* Core-owned Range pointer drag state. Kept separate from the pressed
    * activation state so a press on the value-text child or a sibling child
    * outside the internal track never starts slider tracking. */
@@ -168,6 +185,10 @@ void SyncInputCaretMetrics(wy_context* ctx);
 // to the real content extent. Called by commit/capture after LayoutTree.
 void SyncScrollViewports(wy_context* ctx);
 
+// Applies one ScrollArea's content transform/dimensions after an immediate
+// offset change without walking the whole retained tree.
+void SyncScrollViewportComponent(wy_context* ctx, wy_node component);
+
 // Applies core-owned default placement after final layout and scroll shifts:
 // open Tooltips follow their anchor inside the viewport; open Notifications
 // stack in the viewport's top-right toast area. Explicit edge insets or
@@ -197,6 +218,13 @@ void BringScrollbarNodesToFront(wy_context* ctx, wy_node host, ComponentData& da
 // Synchronizes every native scrollable component's internal scrollbar thumb
 // size, offset, and visibility with the retained layout and scroll offsets.
 void SyncScrollIndicators(wy_context* ctx);
+
+// Updates one native scrollable component's internal scrollbar after an
+// immediate offset/drag change.
+void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component);
+
+// True while a touch fling is still producing motion that needs frame ticks.
+bool HasActiveTimeBasedMotion(const wy_context* ctx);
 
 // Routes a wheel event to the nearest native scrollable component under the
 // target that can consume it (multiline TextArea, List, ScrollArea). Returns

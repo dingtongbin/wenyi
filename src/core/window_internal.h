@@ -65,6 +65,8 @@ struct wy_window {
   std::deque<wy_window_event> pending_events;
   // At most one file dialog per window; the callback runs from the event pump.
   PendingFileDialog pending_file_dialog;
+  // Last throttled platform safe-area/keyboard inset poll (steady clock ns).
+  uint64_t content_insets_poll_ns = 0;
 };
 
 namespace wenyi {
@@ -73,5 +75,13 @@ namespace wenyi {
 // the UI thread. May be called from any window/context event pump. If the
 // callback destroys the window, the pump stops without touching freed state.
 void PumpWindowDialogs(wy_window* window);
+
+// Throttled insets poll for hosts whose keyboard/inset callback can arrive a
+// frame before the platform geometry settles (or whose hide event carries the
+// previous IME rect). Safe to call from wy_window_poll_event on every pump.
+void PollWindowContentInsets(wy_window* window);
+
+// Immediate platform inset refresh without re-querying window size/DPI.
+void RefreshWindowContentInsets(wy_window* window);
 
 }  // namespace wenyi

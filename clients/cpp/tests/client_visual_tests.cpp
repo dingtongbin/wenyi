@@ -3640,8 +3640,8 @@ void TestTextAreaAndScrollbarVisualAcceptance() {
       const double thumb_left = static_cast<double>(thumb.x0) / scale;
       Check(thumb_height >= 14.0 && thumb_height <= area_rect.h - 20.0,
             "area scrollbar thumb height reflects viewport/content " + tag);
-      Check(std::fabs(thumb_width - 8.0) <= 1.0,
-            "area scrollbar thumb uses the unified 8px thickness " + tag);
+      Check(std::fabs(thumb_width - 4.0) <= 1.0,
+            "area scrollbar thumb uses the unified 4px thickness " + tag);
       Check(thumb_top > area_rect.y + 10.0f,
             "area scrollbar thumb moved with scroll offset " + tag);
       Check(thumb_left > area_rect.x + area_rect.w - 16.0f,

@@ -10,6 +10,8 @@
 #include <limits>
 #include <thread>
 
+#include "core/events_internal.h"
+
 namespace wenyi {
 namespace {
 
@@ -127,6 +129,58 @@ const wy_style* SelectStateStyle(const Node& node, const ComponentData& data) {
     chosen = StateStyle(data, WY_STYLE_STATE_NORMAL);
   }
   return chosen;
+}
+
+bool SameStyleLength(const wy_length& a, const wy_length& b) {
+  return a.kind == b.kind && a.value == b.value;
+}
+
+bool SameStyleColor(const wy_color& a, const wy_color& b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+bool LayoutStyleChanged(const wy_style& a, const wy_style& b) {
+  if (a.display != b.display || a.position != b.position || a.box_sizing != b.box_sizing ||
+      !SameStyleLength(a.width, b.width) || !SameStyleLength(a.height, b.height) ||
+      !SameStyleLength(a.left, b.left) || !SameStyleLength(a.top, b.top) ||
+      !SameStyleLength(a.right, b.right) || !SameStyleLength(a.bottom, b.bottom) ||
+      !SameStyleLength(a.min_width, b.min_width) || !SameStyleLength(a.min_height, b.min_height) ||
+      !SameStyleLength(a.max_width, b.max_width) || !SameStyleLength(a.max_height, b.max_height) ||
+      a.gap != b.gap || a.flex_grow != b.flex_grow || a.flex_shrink != b.flex_shrink ||
+      !SameStyleLength(a.flex_basis, b.flex_basis) || a.align_items != b.align_items ||
+      a.align_self != b.align_self || a.justify_content != b.justify_content ||
+      a.overflow_x != b.overflow_x || a.overflow_y != b.overflow_y) {
+    return true;
+  }
+  for (int index = 0; index < 4; ++index) {
+    if (a.margin[index] != b.margin[index] || a.padding[index] != b.padding[index] ||
+        a.border_width[index] != b.border_width[index]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SameStyle(const wy_style& a, const wy_style& b) {
+  if (LayoutStyleChanged(a, b) || !SameStyleColor(a.background, b.background) ||
+      !SameStyleColor(a.border_color, b.border_color) ||
+      !SameStyleColor(a.shadow_color, b.shadow_color) || a.opacity != b.opacity ||
+      a.z_index != b.z_index || a.cursor != b.cursor || a.blend_mode != b.blend_mode ||
+      a.blur_radius != b.blur_radius || a.shadow_offset_x != b.shadow_offset_x ||
+      a.shadow_offset_y != b.shadow_offset_y || a.shadow_blur != b.shadow_blur) {
+    return false;
+  }
+  for (int index = 0; index < 4; ++index) {
+    if (a.border_radius[index] != b.border_radius[index]) {
+      return false;
+    }
+  }
+  for (int index = 0; index < 6; ++index) {
+    if (a.transform[index] != b.transform[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 }  // namespace
@@ -668,6 +722,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   if (node == nullptr) {
     return;
   }
+  const wy_style previous = node->style;
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
   const wy_style* chosen = SelectStateStyle(*node, data);
@@ -693,7 +748,25 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   node->style.cursor = data.cursor;
   ApplyIntrinsicStyle(ctx, id, data);
   RefreshPaintFlags(*node);
-  MarkDirty(ctx, id);
+  if (SameStyle(previous, node->style)) {
+    return;
+  }
+  if (LayoutStyleChanged(previous, node->style)) {
+    MarkDirty(ctx, id);
+    return;
+  }
+  MarkPaintDirty(ctx, id);
+  bool transform_changed = false;
+  for (int index = 0; index < 6; ++index) {
+    if (previous.transform[index] != node->style.transform[index]) {
+      transform_changed = true;
+      break;
+    }
+  }
+  if (transform_changed) {
+    SyncOverlayPlacements(ctx);
+    SyncInputCaretMetrics(ctx);
+  }
 }
 
 namespace {
@@ -1457,12 +1530,197 @@ void ApplyTextCandidates(wy_context* ctx, const DebugEvent& event) {
   data->ime_active = event.candidate_count != 0;
 }
 
+int32_t PreviousTextOffset(const std::string& text, int32_t offset) {
+  size_t index =
+      static_cast<size_t>(std::clamp<int32_t>(offset, 0, static_cast<int32_t>(text.size())));
+  const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+  if (index == 0) {
+    return 0;
+  }
+  --index;
+  while (index > 0 && (bytes[index] & 0xC0u) == 0x80u) {
+    --index;
+  }
+  return static_cast<int32_t>(index);
+}
+
+int32_t NextTextOffset(const std::string& text, int32_t offset) {
+  const size_t size = text.size();
+  size_t index = static_cast<size_t>(std::clamp<int32_t>(offset, 0, static_cast<int32_t>(size)));
+  const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+  if (index >= size) {
+    return static_cast<int32_t>(size);
+  }
+  ++index;
+  while (index < size && (bytes[index] & 0xC0u) == 0x80u) {
+    ++index;
+  }
+  return static_cast<int32_t>(index);
+}
+
+void SetEditorCaret(wy_context* ctx, wy_node component, int32_t offset) {
+  wy_value argument = wy_value_i64(offset);
+  (void)wy_component_invoke(ctx, component, WY_ACTION_SET_CARET, &argument, 1, nullptr);
+}
+
+bool ReplaceEditorSelection(wy_context* ctx, wy_node component, ComponentData& data, int32_t start,
+                            int32_t end, const char* insertion, uint32_t length) {
+  if (data.read_only || start < 0 || end < start || end > static_cast<int32_t>(data.text.size())) {
+    return false;
+  }
+  wy_value selection[2] = {wy_value_i64(start), wy_value_i64(end)};
+  if (wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr) !=
+      WY_OK) {
+    return false;
+  }
+  wy_value replacement = wy_value_str(insertion, length);
+  return wy_component_invoke(ctx, component, WY_ACTION_COMMIT_TEXT, &replacement, 1, nullptr) ==
+         WY_OK;
+}
+
+// Native desktop and mobile soft keyboards deliver delete/backspace as key
+// events rather than committed text. Route those keys through the same
+// selection/commit actions as typing so single-line filtering, maximum length,
+// undo snapshots, caret reveal, metrics and semantic text events stay unified.
+bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data,
+                         const DebugEvent& event) {
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+    return false;
+  }
+  const int32_t size = static_cast<int32_t>(data.text.size());
+  const int32_t selection_start = std::clamp<int32_t>(data.selection_start, 0, size);
+  const int32_t selection_end = std::clamp<int32_t>(data.selection_end, 0, size);
+  const int32_t caret = std::clamp<int32_t>(data.caret, 0, size);
+  const bool has_selection = selection_start < selection_end;
+  const bool shortcut =
+      (event.modifiers & (WY_MOD_CTRL | WY_MOD_SUPER)) != 0 && (event.modifiers & WY_MOD_ALT) == 0;
+
+  if (shortcut && !(event.modifiers & WY_MOD_SHIFT)) {
+    if (event.repeat) {
+      // Clipboard/selection/undo shortcuts are edge-triggered; holding the
+      // key must not repeat destructive edits or copy/cut again.
+      return true;
+    }
+    int32_t key = event.key;
+    if (key >= 'A' && key <= 'Z') {
+      key = key - 'A' + 'a';
+    }
+    uint32_t action = 0;
+    switch (key) {
+      case 'a':
+        action = WY_ACTION_SET_SELECTION;
+        break;
+      case 'c':
+        action = WY_ACTION_COPY;
+        break;
+      case 'x':
+        action = WY_ACTION_CUT;
+        break;
+      case 'v':
+        action = WY_ACTION_PASTE;
+        break;
+      case 'z':
+        action = WY_ACTION_UNDO;
+        break;
+      case 'y':
+        action = WY_ACTION_REDO;
+        break;
+      default:
+        break;
+    }
+    if (action != 0) {
+      if (action == WY_ACTION_SET_SELECTION) {
+        wy_value selection[2] = {wy_value_i64(0), wy_value_i64(size)};
+        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
+      } else {
+        (void)wy_component_invoke(ctx, component, action, nullptr, 0, nullptr);
+      }
+      return true;
+    }
+  }
+
+  switch (event.key) {
+    case WY_KEY_BACKSPACE:
+      if (data.read_only) {
+        return true;
+      }
+      if (has_selection) {
+        (void)ReplaceEditorSelection(ctx, component, data, selection_start, selection_end, "", 0);
+      } else if (caret > 0) {
+        const int32_t start = PreviousTextOffset(data.text, caret);
+        (void)ReplaceEditorSelection(ctx, component, data, start, caret, "", 0);
+      }
+      return true;
+    case WY_KEY_DELETE:
+      if (data.read_only) {
+        return true;
+      }
+      if (has_selection) {
+        (void)ReplaceEditorSelection(ctx, component, data, selection_start, selection_end, "", 0);
+      } else if (caret < size) {
+        const int32_t end = NextTextOffset(data.text, caret);
+        (void)ReplaceEditorSelection(ctx, component, data, caret, end, "", 0);
+      }
+      return true;
+    case WY_KEY_LEFT:
+      if (event.modifiers & WY_MOD_SHIFT) {
+        const int32_t anchor = has_selection ? selection_end : caret;
+        const int32_t target =
+            has_selection ? selection_start : PreviousTextOffset(data.text, caret);
+        wy_value selection[2] = {wy_value_i64(std::min(anchor, target)),
+                                 wy_value_i64(std::max(anchor, target))};
+        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
+      } else {
+        SetEditorCaret(ctx, component,
+                       has_selection ? selection_start : PreviousTextOffset(data.text, caret));
+      }
+      return true;
+    case WY_KEY_RIGHT:
+      if (event.modifiers & WY_MOD_SHIFT) {
+        const int32_t anchor = has_selection ? selection_start : caret;
+        const int32_t target = has_selection ? selection_end : NextTextOffset(data.text, caret);
+        wy_value selection[2] = {wy_value_i64(std::min(anchor, target)),
+                                 wy_value_i64(std::max(anchor, target))};
+        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
+      } else {
+        SetEditorCaret(ctx, component,
+                       has_selection ? selection_end : NextTextOffset(data.text, caret));
+      }
+      return true;
+    case WY_KEY_HOME:
+    case WY_KEY_END: {
+      int32_t target = event.key == WY_KEY_HOME ? 0 : size;
+      if (data.type_id == WY_TYPE_TEXT_AREA && data.multiline) {
+        if (event.key == WY_KEY_HOME) {
+          const size_t newline = data.text.rfind('\n', static_cast<size_t>(caret) == 0
+                                                           ? std::string::npos
+                                                           : static_cast<size_t>(caret - 1));
+          target = newline == std::string::npos ? 0 : static_cast<int32_t>(newline + 1);
+        } else {
+          const size_t newline = data.text.find('\n', static_cast<size_t>(caret));
+          target = newline == std::string::npos ? size : static_cast<int32_t>(newline);
+        }
+      }
+      SetEditorCaret(ctx, component, target);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (event.type != WY_EVENT_KEY_DOWN) {
     return;
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, focused_component);
+  if (!stopped && data != nullptr && !(event.modifiers & WY_MOD_ALT) &&
+      (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA)) {
+    if (HandleTextEditorKey(ctx, focused_component, *data, event)) {
+      return;
+    }
+  }
   if (!stopped && data != nullptr && event.key == WY_KEY_ENTER &&
       data->type_id == WY_TYPE_TEXT_AREA && data->multiline) {
     // Enter in a multiline TextArea commits a real line feed at the caret via
@@ -1778,7 +2036,7 @@ bool SetScrollableOffsetAbsolute(wy_context* ctx, wy_node component, ComponentDa
     MeasureInputCaretMetrics(ctx, *node, data);
     PublishComponentImeMetrics(ctx, component, data);
     MarkPaintDirty(ctx, component);
-    SyncScrollIndicators(ctx);
+    SyncScrollIndicatorComponent(ctx, component);
     return true;
   }
   if (data.type_id == WY_TYPE_LIST || data.type_id == WY_TYPE_SCROLL_AREA) {
@@ -1788,7 +2046,6 @@ bool SetScrollableOffsetAbsolute(wy_context* ctx, wy_node component, ComponentDa
     if (status != WY_OK) {
       return false;
     }
-    SyncScrollIndicators(ctx);
     return true;
   }
   return false;
@@ -1826,6 +2083,98 @@ bool UpdateScrollbarThumbDrag(wy_context* ctx, wy_node component, ComponentData&
   return SetScrollableOffsetAbsolute(ctx, component, data, fraction * metrics.max_offset);
 }
 
+float PointerDragSlop(const DebugEvent& event) {
+  return event.pointer_type == WY_POINTER_TYPE_TOUCH || event.pointer_type == WY_POINTER_TYPE_PEN
+             ? 8.0f
+             : 4.0f;
+}
+
+double SteadyNowSeconds() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+double PointerEventSeconds(const DebugEvent& event) {
+  return std::isfinite(event.timestamp) && event.timestamp > 0.0 ? event.timestamp
+                                                                 : SteadyNowSeconds();
+}
+
+void CancelScrollFling(ComponentRuntime& runtime) {
+  runtime.scroll_fling_component = 0;
+  runtime.scroll_fling_velocity = 0.0;
+}
+
+bool PointInsideExpandedRect(float x, float y, const wy_rect& rect, float padding) {
+  return x >= rect.x - padding && x <= rect.x + rect.w + padding && y >= rect.y - padding &&
+         y <= rect.y + rect.h + padding;
+}
+
+// Touch scrollbars use the shared default thickness but accept a wider finger
+// target near the host edge. Without changing the indicator style, a touch
+// slightly outside the painted pill resolves to the same track/thumb.
+bool ResolveTouchScrollbarHit(wy_context* ctx, const DebugEvent& event, wy_node hit,
+                              wy_node* out_component, wy_node* out_target) {
+  if (ctx == nullptr || out_component == nullptr || out_target == nullptr ||
+      (event.pointer_type != WY_POINTER_TYPE_TOUCH && event.pointer_type != WY_POINTER_TYPE_PEN)) {
+    return false;
+  }
+  wy_node node_id = hit;
+  for (uint32_t depth = 0; node_id != 0 && depth < 4096; ++depth) {
+    ComponentData* data = DataFor(ctx, node_id);
+    Node* host = FindNode(ctx, node_id);
+    if (data != nullptr && host != nullptr &&
+        (data->type_id == WY_TYPE_SCROLL_AREA || data->type_id == WY_TYPE_LIST ||
+         data->type_id == WY_TYPE_TEXT_AREA)) {
+      Node* track = FindNode(ctx, data->scrollbar_track_node);
+      Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
+      if (track != nullptr && thumb != nullptr && track->visible && thumb->visible &&
+          track->layout.w > 0.0f && track->layout.h > 0.0f) {
+        float local_x = 0.0f;
+        float local_y = 0.0f;
+        if (MapScenePointToNodeLayout(ctx, *host, event.x, event.y, &local_x, &local_y) &&
+            PointInsideExpandedRect(local_x, local_y, track->layout, 10.0f)) {
+          *out_component = node_id;
+          *out_target = PointInsideExpandedRect(local_x, local_y, thumb->layout, 10.0f)
+                            ? data->scrollbar_thumb_node
+                            : data->scrollbar_track_node;
+          return true;
+        }
+      }
+    }
+    const Node* current = FindNode(ctx, node_id);
+    if (current == nullptr) {
+      break;
+    }
+    node_id = current->parent;
+  }
+  return false;
+}
+
+wy_node NearestDragScrollable(wy_context* ctx, wy_node target, bool* out_horizontal) {
+  if (out_horizontal != nullptr) {
+    *out_horizontal = false;
+  }
+  wy_node node_id = target;
+  for (uint32_t depth = 0; node_id != 0 && depth < 4096; ++depth) {
+    ComponentData* data = DataFor(ctx, node_id);
+    Node* node = FindNode(ctx, node_id);
+    if (data != nullptr && node != nullptr &&
+        (data->type_id == WY_TYPE_SCROLL_AREA || data->type_id == WY_TYPE_LIST)) {
+      const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
+      if (metrics.eligible && metrics.max_offset > 0.01) {
+        if (out_horizontal != nullptr) {
+          *out_horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
+        }
+        return node_id;
+      }
+    }
+    if (node == nullptr) {
+      break;
+    }
+    node_id = node->parent;
+  }
+  return 0;
+}
+
 }  // namespace
 
 void BringScrollbarNodesToFront(wy_context* ctx, wy_node host_id, ComponentData& data) {
@@ -1854,6 +2203,97 @@ void BringScrollbarNodesToFront(wy_context* ctx, wy_node host_id, ComponentData&
   MarkPaintDirty(ctx, host_id);
 }
 
+namespace {
+
+void SyncScrollIndicatorNode(wy_context* ctx, Node& node, ComponentData& data) {
+  if (data.scrollbar_track_node == 0 || data.scrollbar_thumb_node == 0) {
+    return;
+  }
+  BringScrollbarNodesToFront(ctx, node.id, data);
+  Node* track = FindNode(ctx, data.scrollbar_track_node);
+  Node* thumb = FindNode(ctx, data.scrollbar_thumb_node);
+  if (track == nullptr || thumb == nullptr) {
+    return;
+  }
+  const bool host_visible = node.visible && node.style.display != WY_DISPLAY_NONE;
+  const ScrollMetrics metrics = ScrollMetricsFor(ctx, data, node);
+  const bool overflow =
+      host_visible && metrics.eligible && metrics.viewport > 0.5 && metrics.max_offset > 0.01;
+  if (!overflow) {
+    UpdateIndicatorNode(ctx, node, track, wy_rect{}, wy_color{}, 0.0f, false);
+    UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
+    return;
+  }
+  const bool horizontal = data.type_id == WY_TYPE_SCROLL_AREA && !data.vertical;
+  const float border_left = node.style.border_width[3];
+  const float border_right = node.style.border_width[1];
+  const float border_top = node.style.border_width[0];
+  const float border_bottom = node.style.border_width[2];
+  const double requested_thickness = data.type_id == WY_TYPE_SCROLL_AREA
+                                         ? EffectiveScrollbarThickness(data)
+                                         : static_cast<double>(kScrollbarDefaultThickness);
+  wy_rect track_rect{};
+  wy_rect thumb_rect{};
+  if (!horizontal) {
+    const float available_width = std::max(0.0f, node.layout.w - border_left - border_right);
+    const float track_width =
+        static_cast<float>(std::min(requested_thickness, static_cast<double>(available_width)));
+    const float track_height = std::max(0.0f, node.layout.h - border_top - border_bottom - 2.0f);
+    if (available_width > 0.0f && track_width > 0.0f && track_height > 2.0f) {
+      const float track_x =
+          std::max(node.layout.x + border_left,
+                   node.layout.x + node.layout.w - border_right - track_width - 1.0f);
+      const float track_y = node.layout.y + border_top + 1.0f;
+      const double ratio =
+          std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
+      const float min_thumb = std::min(track_height, static_cast<float>(kScrollbarMinThumbExtent));
+      const float thumb_height =
+          std::clamp(static_cast<float>(track_height * ratio), min_thumb, track_height);
+      const float travel = std::max(0.0f, track_height - thumb_height);
+      const double fraction = metrics.max_offset > 0.0
+                                  ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
+                                  : 0.0;
+      const float thumb_y = track_y + travel * static_cast<float>(fraction);
+      track_rect = wy_rect{track_x, track_y, track_width, track_height};
+      thumb_rect = wy_rect{track_x, thumb_y, track_width, thumb_height};
+    }
+  } else {
+    const float available_height = std::max(0.0f, node.layout.h - border_top - border_bottom);
+    const float track_height =
+        static_cast<float>(std::min(requested_thickness, static_cast<double>(available_height)));
+    const float track_width = std::max(0.0f, node.layout.w - border_left - border_right - 2.0f);
+    if (available_height > 0.0f && track_height > 0.0f && track_width > 2.0f) {
+      const float track_x = node.layout.x + border_left + 1.0f;
+      const float track_y =
+          std::max(node.layout.y + border_top,
+                   node.layout.y + node.layout.h - border_bottom - track_height - 1.0f);
+      const double ratio =
+          std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
+      const float min_thumb = std::min(track_width, static_cast<float>(kScrollbarMinThumbExtent));
+      const float thumb_width =
+          std::clamp(static_cast<float>(track_width * ratio), min_thumb, track_width);
+      const float travel = std::max(0.0f, track_width - thumb_width);
+      const double fraction = metrics.max_offset > 0.0
+                                  ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
+                                  : 0.0;
+      const float thumb_x = track_x + travel * static_cast<float>(fraction);
+      track_rect = wy_rect{track_x, track_y, track_width, track_height};
+      thumb_rect = wy_rect{thumb_x, track_y, thumb_width, track_height};
+    }
+  }
+  if (track_rect.w <= 0.0f || track_rect.h <= 0.0f || thumb_rect.w <= 0.0f ||
+      thumb_rect.h <= 0.0f) {
+    UpdateIndicatorNode(ctx, node, track, wy_rect{}, wy_color{}, 0.0f, false);
+    UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
+    return;
+  }
+  const float radius = std::min(track_rect.w, track_rect.h) * 0.5f;
+  UpdateIndicatorNode(ctx, node, track, track_rect, kScrollbarTrackColor, radius, true);
+  UpdateIndicatorNode(ctx, node, thumb, thumb_rect, kScrollbarThumbColor, radius, true);
+}
+
+}  // namespace
+
 void SyncScrollIndicators(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid ||
       ctx->app.components == nullptr || !ctx->app.components->has_components) {
@@ -1864,92 +2304,20 @@ void SyncScrollIndicators(wy_context* ctx) {
     if (data == nullptr || !IsNativeScrollable(*data)) {
       return;
     }
-    if (data->scrollbar_track_node == 0 || data->scrollbar_thumb_node == 0) {
-      return;
-    }
-    BringScrollbarNodesToFront(ctx, node.id, *data);
-    Node* track = FindNode(ctx, data->scrollbar_track_node);
-    Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
-    if (track == nullptr || thumb == nullptr) {
-      return;
-    }
-    const bool host_visible = node.visible && node.style.display != WY_DISPLAY_NONE;
-    const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, node);
-    const bool overflow =
-        host_visible && metrics.eligible && metrics.viewport > 0.5 && metrics.max_offset > 0.01;
-    if (!overflow) {
-      UpdateIndicatorNode(ctx, node, track, wy_rect{}, wy_color{}, 0.0f, false);
-      UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
-      return;
-    }
-    const bool horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
-    const float border_left = node.style.border_width[3];
-    const float border_right = node.style.border_width[1];
-    const float border_top = node.style.border_width[0];
-    const float border_bottom = node.style.border_width[2];
-    const double requested_thickness = data->type_id == WY_TYPE_SCROLL_AREA
-                                           ? EffectiveScrollbarThickness(*data)
-                                           : static_cast<double>(kScrollbarDefaultThickness);
-    wy_rect track_rect{};
-    wy_rect thumb_rect{};
-    if (!horizontal) {
-      const float available_width = std::max(0.0f, node.layout.w - border_left - border_right);
-      const float track_width =
-          static_cast<float>(std::min(requested_thickness, static_cast<double>(available_width)));
-      const float track_height = std::max(0.0f, node.layout.h - border_top - border_bottom - 2.0f);
-      if (available_width > 0.0f && track_width > 0.0f && track_height > 2.0f) {
-        const float track_x =
-            std::max(node.layout.x + border_left,
-                     node.layout.x + node.layout.w - border_right - track_width - 1.0f);
-        const float track_y = node.layout.y + border_top + 1.0f;
-        const double ratio =
-            std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
-        const float min_thumb =
-            std::min(track_height, static_cast<float>(kScrollbarMinThumbExtent));
-        const float thumb_height =
-            std::clamp(static_cast<float>(track_height * ratio), min_thumb, track_height);
-        const float travel = std::max(0.0f, track_height - thumb_height);
-        const double fraction = metrics.max_offset > 0.0
-                                    ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
-                                    : 0.0;
-        const float thumb_y = track_y + travel * static_cast<float>(fraction);
-        track_rect = wy_rect{track_x, track_y, track_width, track_height};
-        thumb_rect = wy_rect{track_x, thumb_y, track_width, thumb_height};
-      }
-    } else {
-      const float available_height = std::max(0.0f, node.layout.h - border_top - border_bottom);
-      const float track_height =
-          static_cast<float>(std::min(requested_thickness, static_cast<double>(available_height)));
-      const float track_width = std::max(0.0f, node.layout.w - border_left - border_right - 2.0f);
-      if (available_height > 0.0f && track_height > 0.0f && track_width > 2.0f) {
-        const float track_x = node.layout.x + border_left + 1.0f;
-        const float track_y =
-            std::max(node.layout.y + border_top,
-                     node.layout.y + node.layout.h - border_bottom - track_height - 1.0f);
-        const double ratio =
-            std::clamp(metrics.viewport / std::max(metrics.viewport, metrics.span), 0.0, 1.0);
-        const float min_thumb = std::min(track_width, static_cast<float>(kScrollbarMinThumbExtent));
-        const float thumb_width =
-            std::clamp(static_cast<float>(track_width * ratio), min_thumb, track_width);
-        const float travel = std::max(0.0f, track_width - thumb_width);
-        const double fraction = metrics.max_offset > 0.0
-                                    ? std::clamp(metrics.offset / metrics.max_offset, 0.0, 1.0)
-                                    : 0.0;
-        const float thumb_x = track_x + travel * static_cast<float>(fraction);
-        track_rect = wy_rect{track_x, track_y, track_width, track_height};
-        thumb_rect = wy_rect{thumb_x, track_y, thumb_width, track_height};
-      }
-    }
-    if (track_rect.w <= 0.0f || track_rect.h <= 0.0f || thumb_rect.w <= 0.0f ||
-        thumb_rect.h <= 0.0f) {
-      UpdateIndicatorNode(ctx, node, track, wy_rect{}, wy_color{}, 0.0f, false);
-      UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
-      return;
-    }
-    const float radius = std::min(track_rect.w, track_rect.h) * 0.5f;
-    UpdateIndicatorNode(ctx, node, track, track_rect, kScrollbarTrackColor, radius, true);
-    UpdateIndicatorNode(ctx, node, thumb, thumb_rect, kScrollbarThumbColor, radius, true);
+    SyncScrollIndicatorNode(ctx, node, *data);
   });
+}
+
+void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid || component == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr || !IsNativeScrollable(*data)) {
+    return;
+  }
+  SyncScrollIndicatorNode(ctx, *node, *data);
 }
 
 bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double delta_y) {
@@ -1957,6 +2325,7 @@ bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double 
       (delta_x == 0.0 && delta_y == 0.0)) {
     return false;
   }
+  CancelScrollFling(Runtime(ctx));
   for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
     ComponentData* data = DataFor(ctx, target);
     if (data != nullptr) {
@@ -2035,12 +2404,37 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       if (focusable != 0) {
         FocusNodeFromPointer(ctx, focusable);
       }
-      const wy_node component = NearestPointerComponentNode(ctx, event.target);
+      if (runtime.scroll_component != 0 && runtime.scroll_active &&
+          runtime.scroll_pointer_id != event.pointer_id) {
+        // A second finger during an active content drag must not steal the
+        // gesture or replace the pressed component state.
+        return;
+      }
+      CancelScrollFling(runtime);
+      wy_node component = NearestPointerComponentNode(ctx, event.target);
+      wy_node scrollbar_target = event.target;
+      if (component != 0) {
+        wy_node resolved_component = 0;
+        wy_node resolved_target = 0;
+        if (ResolveTouchScrollbarHit(ctx, event, event.target, &resolved_component,
+                                     &resolved_target)) {
+          component = resolved_component;
+          scrollbar_target = resolved_target;
+        }
+      }
       ComponentData* data = DataFor(ctx, component);
       const Node* node = FindNode(ctx, component);
       ClearRangeDrag(runtime);
+      runtime.scroll_component = 0;
+      runtime.scroll_pointer_id = -1;
+      runtime.scroll_active = false;
+      runtime.scroll_horizontal = false;
+      runtime.scroll_start_offset = 0.0;
+      runtime.scroll_velocity = 0.0;
+      runtime.scroll_press_time = 0.0;
+      runtime.scroll_last_time = 0.0;
       if (component != 0 && data != nullptr && node != nullptr &&
-          IsInternalScrollbarNode(*data, event.target)) {
+          IsInternalScrollbarNode(*data, scrollbar_target)) {
         float local_x = 0.0f;
         float local_y = 0.0f;
         if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
@@ -2051,13 +2445,13 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_drag_thumb = false;
         runtime.scrollbar_grab_axis = 0.0f;
         const bool horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
-        if (event.target == data->scrollbar_thumb_node) {
+        if (scrollbar_target == data->scrollbar_thumb_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           runtime.scrollbar_drag_thumb = true;
           runtime.scrollbar_grab_axis = thumb != nullptr ? (horizontal ? local_x - thumb->layout.x
                                                                        : local_y - thumb->layout.y)
                                                          : 0.0f;
-        } else if (event.target == data->scrollbar_track_node) {
+        } else if (scrollbar_target == data->scrollbar_track_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
           const ScrollMetrics metrics = ScrollMetricsFor(ctx, *data, *node);
           if (thumb != nullptr && metrics.eligible && metrics.viewport > 0.0) {
@@ -2081,12 +2475,43 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.press_x = event.x;
         runtime.press_y = event.y;
         SetPressedChain(ctx, event.target, true);
-        if (IsTextEditor(*data)) {
+        const bool text_editor = IsTextEditor(*data);
+        const bool owns_pointer_drag =
+            text_editor || data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR;
+        if (!owns_pointer_drag) {
+          bool horizontal = false;
+          const wy_node scroll_node = NearestDragScrollable(ctx, event.target, &horizontal);
+          ComponentData* scroll_data = DataFor(ctx, scroll_node);
+          const Node* scroll_host = FindNode(ctx, scroll_node);
+          if (scroll_node != 0 && scroll_data != nullptr && scroll_host != nullptr) {
+            const ScrollMetrics metrics = ScrollMetricsFor(ctx, *scroll_data, *scroll_host);
+            if (metrics.eligible && metrics.max_offset > 0.01) {
+              runtime.scroll_component = scroll_node;
+              runtime.scroll_pointer_id = event.pointer_id;
+              runtime.scroll_active = false;
+              runtime.scroll_horizontal = horizontal;
+              runtime.scroll_press_x = event.x;
+              runtime.scroll_press_y = event.y;
+              runtime.scroll_start_offset = metrics.offset;
+              runtime.scroll_press_time = PointerEventSeconds(event);
+              runtime.scroll_last_time = runtime.scroll_press_time;
+              runtime.scroll_velocity = 0.0;
+            }
+          }
+        }
+        if (text_editor) {
           int32_t offset = 0;
           if (node->enabled && TextOffsetFromPointer(ctx, component, event.x, event.y, &offset)) {
             runtime.text_component = component;
             runtime.text_anchor = offset;
             SetTextCaret(ctx, component, offset, offset);
+          }
+          if (node->enabled &&
+              (event.pointer_type == WY_POINTER_TYPE_TOUCH ||
+               event.pointer_type == WY_POINTER_TYPE_PEN || !ctx->text_input_running)) {
+            // A tap on a field must be able to re-show an IME that the system
+            // hid while logical focus stayed on this same input.
+            EnsurePlatformTextInputFocus(ctx);
           }
         } else if (data->type_id == WY_TYPE_SCROLLBAR) {
           data->dragging = true;
@@ -2116,6 +2541,55 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       return;
     }
     case WY_EVENT_POINTER_MOVE: {
+      if (runtime.scroll_component != 0 && runtime.scroll_pointer_id == event.pointer_id) {
+        ComponentData* scroll_data = DataFor(ctx, runtime.scroll_component);
+        const Node* scroll_node = FindNode(ctx, runtime.scroll_component);
+        if (scroll_data == nullptr || scroll_node == nullptr || !IsNativeScrollable(*scroll_data)) {
+          runtime.scroll_component = 0;
+          runtime.scroll_pointer_id = -1;
+          runtime.scroll_active = false;
+        } else {
+          if (!runtime.scroll_active) {
+            const float dx = event.x - runtime.scroll_press_x;
+            const float dy = event.y - runtime.scroll_press_y;
+            const float primary = runtime.scroll_horizontal ? dx : dy;
+            const float secondary = runtime.scroll_horizontal ? dy : dx;
+            const float slop = PointerDragSlop(event);
+            if (std::fabs(primary) >= slop && std::fabs(primary) >= std::fabs(secondary)) {
+              runtime.scroll_active = true;
+              runtime.scroll_last_time = runtime.scroll_press_time;
+              runtime.scroll_velocity = 0.0;
+              if (runtime.pressed_node != 0) {
+                SetPressedChain(ctx, runtime.pressed_node, false);
+              }
+              if (ComponentData* pressed_data = DataFor(ctx, runtime.pressed_component);
+                  pressed_data != nullptr) {
+                pressed_data->dragging = true;
+              }
+            }
+          }
+          if (runtime.scroll_active) {
+            const double now = PointerEventSeconds(event);
+            const double before = scroll_data->offset;
+            const double delta = runtime.scroll_horizontal
+                                     ? static_cast<double>(event.x - runtime.scroll_press_x)
+                                     : static_cast<double>(event.y - runtime.scroll_press_y);
+            (void)SetScrollableOffsetAbsolute(ctx, runtime.scroll_component, *scroll_data,
+                                              runtime.scroll_start_offset - delta);
+            const double applied = scroll_data->offset - before;
+            const double sample_dt = now - runtime.scroll_last_time;
+            if (sample_dt > 0.0005 && sample_dt <= 0.2) {
+              const double instant = applied / sample_dt;
+              const double alpha = 1.0 - std::exp(-sample_dt / 0.05);
+              runtime.scroll_velocity += alpha * (instant - runtime.scroll_velocity);
+            } else if (sample_dt > 0.2) {
+              runtime.scroll_velocity = 0.0;
+            }
+            runtime.scroll_last_time = now;
+            return;
+          }
+        }
+      }
       if (runtime.scrollbar_component != 0) {
         if (runtime.scrollbar_pointer_id != event.pointer_id) {
           return;
@@ -2172,16 +2646,36 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         }
         data->dragging = true;
         UpdateRangeFromPointer(ctx, runtime.pressed_component, local_x, runtime.range_grab_x);
-      } else {
-        const float dx = event.x - runtime.press_x;
-        const float dy = event.y - runtime.press_y;
-        if (dx * dx + dy * dy > 4.0f) {
-          data->dragging = true;
-        }
       }
       return;
     }
     case WY_EVENT_POINTER_UP: {
+      const bool scroll_consumed = runtime.scroll_component != 0 &&
+                                   runtime.scroll_pointer_id == event.pointer_id &&
+                                   runtime.scroll_active;
+      if (runtime.scroll_component != 0 && runtime.scroll_pointer_id == event.pointer_id) {
+        if (scroll_consumed && (event.pointer_type == WY_POINTER_TYPE_TOUCH ||
+                                event.pointer_type == WY_POINTER_TYPE_PEN)) {
+          const double now = PointerEventSeconds(event);
+          const double age = now - runtime.scroll_last_time;
+          const double velocity = runtime.scroll_velocity;
+          if (age >= 0.0 && age <= 0.12 && std::isfinite(velocity) && std::fabs(velocity) >= 80.0) {
+            ComponentData* fling_data = DataFor(ctx, runtime.scroll_component);
+            if (fling_data != nullptr && IsNativeScrollable(*fling_data)) {
+              runtime.scroll_fling_component = runtime.scroll_component;
+              runtime.scroll_fling_velocity = std::clamp(velocity, -6000.0, 6000.0);
+              ctx->dirty = true;
+            }
+          }
+        }
+        runtime.scroll_component = 0;
+        runtime.scroll_pointer_id = -1;
+        runtime.scroll_active = false;
+        runtime.scroll_horizontal = false;
+        runtime.scroll_start_offset = 0.0;
+        runtime.scroll_velocity = 0.0;
+        runtime.scroll_last_time = 0.0;
+      }
       if (runtime.scrollbar_component != 0) {
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
@@ -2197,6 +2691,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       const wy_node component = runtime.pressed_component;
       ComponentData* data = DataFor(ctx, component);
       const bool inside = ChainContains(ctx, event.target, component);
+      const bool dragged = data != nullptr && data->dragging;
       SetPressedChain(ctx, runtime.pressed_node, false);
       if (data != nullptr) {
         data->dragging = false;
@@ -2207,12 +2702,20 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       runtime.pressed_pointer_id = -1;
       ClearRangeDrag(runtime);
       ClearTextDrag(runtime);
-      if (!stopped && inside) {
+      if (!stopped && inside && !dragged && !scroll_consumed) {
         ActivateOnPointer(ctx, component, event);
       }
       return;
     }
     case WY_EVENT_POINTER_CANCEL:
+      CancelScrollFling(runtime);
+      runtime.scroll_component = 0;
+      runtime.scroll_pointer_id = -1;
+      runtime.scroll_active = false;
+      runtime.scroll_horizontal = false;
+      runtime.scroll_start_offset = 0.0;
+      runtime.scroll_velocity = 0.0;
+      runtime.scroll_last_time = 0.0;
       if (runtime.scrollbar_component != 0) {
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
@@ -2286,6 +2789,45 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
   }
 }
 
+bool RevealFocusedEditorInScroll(wy_context* ctx) {
+  if (ctx == nullptr || !ctx->layout_valid || ctx->focused == 0) {
+    return false;
+  }
+  ComponentData* data = DataFor(ctx, ctx->focused);
+  Node* node = FindNode(ctx, ctx->focused);
+  if (data == nullptr || node == nullptr || !IsTextEditor(*data)) {
+    return false;
+  }
+  const wy_node scroll_id = NearestScrollableNode(ctx, ctx->focused);
+  if (scroll_id == 0) {
+    return false;
+  }
+  ComponentData* scroll_data = DataFor(ctx, scroll_id);
+  Node* scroll_node = FindNode(ctx, scroll_id);
+  if (scroll_data == nullptr || scroll_node == nullptr) {
+    return false;
+  }
+  const bool horizontal = scroll_data->type_id == WY_TYPE_SCROLL_AREA && !scroll_data->vertical;
+  const float margin = 8.0f;
+  const float view_start = (horizontal ? scroll_node->layout.x : scroll_node->layout.y) + margin;
+  const float view_end = (horizontal ? scroll_node->layout.x + scroll_node->layout.w
+                                     : scroll_node->layout.y + scroll_node->layout.h) -
+                         margin;
+  const float node_start = horizontal ? node->layout.x : node->layout.y;
+  const float node_end =
+      horizontal ? node->layout.x + node->layout.w : node->layout.y + node->layout.h;
+  double delta = 0.0;
+  if (node_end > view_end) {
+    delta = static_cast<double>(node_end - view_end);
+  } else if (node_start < view_start) {
+    delta = static_cast<double>(node_start - view_start);
+  }
+  if (std::fabs(delta) < 0.01) {
+    return false;
+  }
+  return SetScrollableOffsetAbsolute(ctx, scroll_id, *scroll_data, scroll_data->offset + delta);
+}
+
 void SyncInputCaretMetrics(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx)) {
     return;
@@ -2300,6 +2842,69 @@ void SyncInputCaretMetrics(wy_context* ctx) {
   }
   RefreshInputCaretMetrics(ctx, *node, *data);
 }
+
+namespace {
+
+void SyncScrollViewportNode(wy_context* ctx, Node& node, ComponentData& data) {
+  if (data.type_id != WY_TYPE_SCROLL_AREA) {
+    return;
+  }
+  // A fresh layout pass resets all node layouts to unscrolled positions.
+  // Otherwise children still include the previous applied translation, so
+  // remove that translation when measuring the content extent; otherwise
+  // max_offset shrinks by the current offset on every immediate scroll
+  // action and caps wheel/drag progress halfway through the content.
+  if (data.scroll_layout_pass != ctx->layout_passes) {
+    data.scroll_layout_pass = ctx->layout_passes;
+    data.scroll_applied_offset = 0.0;
+  }
+  const double applied_offset = data.scroll_applied_offset;
+  const bool horizontal = !data.vertical;
+  double content_extent = 0.0;
+  for (wy_node child : node.children) {
+    if (child == data.scrollbar_track_node || child == data.scrollbar_thumb_node) {
+      continue;
+    }
+    const Node* child_node = FindNode(ctx, child);
+    if (child_node == nullptr || child_node->style.display == WY_DISPLAY_NONE) {
+      continue;
+    }
+    if (horizontal) {
+      content_extent =
+          std::max(content_extent, static_cast<double>(child_node->layout.x) + applied_offset +
+                                       static_cast<double>(child_node->layout.w) -
+                                       static_cast<double>(node.layout.x));
+    } else {
+      content_extent =
+          std::max(content_extent, static_cast<double>(child_node->layout.y) + applied_offset +
+                                       static_cast<double>(child_node->layout.h) -
+                                       static_cast<double>(node.layout.y));
+    }
+  }
+  const double viewport =
+      std::max(0.0, static_cast<double>(horizontal ? node.layout.w : node.layout.h));
+  data.viewport_extent = viewport;
+  data.content_extent = std::max(0.0, content_extent);
+  const double auto_max = std::max(0.0, content_extent - viewport);
+  data.max_offset = data.max_offset_set ? std::max(data.max_offset, auto_max) : auto_max;
+  data.offset = std::clamp(data.offset, 0.0, std::max(0.0, data.max_offset));
+  const double delta = data.offset - data.scroll_applied_offset;
+  if (std::fabs(delta) > 1.0e-9) {
+    for (wy_node child : node.children) {
+      if (child == data.scrollbar_track_node || child == data.scrollbar_thumb_node) {
+        continue;
+      }
+      if (horizontal) {
+        ShiftSubtreeX(ctx, child, static_cast<float>(-delta));
+      } else {
+        ShiftSubtreeY(ctx, child, static_cast<float>(-delta));
+      }
+    }
+    data.scroll_applied_offset = data.offset;
+  }
+}
+
+}  // namespace
 
 void SyncScrollViewports(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
@@ -2317,60 +2922,8 @@ void SyncScrollViewports(wy_context* ctx) {
     Node* node = stack.back();
     stack.pop_back();
     ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
-    if (data != nullptr && data->type_id == WY_TYPE_SCROLL_AREA) {
-      // A fresh layout pass resets all node layouts to unscrolled positions.
-      // Otherwise children still include the previous applied translation, so
-      // remove that translation when measuring the content extent; otherwise
-      // max_offset shrinks by the current offset on every immediate scroll
-      // action and caps wheel/drag progress halfway through the content.
-      if (data->scroll_layout_pass != ctx->layout_passes) {
-        data->scroll_layout_pass = ctx->layout_passes;
-        data->scroll_applied_offset = 0.0;
-      }
-      const double applied_offset = data->scroll_applied_offset;
-      const bool horizontal = !data->vertical;
-      double content_extent = 0.0;
-      for (wy_node child : node->children) {
-        if (child == data->scrollbar_track_node || child == data->scrollbar_thumb_node) {
-          continue;
-        }
-        const Node* child_node = FindNode(ctx, child);
-        if (child_node == nullptr || child_node->style.display == WY_DISPLAY_NONE) {
-          continue;
-        }
-        if (horizontal) {
-          content_extent =
-              std::max(content_extent, static_cast<double>(child_node->layout.x) + applied_offset +
-                                           static_cast<double>(child_node->layout.w) -
-                                           static_cast<double>(node->layout.x));
-        } else {
-          content_extent =
-              std::max(content_extent, static_cast<double>(child_node->layout.y) + applied_offset +
-                                           static_cast<double>(child_node->layout.h) -
-                                           static_cast<double>(node->layout.y));
-        }
-      }
-      const double viewport =
-          std::max(0.0, static_cast<double>(horizontal ? node->layout.w : node->layout.h));
-      data->viewport_extent = viewport;
-      data->content_extent = std::max(0.0, content_extent);
-      const double auto_max = std::max(0.0, content_extent - viewport);
-      data->max_offset = data->max_offset_set ? std::max(data->max_offset, auto_max) : auto_max;
-      data->offset = std::clamp(data->offset, 0.0, std::max(0.0, data->max_offset));
-      const double delta = data->offset - data->scroll_applied_offset;
-      if (std::fabs(delta) > 1.0e-9) {
-        for (wy_node child : node->children) {
-          if (child == data->scrollbar_track_node || child == data->scrollbar_thumb_node) {
-            continue;
-          }
-          if (horizontal) {
-            ShiftSubtreeX(ctx, child, static_cast<float>(-delta));
-          } else {
-            ShiftSubtreeY(ctx, child, static_cast<float>(-delta));
-          }
-        }
-        data->scroll_applied_offset = data->offset;
-      }
+    if (data != nullptr) {
+      SyncScrollViewportNode(ctx, *node, *data);
     }
     for (wy_node child_id : node->children) {
       Node* child = ctx->nodes.Get(child_id);
@@ -2379,6 +2932,18 @@ void SyncScrollViewports(wy_context* ctx) {
       }
     }
   }
+}
+
+void SyncScrollViewportComponent(wy_context* ctx, wy_node component) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid || component == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, component);
+  ComponentData* data = DataFor(ctx, component);
+  if (node == nullptr || data == nullptr) {
+    return;
+  }
+  SyncScrollViewportNode(ctx, *node, *data);
 }
 
 namespace {
@@ -2668,10 +3233,64 @@ bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta) {
   return false;
 }
 
+bool HasActiveTimeBasedMotion(const wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return false;
+  }
+  return ctx->app.components->scroll_fling_component != 0;
+}
+
+namespace {
+
+void AdvanceScrollFling(wy_context* ctx, double dt) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  if (runtime.scroll_fling_component == 0) {
+    return;
+  }
+  if (!std::isfinite(dt) || dt <= 0.0 || dt > 0.25) {
+    CancelScrollFling(runtime);
+    return;
+  }
+  const wy_node component = runtime.scroll_fling_component;
+  ComponentData* data = DataFor(ctx, component);
+  if (data == nullptr || (data->type_id != WY_TYPE_SCROLL_AREA && data->type_id != WY_TYPE_LIST)) {
+    CancelScrollFling(runtime);
+    return;
+  }
+  constexpr double kDecayRate = 4.2;  // 1/s, browser-like touch fling friction
+  constexpr double kStopVelocity = 24.0;
+  const double velocity = runtime.scroll_fling_velocity;
+  if (!std::isfinite(velocity) || std::fabs(velocity) < kStopVelocity) {
+    CancelScrollFling(runtime);
+    return;
+  }
+  const double decay = std::exp(-kDecayRate * dt);
+  const double next_velocity = velocity * decay;
+  const double distance = (velocity - next_velocity) / kDecayRate;
+  const double before = data->offset;
+  const double requested = before + distance;
+  const bool moved = SetScrollableOffsetAbsolute(ctx, component, *data, requested);
+  const bool clamped = std::fabs(data->offset - requested) > 0.01;
+  if (!moved || std::fabs(data->offset - before) < 1.0e-5 || clamped ||
+      std::fabs(next_velocity) < kStopVelocity) {
+    CancelScrollFling(runtime);
+    ctx->dirty = true;
+    return;
+  }
+  runtime.scroll_fling_velocity = next_velocity;
+  ctx->dirty = true;
+}
+
+}  // namespace
+
 void AdvanceTimeBased2D(wy_context* ctx, double dt) {
   if (ctx == nullptr || dt <= 0.0 || !IsOwnerThread(ctx)) {
     return;
   }
+  AdvanceScrollFling(ctx, dt);
   std::vector<wy_node> tooltips;
   std::vector<wy_node> notifications;
   ctx->nodes.ForEach([&](Node& node) {

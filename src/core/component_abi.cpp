@@ -256,19 +256,34 @@ void SyncVisual(Lookup& lookup) {
 // Scroll offsets are applied as a post-layout translation of the content
 // subtree. When the retained layout is already valid the transform updates
 // immediately; otherwise the next commit applies it after LayoutTree.
+// Scrolling is paint-only: it never invalidates retained layout, otherwise
+// every pointer move would trigger a full relayout of the scene.
 void SyncScrollVisual(Lookup& lookup) {
   const bool had_layout = lookup.ctx != nullptr && lookup.ctx->layout_valid;
   if (had_layout) {
     // Apply the offset while the retained layout still describes the content
-    // extent; SyncVisual below intentionally invalidates layout via MarkDirty.
-    wenyi::SyncScrollViewports(lookup.ctx);
+    // extent before measuring, and keep the update scoped to one ScrollArea.
+    if (lookup.type == WY_TYPE_SCROLL_AREA && lookup.id != 0) {
+      wenyi::SyncScrollViewportComponent(lookup.ctx, lookup.id);
+    } else {
+      wenyi::SyncScrollViewports(lookup.ctx);
+    }
     wenyi::SyncOverlayPlacements(lookup.ctx);
   }
-  SyncVisual(lookup);
+  if (lookup.ctx != nullptr) {
+    if (lookup.data != nullptr) {
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+    } else {
+      wenyi::MarkDirty(lookup.ctx, lookup.id);
+    }
+  }
   if (had_layout) {
     // The scrolling reflow translated the focused editor's text geometry;
     // publish the new caret/IME location before the next commit.
     wenyi::SyncInputCaretMetrics(lookup.ctx);
+    if (lookup.data != nullptr) {
+      wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
+    }
   }
 }
 
@@ -2437,6 +2452,8 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       UpdateOverlayVisuals(lookup);
       if (lookup.type == WY_TYPE_SCROLLBAR) {
         UpdateFeedbackVisuals(lookup);
+      } else if (lookup.type == WY_TYPE_SCROLL_AREA) {
+        wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
       }
       return WY_OK;
     case WY_PROP_VERTICAL: {
@@ -2447,8 +2464,10 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       if (!ValidBoolValue(value, &parsed)) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "vertical expects bool", 10, operation);
       }
+      bool orientation_changed = false;
       if (lookup.type == WY_TYPE_SCROLL_AREA) {
         if (data->vertical != parsed) {
+          orientation_changed = true;
           data->vertical = parsed;
           // Content layouts carry the applied shift along the old axis; reset
           // the bookkeeping and invalidate layout so a fresh pass clears stale
@@ -2465,6 +2484,9 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         data->vertical = parsed;
       }
       SyncVisual(lookup);
+      if (orientation_changed && lookup.ctx != nullptr) {
+        wenyi::InvalidateLayout(lookup.ctx);
+      }
       if (lookup.type == WY_TYPE_SCROLLBAR) {
         UpdateFeedbackVisuals(lookup);
       }

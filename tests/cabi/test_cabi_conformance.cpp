@@ -2166,9 +2166,9 @@ void TestCard24() {
   });
   Interaction(card, "hover", "hovered property", [&]() {
     const wy_rect rect = wy_node_get_layout(ctx, bar);
-    WY_TEST_CHECK_EQ(
-        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + 4.0f, rect.y + 10.0f, 0),
-        WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, rect.x + rect.w * 0.5f,
+                                               rect.y + 10.0f, 0),
+                     WY_OK);
     WY_TEST_CHECK_EQ(GetBool(ctx, bar, WY_PROP_HOVERED), 1u);
     WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 300.0f, 220.0f, 0),
                      WY_OK);

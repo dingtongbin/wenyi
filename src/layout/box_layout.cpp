@@ -654,10 +654,21 @@ void ArrangeNode(wy_context* ctx, Node* node, float x, float y, float border_w, 
   }
   const Edges padding = Padding(node->style);
   const Edges border = Border(node->style);
-  const float content_x = x + border.left + padding.left;
-  const float content_y = y + border.top + padding.top;
-  const float content_w = std::max(0.0f, border_w - border.horizontal() - padding.horizontal());
-  const float content_h = std::max(0.0f, border_h - border.vertical() - padding.vertical());
+  Edges implicit_inset{};
+  if (node->id == SceneRoot(ctx)) {
+    // Platform safe-area and on-screen-keyboard insets constrain the root's
+    // children without shrinking the root border box itself, so the app
+    // background still paints under system bars and the IME.
+    implicit_inset =
+        Edges{std::max(0.0f, ctx->root_insets.top), std::max(0.0f, ctx->root_insets.right),
+              std::max(0.0f, ctx->root_insets.bottom), std::max(0.0f, ctx->root_insets.left)};
+  }
+  const float content_x = x + border.left + padding.left + implicit_inset.left;
+  const float content_y = y + border.top + padding.top + implicit_inset.top;
+  const float content_w = std::max(
+      0.0f, border_w - border.horizontal() - padding.horizontal() - implicit_inset.horizontal());
+  const float content_h =
+      std::max(0.0f, border_h - border.vertical() - padding.vertical() - implicit_inset.vertical());
   ArrangeChildren(ctx, node, content_x, content_y, content_w, content_h);
 }
 

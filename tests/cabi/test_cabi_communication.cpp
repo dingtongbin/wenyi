@@ -1289,6 +1289,138 @@ void TestAppContextPostWakeSubscriptions() {
   wy_context_destroy(ctx);
 }
 
+void TestMobilePointerScrollEditorKeysAndClickCancel() {
+  wy_context* ctx = MakeContext(320, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style viewport_style = AbsoluteStyle(0.0f, 0.0f, 200.0f, 100.0f);
+  const wy_component scroll = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &viewport_style);
+  wy_style content_style = AbsoluteStyle(0.0f, 0.0f, 200.0f, 300.0f);
+  const wy_component content = CreateType(ctx, WY_TYPE_CONTAINER, scroll, &content_style);
+  wy_style nested_button_style = AbsoluteStyle(0.0f, 60.0f, 180.0f, 40.0f);
+  const wy_component nested_button = CreateType(ctx, WY_TYPE_BUTTON, content, &nested_button_style);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, nested_button, WY_PROP_LABEL, "Scroll", 6), WY_OK);
+  wy_style button_style = AbsoluteStyle(220.0f, 0.0f, 80.0f, 40.0f);
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &button_style);
+  wy_style input_style = AbsoluteStyle(0.0f, 120.0f, 200.0f, 30.0f);
+  const wy_component input = CreateType(ctx, WY_TYPE_INPUT, root, &input_style);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, button, WY_PROP_LABEL, "Drag", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, 0) != 0, true);
+
+  OrderLog activation_log;
+  wy_subscription activation_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_button_on_activated(ctx, button, RecordSemantic, &activation_log, &activation_sub), WY_OK);
+  OrderLog nested_activation_log;
+  wy_subscription nested_activation_sub = 0;
+  WY_TEST_CHECK_EQ(wy_button_on_activated(ctx, nested_button, RecordSemantic,
+                                          &nested_activation_log, &nested_activation_sub),
+                   WY_OK);
+  const wy_rect button_rect = wy_node_get_layout(ctx, button);
+  const float bx = button_rect.x + button_rect.w * 0.5f;
+  const float by = button_rect.y + button_rect.h * 0.5f;
+  /* Releasing a press outside the button cancels activation; a stationary tap
+     inside still activates. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 10.0f, 10.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 10.0f, 10.0f, 1), WY_OK);
+  WY_TEST_CHECK(activation_log.entries.empty());
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(activation_log.entries.size(), static_cast<size_t>(1));
+  WY_TEST_CHECK_EQ(activation_log.entries.back().event_id,
+                   static_cast<uint32_t>(WY_EVENT_ACTIVATED));
+
+  /* A button inside ScrollArea does not activate when the gesture becomes a
+     content scroll drag; after the drag it still activates on a normal tap. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 90.0f, 80.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 90.0f, 60.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 90.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 90.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK(nested_activation_log.entries.empty());
+  WY_TEST_CHECK(ReadValue(ctx, scroll, WY_PROP_OFFSET).f64 > 30.0);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, scroll, WY_PROP_OFFSET, 0.0), WY_OK);
+
+  /* Pointer drag scrolls ScrollArea content (mouse or touch path). */
+  const double before = ReadValue(ctx, scroll, WY_PROP_OFFSET).f64;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 100.0f, 70.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 55.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 20.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 100.0f, 20.0f, 1), WY_OK);
+  const double after_drag = ReadValue(ctx, scroll, WY_PROP_OFFSET).f64;
+  WY_TEST_CHECK(after_drag - before > 30.0);
+  WY_TEST_CHECK(std::fabs(after_drag - 50.0) < 1.0);
+  WY_TEST_CHECK(nested_activation_log.entries.empty());
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 90.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 90.0f, 30.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(nested_activation_log.entries.size(), static_cast<size_t>(1));
+
+  /* Editor keys: backspace/delete handle UTF-8 codepoints, selection erase,
+     arrow/home/end caret movement and readonly no-op. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  OrderLog text_log;
+  wy_subscription text_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_text(ctx, input, RecordOrderDirect, &text_log, &text_sub),
+                   WY_OK);
+  const char utf8_input[] =
+      "a\xE4\xB8\xAD"
+      "b";
+  WY_TEST_CHECK_EQ(wy_input_set_text(ctx, input, utf8_input, 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 5), WY_OK);
+  text_log.entries.clear();
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_BACKSPACE, 0), WY_OK);
+  wy_str value = {};
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &value), WY_OK);
+  WY_TEST_CHECK(value.len == 4 && std::memcmp(value.data, "a\xE4\xB8\xAD", 4) == 0);
+  WY_TEST_CHECK(!text_log.entries.empty());
+  WY_TEST_CHECK_EQ(text_log.entries.back().event_id,
+                   static_cast<uint32_t>(WY_COMPONENT_EVENT_TEXT_INPUT));
+  WY_TEST_CHECK(text_log.entries.back().text.empty());
+  text_log.entries.clear();
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_BACKSPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &value), WY_OK);
+  WY_TEST_CHECK(value.len == 1 && std::memcmp(value.data, "a", 1) == 0);
+  WY_TEST_CHECK(!text_log.entries.empty());
+
+  WY_TEST_CHECK_EQ(wy_input_set_text(ctx, input, "hello", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_DELETE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &value), WY_OK);
+  WY_TEST_CHECK(value.len == 4 && std::memcmp(value.data, "hllo", 4) == 0);
+
+  WY_TEST_CHECK_EQ(wy_input_set_text(ctx, input, "hello", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_START, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_SELECTION_END, 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_BACKSPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &value), WY_OK);
+  WY_TEST_CHECK(value.len == 2 && std::memcmp(value.data, "ho", 2) == 0);
+
+  WY_TEST_CHECK_EQ(wy_input_set_text(ctx, input, "abc", 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ReadValue(ctx, input, WY_PROP_CARET).i64, 1);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_END, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ReadValue(ctx, input, WY_PROP_CARET).i64, 3);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_LEFT, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ReadValue(ctx, input, WY_PROP_CARET).i64, 2);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_HOME, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ReadValue(ctx, input, WY_PROP_CARET).i64, 0);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_READ_ONLY, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_DELETE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_input_get_text(ctx, input, &value), WY_OK);
+  WY_TEST_CHECK(value.len == 3 && std::memcmp(value.data, "abc", 3) == 0);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, nested_activation_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, text_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -1296,6 +1428,7 @@ int main() {
   TestSubscriptionsAndReentrancy();
   TestInvokeAndQuery();
   TestRawInputPhasesAndState();
+  TestMobilePointerScrollEditorKeysAndClickCancel();
   TestAppContextPostWakeSubscriptions();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi communication failures: %d\n", wenyi_test::Failures());

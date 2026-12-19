@@ -122,6 +122,13 @@ the public style primitives and per-state style slots:
 normal / hover / pressed / disabled / focus / selected / error
 ```
 
+State style selection uses selected, then pressed, then focus-visible, then
+hover, then normal; focus-visible feedback therefore stays visible while the
+pointer is over a keyboard-focused control. Axis-aligned rect fills, borders,
+clip rectangles and Canvas rounded-rect fills snap to device pixels when the
+paint transform is scale/translation-only; transformed and curved paths keep
+subpixel antialiasing. Layout and hit testing remain in unscaled layout units.
+
 Style fields include colors, typography, spacing, border, radius, shadow,
 opacity, cursor and transforms. Style values are explicit data, not a global
 theme singleton.

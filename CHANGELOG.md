@@ -2,6 +2,22 @@
 
 All notable user-visible changes are documented here.
 
+## Unreleased
+
+### Framework
+
+- Snap axis-aligned rect fills, borders, clip rectangles and Canvas rounded
+  rect fills to device pixels at fractional display scales while preserving
+  subpixel antialiasing for transformed and curved paths.
+- Keep focus-visible style precedence above hover so keyboard-focused controls
+  and text inputs do not lose focus feedback while hovered.
+- Accept paint-only Canvas/overlay children over Range tracks for slider drag
+  and preserve thumb grab offset.
+- Select system font fallback faces by weight/style so bold and semibold text
+  keeps matching CJK/fallback weight.
+- Align GPU curved fill/stroke antialiasing and flattening with the software
+  reference (exact conformal coverage, capsule strokes, shared subdivision).
+
 ## [0.1.0] - 2026-12-15
 
 Initial release.

@@ -30,21 +30,32 @@ struct Bounds {
 
 void IncludePrimitiveBounds(Bounds* bounds, float x, float y, float margin);
 
-// Maximum distance, in physical pixels, between a flattened polyline and the
-// true curve. Flattening converts it to path-local units using `device_scale`,
-// the largest singular value of the active affine transform.
+// Maximum physical-pixel error allowed when the software reference's fixed
+// curve subdivision is too coarse for a large high-DPI curve. Ordinary UI
+// curves stay on the reference vertices; only intervals that can exceed this
+// tolerance are adaptively refined using `device_scale`.
 constexpr float kMaxCurveDeviationPixels = 0.25f;
 
 // Largest singular value of a 2D affine transform. It is the worst-case
-// physical-pixel scale of a local unit in any direction, so tolerance
-// conversion stays conservative under rotation and non-uniform scaling.
+// physical-pixel scale of a local unit in any direction and is used by callers
+// for culling and cache keys.
 float MaxTransformScale(const Affine2D& transform);
 
+// True when a stroke's centerline segments define the exact stroke region as
+// their capsule dilation (round joins/caps) or within negligible join-cut
+// error (miter/bevel joins whose turns are nearly collinear and whose open
+// contours are round-capped). Such strokes filter to kind-0 centerline
+// primitives and use one true signed distance in the path shader.
+bool StrokeUsesCapsuleCoverage(const PaintPath& path, const std::vector<GpuSegment>& segments);
+
 // Flattens a paint path and encodes it as the GPU primitive stream consumed by
-// the path fragment shader. `device_scale` is the physical-pixel scale of the
-// path transform; curves are subdivided until their polyline error is at most
-// `kMaxCurveDeviationPixels`. Fills emit contour edges; strokes emit butt-ended
-// segment rectangles plus cap/join primitives from the shared exact geometry.
+// the path fragment shader. Curves start from the same fixed subdivision as
+// the software reference (16 quadratic, 24 cubic chords, 8 per rounded-rect
+// arc, 64 per full ellipse) so normal geometry matches the reference backend,
+// and refine only intervals whose physical error can exceed
+// `kMaxCurveDeviationPixels`. Fills emit contour edges; strokes emit
+// butt-ended segment rectangles plus cap/join primitives from the shared exact
+// geometry (or centerline-only primitives when capsule coverage applies).
 bool BuildPathGeometry(const std::vector<PathVerb>& verbs, const PaintPath& path,
                        float device_scale, std::vector<GpuSegment>* segments, Bounds* bounds);
 

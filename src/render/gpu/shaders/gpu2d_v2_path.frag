@@ -29,7 +29,7 @@ layout(set = 3, binding = 0) uniform PathU {
   vec4 meta;               // first_segment, segment_count, flags, opacity
   vec4 tile;               // owned tile x0, y0, x1, y1 (local space)
   vec4 inv;                // inverse affine 2x2: m00, m01, m10, m11
-  vec4 inv_offset;         // inverse affine applied to the target origin
+  vec4 inv_offset;         // inverse affine target offset; z = conformal AA scale
 } u;
 
 float Spread(float value) {
@@ -127,6 +127,7 @@ void main() {
   bool stroke = (flags & 2) != 0;
   bool mask_mode = (flags & 4) != 0;
   bool antialias = (flags & 8) != 0;
+  bool capsule_stroke = (flags & 128) != 0;
   // Reconstruct path-local coordinates from the rasterized fragment position.
   // Different tile quads would otherwise interpolate v_local with different
   // rounding and produce isolated 1-LSB coverage differences.
@@ -138,33 +139,47 @@ void main() {
   float winding = 0.0;
   float crossings = 0.0;
   float stroke_distance = 1.0e20;
-  for (int i = 0; i < count; ++i) {
-    Primitive prim = u_segments.segments[first + i];
-    if (stroke) {
-      int kind = int(prim.a.z);
-      if (kind == 1) {
-        stroke_distance = min(stroke_distance, CircleDistance(p, prim.a.xy, prim.a.w));
-      } else if (kind == 2) {
-        stroke_distance = min(stroke_distance,
-                              TriangleDistance(p, prim.a.xy, prim.b.xy, prim.b.zw));
+  if (capsule_stroke) {
+    // Round-join/cap strokes are the exact dilation of the centerline
+    // polyline: min centerline distance minus half width is a true union
+    // signed distance without internal segment-end seams.
+    for (int i = 0; i < count; ++i) {
+      Primitive prim = u_segments.segments[first + i];
+      if (int(prim.a.z) == 0) {
+        stroke_distance =
+            min(stroke_distance, EdgeDistance(p, prim.a.xy, prim.b.xy) - prim.a.w);
+      }
+    }
+  } else {
+    for (int i = 0; i < count; ++i) {
+      Primitive prim = u_segments.segments[first + i];
+      if (stroke) {
+        int kind = int(prim.a.z);
+        if (kind == 1) {
+          stroke_distance = min(stroke_distance, CircleDistance(p, prim.a.xy, prim.a.w));
+        } else if (kind == 2) {
+          stroke_distance = min(stroke_distance,
+                                TriangleDistance(p, prim.a.xy, prim.b.xy, prim.b.zw));
+        } else {
+          stroke_distance =
+              min(stroke_distance, SegmentBoxDistance(p, prim.a.xy, prim.b.xy, prim.a.w));
+        }
       } else {
-        stroke_distance = min(stroke_distance, SegmentBoxDistance(p, prim.a.xy, prim.b.xy, prim.a.w));
-      }
-    } else {
-      vec2 a = prim.a.xy;
-      vec2 b = prim.b.xy;
-      // Fill tiles encode the winding contributed by segments outside the
-      // tile as synthetic vertical crossings at the tile's right edge. They
-      // affect winding/parity only and must never contribute to the edge
-      // distance (a.z == 0 marks a real contour edge).
-      if (prim.a.z < 0.5) {
-        min_distance = min(min_distance, EdgeDistance(p, a, b));
-      }
-      if ((a.y <= p.y) != (b.y <= p.y)) {
-        float x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
-        if (x > p.x) {
-          winding += b.y > a.y ? 1.0 : -1.0;
-          crossings += 1.0;
+        vec2 a = prim.a.xy;
+        vec2 b = prim.b.xy;
+        // Fill tiles encode the winding contributed by segments outside the
+        // tile as synthetic vertical crossings at the tile's right edge. They
+        // affect winding/parity only and must never contribute to the edge
+        // distance (a.z == 0 marks a real contour edge).
+        if (prim.a.z < 0.5) {
+          min_distance = min(min_distance, EdgeDistance(p, a, b));
+        }
+        if ((a.y <= p.y) != (b.y <= p.y)) {
+          float x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+          if (x > p.x) {
+            winding += b.y > a.y ? 1.0 : -1.0;
+            crossings += 1.0;
+          }
         }
       }
     }
@@ -178,8 +193,21 @@ void main() {
   }
   float coverage = 0.0;
   if (antialias) {
-    float width = max(fwidth(signed_distance), 0.0001);
-    coverage = clamp(0.5 - signed_distance / width, 0.0, 1.0);
+    if ((flags & 64) != 0) {
+      // Every primitive distance is a Euclidean local SDF (unit gradient) and
+      // the conformal transform maps one local unit to `inv_offset.z` device
+      // pixels, so the pixel footprint along the edge normal is exact and
+      // independent of neighbouring fragments. This avoids derivative
+      // instability across thin curved strokes and diagonal L1 over-blur.
+      coverage = clamp(0.5 - signed_distance * u.inv_offset.z, 0.0, 1.0);
+    } else {
+      // Non-conformal transforms keep the Euclidean derivative magnitude
+      // instead of fwidth's L1 sum, matching the physical pixel footprint in
+      // every direction.
+      float width =
+          max(length(vec2(dFdx(signed_distance), dFdy(signed_distance))), 0.0001);
+      coverage = clamp(0.5 - signed_distance / width, 0.0, 1.0);
+    }
   } else {
     coverage = signed_distance <= 0.0 ? 1.0 : 0.0;
   }

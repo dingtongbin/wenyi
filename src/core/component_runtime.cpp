@@ -91,11 +91,13 @@ uint32_t ActiveStyleState(const Node& node, const ComponentData& data) {
   if (data.pressed) {
     return WY_STYLE_STATE_PRESSED;
   }
-  if (data.hovered) {
-    return WY_STYLE_STATE_HOVER;
-  }
+  // Focus-visible stays above hover so text inputs and keyboard-focused
+  // controls keep their focus treatment while the pointer remains over them.
   if (node.focused && data.focus_visible) {
     return WY_STYLE_STATE_FOCUS;
+  }
+  if (data.hovered) {
+    return WY_STYLE_STATE_HOVER;
   }
   return WY_STYLE_STATE_NORMAL;
 }
@@ -118,11 +120,11 @@ const wy_style* SelectStateStyle(const Node& node, const ComponentData& data) {
     if (chosen == nullptr && data.pressed) {
       chosen = StateStyle(data, WY_STYLE_STATE_PRESSED);
     }
-    if (chosen == nullptr && data.hovered) {
-      chosen = StateStyle(data, WY_STYLE_STATE_HOVER);
-    }
     if (chosen == nullptr && node.focused && data.focus_visible) {
       chosen = StateStyle(data, WY_STYLE_STATE_FOCUS);
+    }
+    if (chosen == nullptr && data.hovered) {
+      chosen = StateStyle(data, WY_STYLE_STATE_HOVER);
     }
   }
   if (chosen == nullptr) {
@@ -1339,6 +1341,48 @@ void UpdateSliderFromPointer(wy_context* ctx, wy_node component, float x, float 
   InvokeSetValue(ctx, component, value);
 }
 
+bool LayoutsIntersect(const wy_rect& first, const wy_rect& second) {
+  return first.x < second.x + second.w && second.x < first.x + first.w &&
+         first.y < second.y + second.h && second.y < first.y + first.h;
+}
+
+// A Range host may contain client-painted overlay children (a full-size Canvas
+// or a decorative focus-ring container) layered over the internal track. A
+// passive overlay that intersects the track belongs to the Range interaction
+// surface, while a text label or an unrelated child outside the track remains
+// a separate pointer target.
+bool RangeOverlayStartsDrag(wy_context* ctx, wy_node component, const ComponentData& data,
+                            wy_node target) {
+  if (data.track_node == 0 || target == component) {
+    return false;
+  }
+  const Node* track = FindNode(ctx, data.track_node);
+  const Node* node = FindNode(ctx, target);
+  if (track == nullptr || node == nullptr) {
+    return false;
+  }
+  const Node* overlay_root = nullptr;
+  for (uint32_t depth = 0; node != nullptr && depth < 4096; ++depth) {
+    if (node->id == component || node->kind == WY_NODE_TEXT) {
+      return false;
+    }
+    const ComponentData* node_data = DataFor(ctx, node->id);
+    if (node_data != nullptr) {
+      if (node_data->type_id == WY_TYPE_TEXT || !IsPassivePointerComponent(*node, *node_data)) {
+        return false;
+      }
+    } else if ((node->a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
+      return false;
+    }
+    if (node->parent == component) {
+      overlay_root = node;
+      break;
+    }
+    node = FindNode(ctx, node->parent);
+  }
+  return overlay_root != nullptr && LayoutsIntersect(overlay_root->layout, track->layout);
+}
+
 bool RangeTargetStartsDrag(wy_context* ctx, wy_node component, const ComponentData& data,
                            wy_node target) {
   if (target == 0) {
@@ -1350,7 +1394,10 @@ bool RangeTargetStartsDrag(wy_context* ctx, wy_node component, const ComponentDa
   if (data.track_node == 0) {
     return false;
   }
-  return target == data.track_node || IsDescendant(ctx, data.track_node, target);
+  if (target == data.track_node || IsDescendant(ctx, data.track_node, target)) {
+    return true;
+  }
+  return RangeOverlayStartsDrag(ctx, component, data, target);
 }
 
 // Returns the scene-space thumb center for the current Range value using the
@@ -1375,6 +1422,30 @@ bool RangeThumbCenterX(wy_context* ctx, const ComponentData& data, const Node& n
   }
   *out_x = track->layout.x + thumb_w * 0.5f + static_cast<float>(fraction) * travel;
   return true;
+}
+
+// Resolves the effective internal Range press target even when a paint-only
+// overlay covers the track and thumb, preserving press-time thumb grab offset.
+wy_node RangePressTarget(wy_context* ctx, const ComponentData& data, wy_node target, float x,
+                         float y) {
+  if (target == data.thumb_node) {
+    return target;
+  }
+  if (data.track_node == 0 || target == data.track_node ||
+      IsDescendant(ctx, data.track_node, target)) {
+    return target;
+  }
+  const Node* track = FindNode(ctx, data.track_node);
+  if (track == nullptr) {
+    return target;
+  }
+  float track_x = 0.0f;
+  float track_y = 0.0f;
+  if (!MapScenePointToNodeLayout(ctx, *track, x, y, &track_x, &track_y)) {
+    return target;
+  }
+  const wy_node internal = HitTestSceneNode(ctx, data.track_node, track_x, track_y);
+  return internal != 0 ? internal : target;
 }
 
 // Maps the pointer onto the real Range track, accounting for the thumb travel
@@ -2524,7 +2595,9 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
               return;
             }
             float grab_x = 0.0f;
-            if (event.target == data->thumb_node) {
+            const wy_node press_target =
+                RangePressTarget(ctx, *data, event.target, event.x, event.y);
+            if (press_target == data->thumb_node) {
               float thumb_center_x = 0.0f;
               if (RangeThumbCenterX(ctx, *data, *node, &thumb_center_x)) {
                 grab_x = local_x - thumb_center_x;

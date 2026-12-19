@@ -1633,11 +1633,62 @@ void TestAntialiasDefault() {
     uint32_t height = 0;
     uint32_t stride = 0;
     const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
-    const uint8_t* partial = pixels + 0 * stride + 0 * 4;
+    const uint8_t* outside = pixels + 0 * stride + 0 * 4;
     const uint8_t* inside = pixels + 2 * stride + 2 * 4;
-    WY_TEST_CHECK(partial[0] > 30 && partial[0] < 120);
-    WY_TEST_CHECK(partial[2] > 140 && partial[2] < 230);
+    WY_TEST_CHECK(outside[0] < 50 && outside[2] > 200);
     WY_TEST_CHECK(inside[0] > 200 && inside[2] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+
+  // Curved shapes keep antialiased edge coverage under the default renderer.
+  config.width = 32;
+  config.height = 32;
+  ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node canvas_node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  WY_TEST_CHECK(canvas_node != 0);
+  wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_begin_path(canvas);
+    wy_canvas_circle(canvas, 16.0f, 16.0f, 6.0f);
+    wy_canvas_fill(canvas, wy_color{255, 0, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool found_partial = false;
+    for (uint32_t y = 0; y < height && !found_partial; ++y) {
+      for (uint32_t x = 0; x < width; ++x) {
+        const uint8_t* pixel =
+            pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+        if (pixel[0] > 30 && pixel[0] < 225 && pixel[2] > 30 && pixel[2] < 225) {
+          found_partial = true;
+          break;
+        }
+      }
+    }
+    WY_TEST_CHECK(found_partial);
     wy_image_release(image);
   }
   wy_context_destroy(ctx);

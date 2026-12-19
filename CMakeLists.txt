@@ -586,6 +586,17 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_core COMMAND wenyi_tests)
 
+  add_executable(wenyi_font_weight_tests tests/unit/test_font_weight.cpp)
+  target_link_libraries(wenyi_font_weight_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_font_weight_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_font_weight_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_font_weight_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_font_weight COMMAND wenyi_font_weight_tests)
+
   add_executable(wenyi_backend_tests tests/unit/test_backend.cpp)
   target_link_libraries(wenyi_backend_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_backend_tests PRIVATE

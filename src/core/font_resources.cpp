@@ -4,6 +4,8 @@
 
 #include "wenyi/wenyi_diagnostics.h"
 
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <vector>
@@ -12,18 +14,59 @@ namespace {
 
 constexpr uint64_t kMaxFontBytes = 64ull << 20;
 
+uint64_t HashFontBytes(const uint8_t* bytes, size_t size) {
+  uint64_t hash = 1469598103934665603ull;
+  for (size_t index = 0; index < size; ++index) {
+    hash ^= bytes[index];
+    hash *= 1099511628211ull;
+  }
+  hash ^= static_cast<uint64_t>(size) * 0x9e3779b97f4a7c15ull;
+  hash ^= hash >> 33;
+  hash *= 0xff51afd7ed558ccdull;
+  hash ^= hash >> 33;
+  return hash;
+}
+
+std::shared_ptr<wenyi::Font> LoadSharedFont(wy_context* ctx, const void* data, size_t size) {
+  if (ctx == nullptr || data == nullptr || size == 0) {
+    return nullptr;
+  }
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  const uint64_t key = HashFontBytes(bytes, size);
+  auto& cache = ctx->app.font_content_cache;
+  for (auto it = cache.begin(); it != cache.end();) {
+    if (it->font.expired()) {
+      it = cache.erase(it);
+      continue;
+    }
+    if (it->hash == key) {
+      const std::shared_ptr<wenyi::Font> existing = it->font.lock();
+      if (existing != nullptr && existing->valid() && existing->size() == size &&
+          std::memcmp(existing->data(), bytes, size) == 0) {
+        return existing;
+      }
+    }
+    ++it;
+  }
+  std::shared_ptr<wenyi::Font> font =
+      wenyi::Font::FromMemory(bytes, size, ctx->font_provider.fallback_paths);
+  if (font != nullptr) {
+    cache.push_back({key, font});
+  }
+  return font;
+}
+
 std::shared_ptr<wenyi::Font> NonOwningEmbeddedFont() {
   return std::shared_ptr<wenyi::Font>(const_cast<wenyi::Font*>(&wenyi::Font::Embedded()),
                                       [](wenyi::Font*) {});
 }
 
-std::shared_ptr<wenyi::Font> ProviderDefaultFont(const wy_context* ctx) {
+std::shared_ptr<wenyi::Font> ProviderDefaultFont(wy_context* ctx) {
   const wenyi::Font& embedded = wenyi::Font::Embedded();
   if (ctx == nullptr || embedded.data() == nullptr || embedded.size() == 0) {
     return NonOwningEmbeddedFont();
   }
-  auto font =
-      wenyi::Font::FromMemory(embedded.data(), embedded.size(), ctx->font_provider.fallback_paths);
+  auto font = LoadSharedFont(ctx, embedded.data(), embedded.size());
   return font != nullptr ? std::move(font) : NonOwningEmbeddedFont();
 }
 
@@ -76,8 +119,7 @@ wy_font wy_font_load(wy_context* ctx, const void* data, uint64_t size) {
     return 0;
   }
   try {
-    auto font =
-        wenyi::Font::FromMemory(data, static_cast<size_t>(size), ctx->font_provider.fallback_paths);
+    auto font = LoadSharedFont(ctx, data, static_cast<size_t>(size));
     if (!font) {
       wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "font data is not a valid TTF/OTF face");
       return 0;

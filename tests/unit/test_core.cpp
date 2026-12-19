@@ -9,6 +9,7 @@
 #include "../../src/paint/frame_analysis.h"
 #include "../../src/paint/frame_snapshot.h"
 #include "../../src/text/font.h"
+#include "../../src/text/font_data.h"
 
 #include <algorithm>
 #include <chrono>
@@ -3086,6 +3087,51 @@ void TestFontResources() {
   wy_context_destroy(ctx);
 }
 
+void TestFontContentSharing() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 64;
+  config.height = 48;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const void* data = wenyi::font_data::kFallbackTtf;
+  const size_t size = wenyi::font_data::kFallbackTtfSize;
+  const wy_font first = wy_font_load(ctx, data, size);
+  const wy_font second = wy_font_load(ctx, data, size);
+  WY_TEST_CHECK(first != 0);
+  WY_TEST_CHECK(second != 0);
+  WY_TEST_CHECK(first != second);
+  const auto* first_ref = ctx->fonts.Get(first);
+  const auto* second_ref = ctx->fonts.Get(second);
+  WY_TEST_CHECK(first_ref != nullptr && *first_ref != nullptr);
+  WY_TEST_CHECK(second_ref != nullptr && *second_ref != nullptr);
+  WY_TEST_CHECK(*first_ref == *second_ref);
+  // Releasing one handle must not invalidate the shared face or another handle.
+  wy_font_release(ctx, first);
+  WY_TEST_CHECK(ctx->fonts.Get(first) == nullptr);
+  WY_TEST_CHECK(ctx->fonts.Get(second) != nullptr && *ctx->fonts.Get(second) == *second_ref);
+  const wy_font third = wy_font_load(ctx, data, size);
+  WY_TEST_CHECK(third != 0);
+  WY_TEST_CHECK(third != second);
+  const auto* third_ref = ctx->fonts.Get(third);
+  WY_TEST_CHECK(third_ref != nullptr && *third_ref != nullptr && *third_ref == *second_ref);
+  wy_font_release(ctx, second);
+  WY_TEST_CHECK(ctx->fonts.Get(second) == nullptr);
+  WY_TEST_CHECK(ctx->fonts.Get(third) != nullptr && *ctx->fonts.Get(third) != nullptr);
+  wy_font_release(ctx, third);
+  WY_TEST_CHECK(ctx->fonts.Get(third) == nullptr);
+  // After every handle is released the weak cache entry expires and a later
+  // load still succeeds.
+  const wy_font fourth = wy_font_load(ctx, data, size);
+  WY_TEST_CHECK(fourth != 0);
+  wy_font_release(ctx, fourth);
+  wy_context_destroy(ctx);
+}
+
 void TestAccessibilityDump() {
   wy_config config = {};
   wy_config_init(&config);
@@ -5892,6 +5938,7 @@ int main() {
   TestTextIntrinsicLayout();
   TestDefaultButtonVisualDefaults();
   TestFontResources();
+  TestFontContentSharing();
   TestTextInputCaretAndSelection();
   TestListInitialMaterialization();
   TestInputHorizontalScroll();

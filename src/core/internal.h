@@ -1065,6 +1065,15 @@ struct AppRuntime {
   ResourceStore<MaterialResource> materials;
   ResourceStore<InstanceResource> instances;
   ResourceStore<std::shared_ptr<Font>> fonts;
+  // Weak content cache keyed by the loaded face bytes. Repeated loads of the
+  // same font data in one application (for example two component kits loading
+  // the same system font files) share one immutable Font and its raster/layout
+  // caches while keeping independent resource handles and lifetimes.
+  struct FontContentCacheEntry {
+    uint64_t hash = 0;
+    std::weak_ptr<Font> font;
+  };
+  std::vector<FontContentCacheEntry> font_content_cache;
   wy_font default_font = 0;
   FontProvider font_provider;
   wy_system_theme system_theme = {};

@@ -1386,6 +1386,90 @@ void TestPointerFocusStateStyles() {
   wy_context_destroy(ctx);
 }
 
+void TestFocusVisibleStateFlag() {
+  wy_context* ctx = MakeContext(360, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style button_style = {};
+  wy_style_init(&button_style);
+  button_style.position = WY_POSITION_ABSOLUTE;
+  button_style.left.kind = WY_LENGTH_PX;
+  button_style.left.value = 20.0f;
+  button_style.top.kind = WY_LENGTH_PX;
+  button_style.top.value = 20.0f;
+  button_style.width.kind = WY_LENGTH_PX;
+  button_style.width.value = 120.0f;
+  button_style.height.kind = WY_LENGTH_PX;
+  button_style.height.value = 40.0f;
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &button_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_FOCUSABLE, 1), WY_OK);
+  wy_style input_style = button_style;
+  input_style.top.value = 80.0f;
+  input_style.width.value = 200.0f;
+  const wy_component input = CreateType(ctx, WY_TYPE_INPUT, root, &input_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_FOCUSABLE, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  auto state_of = [&](wy_component component) {
+    wy_component_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, component, &info), WY_OK);
+    uint32_t queried = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, component, WY_QUERY_STATE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<uint32_t*>(user) =
+                               static_cast<uint32_t>(item->value.u64);
+                           return WY_QUERY_STOP;
+                         },
+                         &queried),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(info.state, queried);
+    return info.state;
+  };
+
+  WY_TEST_CHECK((state_of(button) & WY_COMPONENT_STATE_FOCUSED) == 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 40.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 80.0f, 40.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 40.0f, 1), WY_OK);
+  uint32_t state = state_of(button);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+
+  /* Programmatic focus on an already pointer-focused button makes focus
+   * visible without changing the logical focus flag. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  state = state_of(button);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+
+  /* A pointer press switches back to pointer modality and hides the ring. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 40.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 80.0f, 40.0f, 1), WY_OK);
+  state = state_of(button);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 40.0f, 1), WY_OK);
+
+  /* Text inputs keep their focus treatment visible for pointer focus too. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 100.0f, 0),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 100.0f, 100.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 100.0f, 100.0f, 1), WY_OK);
+  state = state_of(input);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  state = state_of(input);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) == 0);
+  WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+  wy_context_destroy(ctx);
+}
+
 void TestRegistryMetadata() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_PROPERTY, 2, &count), WY_OK);
@@ -1427,6 +1511,7 @@ int main() {
   TestAnimation();
   TestTypedComponentEvents();
   TestPointerFocusStateStyles();
+  TestFocusVisibleStateFlag();
   TestRegistryMetadata();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi family failures: %d\n", wenyi_test::Failures());

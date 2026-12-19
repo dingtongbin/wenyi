@@ -355,7 +355,11 @@ enum {
   WY_COMPONENT_STATE_OPEN = 1u << 7,
   WY_COMPONENT_STATE_ACTIVE = 1u << 8,
   WY_COMPONENT_STATE_READ_ONLY = 1u << 9,
-  WY_COMPONENT_STATE_SECURE = 1u << 10
+  WY_COMPONENT_STATE_SECURE = 1u << 10,
+  /* Logical focus persists across pointer clicks; FOCUS_VISIBLE is set only
+   * when focus visuals are justified (keyboard/programmatic focus, or a text
+   * input that always shows its focus treatment). */
+  WY_COMPONENT_STATE_FOCUS_VISIBLE = 1u << 11
 };
 
 enum {

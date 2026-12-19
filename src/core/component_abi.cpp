@@ -3662,6 +3662,9 @@ wy_status BuildInfo(Lookup& lookup, wy_component_info* out, std::string_view ope
   if (lookup.node->enabled) state |= WY_COMPONENT_STATE_ENABLED;
   if (lookup.node->visible) state |= WY_COMPONENT_STATE_VISIBLE;
   if (lookup.node->focused) state |= WY_COMPONENT_STATE_FOCUSED;
+  if (lookup.node->focused && lookup.data != nullptr && lookup.data->focus_visible) {
+    state |= WY_COMPONENT_STATE_FOCUS_VISIBLE;
+  }
   if (lookup.data != nullptr && lookup.data->hovered) state |= WY_COMPONENT_STATE_HOVERED;
   if (lookup.data != nullptr && lookup.data->pressed) state |= WY_COMPONENT_STATE_PRESSED;
   if (lookup.data != nullptr && lookup.data->checked) state |= WY_COMPONENT_STATE_CHECKED;
@@ -5753,6 +5756,9 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       if (lookup.node->enabled) state |= WY_COMPONENT_STATE_ENABLED;
       if (lookup.node->visible) state |= WY_COMPONENT_STATE_VISIBLE;
       if (lookup.node->focused) state |= WY_COMPONENT_STATE_FOCUSED;
+      if (lookup.node->focused && lookup.data != nullptr && lookup.data->focus_visible) {
+        state |= WY_COMPONENT_STATE_FOCUS_VISIBLE;
+      }
       if (lookup.data != nullptr && lookup.data->hovered) state |= WY_COMPONENT_STATE_HOVERED;
       if (lookup.data != nullptr && lookup.data->pressed) state |= WY_COMPONENT_STATE_PRESSED;
       if (lookup.data != nullptr && lookup.data->checked) state |= WY_COMPONENT_STATE_CHECKED;

@@ -61,8 +61,8 @@
     },
     {
       "id": "android-arm64-vulkan",
-      "status": "not-wired",
-      "reason": "Release-scoped, not deferred: Android arm64 Vulkan build/test/emulator/device evidence is release-blocking. No Android adapter or device evidence exists.",
+      "status": "partial",
+      "reason": "Android platform row moved from not-wired to partial on 2026-12-19: SDL3 Android host and PlatformKind::kAndroid profile build libwenyi.so (arm64-v8a/x86_64) with CMake presets android/android-x86_64; debug APK is built from platform/android and emulator-only (AVD wenyi_api35, Android 15 x86_64) evidence covers GPU/Vulkan (-gpu host), software fallback (-gpu swiftshader_indirect -feature -Vulkan), touch pointer id/pressure with screenshot update, hardware back -> Escape -> clean Activity finish, focus/background/suspend/restore lifecycle and 1080x2400 -> 2400x1080 rotation resize; see docs/STATUS.md and platform/android/README.md (local build/android_evidence logs/screenshots). Row is NOT a pass: no real-device evidence; AccessibilityNodeInfo bridge is explicitly not-wired (a11y_available false, attach unsupported); focused IME composition/commit/candidate behavior and safe-area insets are not evidenced (screenshots show content under the status bar); bundled font corpus on Android, release signing/AAB/consumer packaging, CI job, device-loss/soak and performance budgets are missing; emulator-only runs do not satisfy the real-device gate.",
       "release": true
     },
     {
@@ -723,15 +723,17 @@
       "title": "iOS/Android/HarmonyOS device and emulator matrix",
       "tier": "G3",
       "owner": "platform/mobile",
-      "status": "not-wired",
+      "status": "partial",
       "release": true,
       "test": null,
       "command": null,
       "evidence": [
+        "docs/STATUS.md",
+        "platform/android/README.md",
         "docs/W7_ACCEPTANCE.md",
         "docs/ACCEPTANCE.md"
       ],
-      "reason": "Release-blocking, not deferred: no iOS/Android/HarmonyOS adapter, simulator/emulator/device run or mobile GPU 2D/3D evidence exists. The corresponding platform rows are not-wired and block release."
+      "reason": "Release-blocking, not deferred. Android is partially evidenced on emulator only (SDL3 Android adapter/host + debug APK; GPU/Vulkan with host GPU, software fallback, touch, back, lifecycle and rotation logs/screenshots listed in docs/STATUS.md and platform/android/README.md), but real-device testing, AccessibilityNodeInfo, focused IME composition/candidates, safe-area insets, Android font corpus, release packaging/AAB, CI and device-loss/soak evidence are missing. iOS and HarmonyOS remain not-wired. Emulator-only Android evidence does not satisfy this device/emulator matrix gate; the gate remains partial and release-blocking."
     },
     {
       "id": "WIN-001",

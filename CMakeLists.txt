@@ -17,6 +17,8 @@ option(WY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(WY_USE_SYSTEM_FREETYPE "Use system FreeType for hinted fallback text" ON)
 option(WY_USE_SYSTEM_HARFBUZZ "Use system HarfBuzz for optional text shaping" ON)
 option(WY_ENABLE_GPU "Build the optional SDL3 GPU 2D backend" ON)
+set(WY_SDL3_SOURCE_DIR "" CACHE PATH
+  "Path to an SDL3 source tree (used by the Android build when WY_ENABLE_GPU=ON)")
 option(WY_ENABLE_API_FREEZE "Enforce the frozen public API/ABI lock" ON)
 option(WY_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
 option(WY_BUILD_EXTENSIONS "Build optional in-tree extension scaffolding (term is an external project)" ON)
@@ -122,48 +124,89 @@ endif()
 
 set(WY_GPU_ENABLED OFF)
 if(WY_ENABLE_GPU)
-  find_package(PkgConfig QUIET)
-  if(PKG_CONFIG_FOUND)
-    pkg_check_modules(SDL3_GPU QUIET sdl3)
-  endif()
-  if(SDL3_GPU_FOUND)
-    set(WY_GPU_ENABLED ON)
-    target_include_directories(wenyi SYSTEM PRIVATE ${SDL3_GPU_INCLUDE_DIRS})
-    target_include_directories(wenyi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/render/gpu")
-    target_compile_definitions(wenyi PRIVATE WY_HAVE_SDL_GPU=1)
-    add_library(wenyi_sdl3 INTERFACE)
-    set_target_properties(wenyi_sdl3 PROPERTIES EXPORT_NAME sdl3)
-    add_library(wenyi::sdl3 ALIAS wenyi_sdl3)
-    target_include_directories(wenyi_sdl3 INTERFACE
-      $<BUILD_INTERFACE:${SDL3_GPU_INCLUDE_DIRS}>)
-    target_link_libraries(wenyi_sdl3 INTERFACE
-      $<INSTALL_INTERFACE:PkgConfig::WENYI_SDL3>)
-    if(WIN32 AND MINGW)
-      pkg_get_variable(SDL3_GPU_LIBDIR sdl3 libdir)
-      get_filename_component(SDL3_GPU_PREFIX "${SDL3_GPU_LIBDIR}/.." ABSOLUTE)
-      find_library(SDL3_GPU_LIBRARY NAMES SDL3 PATHS "${SDL3_GPU_LIBDIR}" NO_DEFAULT_PATH)
-      if(NOT SDL3_GPU_LIBRARY AND EXISTS "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
-        set(SDL3_GPU_LIBRARY "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
+  if(ANDROID)
+    # Android cross builds cannot use host pkg-config. Prefer an explicit SDL3
+    # source tree (the SDL Android project model), otherwise accept an installed
+    # Android SDL3 CMake package via SDL3_DIR/CMAKE_PREFIX_PATH.
+    if(WY_SDL3_SOURCE_DIR)
+      if(NOT EXISTS "${WY_SDL3_SOURCE_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR
+          "WY_SDL3_SOURCE_DIR does not contain an SDL3 source tree: ${WY_SDL3_SOURCE_DIR}")
       endif()
-      if(SDL3_GPU_LIBRARY)
-        target_link_libraries(wenyi_sdl3 INTERFACE
-          $<BUILD_INTERFACE:${SDL3_GPU_LIBRARY}>)
-      endif()
-      set(SDL3_GPU_DLL "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
-      if(EXISTS "${SDL3_GPU_DLL}")
-        add_custom_command(TARGET wenyi POST_BUILD
-          COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                  "${SDL3_GPU_DLL}" "$<TARGET_FILE_DIR:wenyi>/SDL3.dll")
-      endif()
+      set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+      set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+      set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+      set(SDL_ANDROID_JAR OFF CACHE BOOL "" FORCE)
+      add_subdirectory("${WY_SDL3_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/sdl3"
+        EXCLUDE_FROM_ALL)
     else()
-      target_link_directories(wenyi_sdl3 INTERFACE
-        $<BUILD_INTERFACE:${SDL3_GPU_LIBRARY_DIRS}>)
-      target_link_libraries(wenyi_sdl3 INTERFACE
-        $<BUILD_INTERFACE:${SDL3_GPU_LIBRARIES}>)
+      find_package(SDL3 CONFIG QUIET)
     endif()
-    target_link_libraries(wenyi PUBLIC wenyi_sdl3)
+    if(TARGET SDL3::SDL3)
+      set(WY_GPU_ENABLED ON)
+      get_target_property(SDL3_GPU_INCLUDE_DIRS SDL3::SDL3 INTERFACE_INCLUDE_DIRECTORIES)
+      if(NOT SDL3_GPU_INCLUDE_DIRS)
+        set(SDL3_GPU_INCLUDE_DIRS "${WY_SDL3_SOURCE_DIR}/include")
+      endif()
+      target_include_directories(wenyi SYSTEM PRIVATE ${SDL3_GPU_INCLUDE_DIRS})
+      target_include_directories(wenyi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/render/gpu")
+      target_compile_definitions(wenyi PRIVATE WY_HAVE_SDL_GPU=1)
+      add_library(wenyi_sdl3 INTERFACE)
+      set_target_properties(wenyi_sdl3 PROPERTIES EXPORT_NAME sdl3)
+      add_library(wenyi::sdl3 ALIAS wenyi_sdl3)
+      target_link_libraries(wenyi_sdl3 INTERFACE
+        $<BUILD_INTERFACE:SDL3::SDL3>
+        $<INSTALL_INTERFACE:PkgConfig::WENYI_SDL3>)
+      target_link_libraries(wenyi PUBLIC wenyi_sdl3)
+    else()
+      message(FATAL_ERROR
+        "Android build requires SDL3: set WY_SDL3_SOURCE_DIR to the SDL3 source tree "
+        "or provide an Android SDL3 CMake package via SDL3_DIR/CMAKE_PREFIX_PATH")
+    endif()
   else()
-    message(STATUS "SDL3 GPU backend disabled: SDL3 not found")
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+      pkg_check_modules(SDL3_GPU QUIET sdl3)
+    endif()
+    if(SDL3_GPU_FOUND)
+      set(WY_GPU_ENABLED ON)
+      target_include_directories(wenyi SYSTEM PRIVATE ${SDL3_GPU_INCLUDE_DIRS})
+      target_include_directories(wenyi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/render/gpu")
+      target_compile_definitions(wenyi PRIVATE WY_HAVE_SDL_GPU=1)
+      add_library(wenyi_sdl3 INTERFACE)
+      set_target_properties(wenyi_sdl3 PROPERTIES EXPORT_NAME sdl3)
+      add_library(wenyi::sdl3 ALIAS wenyi_sdl3)
+      target_include_directories(wenyi_sdl3 INTERFACE
+        $<BUILD_INTERFACE:${SDL3_GPU_INCLUDE_DIRS}>)
+      target_link_libraries(wenyi_sdl3 INTERFACE
+        $<INSTALL_INTERFACE:PkgConfig::WENYI_SDL3>)
+      if(WIN32 AND MINGW)
+        pkg_get_variable(SDL3_GPU_LIBDIR sdl3 libdir)
+        get_filename_component(SDL3_GPU_PREFIX "${SDL3_GPU_LIBDIR}/.." ABSOLUTE)
+        find_library(SDL3_GPU_LIBRARY NAMES SDL3 PATHS "${SDL3_GPU_LIBDIR}" NO_DEFAULT_PATH)
+        if(NOT SDL3_GPU_LIBRARY AND EXISTS "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
+          set(SDL3_GPU_LIBRARY "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
+        endif()
+        if(SDL3_GPU_LIBRARY)
+          target_link_libraries(wenyi_sdl3 INTERFACE
+            $<BUILD_INTERFACE:${SDL3_GPU_LIBRARY}>)
+        endif()
+        set(SDL3_GPU_DLL "${SDL3_GPU_PREFIX}/bin/SDL3.dll")
+        if(EXISTS "${SDL3_GPU_DLL}")
+          add_custom_command(TARGET wenyi POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${SDL3_GPU_DLL}" "$<TARGET_FILE_DIR:wenyi>/SDL3.dll")
+        endif()
+      else()
+        target_link_directories(wenyi_sdl3 INTERFACE
+          $<BUILD_INTERFACE:${SDL3_GPU_LIBRARY_DIRS}>)
+        target_link_libraries(wenyi_sdl3 INTERFACE
+          $<BUILD_INTERFACE:${SDL3_GPU_LIBRARIES}>)
+      endif()
+      target_link_libraries(wenyi PUBLIC wenyi_sdl3)
+    else()
+      message(STATUS "SDL3 GPU backend disabled: SDL3 not found")
+    endif()
   endif()
 endif()
 if(WY_GPU_ENABLED)
@@ -330,6 +373,7 @@ add_library(wenyi_platform OBJECT
   src/platform/dynamic_library.cpp
   src/platform/system_font.cpp)
 add_library(wenyi_adapters OBJECT
+  src/adapters/android/android_platform_support.cpp
   src/adapters/platform_registry.cpp
   src/adapters/c_adapter_registry.cpp
   src/adapters/c_platform_adapter.cpp
@@ -419,6 +463,7 @@ if(WY_GPU_ENABLED)
   target_compile_definitions(wenyi_render_gpu PRIVATE WY_HAVE_SDL_GPU=1)
   target_sources(wenyi_adapters PRIVATE
     src/adapters/sdl3/sdl3_platform_adapter.cpp
+    src/adapters/sdl3/sdl3_platform_events.cpp
     src/adapters/sdl3/sdl3_c_platform_adapter.cpp)
   target_include_directories(wenyi_adapters SYSTEM PRIVATE ${SDL3_GPU_INCLUDE_DIRS})
   target_compile_definitions(wenyi_adapters PRIVATE WY_HAVE_SDL3=1)
@@ -451,6 +496,10 @@ target_include_directories(wenyi
 target_include_directories(wenyi SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 if(WIN32)
   target_link_libraries(wenyi PRIVATE uiautomationcore comctl32 dwmapi imm32 ole32 oleaut32 user32 uuid)
+endif()
+if(ANDROID)
+  # Android's dlopen/dlsym and logging stubs live in separate system libraries.
+  target_link_libraries(wenyi PRIVATE dl log)
 endif()
 
 target_compile_features(wenyi PUBLIC cxx_std_${WY_CXX_STANDARD})

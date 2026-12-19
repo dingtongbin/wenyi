@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".py", ".go", ".vert", ".frag", ".glsl"}
-SKIP_PARTS = {"build", ".git", ".opencode", "third_party", "assets"}
+SKIP_PARTS = {"build", ".cxx", ".git", ".opencode", "third_party", "assets"}
 REQUIRED = (
     "SPDX-License-Identifier: Apache-2.0",
     "SPDX-FileCopyrightText:",

@@ -9,7 +9,7 @@ Release version: **0.1.0**.
 | Windows x64 | Supported | Built with CMake/Ninja and MSYS2 UCRT64; SDL3 window/GPU path, software path, Win32 input/IME, UIA accessibility, multi-window and custom chrome |
 | Linux | Not implemented | Planned support-plan row; no platform adapter or runtime verification yet |
 | macOS | Not implemented | Planned support-plan row; no Cocoa adapter or Metal 2D backend yet |
-| Android | Not implemented | Planned support-plan row |
+| Android | Partial | SDL3 Android host and `PlatformKind::kAndroid` adapter build as `libwenyi.so` (arm64-v8a/x86_64); debug APK and emulator-only GPU/Vulkan + software fallback evidence for touch, back, focus/background/suspend/restore lifecycle and rotation. Not a pass: real-device, AccessibilityNodeInfo, IME composition/candidates, safe-area insets, Android font corpus, release signing/AAB, CI and performance evidence remain open. See `platform/android/README.md` |
 | iOS | Not implemented | Planned support-plan row |
 | HarmonyOS | Not implemented | Planned support-plan row |
 
@@ -50,6 +50,27 @@ The current Windows profile includes:
 Support depends on the host GPU/display capabilities. For example, explicit
 HDR/P3 output requests fail with `WY_ERR_UNSUPPORTED` when the host/backend
 cannot provide them.
+
+## Android partial profile
+
+The Android implementation lives in the SDL3 adapter plus the internal Android
+profile under `src/adapters/android/` and the Gradle host under
+`platform/android/`. It is compiled with the `android` (arm64-v8a) and
+`android-x86_64` CMake presets against an external SDL3 source tree. The
+adapter reports id `android` and `PlatformKind::kAndroid`, traps the system back
+button as Escape, maps SDL's queued focus/minimized/restored/quit and
+orientation-resize events, advertises touch/multi-pointer/pressure/pen/gesture
+input plus clipboard/dialog/system-theme services, and exposes the Android
+`/system/fonts` fallback candidates. Custom chrome, window parenting/modal,
+live resize, cursor shapes, pointer capture and drag/drop are unavailable on
+Android.
+
+Accessibility is an explicit not-wired contract: `a11y_available()` is false and
+attach returns unsupported until a Java `AccessibilityNodeProvider`/JNI bridge
+exists. Safe-area insets are exposed by SDL3 but not yet represented in the
+frozen public app C ABI. The emulator-only build/run evidence, exact commands
+and remaining blockers are in `platform/android/README.md`; Android stays
+`partial` until the full platform row is evidenced.
 
 ## Future platform work
 

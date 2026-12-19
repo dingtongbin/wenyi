@@ -40,6 +40,33 @@ ctest --preset dev
 
 - `werror` enables warnings as errors.
 - `cpp20` checks the C++20 compatibility profile.
+- `android` / `android-x86_64` cross-build the shared `libwenyi.so` with the
+  Android NDK r28c (`28.2.13676358`) toolchain wrapper
+  `cmake/android-toolchain.cmake`; they require `WY_SDL3_SOURCE_DIR` to point at
+  an SDL3 source tree (release 3.4.14 tested) or an Android SDL3 CMake package
+  via `SDL3_DIR`. Tests/benchmarks/examples and host pkg-config text backends
+  are disabled for the cross build.
+
+## Android build and emulator host
+
+Android is a **partial** platform row; see
+[`platform/android/README.md`](../platform/android/README.md) for measured
+toolchain findings, emulator evidence and remaining blockers. Typical commands
+on the Windows host:
+
+```powershell
+$env:WY_SDL3_SOURCE_DIR = 'D:/code/wenyi/build/android-deps/SDL'
+cmake --preset android
+cmake --build --preset android -j 8
+```
+
+The debug APK is built from `platform/android/` with Gradle 9.1 + Android Gradle
+Plugin 9.0.1 using JDK 17+ (the Android Studio JBR 25 at
+`D:\tools\android\jbr` works; the host default JDK 8 is rejected by
+`sdkmanager`/`avdmanager`). Create untracked
+`platform/android/local.properties` with `sdk.dir` and `sdl3.source.dir`, then
+run `gradle assembleDebug` with `JAVA_HOME` and `ANDROID_HOME` set. The output
+is `platform/android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Useful build options
 

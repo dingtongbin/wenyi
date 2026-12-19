@@ -580,7 +580,7 @@ const wy_platform_adapter& BuiltinSdl3CPlatformAdapter() {
     value.struct_size = sizeof(value);
     value.abi_version = WY_VERSION_PACKED;
     value.id = "sdl3-c";
-    value.capabilities =
+    uint32_t capabilities =
         WY_PLATFORM_CAPABILITY_WINDOW | WY_PLATFORM_CAPABILITY_WINDOW_ENUMERATION |
         WY_PLATFORM_CAPABILITY_SURFACE | WY_PLATFORM_CAPABILITY_DISPLAY |
         WY_PLATFORM_CAPABILITY_IME | WY_PLATFORM_CAPABILITY_EVENTS |
@@ -592,11 +592,19 @@ const wy_platform_adapter& BuiltinSdl3CPlatformAdapter() {
         WY_PLATFORM_CAPABILITY_FILE_DIALOG | WY_PLATFORM_CAPABILITY_MESSAGE_DIALOG |
         WY_PLATFORM_CAPABILITY_SYSTEM_THEME | WY_PLATFORM_CAPABILITY_FONT_DISCOVERY |
         WY_PLATFORM_CAPABILITY_PRESENT_MODE;
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    // The Android host has no desktop cursor/drag-drop route; touch, pen,
+    // pressure, multi-pointer, gestures and SDL dialog/clipboard/theme routes
+    // are exposed through the same adapter.
+    capabilities &= ~(WY_PLATFORM_CAPABILITY_CURSOR | WY_PLATFORM_CAPABILITY_POINTER_CAPTURE |
+                      WY_PLATFORM_CAPABILITY_DRAG_DROP);
+    capabilities |= WY_PLATFORM_CAPABILITY_PIXEL_COORDINATES;
+#elif defined(_WIN32)
     // The SDL3 Windows backend reports window and pointer coordinates in
     // physical pixels; the core pre-scales high-DPI window sizes.
-    value.capabilities |= WY_PLATFORM_CAPABILITY_PIXEL_COORDINATES;
+    capabilities |= WY_PLATFORM_CAPABILITY_PIXEL_COORDINATES;
 #endif
+    value.capabilities = capabilities;
     value.create = &Sdl3CCreate;
     value.destroy = &Sdl3CDestroy;
     value.create_window = &Sdl3CCreateWindow;

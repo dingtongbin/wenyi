@@ -1,0 +1,210 @@
+# wenyi Android host (partial)
+
+This directory contains the Android host integration for wenyi:
+
+- `CMakeLists.txt` at the repository root discovers SDL3 and builds `libwenyi.so`
+  for Android via the `android` / `android-x86_64` CMake presets.
+- `cmake/android-toolchain.cmake` is the CMake preset toolchain wrapper that
+  resolves the NDK (pinned to `28.2.13676358` when discovered under
+  `ANDROID_HOME`).
+- `platform/android/` is a minimal Gradle application shell around SDL3's
+  `SDLActivity` Java bridge and a plain capability-probe native entry point
+  (`libmain.so` -> `SDL_main`).
+- The native platform adapter is the existing SDL3 adapter in
+  `src/adapters/sdl3/`, compiled for `__ANDROID__` with the Android profile in
+  `src/adapters/android/android_platform_support.*`: platform id `android`,
+  `PlatformKind::kAndroid`, touch/multi-touch/pressure/pen/gesture input,
+  trapped back button -> `WY_KEY_ESCAPE`, Android system-font fallback list,
+  normalized SDL queued lifecycle events (focus/background/suspend/restore/
+  quit), and explicit not-wired accessibility contract hooks.
+
+## Current status: `partial`, not a support pass
+
+Android is **not** a passing platform row. The full evidence required by
+[`docs/PLATFORM_SUPPORT.md`](../../docs/PLATFORM_SUPPORT.md) is not present.
+
+Measured on the Windows development host (2026-12-19):
+
+| Item | Finding |
+| --- | --- |
+| SDK root | `D:\tools\android-sdk` (`ANDROID_HOME`) |
+| Platforms | `android-34`, `android-35`, `android-36`, `android-37.0` |
+| Build tools | `35.0.0`, `36.0.0` |
+| NDK | `27.0.12077973`, `28.2.13676358` (preset/Gradle pin `28.2.13676358`) |
+| SDK CMake | `3.22.1` (used by Gradle externalNativeBuild) |
+| Emulator | `37.1.11`; WHPX acceleration operational (`emulator-check accel`) |
+| System image | none preinstalled; `system-images;android-35;default;x86_64` was installed locally with `sdkmanager` for emulator testing |
+| AVD | `wenyi_api35` created locally with `avdmanager` (not in the repo) |
+| Default JDK | `C:\Program Files\Eclipse Adoptium\jdk-8.0.504.1-hotspot`; `sdkmanager`/`avdmanager` fail on it with `UnsupportedClassVersionError` (class version 61 needs Java 17+) |
+| Usable JDK | Android Studio JBR OpenJDK 25.0.2 at `D:\tools\android\jbr`; used for Gradle, `sdkmanager` and `avdmanager` |
+| Gradle / AGP | Gradle 9.1.0 cached under `D:\tools\gradle-home`; Android Gradle Plugin 9.0.1 |
+| Connected devices | none (`adb devices` empty before emulator boot) |
+| SDL3 | MSYS2 SDL3 3.4.14 is host-only; Android builds use an external SDL3 source tree (`release-3.4.14`, zlib license) supplied through `WY_SDL3_SOURCE_DIR`, cloned locally into `build/android-deps/SDL` (ignored, not committed) |
+
+The first Gradle dependency resolution needs network/cache access for the
+Android Gradle Plugin; no Android-specific plugin is vendored in the repo.
+
+## Building `libwenyi.so`
+
+Set `WY_SDL3_SOURCE_DIR` to an SDL3 source tree (tag `release-3.4.14` was
+tested), then use the cross presets:
+
+```powershell
+$env:WY_SDL3_SOURCE_DIR = 'D:/code/wenyi/build/android-deps/SDL'
+cmake --preset android
+cmake --build --preset android -j 8
+
+cmake --preset android-x86_64
+cmake --build --preset android-x86_64 -j 8
+```
+
+Expected artifacts (measured):
+
+```text
+build/android/libwenyi.so                AArch64, 43,049,080 bytes
+build/android/_deps/sdl3/libSDL3.so      AArch64, 11,478,624 bytes
+build/android-x86_64/libwenyi.so         x86_64, 42,145,072 bytes
+build/android-x86_64/_deps/sdl3/libSDL3.so x86_64, 11,719,408 bytes
+```
+
+The presets set `WY_BUILD_SHARED=ON`, disable host tests/benchmarks/examples,
+`WY_BUILD_EXTENSIONS=OFF`, use the bundled FreeType/stb text path
+(`WY_USE_SYSTEM_FREETYPE=OFF`, `WY_USE_SYSTEM_HARFBUZZ=OFF`) because host
+pkg-config libraries cannot link into Android, and require SDL3 for the GPU
+and window adapter.
+
+If `WY_SDL3_SOURCE_DIR` is omitted, the Android CMake path falls back to
+`find_package(SDL3 CONFIG)` (an Android SDL3 CMake package supplied via
+`SDL3_DIR` / `CMAKE_PREFIX_PATH`).
+
+## Building the debug APK
+
+Create the untracked `platform/android/local.properties` (forward slashes are
+safe):
+
+```properties
+sdk.dir=D:/tools/android-sdk
+sdl3.source.dir=D:/code/wenyi/build/android-deps/SDL
+```
+
+Then run Gradle 9.1.0 (or a wrapper of the same version) with a JDK 17+ and
+`ANDROID_HOME`. The host's default `JAVA_HOME` is JDK 8, so point it at JBR:
+
+```powershell
+$env:JAVA_HOME = 'D:\tools\android\jbr'
+$env:ANDROID_HOME = 'D:\tools\android-sdk'
+$env:GRADLE_USER_HOME = 'D:\tools\gradle-home'
+cd platform/android
+& 'D:\tools\gradle-home\wrapper\dists\gradle-9.1.0-all\2x09zxy9y9fz2e9j6blrf3xag\gradle-9.1.0\bin\gradle.bat' assembleDebug
+```
+
+`-Pwenyi.abis=x86_64` or `-Pwenyi.abis=arm64-v8a` restricts the package ABIs
+(default `arm64-v8a,x86_64`). The Java sources of SDLActivity are compiled from
+`<sdl3.source.dir>/android-project/app/src/main/java`; the native CMake build
+is `platform/android/app/src/main/cpp/CMakeLists.txt`.
+
+Measured output:
+
+```text
+platform/android/app/build/outputs/apk/debug/app-debug.apk
+8,624,351 bytes
+SHA-256 BD3407FE03FBCC6A59647AB7254F3E11FAC93ECB7C94D124EBC65EAF5501AF85
+lib/arm64-v8a/{libSDL3.so,libmain.so,libwenyi.so}
+lib/x86_64/{libSDL3.so,libmain.so,libwenyi.so}
+```
+
+This is a debuggable verification APK. Release signing, an AAB, and release
+consumer packaging are not implemented.
+
+## Emulator verification (emulator only; not real device)
+
+The AVD `wenyi_api35` is Android 15 x86_64 (`1080x2400` at density `420`,
+content scale `2.62`). Emulator evidence is explicitly emulator-only and does
+not satisfy the real-device gate.
+
+### GPU / Vulkan path
+
+```powershell
+emulator -avd wenyi_api35 -no-window -no-audio -no-boot-anim -no-snapshot -gpu host
+adb install -r platform/android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n org.wenyi.android/.WenyiActivity
+```
+
+Logcat (`build/android_evidence/emulator_gpu_launch.logcat.txt`):
+
+```text
+wenyi-probe: first_frame platform=android backend=gpu driver=SDL3 GPU (Vulkan/SPIR-V)
+renderer=1 input=0x3f services=0x3d fonts=0x1 pixel=1080x2400 logical=411x914
+layout=411x914 scale=2.62 presents=1 software=0
+```
+
+Tap injection (`adb shell input tap 540 900`) logs a touch pointer with id `2`,
+type `1`, normalized coordinates `(205.5, 343.0)`, pressure `1.00` on down and
+`0.00` on up; back (`adb shell input keyevent 4`) reaches the app as
+`key_down key=27` / `back/escape requested quit` and finishes the Activity.
+The probe also dumps the diagnostics tree on the first frame; the GPU run
+produced a 3,250-byte tree JSON with a root box (`layout [0,0,411,914]`) and
+two text nodes (`wenyi Android` and the pointer/key/text counter).
+Artifacts: `emulator_gpu_launch.logcat.txt`, `emulator_gpu_touch.logcat.txt`,
+`emulator_gpu_back.logcat.txt`, `emulator_gpu_tree.json`,
+`emulator_gpu_final_initial.png`, `emulator_gpu_initial.png`,
+`emulator_gpu_touch.png` under `build/android_evidence/`.
+
+### Software fallback path
+
+Disabling guest Vulkan in the emulator (`-gpu swiftshader_indirect -feature
+-Vulkan`) makes SDL3 GPU initialization fail so the context selects the
+software backend, which still presents through the SDL window framebuffer
+(a GLES texture framebuffer). Logcat
+(`build/android_evidence/emulator_final_launch.logcat.txt`):
+
+```text
+wenyi-probe: first_frame platform=android backend=software driver=software
+renderer=2 input=0x3f services=0x3d fonts=0x1 pixel=1080x2400 logical=411x914
+layout=411x914 scale=2.62 presents=1 software=1
+```
+
+The same run verified: touch down/up, Home/background then resume
+(`window_event` focus lost -> minimized -> focus gained -> restored), rotation
+from `1080x2400` to `2400x1080` (`surfaceChanged`, `window_event type=8`), and
+hardware back -> `key=27` Escape -> clean shutdown/Activity finish. Its first
+frame also produced `emulator_final_tree.json` (same 3-node tree, 3,250 bytes).
+Artifacts: `emulator_final_*.logcat.txt`, `emulator_final_*.png` and
+`emulator_final_tree.json` under `build/android_evidence/`.
+
+Note: running the emulator with SwiftShader Vulkan enabled crashed the
+emulator 37.1.11 host process after `SDLGPU` created its Vulkan device/instance;
+the `-gpu host` run above is the successful emulator GPU path. That emulator
+host crash is not a real-device result.
+
+## Known gaps and blockers (honest `partial` status)
+
+- **Real device**: no Android hardware was attached; emulator-only evidence
+  does not satisfy the required real-device gate.
+- **Accessibility**: `AccessibilityNodeInfo` is not wired. The adapter reports
+  `a11y_available() == false`; `a11y_attach` calls the contract stub in
+  `src/adapters/android/android_platform_support.cpp`, which returns false and
+  reports state `kNotWired`. A Java `AccessibilityNodeProvider`/JNI bridge is
+  required before enabling it.
+- **Safe area / cutouts**: SDL3 exposes `SDL_GetWindowSafeArea`, but the frozen
+  public app C ABI has no safe-area field and core does not inset content. On
+  the emulator the probe content starts at physical y=0 under the status bar
+  (visible in `emulator_final_*.png`).
+- **IME**: the adapter wires `SDL_StartTextInputWithProperties`,
+  `SDL_StopTextInput`, `SDL_SetTextInputArea` and SDL3 text-input/editing/
+  candidate events, and SDLActivity provides the Android `InputConnection`.
+  Soft-keyboard composition, commit and candidate behavior have not yet been
+  exercised on the emulator/device with a focused text input.
+- **System fonts**: the Android `/system/fonts` fallback candidate list is
+  wired and host-tested; the probe reports `fonts=0x1` (at least one fallback
+  found on the emulator image), but the bundled CJK/RTL/emoji corpus has not
+  been rendered on Android and color emoji rasterization remains unwired.
+- **Lifecycle completeness**: focus/background/suspend/restore/quit and
+  orientation resize were observed; device-loss/context-recreation soak,
+  multi-window (Android SDL3 supports one window), and input method/native
+  drag-drop are not covered.
+- **Packaging/CI/perf**: debug APK only (no release signing/AAB/install-consumer
+  job), no Android CI job, and no Android performance/budget measurements.
+- Desktop-only routes correctly report unavailable/unsupported on Android:
+  custom chrome, window parenting/modal, live resize callbacks, cursor shapes,
+  pointer capture and drag/drop.

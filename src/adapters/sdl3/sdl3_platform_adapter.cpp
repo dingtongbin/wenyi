@@ -29,8 +29,10 @@
 #include <utility>
 #include <vector>
 
+#include "adapters/android/android_platform_support.h"
 #include "adapters/chrome_hit_test.h"
 #include "adapters/platform_adapter.h"
+#include "adapters/sdl3/sdl3_platform_events.h"
 #include "platform/system_font.h"
 #include "wenyi/wenyi.h"
 
@@ -212,78 +214,12 @@ SDL_WindowID EventWindowId(const SDL_Event& event) {
   }
 }
 
-// Normalizes platform key codes into the public WY_KEY_* / Unicode contract.
-// Printable keys keep their Unicode code point (lowercase for Latin letters);
-// modifiers carry Shift state separately. Unmapped special keys become
-// WY_KEY_UNKNOWN so SDL-specific values never reach the app ABI.
-int32_t NormalizeKeycode(SDL_Keycode key) {
-  switch (key) {
-    case SDLK_BACKSPACE:
-      return WY_KEY_BACKSPACE;
-    case SDLK_TAB:
-      return WY_KEY_TAB;
-    case SDLK_RETURN:
-    case SDLK_RETURN2:
-    case SDLK_KP_ENTER:
-      return WY_KEY_ENTER;
-    case SDLK_ESCAPE:
-      return WY_KEY_ESCAPE;
-    case SDLK_SPACE:
-      return WY_KEY_SPACE;
-    case SDLK_PAGEUP:
-      return WY_KEY_PAGE_UP;
-    case SDLK_PAGEDOWN:
-      return WY_KEY_PAGE_DOWN;
-    case SDLK_END:
-      return WY_KEY_END;
-    case SDLK_HOME:
-      return WY_KEY_HOME;
-    case SDLK_LEFT:
-      return WY_KEY_LEFT;
-    case SDLK_UP:
-      return WY_KEY_UP;
-    case SDLK_RIGHT:
-      return WY_KEY_RIGHT;
-    case SDLK_DOWN:
-      return WY_KEY_DOWN;
-    case SDLK_INSERT:
-      return WY_KEY_INSERT;
-    case SDLK_DELETE:
-      return WY_KEY_DELETE;
-    case SDLK_F1:
-      return WY_KEY_F1;
-    case SDLK_F2:
-      return WY_KEY_F2;
-    case SDLK_F3:
-      return WY_KEY_F3;
-    case SDLK_F4:
-      return WY_KEY_F4;
-    case SDLK_F5:
-      return WY_KEY_F5;
-    case SDLK_F6:
-      return WY_KEY_F6;
-    case SDLK_F7:
-      return WY_KEY_F7;
-    case SDLK_F8:
-      return WY_KEY_F8;
-    case SDLK_F9:
-      return WY_KEY_F9;
-    case SDLK_F10:
-      return WY_KEY_F10;
-    case SDLK_F11:
-      return WY_KEY_F11;
-    case SDLK_F12:
-      return WY_KEY_F12;
-    case SDLK_UNKNOWN:
-      return WY_KEY_UNKNOWN;
-    default:
-      break;
-  }
-  const uint32_t value = static_cast<uint32_t>(key);
-  if (value >= 0x20u && value < 0x40000000u) {
-    return static_cast<int32_t>(value);
-  }
-  return WY_KEY_UNKNOWN;
+constexpr bool IsAndroidTarget() {
+#if defined(__ANDROID__)
+  return true;
+#else
+  return false;
+#endif
 }
 
 uint32_t NormalizeModifiers(SDL_Keymod modifiers) {
@@ -583,12 +519,20 @@ wy_window_chrome_metrics DefaultChromeMetrics() {
 
 class Sdl3PlatformAdapter final : public PlatformAdapter {
  public:
-  const char* id() const override { return "sdl3"; }
-  PlatformKind kind() const override { return PlatformKind::kSdl3; }
+  const char* id() const override { return android::SdlTargetIdentityFor(IsAndroidTarget()).id; }
+  PlatformKind kind() const override {
+    return android::SdlTargetIdentityFor(IsAndroidTarget()).kind;
+  }
   bool available() const override { return true; }
 
   bool window_coordinates_are_pixels() const override {
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    // SDL3's Android backend reports SDL_GetWindowSize/SDL_GetWindowSizeInPixels
+    // in the same native surface-pixel space and exposes density separately as
+    // display content scale. Core therefore maps event pixels through display
+    // scale exactly like the Windows pixel-coordinate contract.
+    return android::AndroidPlatformPolicyForTarget().window_coordinates_are_pixels;
+#elif defined(_WIN32)
     // SDL3's Windows backend keeps SDL_GetWindowSize and
     // SDL_GetWindowSizeInPixels in the same physical-pixel space; it does not
     // expose a separate logical coordinate space. The core therefore creates
@@ -609,6 +553,13 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       dialog_queue_ = std::make_shared<SdlDialogQueue>();
     }
     EnsureProcessDpiAwareness();
+#if defined(__ANDROID__)
+    if (android::AndroidPlatformPolicyForTarget().trap_back_button) {
+      // Keep the system back gesture/button in the SDL key stream so it reaches
+      // the app as Escape instead of finishing the Activity unsolicited.
+      SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    }
+#endif
     initialized_ = SDL_InitSubSystem(SDL_INIT_VIDEO);
     if (initialized_) {
       system_theme_cache_ = QuerySystemTheme();
@@ -785,9 +736,27 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     }
   }
 
-  bool custom_chrome_available() const override { return true; }
-  bool window_parenting_available() const override { return true; }
-  bool window_modal_available() const override { return true; }
+  bool custom_chrome_available() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().custom_chrome;
+#else
+    return true;
+#endif
+  }
+  bool window_parenting_available() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().window_parenting;
+#else
+    return true;
+#endif
+  }
+  bool window_modal_available() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().window_modal;
+#else
+    return true;
+#endif
+  }
 
   static SDL_HitTestResult SDLCALL ChromeHitTestCallback(SDL_Window* window, const SDL_Point* area,
                                                          void* data) {
@@ -1044,7 +1013,13 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     return SDL_SetWindowSize(static_cast<SDL_Window*>(window), width, height);
   }
 
-  bool supports_live_resize() const override { return true; }
+  bool supports_live_resize() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().live_resize;
+#else
+    return true;
+#endif
+  }
 
   void set_live_resize_handler(void* window, PlatformLiveResizeFn handler, void* user) override {
     if (!initialized_ || window == nullptr) {
@@ -1182,6 +1157,10 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     if (!initialized_ || window == nullptr) {
       return false;
     }
+#if defined(__ANDROID__)
+    (void)shape;
+    return android::AndroidPlatformPolicyForTarget().cursor;
+#else
     if (shape == WY_CURSOR_HIDDEN) {
       SDL_HideCursor();
       return true;
@@ -1225,24 +1204,38 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       return false;
     }
     return SDL_SetCursor(cursor);
+#endif
   }
 
   bool set_pointer_capture(void* window, bool capture) override {
     if (!initialized_ || window == nullptr) {
       return false;
     }
+#if defined(__ANDROID__)
+    (void)capture;
+    return android::AndroidPlatformPolicyForTarget().pointer_capture;
+#else
     return SDL_SetWindowMouseGrab(static_cast<SDL_Window*>(window), capture);
+#endif
   }
 
   uint32_t input_capabilities() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().input_capabilities;
+#else
     return WY_INPUT_CAP_POINTER | WY_INPUT_CAP_MULTI_POINTER | WY_INPUT_CAP_PRESSURE |
            WY_INPUT_CAP_TOUCH | WY_INPUT_CAP_PEN | WY_INPUT_CAP_GESTURE | WY_INPUT_CAP_CURSOR |
            WY_INPUT_CAP_POINTER_CAPTURE;
+#endif
   }
 
   uint32_t service_capabilities() const override {
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().service_capabilities;
+#else
     return WY_SERVICE_CAP_CLIPBOARD_TEXT | WY_SERVICE_CAP_DRAG_DROP | WY_SERVICE_CAP_DIALOG_OPEN |
            WY_SERVICE_CAP_DIALOG_SAVE | WY_SERVICE_CAP_DIALOG_MESSAGE | WY_SERVICE_CAP_SYSTEM_THEME;
+#endif
   }
 
   bool system_theme(PlatformSystemTheme* out) const override {
@@ -1598,7 +1591,10 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   bool a11y_available() const override {
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    return android::AndroidPlatformPolicyForTarget().a11y_available &&
+           android::AndroidAccessibilityBridgeAvailable();
+#elif defined(_WIN32)
     return true;
 #else
     return false;
@@ -1606,7 +1602,11 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   bool a11y_attach(void* window, ::wy_context* context, void** bridge) override {
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    (void)window;
+    (void)context;
+    return android::AndroidAccessibilityBridgeAttach(bridge);
+#elif defined(_WIN32)
     if (window == nullptr || context == nullptr || bridge == nullptr) {
       return false;
     }
@@ -1630,7 +1630,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   void a11y_detach(void* bridge) override {
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    android::AndroidAccessibilityBridgeDetach(bridge);
+#elif defined(_WIN32)
     win32::A11yBridgeDestroy(static_cast<win32::A11yBridge*>(bridge));
 #else
     (void)bridge;
@@ -1638,7 +1640,9 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
   }
 
   bool a11y_sync(void* bridge) override {
-#if defined(_WIN32)
+#if defined(__ANDROID__)
+    return android::AndroidAccessibilityBridgeSync(bridge);
+#elif defined(_WIN32)
     return win32::A11yBridgeSync(static_cast<win32::A11yBridge*>(bridge));
 #else
     (void)bridge;
@@ -2220,7 +2224,7 @@ bool NormalizeEvent(const SDL_Event& event, PlatformEvent* out) {
       return true;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: {
-      const int32_t key = NormalizeKeycode(event.key.key);
+      const int32_t key = sdl3::NormalizeSdlKeycode(event.key.key, IsAndroidTarget());
       if (key == WY_KEY_UNKNOWN) {
         // Dead keys and unmapped special keys have no widget semantic key.
         // Composed text arrives later as a text-input event.

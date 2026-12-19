@@ -53,7 +53,14 @@ const PlatformAdapterRegistry& BuiltinPlatformAdapterRegistry() {
   static const PlatformAdapterRegistry registry = [] {
     PlatformAdapterRegistry builtins;
 #if defined(WY_HAVE_SDL3)
+#if defined(__ANDROID__)
+    // Android registers the dedicated profile first so auto-selection reports
+    // platform_id "android" and PlatformKind::kAndroid; "sdl3" remains an alias.
+    builtins.Register("android", &CreateSdl3PlatformAdapter);
     builtins.Register("sdl3", &CreateSdl3PlatformAdapter);
+#else
+    builtins.Register("sdl3", &CreateSdl3PlatformAdapter);
+#endif
 #endif
     builtins.Register("headless", &CreateHeadlessPlatformAdapter);
     return builtins;

@@ -12,4 +12,9 @@ namespace wenyi::platform {
 // contract and the text provider filters/dedupes it deterministically.
 std::vector<std::string> SystemFontFallbackCandidates();
 
+// Ordered Android system font candidates under /system/fonts. Kept as a
+// separate entry point so host tests can verify the Android ordering and the
+// Android build can select it without depending on a Linux host filesystem.
+std::vector<std::string> AndroidSystemFontFallbackCandidates();
+
 }  // namespace wenyi::platform

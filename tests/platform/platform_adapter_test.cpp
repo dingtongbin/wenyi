@@ -13,14 +13,18 @@
 #include <utility>
 #include <vector>
 
+#include "adapters/android/android_platform_support.h"
 #include "adapters/platform_adapter.h"
 #include "adapters/platform_registry.h"
 #include "core/internal.h"
+#include "platform/system_font.h"
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
 
 #if defined(WY_HAVE_SDL3)
 #include <SDL3/SDL.h>
+
+#include "adapters/sdl3/sdl3_platform_events.h"
 #endif
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -175,6 +179,84 @@ void TestHeadlessContract() {
   adapter->shutdown();
 }
 
+void TestAndroidPlatformSupport() {
+  // Platform identity/selection: Android is a distinct internal adapter
+  // identity so diagnostics report kAndroid while desktop SDL3 keeps kSdl3.
+  const wenyi::android::SdlTargetIdentity desktop = wenyi::android::SdlTargetIdentityFor(false);
+  WY_TEST_CHECK(std::string_view(desktop.id) == "sdl3");
+  WY_TEST_CHECK(desktop.kind == wenyi::PlatformKind::kSdl3);
+  const wenyi::android::SdlTargetIdentity mobile = wenyi::android::SdlTargetIdentityFor(true);
+  WY_TEST_CHECK(std::string_view(mobile.id) == "android");
+  WY_TEST_CHECK(mobile.kind == wenyi::PlatformKind::kAndroid);
+
+  // Android host policy: pixel-coordinate contract, no desktop-only chrome or
+  // cursor routes, touch/pen/pressure/multi-pointer/gesture input, clipboard,
+  // dialogs, system theme, and explicit no-a11y until the JNI bridge exists.
+  const wenyi::android::AndroidPlatformPolicy& policy =
+      wenyi::android::AndroidPlatformPolicyForTarget();
+  WY_TEST_CHECK(policy.window_coordinates_are_pixels);
+  WY_TEST_CHECK(!policy.custom_chrome);
+  WY_TEST_CHECK(!policy.window_parenting);
+  WY_TEST_CHECK(!policy.window_modal);
+  WY_TEST_CHECK(!policy.live_resize);
+  WY_TEST_CHECK(!policy.cursor);
+  WY_TEST_CHECK(!policy.pointer_capture);
+  WY_TEST_CHECK(policy.software_present);
+  WY_TEST_CHECK(!policy.a11y_available);
+  WY_TEST_CHECK(policy.trap_back_button);
+  const uint32_t expected_input = WY_INPUT_CAP_POINTER | WY_INPUT_CAP_MULTI_POINTER |
+                                  WY_INPUT_CAP_PRESSURE | WY_INPUT_CAP_TOUCH | WY_INPUT_CAP_PEN |
+                                  WY_INPUT_CAP_GESTURE;
+  WY_TEST_CHECK(policy.input_capabilities == expected_input);
+  const uint32_t expected_services = WY_SERVICE_CAP_CLIPBOARD_TEXT | WY_SERVICE_CAP_DIALOG_OPEN |
+                                     WY_SERVICE_CAP_DIALOG_SAVE | WY_SERVICE_CAP_DIALOG_MESSAGE |
+                                     WY_SERVICE_CAP_SYSTEM_THEME;
+  WY_TEST_CHECK(policy.service_capabilities == expected_services);
+
+  // Accessibility bridge contract explicitly reports not-wired instead of
+  // claiming a provider.
+  const wenyi::android::AccessibilityBridgeStatus& status =
+      wenyi::android::AndroidAccessibilityBridgeStatus();
+  WY_TEST_CHECK(status.state == wenyi::android::AccessibilityBridgeState::kNotWired);
+  WY_TEST_CHECK(!status.java_bridge_present);
+  WY_TEST_CHECK(status.reason != nullptr && status.reason[0] != '\0');
+  WY_TEST_CHECK(!wenyi::android::AndroidAccessibilityBridgeAvailable());
+  void* bridge = reinterpret_cast<void*>(0x1);
+  WY_TEST_CHECK(!wenyi::android::AndroidAccessibilityBridgeAttach(&bridge));
+  WY_TEST_CHECK(bridge == nullptr);
+  wenyi::android::AndroidAccessibilityBridgeDetach(nullptr);
+  WY_TEST_CHECK(!wenyi::android::AndroidAccessibilityBridgeSync(nullptr));
+
+  // Android system font fallback candidates stay under /system/fonts and
+  // cover CJK, Arabic and emoji scripts in a deterministic order.
+  const std::vector<std::string> fonts = wenyi::platform::AndroidSystemFontFallbackCandidates();
+  WY_TEST_CHECK(!fonts.empty());
+  bool has_cjk = false;
+  bool has_arabic = false;
+  bool has_emoji = false;
+  for (const std::string& path : fonts) {
+    WY_TEST_CHECK(path.rfind("/system/fonts/", 0) == 0);
+    has_cjk =
+        has_cjk || path.find("CJK") != std::string::npos || path.find("SC-") != std::string::npos;
+    has_arabic = has_arabic || path.find("Arabic") != std::string::npos;
+    has_emoji = has_emoji || path.find("Emoji") != std::string::npos;
+  }
+  WY_TEST_CHECK(has_cjk);
+  WY_TEST_CHECK(has_arabic);
+  WY_TEST_CHECK(has_emoji);
+
+#if defined(WY_HAVE_SDL3)
+  // Android maps SDL's AKEYCODE_BACK/SDLK_AC_BACK to Escape so the trapped
+  // system back button reaches app navigation; desktop leaves it unmapped.
+  WY_TEST_CHECK(wenyi::sdl3::NormalizeSdlKeycode(SDLK_AC_BACK, true) == WY_KEY_ESCAPE);
+  WY_TEST_CHECK(wenyi::sdl3::NormalizeSdlKeycode(SDLK_AC_BACK, false) == WY_KEY_UNKNOWN);
+  WY_TEST_CHECK(wenyi::sdl3::NormalizeSdlKeycode(SDLK_ESCAPE, true) == WY_KEY_ESCAPE);
+  WY_TEST_CHECK(wenyi::sdl3::NormalizeSdlKeycode(SDLK_RETURN, true) == WY_KEY_ENTER);
+  WY_TEST_CHECK(wenyi::sdl3::NormalizeSdlKeycode(static_cast<SDL_Keycode>('a'), true) == 'a');
+
+#endif
+}
+
 void TestContextSelection() {
   wy_config config = {};
   wy_config_init(&config);
@@ -293,6 +375,43 @@ int TestSdl3Lifecycle() {
     }
   }
   check(saw_quit, "poll_quit_event");
+
+  // Lifecycle/display mapping shared by the Android host: SDL's queued window
+  // minimized/restored/focus/pixel-size/display-scale events normalize to the
+  // background, foreground, suspend, restart, resize and DPI vocabulary.
+  auto check_lifecycle_event = [&](Uint32 sdl_type, wenyi::PlatformEventType expected,
+                                   const char* step) {
+    SDL_Event lifecycle = {};
+    lifecycle.type = sdl_type;
+    lifecycle.window.windowID = SDL_GetWindowID(sdl_window);
+    if (sdl_type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+      lifecycle.window.data1 = 320;
+      lifecycle.window.data2 = 200;
+    }
+    check(SDL_PushEvent(&lifecycle) != 0, step);
+    bool saw_event = false;
+    wenyi::PlatformEvent normalized;
+    while (adapter->poll_event(window, &normalized)) {
+      if (normalized.type == expected) {
+        saw_event = true;
+        break;
+      }
+    }
+    check(saw_event, step);
+  };
+  check_lifecycle_event(SDL_EVENT_WINDOW_FOCUS_LOST, wenyi::PlatformEventType::kWindowFocusLost,
+                        "normalize_focus_lost");
+  check_lifecycle_event(SDL_EVENT_WINDOW_MINIMIZED, wenyi::PlatformEventType::kWindowMinimized,
+                        "normalize_minimized");
+  check_lifecycle_event(SDL_EVENT_WINDOW_FOCUS_GAINED, wenyi::PlatformEventType::kWindowFocusGained,
+                        "normalize_focus_gained");
+  check_lifecycle_event(SDL_EVENT_WINDOW_RESTORED, wenyi::PlatformEventType::kWindowRestored,
+                        "normalize_restored");
+  check_lifecycle_event(SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED,
+                        wenyi::PlatformEventType::kWindowPixelSizeChanged,
+                        "normalize_pixel_size_changed");
+  check_lifecycle_event(SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+                        wenyi::PlatformEventType::kDpiChanged, "normalize_display_scale_changed");
 
   // Keyboard normalization: SDL special key codes map onto the WY_KEY_*
   // contract, modifier variants collapse onto WY_MOD_*, and repeat is carried.
@@ -466,6 +585,42 @@ int TestSdl3Lifecycle() {
     }
   }
   check(saw_finger, "normalize_touch_pointer");
+
+  // A second finger keeps an independent pointer ID and its own pressure;
+  // FINGER_CANCELED maps to pointer-cancel for the same pointer identity.
+  SDL_Event second_finger = {};
+  second_finger.type = SDL_EVENT_FINGER_MOTION;
+  second_finger.tfinger.windowID = SDL_GetWindowID(sdl_window);
+  second_finger.tfinger.fingerID = 5;
+  second_finger.tfinger.x = 0.25f;
+  second_finger.tfinger.y = 0.75f;
+  second_finger.tfinger.pressure = 0.35f;
+  check(SDL_PushEvent(&second_finger) != 0, "push_second_finger");
+  bool saw_second_finger = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerMove &&
+        event.pointer_type == wenyi::PlatformPointerType::kTouch && event.pointer_id == 6 &&
+        event.pressure > 0.34f && event.pressure < 0.36f) {
+      saw_second_finger = true;
+    }
+  }
+  check(saw_second_finger, "normalize_multi_touch_pointer_id");
+
+  SDL_Event canceled_finger = {};
+  canceled_finger.type = SDL_EVENT_FINGER_CANCELED;
+  canceled_finger.tfinger.windowID = SDL_GetWindowID(sdl_window);
+  canceled_finger.tfinger.fingerID = 5;
+  canceled_finger.tfinger.x = 0.25f;
+  canceled_finger.tfinger.y = 0.75f;
+  check(SDL_PushEvent(&canceled_finger) != 0, "push_canceled_finger");
+  bool saw_canceled_finger = false;
+  while (adapter->poll_event(window, &event)) {
+    if (event.type == wenyi::PlatformEventType::kPointerCancel &&
+        event.pointer_type == wenyi::PlatformPointerType::kTouch && event.pointer_id == 6) {
+      saw_canceled_finger = true;
+    }
+  }
+  check(saw_canceled_finger, "normalize_touch_pointer_cancel");
 
   SDL_Event pinch = {};
   pinch.type = SDL_EVENT_PINCH_UPDATE;
@@ -829,6 +984,7 @@ int TestSdl3Lifecycle() {
 int main() {
   TestRegistry();
   TestHeadlessContract();
+  TestAndroidPlatformSupport();
   TestContextSelection();
 
 #if defined(WY_HAVE_SDL3)

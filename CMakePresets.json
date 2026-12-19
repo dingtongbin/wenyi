@@ -123,6 +123,38 @@
         "WY_USE_SYSTEM_FREETYPE": "OFF",
         "WY_USE_SYSTEM_HARFBUZZ": "OFF"
       }
+    },
+    {
+      "name": "android",
+      "displayName": "wenyi Android arm64-v8a (NDK r28c, shared, SDL3)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android",
+      "toolchainFile": "${sourceDir}/cmake/android-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-21",
+        "ANDROID_STL": "c++_static",
+        "WY_BUILD_SHARED": "ON",
+        "WY_BUILD_TESTS": "OFF",
+        "WY_BUILD_BENCH": "OFF",
+        "WY_BUILD_EXAMPLES": "OFF",
+        "WY_BUILD_EXTENSIONS": "OFF",
+        "WY_ENABLE_GPU": "ON",
+        "WY_ENABLE_API_FREEZE": "OFF",
+        "WY_USE_SYSTEM_FREETYPE": "OFF",
+        "WY_USE_SYSTEM_HARFBUZZ": "OFF",
+        "WY_SDL3_SOURCE_DIR": "$env{WY_SDL3_SOURCE_DIR}"
+      }
+    },
+    {
+      "name": "android-x86_64",
+      "inherits": "android",
+      "displayName": "wenyi Android x86_64 (emulator, NDK r28c, shared, SDL3)",
+      "binaryDir": "${sourceDir}/build/android-x86_64",
+      "cacheVariables": {
+        "ANDROID_ABI": "x86_64"
+      }
     }
   ],
   "buildPresets": [
@@ -165,6 +197,14 @@
     {
       "name": "fuzz",
       "configurePreset": "fuzz"
+    },
+    {
+      "name": "android",
+      "configurePreset": "android"
+    },
+    {
+      "name": "android-x86_64",
+      "configurePreset": "android-x86_64"
     }
   ],
   "testPresets": [

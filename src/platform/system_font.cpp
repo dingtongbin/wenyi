@@ -14,6 +14,31 @@
 
 namespace wenyi::platform {
 
+std::vector<std::string> AndroidSystemFontFallbackCandidates() {
+  // Android font files live under /system/fonts. The provider filters missing
+  // files deterministically, so this ordered list covers AOSP and vendor
+  // images without assuming one exact font revision.
+  const char* candidates[] = {
+      "/system/fonts/NotoSansCJK-Regular.ttc",         // Simplified Chinese/Japanese/Korean
+      "/system/fonts/NotoSansSC-Regular.otf",          // Simplified Chinese vendor fallback
+      "/system/fonts/DroidSansFallbackFull.ttf",       // legacy CJK fallback
+      "/system/fonts/NotoSansArabic-Regular.ttf",      // Arabic
+      "/system/fonts/NotoSansHebrew-Regular.ttf",      // Hebrew
+      "/system/fonts/NotoSansDevanagari-Regular.ttf",  // Devanagari
+      "/system/fonts/Roboto-Regular.ttf",              // Latin/Cyrillic/Greek UI
+      "/system/fonts/DroidSans.ttf",                   // legacy Latin fallback
+      "/system/fonts/NotoSansSymbols-Regular.ttf",     // symbols
+      "/system/fonts/NotoSansSymbols2-Regular.ttf",    // additional symbols
+      "/system/fonts/NotoColorEmoji.ttf"               // emoji fallback (color raster is not wired)
+  };
+  std::vector<std::string> paths;
+  paths.reserve(sizeof(candidates) / sizeof(candidates[0]));
+  for (const char* candidate : candidates) {
+    paths.emplace_back(candidate);
+  }
+  return paths;
+}
+
 std::vector<std::string> SystemFontFallbackCandidates() {
   std::vector<std::string> paths;
 #if defined(_WIN32)
@@ -38,6 +63,9 @@ std::vector<std::string> SystemFontFallbackCandidates() {
   for (const char* candidate : candidates) {
     paths.push_back(std::string(windows_dir) + candidate);
   }
+#elif defined(__ANDROID__)
+  // Android also defines __linux__, so the Android branch must precede it.
+  return AndroidSystemFontFallbackCandidates();
 #elif defined(__linux__)
   // Standard distro paths for full-script fallback coverage. The text
   // provider filters missing files and keeps the surviving candidates in order.

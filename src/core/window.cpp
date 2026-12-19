@@ -973,11 +973,18 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_MINIMIZED, out, timestamp);
       case wenyi::PlatformEventType::kWindowRestored:
         wenyi::ApplyWindowMetrics(window);
+        // A restored or newly exposed native surface may have lost its
+        // previous contents (Android destroys the ANativeWindow on pause and
+        // recreates it on resume). Request a repaint even when window metrics
+        // are unchanged so retained apps present a fresh frame.
+        wy_context_request_frame(window->scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_RESTORED, out, timestamp);
       case wenyi::PlatformEventType::kWindowMaximized:
         wenyi::ApplyWindowMetrics(window);
+        wy_context_request_frame(window->scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_MAXIMIZED, out, timestamp);
       case wenyi::PlatformEventType::kWindowExposed:
+        wy_context_request_frame(window->scene);
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_EXPOSED, out, timestamp);
       case wenyi::PlatformEventType::kWindowFocusGained:
         return wenyi::FinishEvent(window, WY_WINDOW_EVENT_FOCUS_GAINED, out, timestamp);

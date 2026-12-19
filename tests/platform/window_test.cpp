@@ -909,6 +909,21 @@ void TestFakeWindowContract() {
   WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
                 event.type == WY_WINDOW_EVENT_NONE);
 
+  // Restored and exposed surfaces must schedule a repaint even when the
+  // window metrics did not change (Android recreates the ANativeWindow after
+  // backgrounding while keeping the same size).
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  PushEvent(1, WY_PLATFORM_EVENT_WINDOW_RESTORED, 2.1);
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_RESTORED);
+  WY_TEST_CHECK(wy_window_needs_frame(window) != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) != 0);
+  PushEvent(1, WY_PLATFORM_EVENT_WINDOW_EXPOSED, 2.2);
+  WY_TEST_CHECK(wy_window_poll_event(window, &event) == WY_OK &&
+                event.type == WY_WINDOW_EVENT_EXPOSED);
+  WY_TEST_CHECK(wy_window_needs_frame(window) != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) != 0);
+
   WY_TEST_CHECK(wy_window_resize(window, 50, 40) == WY_OK);
   WY_TEST_CHECK(g_resize_calls == 1);
   WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);

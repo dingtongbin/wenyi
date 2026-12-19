@@ -177,10 +177,63 @@ emulator 37.1.11 host process after `SDLGPU` created its Vulkan device/instance;
 the `-gpu host` run above is the successful emulator GPU path. That emulator
 host crash is not a real-device result.
 
+## Real-device verification (2026-12-19, partial)
+
+A real Android 16 device was attached over adb:
+
+```text
+adb serial 10AD8R04UC00230
+vivo V2301A (PD2301), Android 16 (SDK 36), arm64-v8a
+1260x2800, density 560 (3.50 scale), 104px top display cutout
+```
+
+Evidence is stored locally under `build/android_evidence/real_device/`
+(ignored build output; not a release artifact).
+
+Core probe APK (`platform/android`, arm64-v8a only, 4,680,725 bytes):
+
+```text
+first_frame platform=android backend=gpu driver=SDL3 GPU (Vulkan/SPIR-V)
+renderer=1 input=0x3f services=0x3d fonts=0x1
+pixel=1260x2800 logical=360x800 layout=360x800 scale=3.50 presents=1 software=0
+```
+
+- Touch: tap produced `pointer_down/up id=2 type=1 x=180.1 y=400.1
+  pressure=1.00/0.00`; a post-resume tap produced `x=180.1 y=428.7`.
+- Rotation: lock 1 produced `window_event type=8 width=2800 height=1260`, and
+  lock 0 restored `1260x2800`.
+- Back: `key_down key=27` -> `back/escape requested quit` -> clean shutdown
+  (`presents=13 software=0`).
+- Home/resume originally exposed a real-device bug: the first resumed GPU
+  present returned `WY_ERR_GPU` (`GPU presentation failed`) because SDL3
+  recreated the Android surface/swapchain and returned a null swapchain texture
+  once, and restored/exposed events did not request a repaint when metrics were
+  unchanged. Fixed in core (`gpu_renderer.cpp` swapchain retry for visible
+  windows; `window.cpp` restored/maximized/exposed request a repaint) and
+  covered by `wenyi_window_tests --fake-only`. After the fix, resume repaints
+  and touch input works on the real device.
+
+Go binding harness APK (`examples/androidapp`, built from the `go-wenyi`
+workspace, arm64-v8a only, 4,465,609 bytes):
+
+- Launched on the same device with `libwenyi.so` resolved from the APK native
+  library directory; Vulkan/SPIR-V rendering, the focused text input and the
+  on-device soft keyboard were visible.
+- `adb shell input text hello` / `abc` updated the input; after HOME/resume the
+  frame repainted, the input text and keyboard/candidate bar remained active,
+  and a subsequent rotation rendered in landscape. Screenshots:
+  `go_fresh_abc.png`, `go_resume_abc_def.png`, `go_fixed_rotation2.png`.
+- The harness intentionally remains a capability probe: no CJK IME commit/
+  candidate assertions, no accessibility bridge, no release packaging and no
+  performance budgets.
+
 ## Known gaps and blockers (honest `partial` status)
 
-- **Real device**: no Android hardware was attached; emulator-only evidence
-  does not satisfy the required real-device gate.
+- **Real device**: real-device evidence above covers the core probe and the Go
+  binding harness on one arm64 device (`vivo V2301A`, Android 16), including
+  Vulkan/SPIR-V rendering, touch, rotation, back and Home/resume after the core
+  fix. The row remains `partial` because the release gates below are still
+  missing; emulator runs remain explicitly emulator-only.
 - **Accessibility**: `AccessibilityNodeInfo` is not wired. The adapter reports
   `a11y_available() == false`; `a11y_attach` calls the contract stub in
   `src/adapters/android/android_platform_support.cpp`, which returns false and
@@ -188,21 +241,23 @@ host crash is not a real-device result.
   required before enabling it.
 - **Safe area / cutouts**: SDL3 exposes `SDL_GetWindowSafeArea`, but the frozen
   public app C ABI has no safe-area field and core does not inset content. On
-  the emulator the probe content starts at physical y=0 under the status bar
-  (visible in `emulator_final_*.png`).
+  the real device the 104px top cutout/status bar covers the start of the probe
+  content; the same behavior is visible in `emulator_final_*.png` and
+  `core_final_resume.png`.
 - **IME**: the adapter wires `SDL_StartTextInputWithProperties`,
   `SDL_StopTextInput`, `SDL_SetTextInputArea` and SDL3 text-input/editing/
   candidate events, and SDLActivity provides the Android `InputConnection`.
-  Soft-keyboard composition, commit and candidate behavior have not yet been
-  exercised on the emulator/device with a focused text input.
+  On the real device the soft keyboard, ASCII text input and the candidate bar
+  were exercised; full QWERTY/CJK composition commit and candidate selection
+  assertions are still not covered.
 - **System fonts**: the Android `/system/fonts` fallback candidate list is
   wired and host-tested; the probe reports `fonts=0x1` (at least one fallback
-  found on the emulator image), but the bundled CJK/RTL/emoji corpus has not
-  been rendered on Android and color emoji rasterization remains unwired.
+  found on the device), but the bundled CJK/RTL/emoji corpus has not been
+  rendered on Android and color emoji rasterization remains unwired.
 - **Lifecycle completeness**: focus/background/suspend/restore/quit and
-  orientation resize were observed; device-loss/context-recreation soak,
-  multi-window (Android SDL3 supports one window), and input method/native
-  drag-drop are not covered.
+  orientation resize were observed on emulator and real device; device-loss/
+  context-recreation soak, multi-window (Android SDL3 supports one window), and
+  native drag-drop are not covered.
 - **Packaging/CI/perf**: debug APK only (no release signing/AAB/install-consumer
   job), no Android CI job, and no Android performance/budget measurements.
 - Desktop-only routes correctly report unavailable/unsupported on Android:

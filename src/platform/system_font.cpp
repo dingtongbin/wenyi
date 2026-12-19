@@ -20,8 +20,11 @@ std::vector<std::string> AndroidSystemFontFallbackCandidates() {
   // images without assuming one exact font revision.
   const char* candidates[] = {
       "/system/fonts/NotoSansCJK-Regular.ttc",         // Simplified Chinese/Japanese/Korean
+      "/system/fonts/DroidSansFallbackBBK.ttf",        // vivo TrueType CJK fallback
+      "/system/fonts/DroidSansFallbackMonster.ttf",    // vivo TrueType CJK fallback
       "/system/fonts/NotoSansSC-Regular.otf",          // Simplified Chinese vendor fallback
       "/system/fonts/DroidSansFallbackFull.ttf",       // legacy CJK fallback
+      "/system/fonts/DroidSansFallback.ttf",           // legacy CJK fallback
       "/system/fonts/NotoSansArabic-Regular.ttf",      // Arabic
       "/system/fonts/NotoSansHebrew-Regular.ttf",      // Hebrew
       "/system/fonts/NotoSansDevanagari-Regular.ttf",  // Devanagari

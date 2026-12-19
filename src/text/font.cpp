@@ -1429,10 +1429,16 @@ void StoreThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_
   }
 }
 
+struct StbFallbackFace {
+  std::vector<uint8_t> data;
+  stbtt_fontinfo info{};
+};
+
 struct Font::Impl {
   uint64_t serial = 0;
   std::vector<uint8_t> data;
   stbtt_fontinfo info{};
+  std::vector<StbFallbackFace> stb_fallback_faces;
   bool valid = false;
   bool stb_valid = false;
   float ascent_ratio = 0.8f;
@@ -1521,6 +1527,28 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
     impl_->stb_valid = ValidateSfntForStbtt(impl_->data, &stb_offset) &&
                        stbtt_InitFont(&impl_->info, impl_->data.data(), stb_offset) != 0;
     impl_->valid = impl_->stb_valid;
+  }
+  // Builds without a runtime FreeType (Android's libwenyi.so and the MSVC
+  // fallback build) shape through the embedded TrueType font and stb_truetype.
+  // Load TrueType system fallback faces here as well so CJK/RTL/system text is
+  // actually covered instead of drawing U+003F for every unsupported glyph.
+  if (impl_->stb_valid && !fallback_paths.empty()) {
+    for (const std::string& path : fallback_paths) {
+      std::vector<uint8_t> fallback_data;
+      if (!ReadFontFile(path, &fallback_data)) {
+        continue;
+      }
+      int stb_offset = 0;
+      if (!ValidateSfntForStbtt(fallback_data, &stb_offset)) {
+        continue;
+      }
+      StbFallbackFace fallback;
+      fallback.data = std::move(fallback_data);
+      if (stbtt_InitFont(&fallback.info, fallback.data.data(), stb_offset) == 0) {
+        continue;
+      }
+      impl_->stb_fallback_faces.push_back(std::move(fallback));
+    }
   }
 #if defined(WY_HAVE_HARFBUZZ)
   impl_->hb = LoadHarfBuzz();
@@ -1754,24 +1782,36 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
     return finish(std::move(glyph));
   }
 #endif
-  if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(actual)) == 0) {
-    actual = static_cast<uint32_t>('?');
+  const stbtt_fontinfo* stb_info = &impl_->info;
+  if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
+    bool fallback_found = false;
+    for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
+      if (stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(actual)) != 0) {
+        stb_info = &fallback.info;
+        fallback_found = true;
+        break;
+      }
+    }
+    if (!fallback_found) {
+      actual = static_cast<uint32_t>('?');
+      stb_info = &impl_->info;
+    }
   }
-  if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(actual)) == 0) {
+  if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
     return finish(std::move(glyph));
   }
   constexpr int kOversample = 1;
   const float render_size = pixel_size * static_cast<float>(kOversample);
-  const float scale = stbtt_ScaleForPixelHeight(&impl_->info, render_size);
+  const float scale = stbtt_ScaleForPixelHeight(stb_info, render_size);
   int advance = 0;
   int left_side_bearing = 0;
-  stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(actual), &advance, &left_side_bearing);
+  stbtt_GetCodepointHMetrics(stb_info, static_cast<int>(actual), &advance, &left_side_bearing);
   (void)left_side_bearing;
   int x0 = 0;
   int y0 = 0;
   int x1 = 0;
   int y1 = 0;
-  stbtt_GetCodepointBitmapBoxSubpixel(&impl_->info, static_cast<int>(actual), scale, scale,
+  stbtt_GetCodepointBitmapBoxSubpixel(stb_info, static_cast<int>(actual), scale, scale,
                                       shift_x * kOversample, shift_y * kOversample, &x0, &y0, &x1,
                                       &y1);
   const int high_width = std::max(0, x1 - x0);
@@ -1785,7 +1825,7 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
     return finish(std::move(glyph));
   }
   std::vector<uint8_t> high_pixels(static_cast<size_t>(high_width) * high_height);
-  stbtt_MakeCodepointBitmapSubpixel(&impl_->info, high_pixels.data(), high_width, high_height,
+  stbtt_MakeCodepointBitmapSubpixel(stb_info, high_pixels.data(), high_width, high_height,
                                     high_width, scale, scale, shift_x * kOversample,
                                     shift_y * kOversample, static_cast<int>(actual));
   glyph.pixels.assign(static_cast<size_t>(glyph.width) * glyph.height, 0);
@@ -1952,11 +1992,11 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
   CopyFreeTypeBitmap(bitmap, &glyph);
   return finish(std::move(glyph));
 #else
-  (void)face;
-  (void)glyph_index;
-  (void)shift_x;
-  (void)shift_y;
-  return kEmpty;
+    (void)face;
+    (void)glyph_index;
+    (void)shift_x;
+    (void)shift_y;
+    return kEmpty;
 #endif
 }
 
@@ -2025,25 +2065,42 @@ GlyphOutline Font::OutlineGlyph(uint32_t face, uint32_t glyph, bool by_codepoint
     return outline;
   }
 #endif
-  if (!impl_->stb_valid || (!by_codepoint && face != 0)) {
+  if (!impl_->stb_valid) {
     return outline;
   }
+  const stbtt_fontinfo* stb_info = &impl_->info;
   int glyph_index = static_cast<int>(glyph);
   if (by_codepoint) {
-    glyph_index = stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(glyph));
+    glyph_index = stbtt_FindGlyphIndex(stb_info, static_cast<int>(glyph));
     if (glyph_index == 0) {
-      glyph_index = stbtt_FindGlyphIndex(&impl_->info, static_cast<int>('?'));
+      for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
+        glyph_index = stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(glyph));
+        if (glyph_index != 0) {
+          stb_info = &fallback.info;
+          break;
+        }
+      }
     }
+    if (glyph_index == 0) {
+      stb_info = &impl_->info;
+      glyph_index = stbtt_FindGlyphIndex(stb_info, static_cast<int>('?'));
+    }
+  } else if (face > 0) {
+    const size_t fallback_index = static_cast<size_t>(face - 1);
+    if (fallback_index >= impl_->stb_fallback_faces.size()) {
+      return outline;
+    }
+    stb_info = &impl_->stb_fallback_faces[fallback_index].info;
   }
   if (glyph_index == 0) {
     return outline;
   }
   stbtt_vertex* vertices = nullptr;
-  const int count = stbtt_GetGlyphShape(&impl_->info, glyph_index, &vertices);
+  const int count = stbtt_GetGlyphShape(stb_info, glyph_index, &vertices);
   if (count <= 0 || vertices == nullptr) {
     return outline;
   }
-  const float scale = stbtt_ScaleForPixelHeight(&impl_->info, pixel_size);
+  const float scale = stbtt_ScaleForPixelHeight(stb_info, pixel_size);
   outline.verbs.reserve(static_cast<size_t>(count));
   for (int index = 0; index < count; ++index) {
     const stbtt_vertex& vertex = vertices[index];
@@ -2190,14 +2247,26 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
     return static_cast<float>(raster_face->glyph->advance.x) / 64.0f;
   }
 #endif
-  if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(actual)) == 0) {
-    actual = static_cast<uint32_t>('?');
+  const stbtt_fontinfo* stb_info = &impl_->info;
+  if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
+    bool fallback_found = false;
+    for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
+      if (stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(actual)) != 0) {
+        stb_info = &fallback.info;
+        fallback_found = true;
+        break;
+      }
+    }
+    if (!fallback_found) {
+      actual = static_cast<uint32_t>('?');
+      stb_info = &impl_->info;
+    }
   }
   int advance = 0;
   int left_side_bearing = 0;
-  stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(actual), &advance, &left_side_bearing);
+  stbtt_GetCodepointHMetrics(stb_info, static_cast<int>(actual), &advance, &left_side_bearing);
   (void)left_side_bearing;
-  return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(&impl_->info, pixel_size);
+  return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(stb_info, pixel_size);
 }
 
 float Font::Ascent(float pixel_size) const {
@@ -2363,14 +2432,21 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
           }
         }
       }
-    } else if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(codepoint)) != 0) {
-      face = 0;
-    }
-#else
-    if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(codepoint)) != 0) {
-      face = 0;
-    }
+    } else
 #endif
+    {
+      if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(codepoint)) != 0) {
+        face = 0;
+      } else {
+        for (size_t index = 0; index < impl_->stb_fallback_faces.size(); ++index) {
+          if (stbtt_FindGlyphIndex(&impl_->stb_fallback_faces[index].info,
+                                   static_cast<int>(codepoint)) != 0) {
+            face = static_cast<int32_t>(index + 1);
+            break;
+          }
+        }
+      }
+    }
     if (ascii_entry != nullptr) {
       *ascii_entry = face;
     } else {
@@ -2414,16 +2490,21 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
       return static_cast<float>(raster_face->glyph->advance.x) / 64.0f / scale;
     }
 #endif
+    const stbtt_fontinfo* stb_info = &impl_->info;
+    if (face > 0 && static_cast<size_t>(face - 1) < impl_->stb_fallback_faces.size()) {
+      stb_info = &impl_->stb_fallback_faces[static_cast<size_t>(face - 1)].info;
+    }
     uint32_t actual = codepoint;
-    if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(actual)) == 0) {
+    if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
       actual = static_cast<uint32_t>('?');
+      stb_info = &impl_->info;
     }
     int advance = 0;
     int left_side_bearing = 0;
-    stbtt_GetCodepointHMetrics(&impl_->info, static_cast<int>(actual), &advance,
+    stbtt_GetCodepointHMetrics(stb_info, static_cast<int>(actual), &advance,
                                &left_side_bearing);
     (void)left_side_bearing;
-    return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(&impl_->info, shape_size) /
+    return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(stb_info, shape_size) /
            scale;
   };
 

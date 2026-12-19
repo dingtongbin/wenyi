@@ -223,9 +223,24 @@ workspace, arm64-v8a only, 4,465,609 bytes):
   frame repainted, the input text and keyboard/candidate bar remained active,
   and a subsequent rotation rendered in landscape. Screenshots:
   `go_fresh_abc.png`, `go_resume_abc_def.png`, `go_fixed_rotation2.png`.
-- The harness intentionally remains a capability probe: no CJK IME commit/
-  candidate assertions, no accessibility bridge, no release packaging and no
-  performance budgets.
+- Go binding harness in `go-wenyi` is a separate probe; the full
+  `go-wenyi-vant` mobile gallery was also packaged and launched on the real
+  device (`go-wenyi-vant/examples/androidapp`, arm64-v8a debug APK 5.2 MB):
+  Vulkan/SPIR-V rendering, touch navigation, the on-device soft keyboard and
+  Chinese UI copy render. The first launch exposed a core font-fallback bug in
+  stb-only (Android) builds: fallback font files were never loaded, so CJK
+  text drew as `?`. Fixed by loading TrueType system fallback faces through
+  stb_truetype in `src/text/font.cpp` and adding the vivo TrueType fallback
+  candidates (`DroidSansFallbackBBK.ttf` etc.) to
+  `AndroidSystemFontFallbackCandidates()`; the Vant gallery now renders
+  Chinese via the on-device fallback font. Evidence screenshots:
+  `vant_home2.png`, `vant_components.png`, `vant_resume.png`,
+  `vant_rotation.png`.
+- Gaps still open for this row: `AccessibilityNodeInfo` bridge, safe-area/
+  cutout insets in the frozen app ABI (content still starts under the 104px
+  status bar/cutout), full QWERTY/CJK composition commit/candidate assertions,
+  bundled Android CJK/RTL/emoji corpus and color emoji, release signing/AAB,
+  CI, performance budgets and device-loss/soak.
 
 ## Known gaps and blockers (honest `partial` status)
 

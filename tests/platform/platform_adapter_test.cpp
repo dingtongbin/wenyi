@@ -232,16 +232,19 @@ void TestAndroidPlatformSupport() {
   const std::vector<std::string> fonts = wenyi::platform::AndroidSystemFontFallbackCandidates();
   WY_TEST_CHECK(!fonts.empty());
   bool has_cjk = false;
+  bool has_vendor_cjk = false;
   bool has_arabic = false;
   bool has_emoji = false;
   for (const std::string& path : fonts) {
     WY_TEST_CHECK(path.rfind("/system/fonts/", 0) == 0);
     has_cjk =
         has_cjk || path.find("CJK") != std::string::npos || path.find("SC-") != std::string::npos;
+    has_vendor_cjk = has_vendor_cjk || path.find("DroidSansFallbackBBK") != std::string::npos;
     has_arabic = has_arabic || path.find("Arabic") != std::string::npos;
     has_emoji = has_emoji || path.find("Emoji") != std::string::npos;
   }
   WY_TEST_CHECK(has_cjk);
+  WY_TEST_CHECK(has_vendor_cjk);
   WY_TEST_CHECK(has_arabic);
   WY_TEST_CHECK(has_emoji);
 

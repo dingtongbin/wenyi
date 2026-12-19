@@ -292,14 +292,26 @@ int main() {
     if (zero_ms > 200) {
       return Fail("wait_idle zero blocked");
     }
-    const auto timeout_begin = std::chrono::steady_clock::now();
-    if (wy_context_wait_idle(ctx, 25) != WY_OK) {
-      return Fail("wait_idle timeout status");
+    // A zero wait may still pump queued native events; drain them before
+    // checking that an idle bounded wait reaches its deadline. Early wakeups
+    // are valid only when an event became pending, so retry after draining.
+    Drain(window);
+    bool timed_out = false;
+    for (int attempt = 0; attempt < 4 && !timed_out; ++attempt) {
+      const auto timeout_begin = std::chrono::steady_clock::now();
+      if (wy_context_wait_idle(ctx, 25) != WY_OK) {
+        return Fail("wait_idle timeout status");
+      }
+      const auto timeout_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now() - timeout_begin)
+                                  .count();
+      if (timeout_ms >= 10) {
+        timed_out = true;
+        break;
+      }
+      Drain(window);
     }
-    const auto timeout_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                std::chrono::steady_clock::now() - timeout_begin)
-                                .count();
-    if (timeout_ms < 10) {
+    if (!timed_out) {
       return Fail("wait_idle timeout did not wait");
     }
     const auto wake_begin = std::chrono::steady_clock::now();

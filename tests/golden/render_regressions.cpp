@@ -4,9 +4,11 @@
 // elliptical rounded rectangles, rounded box borders, positioned canvas
 // gradients and rotated conic gradient angles.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "wenyi/wenyi.h"
@@ -271,6 +273,543 @@ bool NearColor(const uint8_t* pixel, wy_color color) {
          std::abs(static_cast<int>(pixel[2]) - static_cast<int>(color.b)) <= 3;
 }
 
+int RoundDevice(float value) {
+  return static_cast<int>(std::floor(static_cast<double>(value) + 0.5));
+}
+
+int BorderPixels(float width, float scale) { return std::max(1, RoundDevice(width * scale)); }
+
+bool PixelNear(const uint8_t* pixel, wy_color color, int tolerance) {
+  return std::abs(static_cast<int>(pixel[0]) - static_cast<int>(color.r)) <= tolerance &&
+         std::abs(static_cast<int>(pixel[1]) - static_cast<int>(color.g)) <= tolerance &&
+         std::abs(static_cast<int>(pixel[2]) - static_cast<int>(color.b)) <= tolerance;
+}
+
+bool CheckPixel(const Raster& raster, int x, int y, wy_color expected, const char* what,
+                float scale, int tolerance = 2) {
+  if (x < 0 || y < 0 || x >= static_cast<int>(raster.width) ||
+      y >= static_cast<int>(raster.height)) {
+    std::fprintf(stderr, "render regression failed: %s at %.2fx pixel (%d,%d) out of bounds\n",
+                 what, static_cast<double>(scale), x, y);
+    return false;
+  }
+  const uint8_t* pixel = Pixel(raster, x, y);
+  if (PixelNear(pixel, expected, tolerance)) {
+    return true;
+  }
+  std::fprintf(stderr,
+               "render regression failed: %s at %.2fx pixel (%d,%d) expected "
+               "(%u,%u,%u,%u) got (%u,%u,%u,%u)\n",
+               what, static_cast<double>(scale), x, y, static_cast<unsigned>(expected.r),
+               static_cast<unsigned>(expected.g), static_cast<unsigned>(expected.b),
+               static_cast<unsigned>(expected.a), static_cast<unsigned>(pixel[0]),
+               static_cast<unsigned>(pixel[1]), static_cast<unsigned>(pixel[2]),
+               static_cast<unsigned>(pixel[3]));
+  return false;
+}
+
+bool CheckRowSolid(const Raster& raster, int y, int x0, int x1, wy_color color, const char* what,
+                   float scale, int tolerance = 2) {
+  bool ok = true;
+  for (int x = x0; x <= x1; ++x) {
+    ok = CheckPixel(raster, x, y, color, what, scale, tolerance) && ok;
+  }
+  return ok;
+}
+
+bool CheckColumnSolid(const Raster& raster, int x, int y0, int y1, wy_color color, const char* what,
+                      float scale, int tolerance = 2) {
+  bool ok = true;
+  for (int y = y0; y <= y1; ++y) {
+    ok = CheckPixel(raster, x, y, color, what, scale, tolerance) && ok;
+  }
+  return ok;
+}
+
+wy_context* CreateScaledContext(int logical_width, int logical_height, float scale,
+                                wy_color background) {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = logical_width;
+  config.height = logical_height;
+  config.content_scale = scale;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.allow_software_fallback = 0;
+  wy_context* ctx = wy_context_create(&config);
+  if (ctx == nullptr) {
+    return nullptr;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = background;
+  if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
+    wy_context_destroy(ctx);
+    return nullptr;
+  }
+  return ctx;
+}
+
+void SetAbsoluteStyle(wy_style* style, float x, float y, float width, float height) {
+  style->position = WY_POSITION_ABSOLUTE;
+  style->left.kind = WY_LENGTH_PX;
+  style->left.value = x;
+  style->top.kind = WY_LENGTH_PX;
+  style->top.value = y;
+  style->width.kind = WY_LENGTH_PX;
+  style->width.value = width;
+  style->height.kind = WY_LENGTH_PX;
+  style->height.value = height;
+}
+
+bool TestSnappedRectFills() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  struct RectCase {
+    float x;
+    float y;
+    float w;
+    float h;
+  };
+  const RectCase cases[] = {
+      {101.0f, 41.0f, 64.0f, 24.0f},
+      {77.3f, 13.6f, 30.4f, 23.4f},
+      {10.5f, 70.25f, 20.75f, 9.5f},
+  };
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(240, 120, scale, kBackground);
+    ok = Check(ctx != nullptr, "snapped fill context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    for (const RectCase& item : cases) {
+      wy_style style = {};
+      wy_style_init(&style);
+      SetAbsoluteStyle(&style, item.x, item.y, item.w, item.h);
+      style.background = kFill;
+      ok = Check(wy_box_create(ctx, wy_context_root(ctx), &style) != 0,
+                 "snapped fill box creates") &&
+           ok;
+    }
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "snapped fill capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+    for (const RectCase& item : cases) {
+      const int x0 = RoundDevice(item.x * scale);
+      const int y0 = RoundDevice(item.y * scale);
+      const int x1 = RoundDevice((item.x + item.w) * scale);
+      const int y1 = RoundDevice((item.y + item.h) * scale);
+      const int mid_x = (x0 + x1) / 2;
+      const int mid_y = (y0 + y1) / 2;
+      ok = CheckPixel(raster, x0 - 1, mid_y, kBackground, "rect left has no halo", scale) && ok;
+      ok = CheckPixel(raster, x1, mid_y, kBackground, "rect right has no halo", scale) && ok;
+      ok = CheckPixel(raster, mid_x, y0 - 1, kBackground, "rect top has no halo", scale) && ok;
+      ok = CheckPixel(raster, mid_x, y1, kBackground, "rect bottom has no halo", scale) && ok;
+      ok = CheckRowSolid(raster, mid_y, x0, x1 - 1, kFill, "rect row interior is solid", scale) &&
+           ok;
+      ok = CheckColumnSolid(raster, mid_x, y0, y1 - 1, kFill, "rect column interior is solid",
+                            scale) &&
+           ok;
+      ok = CheckPixel(raster, x0, y0, kFill, "rect top-left corner is snapped", scale) && ok;
+      ok =
+          CheckPixel(raster, x1 - 1, y1 - 1, kFill, "rect bottom-right corner is snapped", scale) &&
+          ok;
+    }
+  }
+  return ok;
+}
+
+bool TestSnappedBorders() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kBoxFace = {245, 250, 255, 255};
+  constexpr wy_color kBorder = {209, 209, 209, 255};
+  struct BorderCase {
+    float x;
+    float y;
+    float w;
+    float h;
+    float widths[4];  // top, right, bottom, left
+  };
+  const BorderCase cases[] = {
+      {101.0f, 41.0f, 64.0f, 24.0f, {1.0f, 1.0f, 1.0f, 1.0f}},
+      {77.3f, 13.6f, 30.4f, 23.4f, {2.0f, 1.0f, 2.0f, 1.0f}},
+  };
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(240, 120, scale, kBackground);
+    ok = Check(ctx != nullptr, "snapped border context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    for (const BorderCase& item : cases) {
+      wy_style style = {};
+      wy_style_init(&style);
+      SetAbsoluteStyle(&style, item.x, item.y, item.w, item.h);
+      style.background = kBoxFace;
+      style.border_color = kBorder;
+      for (int index = 0; index < 4; ++index) {
+        style.border_width[index] = item.widths[index];
+      }
+      ok = Check(wy_box_create(ctx, wy_context_root(ctx), &style) != 0,
+                 "snapped border box creates") &&
+           ok;
+    }
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "snapped border capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+    for (const BorderCase& item : cases) {
+      const int x0 = RoundDevice(item.x * scale);
+      const int y0 = RoundDevice(item.y * scale);
+      const int x1 = RoundDevice((item.x + item.w) * scale);
+      const int y1 = RoundDevice((item.y + item.h) * scale);
+      const int left_px = BorderPixels(item.widths[3], scale);
+      const int right_px = BorderPixels(item.widths[1], scale);
+      const int top_px = BorderPixels(item.widths[0], scale);
+      const int bottom_px = BorderPixels(item.widths[2], scale);
+      const int mid_x = (x0 + x1) / 2;
+      const int mid_y = (y0 + y1) / 2;
+      ok = CheckPixel(raster, x0 - 1, mid_y, kBackground, "border left outer edge clean", scale) &&
+           ok;
+      ok = CheckRowSolid(raster, mid_y, x0, x0 + left_px - 1, kBorder,
+                         "border left thickness solid", scale) &&
+           ok;
+      ok = CheckPixel(raster, x0 + left_px, mid_y, kBoxFace, "border left inner edge clean",
+                      scale) &&
+           ok;
+      ok = CheckPixel(raster, x1, mid_y, kBackground, "border right outer edge clean", scale) && ok;
+      ok = CheckRowSolid(raster, mid_y, x1 - right_px, x1 - 1, kBorder,
+                         "border right thickness solid", scale) &&
+           ok;
+      ok = CheckPixel(raster, x1 - right_px - 1, mid_y, kBoxFace, "border right inner edge clean",
+                      scale) &&
+           ok;
+      ok = CheckPixel(raster, mid_x, y0 - 1, kBackground, "border top outer edge clean", scale) &&
+           ok;
+      ok = CheckColumnSolid(raster, mid_x, y0, y0 + top_px - 1, kBorder,
+                            "border top thickness solid", scale) &&
+           ok;
+      ok = CheckPixel(raster, mid_x, y0 + top_px, kBoxFace, "border top inner edge clean", scale) &&
+           ok;
+      ok =
+          CheckPixel(raster, mid_x, y1, kBackground, "border bottom outer edge clean", scale) && ok;
+      ok = CheckColumnSolid(raster, mid_x, y1 - bottom_px, y1 - 1, kBorder,
+                            "border bottom thickness solid", scale) &&
+           ok;
+      ok = CheckPixel(raster, mid_x, y1 - bottom_px - 1, kBoxFace, "border bottom inner edge clean",
+                      scale) &&
+           ok;
+    }
+  }
+  return ok;
+}
+
+bool HasIntermediatePixel(const Raster& raster, int x0, int y0, int x1, int y1, wy_color background,
+                          wy_color foreground) {
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      if (x < 0 || y < 0 || x >= static_cast<int>(raster.width) ||
+          y >= static_cast<int>(raster.height)) {
+        continue;
+      }
+      const uint8_t* pixel = Pixel(raster, x, y);
+      const bool background_match = PixelNear(pixel, background, 2);
+      const bool foreground_match = PixelNear(pixel, foreground, 2);
+      if (!background_match && !foreground_match) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool TestSnappedRoundedRectAndBorder() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFace = {245, 250, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  constexpr wy_color kBorder = {40, 80, 140, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(240, 120, scale, kBackground);
+    ok = Check(ctx != nullptr, "snapped rounded context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    // Rounded fill at fractional logical bounds.
+    wy_style fill_style = {};
+    wy_style_init(&fill_style);
+    SetAbsoluteStyle(&fill_style, 20.3f, 13.4f, 60.2f, 30.3f);
+    fill_style.background = kFill;
+    for (float& radius : fill_style.border_radius) {
+      radius = 8.0f;
+    }
+    ok = Check(wy_box_create(ctx, wy_context_root(ctx), &fill_style) != 0,
+               "rounded fill box creates") &&
+         ok;
+    // Rounded border at fractional logical bounds.
+    wy_style border_style = {};
+    wy_style_init(&border_style);
+    SetAbsoluteStyle(&border_style, 130.0f, 51.0f, 70.0f, 40.0f);
+    border_style.background = kFace;
+    border_style.border_color = kBorder;
+    for (int index = 0; index < 4; ++index) {
+      border_style.border_width[index] = 2.0f;
+      border_style.border_radius[index] = 8.0f;
+    }
+    ok = Check(wy_box_create(ctx, wy_context_root(ctx), &border_style) != 0,
+               "rounded border box creates") &&
+         ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "rounded capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+
+    const int fx0 = RoundDevice(20.3f * scale);
+    const int fy0 = RoundDevice(13.4f * scale);
+    const int fx1 = RoundDevice((20.3f + 60.2f) * scale);
+    const int fy1 = RoundDevice((13.4f + 30.3f) * scale);
+    const int fmid_x = (fx0 + fx1) / 2;
+    const int fmid_y = (fy0 + fy1) / 2;
+    ok = CheckPixel(raster, fx0 - 1, fmid_y, kBackground, "rounded fill left edge clean", scale) &&
+         ok;
+    ok = CheckPixel(raster, fx0, fmid_y, kFill, "rounded fill left edge snapped", scale) && ok;
+    ok = CheckPixel(raster, fx1 - 1, fmid_y, kFill, "rounded fill right edge snapped", scale) && ok;
+    ok = CheckPixel(raster, fx1, fmid_y, kBackground, "rounded fill right edge clean", scale) && ok;
+    ok = CheckPixel(raster, fmid_x, fy0, kFill, "rounded fill top edge snapped", scale) && ok;
+    ok = CheckPixel(raster, fmid_x, fy0 - 1, kBackground, "rounded fill top edge clean", scale) &&
+         ok;
+    ok =
+        CheckPixel(raster, fmid_x, fy1 - 1, kFill, "rounded fill bottom edge snapped", scale) && ok;
+    ok =
+        CheckPixel(raster, fmid_x, fy1, kBackground, "rounded fill bottom edge clean", scale) && ok;
+    ok = Check(HasIntermediatePixel(raster, fx0, fy0, fx0 + RoundDevice(8.0f * scale),
+                                    fy0 + RoundDevice(8.0f * scale), kBackground, kFill),
+               "rounded fill corner keeps antialiasing") &&
+         ok;
+
+    const int bx0 = RoundDevice(130.0f * scale);
+    const int by0 = RoundDevice(51.0f * scale);
+    const int bx1 = RoundDevice(200.0f * scale);
+    const int by1 = RoundDevice(91.0f * scale);
+    const int border_px = BorderPixels(2.0f, scale);
+    const int bmid_x = (bx0 + bx1) / 2;
+    const int bmid_y = (by0 + by1) / 2;
+    ok = CheckPixel(raster, bx0 - 1, bmid_y, kBackground, "rounded border outer edge clean",
+                    scale) &&
+         ok;
+    ok = CheckRowSolid(raster, bmid_y, bx0, bx0 + border_px - 1, kBorder,
+                       "rounded border left thickness clean", scale) &&
+         ok;
+    ok = CheckPixel(raster, bx0 + border_px, bmid_y, kFace, "rounded border inner edge clean",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, bmid_x, by0, kBorder, "rounded border top edge snapped", scale) && ok;
+    ok = CheckPixel(raster, bmid_x, by0 - 1, kBackground, "rounded border top edge clean", scale) &&
+         ok;
+    ok = CheckPixel(raster, bmid_x, by0 + border_px, kFace, "rounded border top inner edge clean",
+                    scale) &&
+         ok;
+    ok = Check(HasIntermediatePixel(raster, bx0, by0, bx0 + RoundDevice(8.0f * scale),
+                                    by0 + RoundDevice(8.0f * scale), kBackground, kBorder),
+               "rounded border corner keeps antialiasing") &&
+         ok;
+  }
+  return ok;
+}
+
+bool RenderRotatedBox(int x_offset, Raster* out) {
+  constexpr wy_color kBackground = {0, 0, 0, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  wy_context* ctx = CreateScaledContext(160, 120, 1.5f, kBackground);
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style style = {};
+  wy_style_init(&style);
+  SetAbsoluteStyle(&style, 40.0f + (x_offset != 0 ? 0.3f : 0.0f), 30.0f, 40.0f, 40.0f);
+  style.background = kFill;
+  constexpr float kAngle = 0.5235987756f;  // 30 degrees
+  style.transform[0] = std::cos(kAngle);
+  style.transform[1] = std::sin(kAngle);
+  style.transform[2] = -std::sin(kAngle);
+  style.transform[3] = std::cos(kAngle);
+  const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+  const bool captured = created && Capture(ctx, out);
+  wy_context_destroy(ctx);
+  return captured;
+}
+
+bool TestRotatedNodesStayUnsnapped() {
+  Raster integer_origin;
+  Raster fractional_origin;
+  bool ok = Check(RenderRotatedBox(0, &integer_origin), "rotated box integer capture") &&
+            Check(RenderRotatedBox(1, &fractional_origin), "rotated box fractional capture");
+  if (!ok) {
+    return false;
+  }
+  ok = Check(integer_origin.width == fractional_origin.width &&
+                 integer_origin.height == fractional_origin.height &&
+                 integer_origin.stride == fractional_origin.stride,
+             "rotated captures match dimensions") &&
+       ok;
+  if (!ok) {
+    return false;
+  }
+  size_t different = 0;
+  for (uint32_t y = 0; y < integer_origin.height; ++y) {
+    for (uint32_t x = 0; x < integer_origin.width; ++x) {
+      const uint8_t* a =
+          integer_origin.pixels.data() + static_cast<size_t>(y) * integer_origin.stride + x * 4;
+      const uint8_t* b = fractional_origin.pixels.data() +
+                         static_cast<size_t>(y) * fractional_origin.stride + x * 4;
+      if (std::memcmp(a, b, 4) != 0) {
+        ++different;
+      }
+    }
+  }
+  ok = Check(different > 0, "rotated node preserves subpixel position") && ok;
+  ok = Check(HasIntermediatePixel(integer_origin, 30, 20, 130, 100, wy_color{0, 0, 0, 255},
+                                  wy_color{15, 108, 189, 255}),
+             "rotated node keeps antialiased edges") &&
+       ok;
+  return ok;
+}
+
+bool TestSnappedClipRect() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kChildFill = {15, 108, 189, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(240, 120, scale, kBackground);
+    ok = Check(ctx != nullptr, "snapped clip context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style container_style = {};
+    wy_style_init(&container_style);
+    SetAbsoluteStyle(&container_style, 101.0f, 21.0f, 40.0f, 20.0f);
+    container_style.overflow_x = WY_OVERFLOW_HIDDEN;
+    container_style.overflow_y = WY_OVERFLOW_HIDDEN;
+    const wy_node container = wy_box_create(ctx, wy_context_root(ctx), &container_style);
+    ok = Check(container != 0, "clip container creates") && ok;
+    wy_style child_style = {};
+    wy_style_init(&child_style);
+    SetAbsoluteStyle(&child_style, 0.0f, 0.0f, 80.0f, 20.0f);
+    child_style.background = kChildFill;
+    ok = Check(wy_box_create(ctx, container, &child_style) != 0, "clip child creates") && ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "snapped clip capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+    const int x0 = RoundDevice(101.0f * scale);
+    const int y0 = RoundDevice(21.0f * scale);
+    const int x1 = RoundDevice(141.0f * scale);
+    const int y1 = RoundDevice(41.0f * scale);
+    const int mid_y = (y0 + y1) / 2;
+    const int mid_x = (x0 + x1) / 2;
+    ok = CheckPixel(raster, x0 - 1, mid_y, kBackground, "clip left edge clean", scale) && ok;
+    ok = CheckPixel(raster, x0, mid_y, kChildFill, "clip left edge snapped", scale) && ok;
+    ok = CheckPixel(raster, x1 - 1, mid_y, kChildFill, "clip right inner pixel solid", scale) && ok;
+    ok = CheckPixel(raster, x1, mid_y, kBackground, "clip right edge clean", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y0 - 1, kBackground, "clip top edge clean", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y0, kChildFill, "clip top edge snapped", scale) && ok;
+    ok =
+        CheckPixel(raster, mid_x, y1 - 1, kChildFill, "clip bottom inner pixel solid", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y1, kBackground, "clip bottom edge clean", scale) && ok;
+  }
+  return ok;
+}
+
+bool TestSnappedCanvasRectFill() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(240, 120, scale, kBackground);
+    ok = Check(ctx != nullptr, "snapped canvas context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_canvas_desc desc = {};
+    wy_canvas_desc_init(&desc);
+    desc.style.width.kind = WY_LENGTH_PX;
+    desc.style.width.value = 240.0f;
+    desc.style.height.kind = WY_LENGTH_PX;
+    desc.style.height.value = 120.0f;
+    wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+    ok = Check(canvas != nullptr, "snapped canvas begins") && ok;
+    if (canvas != nullptr) {
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{101.0f, 41.0f, 64.0f, 24.0f}, 0.0f, 0.0f);
+      wy_canvas_fill(canvas, kFill, WY_FILL_NONZERO);
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{20.3f, 13.4f, 60.2f, 30.3f}, 8.0f, 8.0f);
+      wy_canvas_fill(canvas, kFill, WY_FILL_NONZERO);
+      wy_canvas_end(canvas);
+    }
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "snapped canvas capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+    const int x0 = RoundDevice(101.0f * scale);
+    const int y0 = RoundDevice(41.0f * scale);
+    const int x1 = RoundDevice(165.0f * scale);
+    const int y1 = RoundDevice(65.0f * scale);
+    const int mid_x = (x0 + x1) / 2;
+    const int mid_y = (y0 + y1) / 2;
+    ok = CheckPixel(raster, x0 - 1, mid_y, kBackground, "canvas fill left edge clean", scale) && ok;
+    ok = CheckPixel(raster, x0, mid_y, kFill, "canvas fill left edge snapped", scale) && ok;
+    ok = CheckPixel(raster, x1 - 1, mid_y, kFill, "canvas fill right edge snapped", scale) && ok;
+    ok = CheckPixel(raster, x1, mid_y, kBackground, "canvas fill right edge clean", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y0, kFill, "canvas fill top edge snapped", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y0 - 1, kBackground, "canvas fill top edge clean", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y1 - 1, kFill, "canvas fill bottom edge snapped", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y1, kBackground, "canvas fill bottom edge clean", scale) && ok;
+
+    const int rx0 = RoundDevice(20.3f * scale);
+    const int ry0 = RoundDevice(13.4f * scale);
+    const int rx1 = RoundDevice((20.3f + 60.2f) * scale);
+    const int ry1 = RoundDevice((13.4f + 30.3f) * scale);
+    const int rmid_x = (rx0 + rx1) / 2;
+    const int rmid_y = (ry0 + ry1) / 2;
+    ok = CheckPixel(raster, rx0 - 1, rmid_y, kBackground, "canvas rounded fill left edge clean",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, rx0, rmid_y, kFill, "canvas rounded fill left edge snapped", scale) &&
+         ok;
+    ok = CheckPixel(raster, rx1, rmid_y, kBackground, "canvas rounded fill right edge clean",
+                    scale) &&
+         ok;
+    ok =
+        CheckPixel(raster, rmid_x, ry0, kFill, "canvas rounded fill top edge snapped", scale) && ok;
+    ok = CheckPixel(raster, rmid_x, ry0 - 1, kBackground, "canvas rounded fill top edge clean",
+                    scale) &&
+         ok;
+    ok = Check(HasIntermediatePixel(raster, rx0, ry0, rx0 + RoundDevice(8.0f * scale),
+                                    ry0 + RoundDevice(8.0f * scale), kBackground, kFill),
+               "canvas rounded fill corner keeps antialiasing") &&
+         ok;
+  }
+  return ok;
+}
+
 bool TestIconButtonNativeTexture() {
   wy_context* ctx = CreateContext(96, 64, wy_color{0, 0, 0, 255});
   if (ctx == nullptr) {
@@ -461,10 +1000,17 @@ int main() {
   ok = Check(TestPositionedCanvasGradient(), "positioned canvas gradient") && ok;
   ok = Check(TestRotatedConicGradient(), "rotated conic gradient") && ok;
   ok = Check(TestIconButtonNativeTexture(), "icon button native texture") && ok;
+  ok = Check(TestSnappedRectFills(), "device-pixel snapped rect fills") && ok;
+  ok = Check(TestSnappedBorders(), "device-pixel snapped borders") && ok;
+  ok = Check(TestSnappedRoundedRectAndBorder(), "device-pixel snapped rounded rects and borders") &&
+       ok;
+  ok = Check(TestRotatedNodesStayUnsnapped(), "rotated nodes stay unsnapped") && ok;
+  ok = Check(TestSnappedClipRect(), "device-pixel snapped clip rects") && ok;
+  ok = Check(TestSnappedCanvasRectFill(), "device-pixel snapped canvas rect fills") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "
-        "native icon textures ok\n");
+        "native icon textures, device-pixel snapping, transformed paint ok\n");
     return 0;
   }
   return 1;

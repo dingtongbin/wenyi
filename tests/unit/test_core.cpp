@@ -2656,6 +2656,22 @@ void TestListInitialMaterialization() {
     WY_TEST_CHECK(std::fabs(data->offset - 40.0) < 0.01);
   }
 
+  // Streaming/virtualized lists larger than the retention window must still
+  // materialize rows after scrolling past the first 256 rows.
+  model.count = 1000;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_OFFSET, 10000.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, list);
+  WY_TEST_CHECK(data != nullptr);
+  if (data != nullptr) {
+    WY_TEST_CHECK_EQ(data->item_count, 1000);
+    WY_TEST_CHECK_EQ(data->first_materialized, 500);
+    WY_TEST_CHECK_EQ(data->last_materialized, 504);
+    WY_TEST_CHECK_EQ(data->item_nodes.size(), 5u);
+    WY_TEST_CHECK_EQ(data->selected_index, 3);
+  }
+
   // A provider whose real row height differs from item_height must still settle
   // after one materializing layout instead of forcing a refresh every commit.
   TestListData tall_model;

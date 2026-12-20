@@ -4,7 +4,7 @@
  * wenyi component C ABI - pre-freeze family slice.
  *
  * This header is the component-runtime family of the single app C ABI. Its
- * exported functions are counted inside the final 200-symbol app surface, not
+ * exported functions are counted inside the final 201-symbol app surface, not
  * as a separate permanent tier. It declares the implemented generic component
  * runtime and fixed value/string/registry records. It does not add a component
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
@@ -19,8 +19,8 @@
  * struct_size, input records must be at least their minimum size, outputs write
  * only min(caller_size, sizeof(library_type)), and reserved fields stay zero.
  *
- * This is not a frozen ABI. The final app composition is exactly 200 functions
- * (152 core app exports plus 48 component-runtime exports); freeze evidence is
+ * This is not a frozen ABI. The final app composition is exactly 201 functions
+ * (153 core app exports plus 48 component-runtime exports); freeze evidence is
  * still open and is not claimed by this header.
  */
 #pragma once

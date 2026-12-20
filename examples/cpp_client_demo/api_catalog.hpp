@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 539 entries
+    // 540 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -701,6 +701,19 @@ inline constexpr ApiEntry kApiEntries[] = {
      "WY_API wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len, const "
      "wy_text_style* style, float max_width, int32_t wrap, float x, float y, int32_t* "
      "out_byte_offset);",
+     false},
+    {"wy_text_measure", "C ABI · Text & Images", "wy_text_measure",
+     "Measures UTF-8 text with the same deterministic layout used by Text nodes and "
+     "wy_text_caret_at. `style` may be NULL for the default 16px style; its wrap field is ignored "
+     "in favor of the explicit `wrap` argument (0 = no wrap, 1 = word/ICU line breaking, 2 = "
+     "character breaking). `max_width == 0` means unconstrained; max_width > 0 constrains wrapped "
+     "lines. On success out receives layout width/height, resolved line_height, primary-face "
+     "ascent/descent, first-line baseline offset and line_count (0 for empty text). "
+     "out->struct_size may be 0 for the current layout or at least WY_TEXT_METRICS_MIN_SIZE; out "
+     "is cleared on failure.",
+     "测量 UTF-8 文本的布局与字体度量。",
+     "WY_API wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len, const "
+     "wy_text_style* style, float max_width, int32_t wrap, wy_text_metrics* out);",
      false},
     {"wy_image_node_create", "C ABI · Text & Images", "wy_image_node_create",
      "Creates an Image node referencing an existing texture. Returns 0 on failure.",
@@ -2087,7 +2100,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "scale)\nroot()\nversion()\nabi()\nContext()\nclear_error()\nclipboard_read_text()\nclipboard_"
      "write_text()\noperator "
      "bool()\noperator=()\nowner_thread_id()\npost_error()\nroot_handle()\nscale_info()\nset_ime_"
-     "area()\ntext_caret_at()\ntext_offset_at()\nvalid()\n~Context()",
+     "area()\ntext_caret_at()\ntext_measure()\ntext_offset_at()\nvalid()\n~Context()",
      false},
     {"wenyi::client::Scene", "C++ Client · Runtime", "Scene",
      "Thin facade over a scene root for root style, focus and typed root event subscriptions.",
@@ -2866,6 +2879,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 539;
+inline constexpr unsigned kApiEntryCount = 540;
 
 }  // namespace wenyi_demo

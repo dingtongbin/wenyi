@@ -231,7 +231,7 @@ void TestStaticBoundary() {
       Check(array != nullptr && array->IsArray() && array->array.size() == expected,
             std::string("ABI lock ") + key + " count " + std::to_string(expected));
     };
-    count_symbols("app", 200);
+    count_symbols("app", 201);
     count_symbols("app_runtime", 123);
     count_symbols("diagnostics", 53);
   }

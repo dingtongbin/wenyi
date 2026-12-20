@@ -186,8 +186,8 @@ def main() -> int:
             errors, "current ABI lock must not list the future wenyi_3d.h tier")
     app_functions = lock.get("c_api", {}).get("app", [])
     checks += 1
-    require(len(app_functions) == 200,
-            errors, f"current app ABI lock must contain 200 functions, got {len(app_functions)}")
+    require(len(app_functions) == 201,
+            errors, f"current app ABI lock must contain 201 functions, got {len(app_functions)}")
     checks += 1
     require(not any("wy3d_" in symbol for symbol in app_functions),
             errors, "current app ABI lock must not contain future wy3d_ symbols")
@@ -198,9 +198,9 @@ def main() -> int:
     checks += 1
     diagnostics = lock.get("c_api", {}).get("diagnostics", [])
     require(bool(diagnostics), errors,
-            "diagnostics must be a separate lock tier, not part of the app 200")
+            "diagnostics must be a separate lock tier, not part of the app 201")
     require(not (set(app_functions) & set(diagnostics)), errors,
-            "diagnostics symbols must not be counted in the app 200")
+            "diagnostics symbols must not be counted in the app 201")
     checks += 1
     require("WY_VERSION_MAJOR" in app_header and "WY_VERSION_MINOR" in app_header,
             errors, "wenyi.h must retain version metadata for future capability negotiation")

@@ -13,7 +13,7 @@ The frozen surface is:
   * 64-bit C struct layout (size/alignment/field offsets)
   * 32-bit C struct layout (separate pointer-size ABI)
 
-The one app surface is exactly 200 exports: app_core + component family. The
+The one app surface is exactly 201 exports: app_core + component family. The
 diagnostics tier is separate and is rejected if it overlaps app.
 
 This is intentionally a hard gate. An intentional API change must:
@@ -54,9 +54,9 @@ C_TIERS = {
     "backend": "include/wenyi/wenyi_backend.h",
 }
 
-# The one final application surface is exactly 200 exports. The 48 component
+# The one final application surface is exactly 201 exports. The 48 component
 # runtime declarations are counted inside it, not as a second permanent tier.
-FINAL_APP_EXPORTS = 200
+FINAL_APP_EXPORTS = 201
 LEGACY_3D_EXPORTS = {
     "wy_camera_init",
     "wy_instance_desc_init",
@@ -237,7 +237,7 @@ def main() -> int:
         problems.append("diagnostics symbols leaked into the app surface: " +
                         ", ".join(sorted(app & diagnostics)))
     if app & app_runtime:
-        problems.append("application runtime symbols leaked into the 200 app surface: " +
+        problems.append("application runtime symbols leaked into the 201 app surface: " +
                         ", ".join(sorted(app & app_runtime)))
     leaked_3d = sorted(app & LEGACY_3D_EXPORTS)
     if leaked_3d:

@@ -9,7 +9,7 @@ The lock records:
 - product version (`0.1.0`);
 - public header hashes for `wenyi.h`, `wenyi_components.h`, `wenyi_app.h`,
   `wenyi_diagnostics.h`, `wenyi_platform.h`, `wenyi_backend.h` and `wenyi.hpp`;
-- the 200-function app C surface (152 core + 48 component exports);
+- the 201-function app C surface (153 core + 48 component exports);
 - separate application runtime, diagnostics, platform and backend tiers;
 - 64-bit and 32-bit public structure layouts.
 

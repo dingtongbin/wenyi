@@ -117,8 +117,9 @@ behavior.
 Components inherit a box layout model (size, display, flow, align, padding,
 margin, flex behavior, overflow and positioning). `Container` defaults to a
 column layout and honors an explicit non-default `display` style such as row.
-Styling is expressed through the public style primitives and per-state style
-slots:
+Custom controls and Canvas widgets can measure text layout and font metrics
+through `wy_text_measure` without creating a Text node. Styling is expressed
+through the public style primitives and per-state style slots:
 
 ```text
 normal / hover / pressed / disabled / focus / selected / error

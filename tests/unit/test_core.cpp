@@ -3796,6 +3796,11 @@ void TestCppWrapper() {
     WY_TEST_CHECK(dump_ex->text().find('\n') != std::string_view::npos);
     WY_TEST_CHECK(dump_ex->text().find("card") != std::string_view::npos);
   }
+  wy_text_metrics measured = {};
+  WY_TEST_CHECK(wy::text_measure(document->context(), "Hello", wy::TextStyle{}, 0.0f, 0,
+                                 &measured) == WY_OK);
+  WY_TEST_CHECK(measured.line_count == 1 && measured.width > 0.0f && measured.height > 0.0f &&
+                measured.ascent > 0.0f);
   auto display = document->dump_display_list();
   WY_TEST_CHECK(display.has_value());
   WY_TEST_CHECK(document->inject_pointer(WY_EVENT_POINTER_DOWN, 12.0f, 12.0f, 1) == WY_OK);

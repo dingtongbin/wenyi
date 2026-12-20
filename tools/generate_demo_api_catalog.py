@@ -397,7 +397,8 @@ def category_for(name: str, tier: str) -> str:
         return "C ABI · Components"
     if name.startswith(("wy_font_", "wy_texture_")):
         return "C ABI · Text & Images"
-    if name.startswith(("wy_text_caret_at", "wy_text_offset_at", "wy_text_create", "wy_image_node_create")):
+    if name.startswith(("wy_text_caret_at", "wy_text_offset_at", "wy_text_measure", "wy_text_create",
+                        "wy_image_node_create")):
         return "C ABI · Text & Images"
     if name.startswith(("wy_box_", "wy_node_", "wy_style_init", "wy_text_style_init")):
         return "C ABI · Scene & Nodes"
@@ -550,6 +551,7 @@ SPECIAL_EN = {
     "wy_context_get_debug_flags": "Returns the active debug flags.",
     "wy_text_caret_at": "Maps a text position to a caret position.",
     "wy_text_offset_at": "Maps a text point to a byte offset.",
+    "wy_text_measure": "Measures UTF-8 text layout and font metrics.",
     "wy_font_default": "Returns the default font handle.",
     "wy_buffer_data": "Returns the buffer bytes and size.",
     "wy_context_a11y_action": "Dispatches an accessibility action to a node.",
@@ -658,6 +660,7 @@ SPECIAL_ZH = {
     "wy_context_get_debug_flags": "返回当前调试标志。",
     "wy_text_caret_at": "将文本位置映射为光标位置。",
     "wy_text_offset_at": "将文本坐标映射为字节偏移。",
+    "wy_text_measure": "测量 UTF-8 文本的布局与字体度量。",
     "wy_font_default": "返回默认字体句柄。",
     "wy_buffer_data": "返回缓冲区字节与大小。",
     "wy_context_a11y_action": "向节点分发无障碍动作。",

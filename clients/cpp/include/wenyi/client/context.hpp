@@ -370,6 +370,22 @@ class Context {
     return Result<int32_t>(offset);
   }
 
+  Result<wy_text_metrics> text_measure(std::string_view text, const wy_text_style& style,
+                                       float max_width, int32_t wrap) const {
+    if (context_ == nullptr) {
+      return Result<wy_text_metrics>(Status(WY_ERR_INVALID_HANDLE));
+    }
+    wy_text_metrics metrics{};
+    metrics.struct_size = static_cast<uint32_t>(sizeof(metrics));
+    const wy_status status =
+        wy_text_measure(context_, text.data(), static_cast<uint32_t>(text.size()), &style,
+                        max_width, wrap, &metrics);
+    if (status != WY_OK) {
+      return Result<wy_text_metrics>(Status(status), error());
+    }
+    return Result<wy_text_metrics>(metrics);
+  }
+
  private:
   struct PostQueue {
     std::mutex mutex;

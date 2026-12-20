@@ -151,6 +151,15 @@ and animation APIs. Most applications should use the component API instead of
 raw nodes because components provide input behavior, accessibility metadata,
 animation and event contracts.
 
+Custom Canvas widgets and controls can measure UTF-8 text without creating a
+hidden Text node by calling `wy_text_measure(ctx, utf8, len, style, max_width,
+wrap, &metrics)`. It uses the same shaping, wrapping and line metrics as Text
+nodes and `wy_text_caret_at`, returning layout `width`/`height`, resolved
+`line_height`, primary-face `ascent`/`descent`, first-line `baseline` offset
+and `line_count`. `max_width == 0` is unconstrained; `wrap` is 0 (none), 1
+(word/ICU breaking) or 2 (character breaking). The C++ client exposes the same
+call as `Context::text_measure` and `wy::text_measure`.
+
 ## 4. Component API
 
 The current component model has 25 built-in 2D component types. All are

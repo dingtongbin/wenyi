@@ -184,6 +184,20 @@ void TestContextAndResult() {
   auto status = wenyi::client::Status(WY_ERR_INVALID_ARGUMENT);
   Check(!status.ok(), "status error");
   Check(!wenyi::client::status_name(status).empty(), "status name");
+
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 20.0f;
+  auto metrics = context->text_measure("Hello", text_style, 0.0f, 0);
+  CheckOk(metrics, "text measure");
+  if (metrics.ok()) {
+    Check(metrics.value().line_count == 1, "text measure line count");
+    Check(metrics.value().width > 0.0f, "text measure width");
+    Check(metrics.value().height > 0.0f, "text measure height");
+    Check(metrics.value().ascent > 0.0f, "text measure ascent");
+  }
+  auto bad_metrics = context->text_measure("Hello", text_style, -1.0f, 0);
+  Check(!bad_metrics.ok(), "text measure rejects negative max_width");
 }
 
 void TestComponentRaiiAndErrors() {

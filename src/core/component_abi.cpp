@@ -2234,8 +2234,11 @@ void RefreshList(Lookup& lookup) {
     first = data->item_count;
   }
   const int64_t overscan = std::max<int64_t>(0, data->overscan);
+  // kMaxMaterializedRows bounds the *window* of rows retained around `first`,
+  // not an absolute row index; long lists must still materialize rows after
+  // scrolling past the first window.
   const int64_t bounded_count =
-      std::min<int64_t>(data->item_count, static_cast<int64_t>(kMaxMaterializedRows));
+      std::min<int64_t>(data->item_count, first + static_cast<int64_t>(kMaxMaterializedRows));
   if (data->item_count > 0 && first < bounded_count) {
     int64_t last = first;
     double visible = 0.0;

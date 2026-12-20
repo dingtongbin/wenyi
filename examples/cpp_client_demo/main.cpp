@@ -4148,9 +4148,9 @@ class ApiBrowser {
       const auto row_text = term->row_text(0);
       const std::string line = row_text.ok() ? row_text.value() : std::string();
       SetTextIfChanged(status, std::string(T("Terminal: ", "终端：")) +
-                                   (line.empty() ? T("idle", "空闲") : line) + T(" | cols: ", " | 列：") +
-                                   std::to_string(term->columns()) + T(" rows: ", " 行：") +
-                                   std::to_string(term->rows()));
+                                   (line.empty() ? T("idle", "空闲") : line) +
+                                   T(" | cols: ", " | 列：") + std::to_string(term->columns()) +
+                                   T(" rows: ", " 行：") + std::to_string(term->rows()));
     };
     write_button->on_activate([this, term, render](const client::ComponentEvent&) {
       term->write("hello\r\n");

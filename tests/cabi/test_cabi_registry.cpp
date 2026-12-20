@@ -663,6 +663,7 @@ int main() {
     std::fprintf(stderr, "cabi registry failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi registry ok: ABI identity, 26 types (Term 27) + reserved 26, catalogs, slots\n");
+  std::printf(
+      "cabi registry ok: ABI identity, 26 types (Term 27) + reserved 26, catalogs, slots\n");
   return 0;
 }

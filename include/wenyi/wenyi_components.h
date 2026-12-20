@@ -862,24 +862,19 @@ enum {
   WY_COMPONENT_TERM_METRICS_IME_ACTIVE = 1u << 12
 };
 
-enum {
-  WY_COMPONENT_TERM_SELECTION_ACTIVE = 1u << 0,
-  WY_COMPONENT_TERM_SELECTION_BLOCK = 1u << 1
-};
+enum { WY_COMPONENT_TERM_SELECTION_ACTIVE = 1u << 0, WY_COMPONENT_TERM_SELECTION_BLOCK = 1u << 1 };
 
-enum {
-  WY_COMPONENT_TERM_LINK_EXPLICIT = 1u << 0
-};
+enum { WY_COMPONENT_TERM_LINK_EXPLICIT = 1u << 0 };
 
 typedef struct wy_component_term_cell {
   uint32_t struct_size;
   uint32_t flags; /* WY_COMPONENT_TERM_CELL_* */
   int32_t buffer_row;
   int32_t col;
-  int32_t width; /* 0 continuation, 1 narrow, 2 wide */
-  int32_t font;  /* SGR font slot 0..9 */
-  int32_t underline; /* 0 off, 1 single, 2 double, 3 curly */
-  int32_t baseline;  /* 0 normal, 1 raised, 2 lowered */
+  int32_t width;          /* 0 continuation, 1 narrow, 2 wide */
+  int32_t font;           /* SGR font slot 0..9 */
+  int32_t underline;      /* 0 off, 1 single, 2 double, 3 curly */
+  int32_t baseline;       /* 0 normal, 1 raised, 2 lowered */
   uint32_t double_height; /* 0, 1 top, 2 bottom */
   uint32_t double_width;
   uint32_t reserved0;
@@ -958,8 +953,7 @@ typedef struct wy_component_term_search_match {
   uint64_t reserved[2];
 } wy_component_term_search_match;
 
-#define WY_COMPONENT_TERM_SEARCH_MATCH_MIN_SIZE \
-  ((uint32_t)sizeof(wy_component_term_search_match))
+#define WY_COMPONENT_TERM_SEARCH_MATCH_MIN_SIZE ((uint32_t)sizeof(wy_component_term_search_match))
 
 typedef struct wy_component_term_link {
   uint32_t struct_size;
@@ -1774,8 +1768,8 @@ static inline wy_status wy_component_term_resize(wy_context* ctx, wy_component t
 static inline wy_status wy_component_term_set_selection(wy_context* ctx, wy_component term,
                                                         int64_t start_row, int64_t start_col,
                                                         int64_t end_row, int64_t end_col) {
-  wy_value arguments[4] = {wy_value_i64(start_row), wy_value_i64(start_col),
-                           wy_value_i64(end_row), wy_value_i64(end_col)};
+  wy_value arguments[4] = {wy_value_i64(start_row), wy_value_i64(start_col), wy_value_i64(end_row),
+                           wy_value_i64(end_col)};
   return wy_component_invoke(ctx, term, WY_ACTION_TERM_SET_SELECTION, arguments, 4, NULL);
 }
 

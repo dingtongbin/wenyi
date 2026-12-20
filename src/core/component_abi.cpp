@@ -3802,8 +3802,7 @@ wy_status BuildInfo(Lookup& lookup, wy_component_info* out, std::string_view ope
 }
 
 bool IsCreatableType(uint32_t type) {
-  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM ||
-         (type >= 0x0200 && type <= 0x03FF);
+  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || (type >= 0x0200 && type <= 0x03FF);
 }
 
 double ApplyEasing(uint32_t easing, double t) {
@@ -4672,7 +4671,8 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   const wenyi::ComponentExtensionOps* extension = wenyi::ComponentExtensionFor(desc->type_id);
   if (extension != nullptr && extension->create != nullptr) {
     lookup.data->extension_ops = extension;
-    const wy_status extension_status = extension->create(ctx, host, *lookup.data, "component.create");
+    const wy_status extension_status =
+        extension->create(ctx, host, *lookup.data, "component.create");
     if (extension_status != WY_OK) {
       wenyi::DestroyNode(ctx, host);
       return extension_status;

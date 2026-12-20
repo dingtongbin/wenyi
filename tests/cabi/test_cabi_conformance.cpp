@@ -2687,8 +2687,7 @@ wy_status WY_CALL CaptureTermQuery(void* user, const wy_query_item* item) {
       break;
     case WY_QUERY_TERM_SEARCH_MATCHES:
       if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_search_match)) {
-        capture->matches.push_back(
-            *static_cast<const wy_component_term_search_match*>(item->data));
+        capture->matches.push_back(*static_cast<const wy_component_term_search_match*>(item->data));
       }
       break;
     case WY_QUERY_TERM_LINKS:
@@ -2729,10 +2728,9 @@ void TestCard28() {
   Commit(ctx);
   Counter events;
   wy_subscription subscription = 0;
-  const uint64_t mask = WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM) |
-                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION) |
-                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SCROLL) |
-                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS);
+  const uint64_t mask =
+      WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM) | WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION) |
+      WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SCROLL) | WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS);
   WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, term, mask, 0, OnEvent, &events, &subscription),
                    WY_OK);
   auto query = [&](uint32_t id, const wy_value* args, uint32_t argc) {
@@ -2784,7 +2782,10 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(t.cell.fg.b, 3);
   });
   Interaction(card, "wide combining emoji", "UTF-8 cell widths and continuation flags", [&]() {
-    write("\x1b[2J\x1b[H\xe4\xbd\xa0" "e\xcc\x81\xf0\x9f\x98\x80", 17);
+    write(
+        "\x1b[2J\x1b[H\xe4\xbd\xa0"
+        "e\xcc\x81\xf0\x9f\x98\x80",
+        17);
     const wy_value arg0[2] = {wy_value_i64(0), wy_value_i64(0)};
     const TermQueryCapture wide = query(WY_QUERY_TERM_CELL_AT, arg0, 2);
     WY_TEST_CHECK(wide.text == "\xe4\xbd\xa0");
@@ -2801,27 +2802,28 @@ void TestCard28() {
     WY_TEST_CHECK(emoji.text == "\xf0\x9f\x98\x80");
     WY_TEST_CHECK_EQ(emoji.cell.width, 2);
   });
-  Interaction(card, "scrollback and alternate", "scroll actions, scrollback rows, alt screen", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
-    write("\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour\r\nfive", 34);
-    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLLBACK_ROWS), 1);
-    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 5);
-    WY_TEST_CHECK_EQ(wy_component_term_scroll_to(ctx, term, 1), WY_OK);
-    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLL_OFFSET), 1);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SCROLL_TO_BOTTOM, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
-    write("\x1b[?1049h", 8);
-    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 1u);
-    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 4);
-    write("\x1b[2J\x1b[HALT", 11);
-    WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 0) == "ALT");
-    write("\x1b[?1049l", 8);
-    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 0u);
-    WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 4) == "five");
-  });
+  Interaction(
+      card, "scrollback and alternate", "scroll actions, scrollback rows, alt screen", [&]() {
+        WY_TEST_CHECK_EQ(
+            wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0, nullptr),
+            WY_OK);
+        write("\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour\r\nfive", 34);
+        WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLLBACK_ROWS), 1);
+        WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 5);
+        WY_TEST_CHECK_EQ(wy_component_term_scroll_to(ctx, term, 1), WY_OK);
+        WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLL_OFFSET), 1);
+        WY_TEST_CHECK_EQ(
+            wy_component_invoke(ctx, term, WY_ACTION_TERM_SCROLL_TO_BOTTOM, nullptr, 0, nullptr),
+            WY_OK);
+        write("\x1b[?1049h", 8);
+        WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 1u);
+        WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 4);
+        write("\x1b[2J\x1b[HALT", 11);
+        WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 0) == "ALT");
+        write("\x1b[?1049l", 8);
+        WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 0u);
+        WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 4) == "five");
+      });
   Interaction(card, "resize and reflow", "resize/fit actions and metrics query", [&]() {
     WY_TEST_CHECK_EQ(wy_component_term_resize(ctx, term, 24, 5), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_COLS), 24);
@@ -2836,9 +2838,9 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(metrics.metrics.cell_height, 16.0f);
   });
   Interaction(card, "selection", "set/clear selection and selected text query", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0, nullptr),
+        WY_OK);
     write("\x1b[2J\x1b[Halpha beta\r\nsecond line", 25);
     WY_TEST_CHECK_EQ(wy_component_term_set_selection(ctx, term, 0, 0, 0, 5), WY_OK);
     const TermQueryCapture selection = query(WY_QUERY_TERM_SELECTION, nullptr, 0);
@@ -2847,8 +2849,7 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(selection.selection.end_col, 5);
     const TermQueryCapture text = query(WY_QUERY_TERM_SELECTED_TEXT, nullptr, 0);
     WY_TEST_CHECK(text.text == "alpha");
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_CLEAR_SELECTION, nullptr, 0,
-                                         nullptr),
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK(query(WY_QUERY_TERM_SELECTED_TEXT, nullptr, 0).text.empty());
   });
@@ -2862,17 +2863,14 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(matches.matches.size(), static_cast<size_t>(2));
     WY_TEST_CHECK_EQ(matches.matches[0].row, 0);
     WY_TEST_CHECK_EQ(matches.matches[0].col, 0);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_NEXT, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_NEXT, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ACTIVE_SEARCH_MATCH), 1);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_PREVIOUS, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_PREVIOUS, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ACTIVE_SEARCH_MATCH), 0);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SEARCH, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SEARCH, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SEARCH_MATCH_COUNT), 0);
   });
   Interaction(card, "DEC modes and cursor", "DECSET/DECRST properties", [&]() {
@@ -2929,19 +2927,18 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_MOUSE_MODE), 1);
     const wy_rect layout = wy_node_get_layout(ctx, term);
     clear_events();
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
-                                               layout.x + 8.0f * 2.5f, layout.y + 16.0f * 1.5f, 1),
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, layout.x + 8.0f * 2.5f,
+                                               layout.y + 16.0f * 1.5f, 1),
                      WY_OK);
     WY_TEST_CHECK(events.text.find("\x1b[<0;3;2M") != std::string::npos);
     clear_events();
-    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
-                                               layout.x + 8.0f * 2.5f, layout.y + 16.0f * 1.5f, 1),
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, layout.x + 8.0f * 2.5f,
+                                               layout.y + 16.0f * 1.5f, 1),
                      WY_OK);
     WY_TEST_CHECK(events.text.find("\x1b[<0;3;2m") != std::string::npos);
     clear_events();
-    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, layout.x + 8.0f, layout.y + 16.0f, 0.0f, -24.0f,
-                                             0),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_inject_wheel(ctx, layout.x + 8.0f, layout.y + 16.0f, 0.0f, -24.0f, 0), WY_OK);
     WY_TEST_CHECK(events.text.find("\x1b[<64;") != std::string::npos);
     write("\x1b[?1000l\x1b[?1006l", 16);
   });
@@ -2964,8 +2961,7 @@ void TestCard28() {
     clear_events();
     wy_value link_arg[2] = {wy_value_i64(0), wy_value_i64(0)};
     WY_TEST_CHECK_EQ(
-        wy_component_invoke(ctx, term, WY_ACTION_TERM_ACTIVATE_LINK, link_arg, 2, nullptr),
-        WY_OK);
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_ACTIVATE_LINK, link_arg, 2, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(events.event_id,
                      static_cast<uint32_t>(WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED));
     WY_TEST_CHECK(events.text == "https://example.com");
@@ -3003,24 +2999,21 @@ void TestCard28() {
     WY_TEST_CHECK_EQ(palette.color.r, 1);
     WY_TEST_CHECK_EQ(palette.color.g, 2);
     WY_TEST_CHECK_EQ(palette.color.b, 3);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_RESET_PALETTE, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_RESET_PALETTE, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_query(ctx, term, WY_QUERY_TERM_PALETTE_COLOR, &palette_arg, 1,
                                         CaptureTermQuery, &palette),
                      WY_OK);
     WY_TEST_CHECK_EQ(palette.color.r, 205);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0, nullptr),
+        WY_OK);
     WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLLBACK_ROWS), 0);
     wy_value output = wy_value_none();
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_TAKE_OUTPUT, nullptr, 0,
-                                         &output),
-                     WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_REFRESH_A11Y, nullptr, 0,
-                                         nullptr),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_TAKE_OUTPUT, nullptr, 0, &output), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_REFRESH_A11Y, nullptr, 0, nullptr), WY_OK);
     WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_RESET, nullptr, 0, nullptr),
                      WY_OK);
     WY_TEST_CHECK(GetString(ctx, term, WY_PROP_TERM_TITLE).empty());
@@ -3458,7 +3451,7 @@ int main(int argc, char** argv) {
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
 
-  const int expected[28] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8, 9,
+  const int expected[28] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8,  9,
                             8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14, 14};
   std::vector<int> counts(28, 0);
   for (const MatrixEntry& entry : g_matrix) {

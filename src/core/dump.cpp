@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "wenyi/wenyi_diagnostics.h"
 
 namespace wenyi {
 namespace {
@@ -168,6 +171,209 @@ void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
   }
   out << "]";
   out << "}";
+}
+
+std::string NodePath(const wy_context* ctx, const Node& node, wy_node scope_root) {
+  std::vector<std::string> segments;
+  const Node* current = &node;
+  for (uint32_t depth = 0; current != nullptr && depth < 4096; ++depth) {
+    const std::string& debug_name = current->DebugName();
+    segments.push_back(debug_name.empty() ? "#" + std::to_string(current->id) : debug_name);
+    if (current->id == scope_root || current->parent == 0) {
+      break;
+    }
+    current = FindNode(ctx, current->parent);
+  }
+  std::string path;
+  for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
+    if (!path.empty()) {
+      path.push_back('/');
+    }
+    path += *it;
+  }
+  return path;
+}
+
+void AppendSummaryStyle(std::ostringstream& out, const wy_style& style) {
+  out << "{\"display\":" << style.display << ",\"position\":" << style.position << ",\"width\":";
+  AppendLength(out, style.width);
+  out << ",\"height\":";
+  AppendLength(out, style.height);
+  out << ",\"margin\":[" << style.margin[0] << "," << style.margin[1] << "," << style.margin[2]
+      << "," << style.margin[3] << "],\"padding\":[" << style.padding[0] << "," << style.padding[1]
+      << "," << style.padding[2] << "," << style.padding[3] << "],\"gap\":" << style.gap
+      << ",\"background\":";
+  AppendColor(out, style.background);
+  out << ",\"border_color\":";
+  AppendColor(out, style.border_color);
+  out << ",\"border_width\":[" << style.border_width[0] << "," << style.border_width[1] << ","
+      << style.border_width[2] << "," << style.border_width[3] << "],\"border_radius\":["
+      << style.border_radius[0] << "," << style.border_radius[1] << "," << style.border_radius[2]
+      << "," << style.border_radius[3] << "],\"flex_grow\":" << style.flex_grow
+      << ",\"flex_shrink\":" << style.flex_shrink << ",\"align_items\":" << style.align_items
+      << ",\"justify_content\":" << style.justify_content << ",\"overflow_x\":" << style.overflow_x
+      << ",\"overflow_y\":" << style.overflow_y << ",\"opacity\":" << style.opacity
+      << ",\"z_index\":" << style.z_index << "}";
+}
+
+void AppendSummaryNode(std::ostringstream& out, const wy_context* ctx, wy_node id,
+                       wy_node scope_root) {
+  const Node* node = FindNode(ctx, id);
+  if (node == nullptr) {
+    return;
+  }
+  out << "{";
+  out << "\"id\":" << node->id;
+  out << ",\"parent\":" << node->parent;
+  out << ",\"kind\":\"" << KindName(node->kind) << "\"";
+  out << ",\"debug_name\":\"" << EscapeJson(node->DebugName()) << "\"";
+  out << ",\"path\":\"" << EscapeJson(NodePath(ctx, *node, scope_root)) << "\"";
+  out << ",\"visible\":" << (node->visible ? "true" : "false");
+  out << ",\"enabled\":" << (node->enabled ? "true" : "false");
+  out << ",\"focused\":" << (node->focused ? "true" : "false");
+  out << ",\"layout\":[" << node->layout.x << "," << node->layout.y << "," << node->layout.w << ","
+      << node->layout.h << "]";
+  out << ",\"style\":";
+  AppendSummaryStyle(out, node->style);
+  out << ",\"text\":\"" << EscapeJson(node->text) << "\"";
+  out << ",\"children\":[";
+  for (size_t i = 0; i < node->children.size(); ++i) {
+    if (i != 0) {
+      out << ",";
+    }
+    out << node->children[i];
+  }
+  out << "]";
+  out << "}";
+}
+
+bool NodeMatchesTreeFilter(const Node& node, const TreeDumpOptions& options) {
+  if (!options.debug_name.empty() && node.DebugName() != options.debug_name) {
+    return false;
+  }
+  if (!options.debug_name_prefix.empty() &&
+      node.DebugName().compare(0, options.debug_name_prefix.size(), options.debug_name_prefix) !=
+          0) {
+    return false;
+  }
+  if (options.kind_mask != 0) {
+    const uint32_t kind_bit = 1u << static_cast<uint32_t>(node.kind);
+    if ((options.kind_mask & kind_bit) == 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void CollectSubtreeNodes(const wy_context* ctx, wy_node root, std::vector<wy_node>* ids) {
+  if (ctx == nullptr || root == 0) {
+    return;
+  }
+  std::vector<wy_node> stack;
+  stack.push_back(root);
+  while (!stack.empty()) {
+    const wy_node id = stack.back();
+    stack.pop_back();
+    const Node* node = FindNode(ctx, id);
+    if (node == nullptr) {
+      continue;
+    }
+    ids->push_back(id);
+    for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
+      stack.push_back(*it);
+    }
+  }
+}
+
+void CollectFilteredSubtreeNodes(const wy_context* ctx, wy_node scope_root,
+                                 const TreeDumpOptions& options, std::vector<wy_node>* ids) {
+  if (ctx == nullptr || scope_root == 0) {
+    return;
+  }
+  std::vector<std::pair<wy_node, bool>> stack;
+  stack.emplace_back(scope_root, false);
+  while (!stack.empty()) {
+    const auto [id, ancestor_selected] = stack.back();
+    stack.pop_back();
+    const Node* node = FindNode(ctx, id);
+    if (node == nullptr) {
+      continue;
+    }
+    const bool selected = ancestor_selected || NodeMatchesTreeFilter(*node, options);
+    if (selected) {
+      ids->push_back(id);
+    }
+    for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
+      stack.emplace_back(*it, selected);
+    }
+  }
+}
+
+std::string PrettyJson(const std::string& compact, uint32_t indent) {
+  std::string out;
+  out.reserve(compact.size() + compact.size() / 4);
+  int depth = 0;
+  bool in_string = false;
+  bool escaped = false;
+  auto append_indent = [&]() { out.append(static_cast<size_t>(depth) * indent, ' '); };
+  for (size_t index = 0; index < compact.size(); ++index) {
+    const char ch = compact[index];
+    if (in_string) {
+      out.push_back(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch == '\\') {
+        escaped = true;
+      } else if (ch == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    switch (ch) {
+      case '"':
+        in_string = true;
+        out.push_back(ch);
+        break;
+      case '{':
+      case '[': {
+        out.push_back(ch);
+        const bool empty =
+            index + 1 < compact.size() &&
+            ((ch == '{' && compact[index + 1] == '}') || (ch == '[' && compact[index + 1] == ']'));
+        if (!empty) {
+          ++depth;
+          out.push_back('\n');
+          append_indent();
+        }
+        break;
+      }
+      case '}':
+      case ']': {
+        const bool empty = index > 0 && ((ch == '}' && compact[index - 1] == '{') ||
+                                         (ch == ']' && compact[index - 1] == '['));
+        if (!empty) {
+          --depth;
+          out.push_back('\n');
+          append_indent();
+        }
+        out.push_back(ch);
+        break;
+      }
+      case ',':
+        out.push_back(ch);
+        out.push_back('\n');
+        append_indent();
+        break;
+      case ':':
+        out.push_back(':');
+        out.push_back(' ');
+        break;
+      default:
+        out.push_back(ch);
+        break;
+    }
+  }
+  return out;
 }
 
 }  // namespace
@@ -400,30 +606,50 @@ std::string DumpA11y(const wy_context* ctx) {
   return out.str();
 }
 
-std::string DumpTree(const wy_context* ctx) {
+std::string DumpTree(const wy_context* ctx) { return DumpTree(ctx, TreeDumpOptions{}); }
+
+std::string DumpTree(const wy_context* ctx, const TreeDumpOptions& options) {
+  const bool summary = (options.flags & WY_TREE_DUMP_SUMMARY) != 0;
+  const bool pretty = (options.flags & WY_TREE_DUMP_PRETTY) != 0;
+  const wy_node scene_root = ctx == nullptr ? 0 : SceneRoot(ctx);
+  wy_node scope_root = options.node != 0 ? options.node : scene_root;
+  if (ctx == nullptr || (options.node != 0 && FindNode(ctx, options.node) == nullptr)) {
+    scope_root = 0;
+  }
   std::ostringstream out;
-  out << "{\"root\":" << (ctx == nullptr ? 0 : SceneRoot(ctx));
+  out << "{\"root\":" << scope_root;
   out << ",\"frame\":" << (ctx == nullptr ? 0 : ctx->frame_index);
+  if (summary) {
+    out << ",\"mode\":\"summary\"";
+  }
   out << ",\"nodes\":[";
-  if (ctx != nullptr) {
-    const wy_node root = SceneRoot(ctx);
+  if (ctx != nullptr && scope_root != 0) {
     std::vector<wy_node> ids;
-    ids.reserve(ctx->nodes.AliveCount());
-    ctx->nodes.ForEach([&](const Node& node) {
-      if (node.id == root || IsDescendant(ctx, root, node.id)) {
-        ids.push_back(node.id);
-      }
-    });
+    const bool has_filter =
+        !options.debug_name.empty() || !options.debug_name_prefix.empty() || options.kind_mask != 0;
+    if (has_filter) {
+      CollectFilteredSubtreeNodes(ctx, scope_root, options, &ids);
+    } else {
+      CollectSubtreeNodes(ctx, scope_root, &ids);
+    }
     std::sort(ids.begin(), ids.end());
     for (size_t i = 0; i < ids.size(); ++i) {
       if (i != 0) {
         out << ",";
       }
-      AppendNode(out, ctx, ids[i]);
+      if (summary) {
+        AppendSummaryNode(out, ctx, ids[i], scope_root);
+      } else {
+        AppendNode(out, ctx, ids[i]);
+      }
     }
   }
   out << "]}";
-  return out.str();
+  std::string compact = out.str();
+  if (pretty) {
+    return PrettyJson(compact, options.indent == 0 ? 2 : options.indent);
+  }
+  return compact;
 }
 
 }  // namespace wenyi

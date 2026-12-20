@@ -209,8 +209,8 @@ CATEGORY_INFO = {
     "C++ Client · Diagnostics": (
         "Diagnostics",
         "诊断",
-        "Optional thin C++ wrapper over the separate 51-function diagnostics tier for tools, tests and debugging frontends.",
-        "用于工具、测试与调试前端的独立 51 函数诊断层可选轻量 C++ 封装。",
+        "Optional thin C++ wrapper over the separate 53-function diagnostics tier for tools, tests and debugging frontends.",
+        "用于工具、测试与调试前端的独立 53 函数诊断层可选轻量 C++ 封装。",
     ),
     "C++ UI · App": (
         "App",
@@ -1300,6 +1300,14 @@ ABI_SUMMARIES = {
         "Formats native crash context as a bounded redacted JSON document.",
         "将原生崩溃上下文格式化为有界脱敏 JSON 文档。",
     ),
+    "wy_context_dump_tree_ex": (
+        "Dumps the scene tree with optional pretty printing, concise summary mode and node/name/kind filters.",
+        "按可选的格式化、简洁摘要模式以及节点/名称/类型过滤条件转储场景树。",
+    ),
+    "wy_window_dump_tree_ex": (
+        "Dumps the window scene tree with the same formatting and filter options as the context dump.",
+        "使用与上下文转储相同的格式化和过滤选项转储窗口场景树。",
+    ),
 }
 
 NEW_DIAGNOSTICS_EXPORTS = frozenset(
@@ -1329,6 +1337,8 @@ NEW_DIAGNOSTICS_EXPORTS = frozenset(
         "wy_diagnostics_install_crash_handler",
         "wy_diagnostics_uninstall_crash_handler",
         "wy_diagnostics_crash_context_json",
+        "wy_context_dump_tree_ex",
+        "wy_window_dump_tree_ex",
     }
 )
 
@@ -2213,8 +2223,8 @@ CLASSES = [
          api=["valid()", "reset()", "width()", "height()", "stride()", "data()",
               "save_bmp()", "native_handle()"]),
     dict(id="wenyi::client::Diagnostics", cat="C++ Client · Diagnostics", display="Diagnostics",
-         en="Optional thin wrapper over the separate 51-function diagnostics tier: dumps, captures, injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction and crash context.",
-         zh="独立 51 函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊断包、脱敏与崩溃上下文。",
+         en="Optional thin wrapper over the separate 53-function diagnostics tier: dumps, captures, injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction and crash context.",
+         zh="独立 53 函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊断包、脱敏与崩溃上下文。",
          api=["schema_version()", "info_json()", "dump_tree()",
               "dump_font_provider()", "dump_display_list()", "dump_a11y()", "dump_events()",
               "capture()", "capture_bmp()", "replay_events()", "inject_pointer()",

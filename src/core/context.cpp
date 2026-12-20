@@ -1002,16 +1002,47 @@ uint32_t wy_context_get_damage_rects(wy_context* ctx, wy_rect* out, uint32_t cap
 }
 
 wy_status wy_context_dump_tree(wy_context* ctx, wy_buffer** out) {
+  return wy_context_dump_tree_ex(ctx, nullptr, out);
+}
+
+wy_status wy_context_dump_tree_ex(wy_context* ctx, const wy_tree_dump_desc* desc, wy_buffer** out) {
+  if (out != nullptr) {
+    *out = nullptr;
+  }
   if (ctx == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  *out = nullptr;
+  wenyi::TreeDumpOptions options;
+  if (desc != nullptr) {
+    if (desc->struct_size < WY_TREE_DUMP_DESC_MIN_SIZE) {
+      return WY_ERR_ABI_STRUCT_TOO_SMALL;
+    }
+    constexpr uint32_t kValidFlags = WY_TREE_DUMP_PRETTY | WY_TREE_DUMP_SUMMARY;
+    constexpr uint32_t kValidKindMask = (1u << (static_cast<uint32_t>(WY_NODE_VIEW3D) + 1u)) - 1u;
+    if ((desc->flags & ~kValidFlags) != 0 || desc->reserved != 0 || desc->indent > 16 ||
+        (desc->kind_mask & ~kValidKindMask) != 0) {
+      return WY_ERR_INVALID_ARGUMENT;
+    }
+    if (desc->node != 0 && wenyi::FindNode(ctx, desc->node) == nullptr) {
+      return WY_ERR_INVALID_HANDLE;
+    }
+    options.flags = desc->flags;
+    options.node = desc->node;
+    if (desc->debug_name != nullptr) {
+      options.debug_name = desc->debug_name;
+    }
+    if (desc->debug_name_prefix != nullptr) {
+      options.debug_name_prefix = desc->debug_name_prefix;
+    }
+    options.kind_mask = desc->kind_mask;
+    options.indent = desc->indent == 0 ? 2 : desc->indent;
+  }
   auto* buffer = new (std::nothrow) wy_buffer();
   if (buffer == nullptr) {
     return WY_ERR_OUT_OF_MEMORY;
   }
   try {
-    buffer->impl.data = wenyi::DumpTree(ctx);
+    buffer->impl.data = wenyi::DumpTree(ctx, options);
   } catch (...) {
     delete buffer;
     wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to dump tree");

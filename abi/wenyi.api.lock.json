@@ -555,6 +555,7 @@
       "wy_status wy_context_dump_events(wy_context* ctx, wy_buffer** out)",
       "wy_status wy_context_dump_font_provider(wy_context* ctx, wy_buffer** out)",
       "wy_status wy_context_dump_tree(wy_context* ctx, wy_buffer** out)",
+      "wy_status wy_context_dump_tree_ex(wy_context* ctx, const wy_tree_dump_desc* desc, wy_buffer** out)",
       "wy_status wy_context_hit_test_json(wy_context* ctx, float x, float y, wy_buffer** out)",
       "wy_status wy_context_inject_file_drop(wy_context* ctx, const char* const* paths, uint32_t path_count, const char* utf8, uint32_t utf8_len, float x, float y)",
       "wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, uint32_t modifiers)",
@@ -585,7 +586,8 @@
       "wy_status wy_window_capture_bmp(wy_window* window, const char* path)",
       "wy_status wy_window_dump_a11y(wy_window* window, wy_buffer** out)",
       "wy_status wy_window_dump_display_list(wy_window* window, wy_buffer** out)",
-      "wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out)"
+      "wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out)",
+      "wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc, wy_buffer** out)"
     ],
     "platform": [
       "wy_status wy_register_platform_adapter(const wy_platform_adapter* adapter)"
@@ -594,11 +596,11 @@
   "format": 2,
   "headers": {
     "include/wenyi/wenyi.h": "1a0511939b9005b644130832888536cf67e46547f13584ac37d6b6507f230c0c",
-    "include/wenyi/wenyi.hpp": "c4afcb6052fad63b97a1d584d6c55f10336f287b739dbb657e05d4360e18adb5",
+    "include/wenyi/wenyi.hpp": "070de24f42e5e0918740f7a0b7583b317b37c2e7974e43afc3ec85cbe8cbb070",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
     "include/wenyi/wenyi_components.h": "b16695b4f97a734285bf9d1ca3f3e1201bd84d44700fe64f08407ad0001373d9",
-    "include/wenyi/wenyi_diagnostics.h": "8404873d70d1f90838744b8c1381cfd285357de099d74641a210989da0eb031c",
+    "include/wenyi/wenyi_diagnostics.h": "1d97d0171c8782b113bfa0284b0390291901a12329a2ed122338c9aab07c3ec2",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
   },
   "layout": [
@@ -2099,6 +2101,21 @@
     },
     {
       "align": 8,
+      "name": "wy_tree_dump_desc",
+      "offsets": {
+        "debug_name": 16,
+        "debug_name_prefix": 24,
+        "flags": 4,
+        "indent": 36,
+        "kind_mask": 32,
+        "node": 8,
+        "reserved": 40,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
       "name": "wy_automation_query_desc",
       "offsets": {
         "automation_id": 8,
@@ -2126,6 +2143,20 @@
         "struct_size": 0
       },
       "size": 56
+    },
+    {
+      "align": 8,
+      "name": "wy_diag_crash_info",
+      "offsets": {
+        "address": 16,
+        "code": 8,
+        "flags": 4,
+        "max_frames": 24,
+        "reserved": 28,
+        "struct_size": 0,
+        "thread_id": 12
+      },
+      "size": 32
     },
     {
       "align": 4,
@@ -4161,6 +4192,21 @@
       "size": 32
     },
     {
+      "align": 8,
+      "name": "wy_tree_dump_desc",
+      "offsets": {
+        "debug_name": 16,
+        "debug_name_prefix": 20,
+        "flags": 4,
+        "indent": 28,
+        "kind_mask": 24,
+        "node": 8,
+        "reserved": 32,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
       "align": 4,
       "name": "wy_automation_query_desc",
       "offsets": {
@@ -4189,6 +4235,20 @@
         "struct_size": 0
       },
       "size": 36
+    },
+    {
+      "align": 8,
+      "name": "wy_diag_crash_info",
+      "offsets": {
+        "address": 16,
+        "code": 8,
+        "flags": 4,
+        "max_frames": 24,
+        "reserved": 28,
+        "struct_size": 0,
+        "thread_id": 12
+      },
+      "size": 32
     },
     {
       "align": 4,

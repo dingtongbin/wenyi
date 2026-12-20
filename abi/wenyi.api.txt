@@ -353,6 +353,7 @@ C ABI functions (diagnostics: include/wenyi/wenyi_diagnostics.h):
   wy_status wy_context_dump_events(wy_context* ctx, wy_buffer** out)
   wy_status wy_context_dump_font_provider(wy_context* ctx, wy_buffer** out)
   wy_status wy_context_dump_tree(wy_context* ctx, wy_buffer** out)
+  wy_status wy_context_dump_tree_ex(wy_context* ctx, const wy_tree_dump_desc* desc, wy_buffer** out)
   wy_status wy_context_hit_test_json(wy_context* ctx, float x, float y, wy_buffer** out)
   wy_status wy_context_inject_file_drop(wy_context* ctx, const char* const* paths, uint32_t path_count, const char* utf8, uint32_t utf8_len, float x, float y)
   wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, uint32_t modifiers)
@@ -384,6 +385,7 @@ C ABI functions (diagnostics: include/wenyi/wenyi_diagnostics.h):
   wy_status wy_window_dump_a11y(wy_window* window, wy_buffer** out)
   wy_status wy_window_dump_display_list(wy_window* window, wy_buffer** out)
   wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out)
+  wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc, wy_buffer** out)
 
 C ABI functions (platform: include/wenyi/wenyi_platform.h):
   wy_status wy_register_platform_adapter(const wy_platform_adapter* adapter)

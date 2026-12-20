@@ -289,6 +289,9 @@ class Window {
     return wy_window_get_damage_rects(window_, out, capacity);
   }
   wy_status dump_tree(wy_buffer** out) const { return wy_window_dump_tree(window_, out); }
+  wy_status dump_tree_ex(const wy_tree_dump_desc& desc, wy_buffer** out) const {
+    return wy_window_dump_tree_ex(window_, &desc, out);
+  }
   wy_status dump_display_list(wy_buffer** out) const {
     return wy_window_dump_display_list(window_, out);
   }
@@ -1073,6 +1076,14 @@ class Document {
   Result<Buffer> dump_tree() const {
     wy_buffer* buffer = nullptr;
     const wy_status status = wy_context_dump_tree(ctx_, &buffer);
+    if (status != WY_OK || buffer == nullptr) {
+      return Fail<Buffer>(status, "failed to dump tree");
+    }
+    return Buffer(buffer);
+  }
+  Result<Buffer> dump_tree_ex(const wy_tree_dump_desc& desc) const {
+    wy_buffer* buffer = nullptr;
+    const wy_status status = wy_context_dump_tree_ex(ctx_, &desc, &buffer);
     if (status != WY_OK || buffer == nullptr) {
       return Fail<Buffer>(status, "failed to dump tree");
     }

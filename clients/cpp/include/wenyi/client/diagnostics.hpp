@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Optional thin C++17 wrapper over the separate 51-function diagnostics tier.
+// Optional thin C++17 wrapper over the separate 53-function diagnostics tier.
 //
 // Include this header explicitly from tools, tests, diagnostics helpers or
 // debugging frontends. Business UI composition must not depend on it. The
@@ -157,6 +157,18 @@ class Diagnostics {
     wy_buffer* buffer = nullptr;
     const wy_status status = wy_window_dump_tree(window.native_handle(), &buffer);
     return detail::TakeBuffer(status, buffer, "wy_window_dump_tree");
+  }
+
+  static Result<std::string> dump_tree_ex(Context& context, const wy_tree_dump_desc& desc) {
+    wy_buffer* buffer = nullptr;
+    const wy_status status = wy_context_dump_tree_ex(context.native_handle(), &desc, &buffer);
+    return detail::TakeBuffer(status, buffer, "wy_context_dump_tree_ex");
+  }
+
+  static Result<std::string> dump_tree_ex(Window& window, const wy_tree_dump_desc& desc) {
+    wy_buffer* buffer = nullptr;
+    const wy_status status = wy_window_dump_tree_ex(window.native_handle(), &desc, &buffer);
+    return detail::TakeBuffer(status, buffer, "wy_window_dump_tree_ex");
   }
 
   static Result<std::string> dump_font_provider(Context& context) {

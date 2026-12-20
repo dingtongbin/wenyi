@@ -1253,6 +1253,17 @@ wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out) {
                                                        : wy_context_dump_tree(window->scene, out);
 }
 
+wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc,
+                                 wy_buffer** out) {
+  if (out != nullptr) {
+    *out = nullptr;
+  }
+  if (window == nullptr || window->scene == nullptr) {
+    return WY_ERR_INVALID_HANDLE;
+  }
+  return wy_context_dump_tree_ex(window->scene, desc, out);
+}
+
 wy_status wy_window_dump_display_list(wy_window* window, wy_buffer** out) {
   return window == nullptr || window->scene == nullptr
              ? WY_ERR_INVALID_HANDLE

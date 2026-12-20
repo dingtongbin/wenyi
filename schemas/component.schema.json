@@ -607,7 +607,7 @@
     {"bit": 3, "name": "text_input", "supported": true},
     {"bit": 4, "name": "component_subscriptions", "supported": true},
     {"bit": 5, "name": "2d_animation", "supported": true, "reason": "2D property animation core is live including frame advance, reduced motion and WY_COMPONENT_EVENT_ANIMATION_COMPLETED"},
-    {"bit": 6, "name": "diagnostics", "supported": false, "reason": "component-tier feature bit stays reserved; the separate 51-function diagnostics tier is outside the app 200"},
+    {"bit": 6, "name": "diagnostics", "supported": false, "reason": "component-tier feature bit stays reserved; the separate 53-function diagnostics tier is outside the app 200"},
     {"bit": 7, "name": "3d", "supported": false, "reason": "3D is deferred and reserved"},
     {"bit": 8, "name": "context_post", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides post/pump/wake/tasks"},
     {"bit": 9, "name": "app_subscriptions", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides message/store subscriptions and component subscriptions cover the context root"},

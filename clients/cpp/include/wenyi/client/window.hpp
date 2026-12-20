@@ -230,6 +230,22 @@ class Window {
     return Result<std::string>(std::move(result));
   }
 
+  Result<std::string> dump_tree_ex(const wy_tree_dump_desc& desc) {
+    if (native_ == nullptr) {
+      return Result<std::string>(Status(WY_ERR_INVALID_HANDLE));
+    }
+    wy_buffer* buffer = nullptr;
+    const wy_status status = wy_window_dump_tree_ex(native_, &desc, &buffer);
+    if (status != WY_OK || buffer == nullptr) {
+      return Result<std::string>(Status(status), context_.error());
+    }
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    std::string result = data == nullptr ? std::string() : std::string(data, size);
+    wy_buffer_release(buffer);
+    return Result<std::string>(std::move(result));
+  }
+
   Component root() {
     return native_ == nullptr ? Component{} : Component::view(context_, wy_window_root(native_));
   }

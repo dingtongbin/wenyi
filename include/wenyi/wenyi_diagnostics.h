@@ -45,6 +45,51 @@ WY_API wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out);
 WY_API wy_status wy_window_dump_display_list(wy_window* window, wy_buffer** out);
 WY_API wy_status wy_window_dump_a11y(wy_window* window, wy_buffer** out);
 
+/* Optional tree dump formatting and filtering. Zero flags keep the compact
+ * one-line JSON format produced by wy_context_dump_tree / wy_window_dump_tree. */
+#define WY_TREE_DUMP_PRETTY (1u << 0)
+#define WY_TREE_DUMP_SUMMARY (1u << 1)
+
+/* Tree dump descriptor. Pass NULL or a descriptor initialized with
+ * wy_tree_dump_desc_init for the default compact full-tree dump; struct_size
+ * must be at least WY_TREE_DUMP_DESC_MIN_SIZE. `node` selects one subtree root
+ * (0 = scene root). Exact
+ * `debug_name` and `debug_name_prefix` filters match UTF-8 debug names and
+ * emit each matching node with its descendants; NULL or empty strings mean no
+ * filter. When `kind_mask` is nonzero only nodes whose WY_NODE_* kind bit is
+ * set match (1u << WY_NODE_BOX, etc.); 0 means all kinds. `indent` is the
+ * pretty-print spaces per level; 0 selects 2 and the valid range is 1..16.
+ * `flags` accepts only WY_TREE_DUMP_PRETTY and WY_TREE_DUMP_SUMMARY; `reserved`
+ * must be zero. Pretty mode preserves the compact document structure. Summary
+ * mode emits a "mode":"summary" document with concise node records carrying
+ * path, kind, debug_name, layout, key style fields, text and children. */
+typedef struct wy_tree_dump_desc {
+  uint32_t struct_size;
+  uint32_t flags;
+  wy_node node;
+  const char* debug_name;
+  const char* debug_name_prefix;
+  uint32_t kind_mask;
+  uint32_t indent;
+  uint32_t reserved;
+} wy_tree_dump_desc;
+
+#define WY_TREE_DUMP_DESC_MIN_SIZE ((uint32_t)sizeof(wy_tree_dump_desc))
+
+static inline void wy_tree_dump_desc_init(wy_tree_dump_desc* desc) {
+  if (desc == NULL) {
+    return;
+  }
+  memset(desc, 0, sizeof(*desc));
+  desc->struct_size = (uint32_t)sizeof(*desc);
+  desc->indent = 2;
+}
+
+WY_API wy_status wy_context_dump_tree_ex(wy_context* ctx, const wy_tree_dump_desc* desc,
+                                         wy_buffer** out);
+WY_API wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc,
+                                        wy_buffer** out);
+
 /* Synchronous capture and image access. */
 WY_API wy_status wy_context_capture(wy_context* ctx, wy_image** out);
 WY_API wy_status wy_context_capture_bmp(wy_context* ctx, const char* path);

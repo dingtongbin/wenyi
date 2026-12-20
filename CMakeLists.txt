@@ -390,6 +390,7 @@ add_library(wenyi_render_software OBJECT
   src/render/software/software_backend.cpp
   src/render/software/software_blend.cpp
   src/render/software/software_damage.cpp
+  src/render/software/software_clip.cpp
   src/render/software/software_effects.cpp
   src/render/software/software_geometry.cpp
 
@@ -872,6 +873,18 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_software_renderer_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_software_renderer COMMAND wenyi_software_renderer_tests)
+
+  add_executable(wenyi_software_clip_tests tests/render/software_clip_test.cpp)
+  target_link_libraries(wenyi_software_clip_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_software_clip_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_software_clip_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_software_clip_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_software_clip COMMAND wenyi_software_clip_tests)
 
   add_executable(wenyi_startup_tests tests/unit/test_startup.cpp)
   target_link_libraries(wenyi_startup_tests PRIVATE wenyi::wenyi)
@@ -1723,6 +1736,20 @@ if(WY_BUILD_BENCH)
     add_test(NAME wenyi_bench_raster
       COMMAND wenyi_bench_raster 1920 1080
         --out "${CMAKE_BINARY_DIR}/perf/raster_1920x1080.json")
+  endif()
+
+  add_executable(wenyi_bench_raster_clip tests/bench/raster_clip_bench.cpp)
+  target_link_libraries(wenyi_bench_raster_clip PRIVATE wenyi::wenyi)
+  target_compile_definitions(wenyi_bench_raster_clip PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(NOT MSVC)
+    target_compile_options(wenyi_bench_raster_clip PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_raster_clip
+      COMMAND wenyi_bench_raster_clip --samples 5
+        --out "${CMAKE_BINARY_DIR}/perf/raster_clip.json")
+    set_tests_properties(wenyi_bench_raster_clip PROPERTIES RUN_SERIAL TRUE TIMEOUT 180)
   endif()
 
   if(WY_GPU_ENABLED)

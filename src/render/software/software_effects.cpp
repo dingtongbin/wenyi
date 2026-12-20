@@ -86,28 +86,6 @@ void BlurImage(Image* image, float radius) {
   }
 }
 
-void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
-                    int32_t blend, const std::vector<Clip>& clips) {
-  for (uint32_t y = 0; y < source.height; ++y) {
-    const uint8_t* row = source.rgba.data() + static_cast<size_t>(y) * source.stride;
-    for (uint32_t x = 0; x < source.width; ++x) {
-      const uint8_t* pixel = row + static_cast<size_t>(x) * 4;
-      if (pixel[3] == 0) {
-        continue;
-      }
-      const int tx = offset_x + static_cast<int>(x);
-      const int ty = offset_y + static_cast<int>(y);
-      if (!InsideClips(clips, static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f)) {
-        continue;
-      }
-      const float* byte_to_float = ByteToFloatTable();
-      const Color color{byte_to_float[pixel[0]], byte_to_float[pixel[1]], byte_to_float[pixel[2]],
-                        byte_to_float[pixel[3]]};
-      BlendPixel(target, tx, ty, color, opacity, blend);
-    }
-  }
-}
-
 void DrawPath(Surface& surface, const PaintPath& path, const PaintState& state,
               const std::vector<Clip>& clips) {
   const bool has_shadow = state.shadow_color.a != 0;

@@ -239,9 +239,10 @@
       "status": "pass",
       "release": false,
       "test": "wenyi_golden",
-      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium|wenyi_render_regressions\"",
+      "command": "ctest --preset dev -R \"wenyi_golden|wenyi_chromium|wenyi_render_regressions|wenyi_software_clip\"",
       "evidence": [
         "tests/golden/test_golden.cpp",
+        "tests/render/software_clip_test.cpp",
         "tests/golden/baseline/golden_640x480.rgba",
         "tests/golden/reference/chromium_640x480.png",
         "tests/golden/reference/chromium_640x480.json",
@@ -363,10 +364,11 @@
       "status": "pass",
       "release": true,
       "test": "wenyi_bench_raster",
-      "command": "ctest --preset dev -R \"wenyi_bench_layout|wenyi_bench_raster|wenyi_gpu_surface_acceptance\"",
+      "command": "ctest --preset dev -R \"wenyi_bench_layout|wenyi_bench_raster|wenyi_bench_raster_clip|wenyi_gpu_surface_acceptance\"",
       "evidence": [
         "tests/bench/layout_bench.cpp",
         "tests/bench/raster_bench.cpp",
+        "tests/bench/raster_clip_bench.cpp",
         "tests/gpu/gpu_surface_acceptance.cpp",
         "tests/gpu/gpu_2d_acceptance.cpp"
       ]
@@ -803,9 +805,10 @@
       "status": "pass",
       "release": true,
       "test": "wenyi_bench_raster",
-      "command": "ctest --preset dev -R \"wenyi_bench_raster|wenyi_bench_present|wenyi_gpu_surface_acceptance|wenyi_gpu_2d_acceptance\"",
+      "command": "ctest --preset dev -R \"wenyi_bench_raster|wenyi_bench_raster_clip|wenyi_bench_present|wenyi_gpu_surface_acceptance|wenyi_gpu_2d_acceptance\"",
       "evidence": [
         "tests/bench/raster_bench.cpp",
+        "tests/bench/raster_clip_bench.cpp",
         "tests/bench/present_bench.cpp",
         "tests/gpu/gpu_surface_acceptance.cpp",
         "tests/gpu/gpu_2d_acceptance.cpp",

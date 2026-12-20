@@ -14,50 +14,6 @@
 
 namespace wenyi::software {
 
-void DrawCpuImage(Surface& surface, const Image& image, wy_rect dst, const PaintState& state,
-                  const std::vector<Clip>& clips) {
-  if (dst.w <= 0.0f || dst.h <= 0.0f) {
-    return;
-  }
-  Affine2D inverse;
-  if (!AffineInvert(state.transform, &inverse)) {
-    return;
-  }
-  Bounds local{dst.x, dst.y, dst.x + dst.w, dst.y + dst.h};
-  Bounds world;
-  TransformBounds(state.transform, local, &world);
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      const float sample_x = static_cast<float>(x) + 0.5f;
-      const float sample_y = static_cast<float>(y) + 0.5f;
-      if (!InsideClips(clips, sample_x, sample_y)) {
-        continue;
-      }
-      float lx = 0.0f;
-      float ly = 0.0f;
-      AffineApply(inverse, sample_x, sample_y, &lx, &ly);
-      if (lx < dst.x || lx >= dst.x + dst.w || ly < dst.y || ly >= dst.y + dst.h) {
-        continue;
-      }
-      const int sx =
-          std::clamp(static_cast<int>((lx - dst.x) / dst.w * static_cast<float>(image.width)), 0,
-                     static_cast<int>(image.width) - 1);
-      const int sy =
-          std::clamp(static_cast<int>((ly - dst.y) / dst.h * static_cast<float>(image.height)), 0,
-                     static_cast<int>(image.height) - 1);
-      const uint8_t* pixel = image.rgba.data() + static_cast<size_t>(sy) * image.stride + sx * 4;
-      const float* byte_to_float = ByteToFloatTable();
-      const Color color{byte_to_float[pixel[0]], byte_to_float[pixel[1]], byte_to_float[pixel[2]],
-                        byte_to_float[pixel[3]]};
-      BlendPixel(surface, x, y, color, state.opacity, state.blend);
-    }
-  }
-}
-
 void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
                     const PaintState& state, const std::vector<Clip>& clips) {
   if (text.text.empty()) {
@@ -70,6 +26,19 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
   }
   Affine2D inverse;
   if (!AffineInvert(state.transform, &inverse)) {
+    return;
+  }
+  int clip_x0 = 0;
+  int clip_y0 = 0;
+  int clip_x1 = surface.width;
+  int clip_y1 = surface.height;
+  if (!clips.empty() &&
+      !ComputeClipPixelScissor(clips, surface, &clip_x0, &clip_y0, &clip_x1, &clip_y1)) {
+    return;
+  }
+  const bool shape_clips = HasShapeClips(clips);
+  ClipRowEvaluator clip_eval;
+  if (shape_clips && !clip_eval.Initialize(clips, surface)) {
     return;
   }
   const Affine2D& transform = state.transform;
@@ -133,6 +102,8 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
     }
   }
   const float* byte_to_float = ByteToFloatTable();
+  std::vector<Span> local_clip_spans;
+  std::vector<Span>& clip_spans = scratch != nullptr ? scratch->clip_row_spans : local_clip_spans;
 
   auto draw_glyph = [&](const GlyphBitmap& glyph, float left, float top, int device_left,
                         int device_top) {
@@ -143,10 +114,10 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       // Axis-aligned text snaps each glyph to physical pixels and maps one
       // glyph texel to one target pixel; blit directly instead of running the
       // inverse-transform bilinear sampler for every pixel and channel.
-      const int x0 = std::max(0, device_left);
-      const int y0 = std::max(0, device_top);
-      const int x1 = std::min(surface.width, device_left + glyph.width);
-      const int y1 = std::min(surface.height, device_top + glyph.height);
+      const int x0 = std::max(clip_x0, device_left);
+      const int y0 = std::max(clip_y0, device_top);
+      const int x1 = std::min(clip_x1, device_left + glyph.width);
+      const int y1 = std::min(clip_y1, device_top + glyph.height);
       if (x0 >= x1 || y0 >= y1) {
         return;
       }
@@ -158,6 +129,13 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
           (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.b) * 255.0f)) << 16) |
           (255u << 24);
       for (int y = y0; y < y1; ++y) {
+        if (shape_clips) {
+          clip_eval.SpansAt(static_cast<float>(y) + 0.5f, &clip_spans);
+          if (clip_spans.empty()) {
+            continue;
+          }
+        }
+        size_t span_index = 0;
         const uint8_t* row =
             glyph.pixels.data() + static_cast<size_t>(y - device_top) * glyph.width;
         uint8_t* pixel_row = surface.pixels + static_cast<size_t>(y) * surface.stride;
@@ -166,9 +144,14 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
           if (coverage == 0) {
             continue;
           }
-          if (!clips.empty() &&
-              !InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f)) {
-            continue;
+          if (shape_clips) {
+            const float center_x = static_cast<float>(x) + 0.5f;
+            while (span_index < clip_spans.size() && center_x >= clip_spans[span_index].end) {
+              ++span_index;
+            }
+            if (span_index >= clip_spans.size() || center_x < clip_spans[span_index].start) {
+              continue;
+            }
           }
           if (!src_over) {
             BlendCoverage(surface, x, y, color, static_cast<float>(coverage) / 255.0f, opacity,
@@ -211,16 +194,28 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       AffineApply(state.transform, corner[0], corner[1], &tx, &ty);
       Include(&world, tx, ty);
     }
-    const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-    const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-    const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-    const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
+    const int x0 = std::max(clip_x0, static_cast<int>(std::floor(world.min_x)));
+    const int y0 = std::max(clip_y0, static_cast<int>(std::floor(world.min_y)));
+    const int x1 = std::min(clip_x1, static_cast<int>(std::ceil(world.max_x)));
+    const int y1 = std::min(clip_y1, static_cast<int>(std::ceil(world.max_y)));
     for (int y = y0; y < y1; ++y) {
+      if (shape_clips) {
+        clip_eval.SpansAt(static_cast<float>(y) + 0.5f, &clip_spans);
+        if (clip_spans.empty()) {
+          continue;
+        }
+      }
+      size_t span_index = 0;
       for (int x = x0; x < x1; ++x) {
         const float sample_x = static_cast<float>(x) + 0.5f;
         const float sample_y = static_cast<float>(y) + 0.5f;
-        if (!InsideClips(clips, sample_x, sample_y)) {
-          continue;
+        if (shape_clips) {
+          while (span_index < clip_spans.size() && sample_x >= clip_spans[span_index].end) {
+            ++span_index;
+          }
+          if (span_index >= clip_spans.size() || sample_x < clip_spans[span_index].start) {
+            continue;
+          }
         }
         float lx = 0.0f;
         float ly = 0.0f;

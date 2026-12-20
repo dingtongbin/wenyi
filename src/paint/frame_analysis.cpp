@@ -233,6 +233,12 @@ uint64_t HashCommand(const PaintCommand& command, float translate_dx, float tran
       hash.Pod(command.clip.fill_rule);
       HashPathVerbs(hash, command.clip.verbs, translate_dx, translate_dy);
       hash.Pod(command.clip.transform);
+      hash.Pod(command.clip.rounded);
+      wy_rect rounded_rect = command.clip.rounded_rect;
+      ShiftRect(&rounded_rect, translate_dx, translate_dy);
+      hash.Pod(rounded_rect);
+      hash.Pod(command.clip.rounded_radius_x);
+      hash.Pod(command.clip.rounded_radius_y);
       break;
     }
     case PaintCommandKind::kPopClip:

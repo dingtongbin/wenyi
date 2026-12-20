@@ -2858,6 +2858,10 @@ void TestInputHorizontalScroll() {
   WY_TEST_CHECK(data->caret_rect.x + data->caret_rect.w >= inner_right - 1.0f);
   WY_TEST_CHECK(data->ime_area.x >= node->layout.x - 0.5f);
   WY_TEST_CHECK(data->ime_area.x + data->ime_area.w <= node->layout.x + node->layout.w + 0.5f);
+  // Single-line IME area spans the complete field height so candidate windows
+  // open below the input rather than covering the field.
+  WY_TEST_CHECK(data->ime_area.y <= node->layout.y + 0.5f);
+  WY_TEST_CHECK(data->ime_area.y + data->ime_area.h >= node->layout.y + node->layout.h - 0.5f);
   wy_rect queried = {};
   WY_TEST_CHECK_EQ(wy_component_query(ctx, input, WY_QUERY_CARET_RECT, nullptr, 0,
                                       &CopyRectQueryThunk, &queried),

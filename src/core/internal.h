@@ -1347,7 +1347,14 @@ inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData&
   const float area_width = std::max(0.0f, std::min(box.width, inner_right - inner_left));
   const float area_x =
       std::clamp(box.origin.x, inner_left, std::max(inner_left, inner_right - area_width));
-  const wy_rect local_ime{area_x, box.origin.y + caret.y, area_width, height};
+  wy_rect local_ime{area_x, box.origin.y + caret.y, area_width, height};
+  if (data.type_id == WY_TYPE_INPUT && !data.multiline) {
+    // Single-line fields report the whole host height so native composition
+    // centers inside the field and the candidate window opens below its bottom
+    // edge instead of covering the input.
+    local_ime.y = node.layout.y;
+    local_ime.h = node.layout.h;
+  }
   const Affine2D transform =
       box.text_node != nullptr ? AccumulatedSceneTransform(ctx, *box.text_node) : AffineIdentity();
   data.caret_rect = TransformSceneRect(transform, local_caret);

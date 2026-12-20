@@ -1568,6 +1568,13 @@ void TestRealImeFontSync() {
       // Native composition must start near the top of the requested area, not
       // at its bottom edge from the SDL signed-lfHeight bug.
       WY_TEST_CHECK(area_height > 0);
+      // Single-line Input publishes the whole field height so the candidate
+      // window opens below the field instead of overlapping it.
+      wy_scale_info ime_scale = {};
+      WY_TEST_CHECK_EQ(wy_context_get_scale_info(scene, &ime_scale), WY_OK);
+      const LONG expected_height =
+          static_cast<LONG>(std::lround(32.0f * ime_scale.render_scale));
+      WY_TEST_CHECK_EQ(area_height, expected_height);
       WY_TEST_CHECK(composition.ptCurrentPos.y >= composition.rcArea.top - 4);
       WY_TEST_CHECK(composition.ptCurrentPos.y <=
                     composition.rcArea.top + area_height / 2);

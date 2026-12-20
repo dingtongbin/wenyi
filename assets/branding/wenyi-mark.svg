@@ -1,0 +1,8 @@
+<!-- SPDX-FileCopyrightText: 2026 dingtongbin -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+  <rect width="512" height="512" fill="#FFFFFF"/>
+  <g transform="translate(256.0000 255.0770)">
+    <path d="M -212 -45 Q -212 -33 -200 -33 L -141.95 -33 L -70.06 88.32 Q -58.04 108.61 -48.72 86.95 L -3.88 -17.18 L 48.79 147.65 Q 58.89 179.25 71.35 148.51 L 144.87 -33 L 200 -33 Q 212 -33 212 -45 L 212 -77 Q 212 -89 200 -89 L 115.22 -89 Q 107.13 -89 104.1 -81.51 L 65.11 14.75 L 13.65 -146.27 Q 3.88 -176.82 -8.8 -147.36 L -65.96 -14.61 L -106.56 -83.12 Q -110.05 -89 -116.88 -89 L -200 -89 Q -212 -89 -212 -77 Z" fill="#0A9F5A"/>
+  </g>
+</svg>

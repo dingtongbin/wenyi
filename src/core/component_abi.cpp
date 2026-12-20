@@ -2180,6 +2180,53 @@ void ComputeListVisibleRange(Lookup& lookup, int64_t* first, int64_t* last) {
   *last = last_index;
 }
 
+void ApplyListSelectedRowStyles(Lookup& lookup) {
+  ComponentData* data = lookup.data;
+  if (lookup.ctx == nullptr || data == nullptr || lookup.type != WY_TYPE_LIST) {
+    return;
+  }
+  const wy_style* selected_style = nullptr;
+  if (data->state_styles[WY_STYLE_STATE_SELECTED].has_value()) {
+    selected_style = &*data->state_styles[WY_STYLE_STATE_SELECTED];
+  }
+  bool changed = false;
+  for (size_t index = 0; index < data->item_nodes.size(); ++index) {
+    Node* row = wenyi::FindNode(lookup.ctx, data->item_nodes[index]);
+    if (row == nullptr) {
+      continue;
+    }
+    const int64_t row_index =
+        data->first_materialized + static_cast<int64_t>(index);
+    const bool selected = row_index >= 0 && row_index == data->selected_index;
+    wy_color background = {};
+    float radius = 0.0f;
+    if (selected && selected_style != nullptr) {
+      background = selected_style->background;
+      radius = selected_style->border_radius[0];
+    }
+    bool row_changed = false;
+    if (row->style.background.r != background.r || row->style.background.g != background.g ||
+        row->style.background.b != background.b || row->style.background.a != background.a) {
+      row->style.background = background;
+      row_changed = true;
+    }
+    for (int corner = 0; corner < 4; ++corner) {
+      if (row->style.border_radius[corner] != radius) {
+        row->style.border_radius[corner] = radius;
+        row_changed = true;
+      }
+    }
+    if (row_changed) {
+      wenyi::RefreshPaintFlags(*row);
+      wenyi::MarkPaintDirty(lookup.ctx, data->item_nodes[index]);
+      changed = true;
+    }
+  }
+  if (changed) {
+    wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+  }
+}
+
 void RefreshList(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (data == nullptr) {
@@ -2295,6 +2342,7 @@ void RefreshList(Lookup& lookup) {
       y += height;
     }
   }
+  ApplyListSelectedRowStyles(lookup);
   wenyi::BringScrollbarNodesToFront(lookup.ctx, lookup.id, *data);
   wenyi::MarkDirty(lookup.ctx, lookup.id);
   wenyi::InvalidateLayout(lookup.ctx);
@@ -2328,6 +2376,8 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                     operation);
       }
       data->selected_index = number;
+      ApplyListSelectedRowStyles(lookup);
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
       wy_value payload = MakeI64(number);
       wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SELECTION_CHANGED, &payload,
                                     nullptr, nullptr, 0, 0);
@@ -5271,6 +5321,8 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_ERR_INVALID_ARGUMENT;
       }
       lookup.data->selected_index = index;
+      ApplyListSelectedRowStyles(lookup);
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
       wy_value payload = MakeI64(index);
       wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_SELECTION_CHANGED, &payload, nullptr,
                                     nullptr, 0, 0);
@@ -6352,6 +6404,10 @@ wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component com
   if (style == nullptr) {
     lookup.data->state_styles[state].reset();
     wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+    if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
+      ApplyListSelectedRowStyles(lookup);
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+    }
     return WY_OK;
   }
   if (!wenyi::ValidateStyle(*style)) {
@@ -6361,6 +6417,10 @@ wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component com
   lookup.data->state_styles[state] = *style;
   lookup.data->state_styles[state]->struct_size = sizeof(wy_style);
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+  if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
+    ApplyListSelectedRowStyles(lookup);
+    wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+  }
   return WY_OK;
 }
 
@@ -6405,6 +6465,10 @@ wy_status WY_CALL wy_component_clear_state_style(wy_context* ctx, wy_component c
   }
   lookup.data->state_styles[state].reset();
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+  if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
+    ApplyListSelectedRowStyles(lookup);
+    wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+  }
   return WY_OK;
 }
 

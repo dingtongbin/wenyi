@@ -25,6 +25,8 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_LCD_FILTER_H
+#include FT_SFNT_NAMES_H
+#include FT_TRUETYPE_TABLES_H
 #endif
 
 #if defined(WY_HAVE_HARFBUZZ)
@@ -33,6 +35,7 @@
 
 #include "platform/dynamic_library.h"
 #include "text/font_data.h"
+#include "text/font_style.h"
 
 namespace wenyi {
 
@@ -51,6 +54,9 @@ struct FreeTypeApi {
   using GetKerning = FT_Error (*)(FT_Face, FT_UInt, FT_UInt, FT_UInt, FT_Vector*);
   using SetTransform = void (*)(FT_Face, const FT_Matrix*, const FT_Vector*);
   using OutlineDecompose = FT_Error (*)(FT_Outline*, const FT_Outline_Funcs*, void*);
+  using GetSfntTable = void* (*)(FT_Face, FT_Sfnt_Tag);
+  using GetSfntNameCount = FT_UInt (*)(FT_Face);
+  using GetSfntName = FT_Error (*)(FT_Face, FT_UInt, FT_SfntName*);
 
   Init init = nullptr;
   NewMemoryFace new_memory_face = nullptr;
@@ -65,6 +71,9 @@ struct FreeTypeApi {
   GetKerning get_kerning = nullptr;
   SetTransform set_transform = nullptr;
   OutlineDecompose outline_decompose = nullptr;
+  GetSfntTable get_sfnt_table = nullptr;
+  GetSfntNameCount get_sfnt_name_count = nullptr;
+  GetSfntName get_sfnt_name = nullptr;
 };
 
 const FreeTypeApi* LoadFreeType() {
@@ -105,6 +114,12 @@ const FreeTypeApi* LoadFreeType() {
         platform::LoadSymbol(module, "FT_Set_Transform"));
     api.outline_decompose = reinterpret_cast<FreeTypeApi::OutlineDecompose>(
         platform::LoadSymbol(module, "FT_Outline_Decompose"));
+    api.get_sfnt_table = reinterpret_cast<FreeTypeApi::GetSfntTable>(
+        platform::LoadSymbol(module, "FT_Get_Sfnt_Table"));
+    api.get_sfnt_name_count = reinterpret_cast<FreeTypeApi::GetSfntNameCount>(
+        platform::LoadSymbol(module, "FT_Get_Sfnt_Name_Count"));
+    api.get_sfnt_name = reinterpret_cast<FreeTypeApi::GetSfntName>(
+        platform::LoadSymbol(module, "FT_Get_Sfnt_Name"));
     available = api.init != nullptr && api.new_memory_face != nullptr && api.done_face != nullptr &&
                 api.done_free_type != nullptr && api.set_pixel_sizes != nullptr &&
                 api.get_char_index != nullptr && api.load_glyph != nullptr &&
@@ -248,6 +263,88 @@ void CopyFreeTypeBitmap(const FT_Bitmap& bitmap, GlyphBitmap* glyph) {
         bitmap.buffer + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(bitmap.pitch);
     std::memcpy(glyph->pixels.data() + static_cast<size_t>(y) * row_bytes, row, row_bytes);
   }
+}
+
+// Reads the same OpenType style metadata as ReadSfntStyleInfo through
+// FreeType's already-open face so opening fallback faces does not require
+// reading whole font files into memory.
+FontStyleInfo FreeTypeFaceStyleInfo(const FreeTypeApi* api, FT_Face face) {
+  FontStyleInfo info;
+  bool weight_known = false;
+  bool fs_italic = false;
+  bool fs_oblique = false;
+  bool fs_bold = false;
+  bool mac_italic = false;
+  bool mac_bold = false;
+  bool post_slanted = false;
+  if (api != nullptr && face != nullptr && api->get_sfnt_name_count != nullptr &&
+      api->get_sfnt_name != nullptr) {
+    const FT_UInt name_count = api->get_sfnt_name_count(face);
+    int best_rank = -1;
+    for (FT_UInt index = 0; index < name_count; ++index) {
+      FT_SfntName name = {};
+      if (api->get_sfnt_name(face, index, &name) != 0 || name.string == nullptr) {
+        continue;
+      }
+      const int rank = font_style_detail::FontNameRank(
+          static_cast<uint16_t>(name.name_id), static_cast<uint16_t>(name.platform_id),
+          static_cast<uint16_t>(name.encoding_id), static_cast<uint16_t>(name.language_id));
+      if (rank <= best_rank) {
+        continue;
+      }
+      std::string family;
+      if (!font_style_detail::DecodeSfntNameString(
+              name.string, name.string_len, static_cast<uint16_t>(name.platform_id),
+              static_cast<uint16_t>(name.encoding_id), &family)) {
+        continue;
+      }
+      font_style_detail::TrimFamilyName(&family);
+      if (family.empty()) {
+        continue;
+      }
+      info.family = std::move(family);
+      best_rank = rank;
+    }
+  }
+  if (info.family.empty() && face != nullptr && face->family_name != nullptr) {
+    info.family = face->family_name;
+    font_style_detail::TrimFamilyName(&info.family);
+  }
+  if (api != nullptr && face != nullptr && api->get_sfnt_table != nullptr) {
+    if (const TT_OS2* os2 = static_cast<const TT_OS2*>(api->get_sfnt_table(face, FT_SFNT_OS2))) {
+      const uint16_t weight = static_cast<uint16_t>(os2->usWeightClass);
+      if (weight >= 1 && weight <= 1000) {
+        info.weight = weight;
+        weight_known = true;
+      }
+      const uint16_t selection = static_cast<uint16_t>(os2->fsSelection);
+      fs_italic = (selection & 0x0001u) != 0;
+      fs_bold = (selection & 0x0020u) != 0;
+      fs_oblique = (selection & 0x0200u) != 0;
+    }
+    if (const TT_Header* head =
+            static_cast<const TT_Header*>(api->get_sfnt_table(face, FT_SFNT_HEAD))) {
+      mac_bold = (head->Mac_Style & 0x0001) != 0;
+      mac_italic = (head->Mac_Style & 0x0002) != 0;
+    }
+    if (const TT_Postscript* post =
+            static_cast<const TT_Postscript*>(api->get_sfnt_table(face, FT_SFNT_POST))) {
+      post_slanted = post->italicAngle != 0;
+    }
+  }
+  const bool face_bold =
+      face != nullptr && (face->style_flags & static_cast<FT_Int32>(FT_STYLE_FLAG_BOLD)) != 0;
+  const bool face_italic =
+      face != nullptr && (face->style_flags & static_cast<FT_Int32>(FT_STYLE_FLAG_ITALIC)) != 0;
+  if (!weight_known && (fs_bold || mac_bold || face_bold)) {
+    info.weight = 700;
+  }
+  if (fs_oblique && !fs_italic) {
+    info.oblique = true;
+  } else if (fs_italic || mac_italic || post_slanted || face_italic) {
+    info.italic = true;
+  }
+  return info;
 }
 
 #endif
@@ -1432,12 +1529,14 @@ void StoreThreadMeasure(ThreadMeasureCache* cache, uint64_t hash, uint64_t font_
 struct StbFallbackFace {
   std::vector<uint8_t> data;
   stbtt_fontinfo info{};
+  FontStyleInfo style;
 };
 
 struct Font::Impl {
   uint64_t serial = 0;
   std::vector<uint8_t> data;
   stbtt_fontinfo info{};
+  FontStyleInfo primary_style;
   std::vector<StbFallbackFace> stb_fallback_faces;
   bool valid = false;
   bool stb_valid = false;
@@ -1477,9 +1576,80 @@ struct Font::Impl {
   FT_Face face = nullptr;
   std::vector<FT_Face> fallback_faces;
   std::vector<std::string> fallback_paths;
+  std::vector<FontStyleInfo> fallback_styles;
   bool freetype = false;
   bool fallback_freetype = false;
+
+  // Picks the covering fallback face whose weight and slant best match the
+  // primary face. The first covering family in fallback order is kept so a
+  // missing bold face degrades to that family's regular face instead of
+  // jumping to a lower-priority family. Equal scores keep provider order.
+  // When `pixel_size` is positive, faces that cannot be sized are skipped as
+  // in the legacy linear scan.
+  size_t FindFallbackFace(FT_ULong codepoint, int pixel_size, FT_UInt* glyph_out) const {
+    size_t best_index = fallback_faces.size();
+    int best_score = 0;
+    const FontStyleInfo empty_style;
+    const std::string* first_family = nullptr;
+    for (size_t index = 0; index < fallback_faces.size(); ++index) {
+      FT_Face candidate = fallback_faces[index];
+      if (candidate == nullptr) {
+        continue;
+      }
+      const FontStyleInfo& face_style =
+          index < fallback_styles.size() ? fallback_styles[index] : empty_style;
+      if (first_family != nullptr && !first_family->empty() &&
+          !SameFontFamily(*first_family, face_style.family)) {
+        continue;
+      }
+      const FT_UInt glyph = api->get_char_index(candidate, codepoint);
+      if (glyph == 0) {
+        continue;
+      }
+      if (pixel_size > 0 && !EnsurePixelSize(api, candidate, pixel_size)) {
+        continue;
+      }
+      if (first_family == nullptr) {
+        first_family = &face_style.family;
+      }
+      const int score = FontStyleMatchScore(primary_style, face_style);
+      if (best_index == fallback_faces.size() || score < best_score) {
+        best_index = index;
+        best_score = score;
+        if (glyph_out != nullptr) {
+          *glyph_out = glyph;
+        }
+      }
+    }
+    return best_index;
+  }
 #endif
+  // stb_truetype fallback selection uses the same metadata score so Android
+  // and no-FreeType builds prefer matching weights when such faces exist.
+  size_t FindStbFallbackFace(int codepoint) const {
+    size_t best_index = stb_fallback_faces.size();
+    int best_score = 0;
+    const std::string* first_family = nullptr;
+    for (size_t index = 0; index < stb_fallback_faces.size(); ++index) {
+      const StbFallbackFace& candidate = stb_fallback_faces[index];
+      if (first_family != nullptr && !first_family->empty() &&
+          !SameFontFamily(*first_family, candidate.style.family)) {
+        continue;
+      }
+      if (stbtt_FindGlyphIndex(&candidate.info, codepoint) == 0) {
+        continue;
+      }
+      if (first_family == nullptr) {
+        first_family = &candidate.style.family;
+      }
+      const int score = FontStyleMatchScore(primary_style, candidate.style);
+      if (best_index == stb_fallback_faces.size() || score < best_score) {
+        best_index = index;
+        best_score = score;
+      }
+    }
+    return best_index;
+  }
 #if defined(WY_HAVE_HARFBUZZ)
   const HarfBuzzApi* hb = nullptr;
   hb_blob_t* hb_blob = nullptr;
@@ -1500,6 +1670,9 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
   static std::atomic<uint64_t> next_font_serial{1};
   impl_->serial = next_font_serial.fetch_add(1, std::memory_order_relaxed);
   impl_->data = std::move(data);
+  if (!impl_->data.empty()) {
+    (void)ReadSfntStyleInfo(impl_->data.data(), impl_->data.size(), &impl_->primary_style);
+  }
 #if defined(WY_HAVE_FREETYPE)
   impl_->api = LoadFreeType();
   if (impl_->api != nullptr && !impl_->data.empty() && impl_->api->init(&impl_->library) == 0 &&
@@ -1516,6 +1689,7 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
         if (impl_->api->new_face(impl_->library, path.c_str(), 0, &fallback) == 0) {
           impl_->fallback_faces.push_back(fallback);
           impl_->fallback_paths.push_back(path);
+          impl_->fallback_styles.push_back(FreeTypeFaceStyleInfo(impl_->api, fallback));
         }
       }
       impl_->fallback_freetype = !impl_->fallback_faces.empty();
@@ -1547,6 +1721,7 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
       if (stbtt_InitFont(&fallback.info, fallback.data.data(), stb_offset) == 0) {
         continue;
       }
+      (void)ReadSfntStyleInfo(fallback.data.data(), fallback.data.size(), &fallback.style);
       impl_->stb_fallback_faces.push_back(std::move(fallback));
     }
   }
@@ -1730,16 +1905,12 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
     FT_Face raster_face = impl_->face;
     FT_UInt glyph_index = impl_->api->get_char_index(impl_->face, actual);
     if (glyph_index == 0 && impl_->fallback_freetype) {
-      for (FT_Face fallback : impl_->fallback_faces) {
-        const FT_UInt candidate = impl_->api->get_char_index(fallback, actual);
-        if (candidate != 0) {
-          if (!EnsurePixelSize(impl_->api, fallback, pixel_size_int)) {
-            continue;
-          }
-          raster_face = fallback;
-          glyph_index = candidate;
-          break;
-        }
+      FT_UInt fallback_glyph = 0;
+      const size_t fallback_index =
+          impl_->FindFallbackFace(static_cast<FT_ULong>(actual), pixel_size_int, &fallback_glyph);
+      if (fallback_index < impl_->fallback_faces.size() && fallback_glyph != 0) {
+        raster_face = impl_->fallback_faces[fallback_index];
+        glyph_index = fallback_glyph;
       }
     }
     if (glyph_index == 0) {
@@ -1784,15 +1955,10 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeShared(uint32_t codepoint, flo
 #endif
   const stbtt_fontinfo* stb_info = &impl_->info;
   if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
-    bool fallback_found = false;
-    for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
-      if (stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(actual)) != 0) {
-        stb_info = &fallback.info;
-        fallback_found = true;
-        break;
-      }
-    }
-    if (!fallback_found) {
+    const size_t fallback_index = impl_->FindStbFallbackFace(static_cast<int>(actual));
+    if (fallback_index < impl_->stb_fallback_faces.size()) {
+      stb_info = &impl_->stb_fallback_faces[fallback_index].info;
+    } else {
       actual = static_cast<uint32_t>('?');
       stb_info = &impl_->info;
     }
@@ -1992,11 +2158,11 @@ std::shared_ptr<const GlyphBitmap> Font::RasterizeGlyphOnFaceShared(
   CopyFreeTypeBitmap(bitmap, &glyph);
   return finish(std::move(glyph));
 #else
-    (void)face;
-    (void)glyph_index;
-    (void)shift_x;
-    (void)shift_y;
-    return kEmpty;
+  (void)face;
+  (void)glyph_index;
+  (void)shift_x;
+  (void)shift_y;
+  return kEmpty;
 #endif
 }
 
@@ -2014,13 +2180,12 @@ GlyphOutline Font::OutlineGlyph(uint32_t face, uint32_t glyph, bool by_codepoint
     if (by_codepoint) {
       glyph_index = impl_->api->get_char_index(impl_->face, glyph);
       if (glyph_index == 0 && impl_->fallback_freetype) {
-        for (FT_Face fallback : impl_->fallback_faces) {
-          const FT_UInt candidate = impl_->api->get_char_index(fallback, glyph);
-          if (candidate != 0) {
-            raster_face = fallback;
-            glyph_index = candidate;
-            break;
-          }
+        FT_UInt fallback_glyph = 0;
+        const size_t fallback_index =
+            impl_->FindFallbackFace(static_cast<FT_ULong>(glyph), pixel_size_int, &fallback_glyph);
+        if (fallback_index < impl_->fallback_faces.size() && fallback_glyph != 0) {
+          raster_face = impl_->fallback_faces[fallback_index];
+          glyph_index = fallback_glyph;
         }
       }
       if (glyph_index == 0) {
@@ -2073,12 +2238,10 @@ GlyphOutline Font::OutlineGlyph(uint32_t face, uint32_t glyph, bool by_codepoint
   if (by_codepoint) {
     glyph_index = stbtt_FindGlyphIndex(stb_info, static_cast<int>(glyph));
     if (glyph_index == 0) {
-      for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
-        glyph_index = stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(glyph));
-        if (glyph_index != 0) {
-          stb_info = &fallback.info;
-          break;
-        }
+      const size_t fallback_index = impl_->FindStbFallbackFace(static_cast<int>(glyph));
+      if (fallback_index < impl_->stb_fallback_faces.size()) {
+        stb_info = &impl_->stb_fallback_faces[fallback_index].info;
+        glyph_index = stbtt_FindGlyphIndex(stb_info, static_cast<int>(glyph));
       }
     }
     if (glyph_index == 0) {
@@ -2213,16 +2376,12 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
     FT_Face raster_face = impl_->face;
     FT_UInt glyph_index = impl_->api->get_char_index(raster_face, actual);
     if (glyph_index == 0 && impl_->fallback_freetype) {
-      for (FT_Face fallback : impl_->fallback_faces) {
-        const FT_UInt candidate = impl_->api->get_char_index(fallback, actual);
-        if (candidate != 0) {
-          if (!EnsurePixelSize(impl_->api, fallback, pixel_size_int)) {
-            continue;
-          }
-          raster_face = fallback;
-          glyph_index = candidate;
-          break;
-        }
+      FT_UInt fallback_glyph = 0;
+      const size_t fallback_index =
+          impl_->FindFallbackFace(static_cast<FT_ULong>(actual), pixel_size_int, &fallback_glyph);
+      if (fallback_index < impl_->fallback_faces.size() && fallback_glyph != 0) {
+        raster_face = impl_->fallback_faces[fallback_index];
+        glyph_index = fallback_glyph;
       }
     }
     if (glyph_index == 0) {
@@ -2249,15 +2408,10 @@ float Font::Advance(uint32_t codepoint, float pixel_size) const {
 #endif
   const stbtt_fontinfo* stb_info = &impl_->info;
   if (stbtt_FindGlyphIndex(stb_info, static_cast<int>(actual)) == 0) {
-    bool fallback_found = false;
-    for (const StbFallbackFace& fallback : impl_->stb_fallback_faces) {
-      if (stbtt_FindGlyphIndex(&fallback.info, static_cast<int>(actual)) != 0) {
-        stb_info = &fallback.info;
-        fallback_found = true;
-        break;
-      }
-    }
-    if (!fallback_found) {
+    const size_t fallback_index = impl_->FindStbFallbackFace(static_cast<int>(actual));
+    if (fallback_index < impl_->stb_fallback_faces.size()) {
+      stb_info = &impl_->stb_fallback_faces[fallback_index].info;
+    } else {
       actual = static_cast<uint32_t>('?');
       stb_info = &impl_->info;
     }
@@ -2424,12 +2578,10 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
       if (impl_->api->get_char_index(impl_->face, codepoint) != 0) {
         face = 0;
       } else if (impl_->fallback_freetype) {
-        for (size_t index = 0; index < impl_->fallback_faces.size(); ++index) {
-          if (impl_->fallback_faces[index] != nullptr &&
-              impl_->api->get_char_index(impl_->fallback_faces[index], codepoint) != 0) {
-            face = static_cast<int32_t>(index + 1);
-            break;
-          }
+        const size_t fallback_index =
+            impl_->FindFallbackFace(static_cast<FT_ULong>(codepoint), -1, nullptr);
+        if (fallback_index < impl_->fallback_faces.size()) {
+          face = static_cast<int32_t>(fallback_index + 1);
         }
       }
     } else
@@ -2438,12 +2590,9 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
       if (stbtt_FindGlyphIndex(&impl_->info, static_cast<int>(codepoint)) != 0) {
         face = 0;
       } else {
-        for (size_t index = 0; index < impl_->stb_fallback_faces.size(); ++index) {
-          if (stbtt_FindGlyphIndex(&impl_->stb_fallback_faces[index].info,
-                                   static_cast<int>(codepoint)) != 0) {
-            face = static_cast<int32_t>(index + 1);
-            break;
-          }
+        const size_t fallback_index = impl_->FindStbFallbackFace(static_cast<int>(codepoint));
+        if (fallback_index < impl_->stb_fallback_faces.size()) {
+          face = static_cast<int32_t>(fallback_index + 1);
         }
       }
     }
@@ -2501,11 +2650,9 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     }
     int advance = 0;
     int left_side_bearing = 0;
-    stbtt_GetCodepointHMetrics(stb_info, static_cast<int>(actual), &advance,
-                               &left_side_bearing);
+    stbtt_GetCodepointHMetrics(stb_info, static_cast<int>(actual), &advance, &left_side_bearing);
     (void)left_side_bearing;
-    return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(stb_info, shape_size) /
-           scale;
+    return static_cast<float>(advance) * stbtt_ScaleForPixelHeight(stb_info, shape_size) / scale;
   };
 
   auto hb_font_for = [&](int32_t face) -> void* {

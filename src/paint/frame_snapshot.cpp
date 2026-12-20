@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 #include "core/internal.h"
@@ -60,8 +61,156 @@ class CommandBuilder {
   size_t cursor_;
 };
 
-void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float radius[4],
-              const PaintState& state) {
+constexpr float kSnapTransformEpsilon = 1.0e-6f;
+constexpr float kSnapUniformScaleTolerance = 1.0e-5f;
+constexpr double kSnapCoordinateLimit = 1.0e7;
+
+struct DevicePixelRect {
+  int x0 = 0;
+  int y0 = 0;
+  int x1 = 0;
+  int y1 = 0;
+};
+
+bool AxisAlignedScaleTransform(const Affine2D& transform) {
+  for (float value : transform.m) {
+    if (!std::isfinite(value)) {
+      return false;
+    }
+  }
+  // Only exact axis-aligned scale/translation transforms are snapped. Any
+  // rotated or skewed transform keeps its subpixel geometry for path AA.
+  return transform.m[1] == 0.0f && transform.m[2] == 0.0f &&
+         transform.m[0] > kSnapTransformEpsilon && transform.m[3] > kSnapTransformEpsilon;
+}
+
+bool UniformScaleTransform(const Affine2D& transform) {
+  const float scale = std::max(transform.m[0], transform.m[3]);
+  return std::fabs(transform.m[0] - transform.m[3]) <= kSnapUniformScaleTolerance * scale;
+}
+
+int RoundDeviceCoordinate(double value) { return static_cast<int>(std::floor(value + 0.5)); }
+
+// Maps an integer device edge back into local space. When float rounding
+// prevents an exact round trip, the local value is biased toward the interior
+// of the rectangle so the snapped edge never leaks partial coverage into the
+// neighboring pixel.
+float DeviceEdgeToLocal(int edge, float scale, float offset, bool min_edge) {
+  const float target = static_cast<float>(edge);
+  float local = (target - offset) / scale;
+  auto world = [scale, offset](float value) { return scale * value + offset; };
+  const float inside_direction =
+      min_edge ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity();
+  const float target_direction = -inside_direction;
+  const float mapped = world(local);
+  if (mapped == target) {
+    return local;
+  }
+  const bool outside = min_edge ? mapped < target : mapped > target;
+  if (!outside) {
+    // Try to land exactly on the edge from the interior side; an exact hit
+    // keeps full interior pixel coverage instead of a 1-LSB darkened edge.
+    float candidate = local;
+    for (int step = 0; step < 4; ++step) {
+      candidate = std::nextafter(candidate, target_direction);
+      if (world(candidate) == target) {
+        return candidate;
+      }
+    }
+    return local;
+  }
+  for (int step = 0; step < 8; ++step) {
+    local = std::nextafter(local, inside_direction);
+    if (world(local) == target) {
+      return local;
+    }
+    const bool now_inside = min_edge ? world(local) >= target : world(local) <= target;
+    if (now_inside) {
+      break;
+    }
+  }
+  return local;
+}
+
+bool SnapDeviceRect(const wy_rect& rect, const Affine2D& transform, bool minimum_one_pixel,
+                    DevicePixelRect* out) {
+  if (!AxisAlignedScaleTransform(transform) || !(rect.w > 0.0f) || !(rect.h > 0.0f)) {
+    return false;
+  }
+  const double sx = static_cast<double>(transform.m[0]);
+  const double sy = static_cast<double>(transform.m[3]);
+  const double tx = static_cast<double>(transform.m[4]);
+  const double ty = static_cast<double>(transform.m[5]);
+  const double dx0 = sx * static_cast<double>(rect.x) + tx;
+  const double dy0 = sy * static_cast<double>(rect.y) + ty;
+  const double dx1 = sx * static_cast<double>(rect.x + rect.w) + tx;
+  const double dy1 = sy * static_cast<double>(rect.y + rect.h) + ty;
+  if (!std::isfinite(dx0) || !std::isfinite(dy0) || !std::isfinite(dx1) || !std::isfinite(dy1) ||
+      std::fabs(dx0) > kSnapCoordinateLimit || std::fabs(dy0) > kSnapCoordinateLimit ||
+      std::fabs(dx1) > kSnapCoordinateLimit || std::fabs(dy1) > kSnapCoordinateLimit) {
+    return false;
+  }
+  int x0 = RoundDeviceCoordinate(dx0);
+  int y0 = RoundDeviceCoordinate(dy0);
+  int x1 = RoundDeviceCoordinate(dx1);
+  int y1 = RoundDeviceCoordinate(dy1);
+  x1 = std::max(x1, x0);
+  y1 = std::max(y1, y0);
+  if (minimum_one_pixel) {
+    if (x1 == x0) {
+      ++x1;
+    }
+    if (y1 == y0) {
+      ++y1;
+    }
+  }
+  out->x0 = x0;
+  out->y0 = y0;
+  out->x1 = x1;
+  out->y1 = y1;
+  return true;
+}
+
+wy_rect LocalRectFromDevice(const DevicePixelRect& device, const Affine2D& transform) {
+  const float x0 = DeviceEdgeToLocal(device.x0, transform.m[0], transform.m[4], true);
+  const float y0 = DeviceEdgeToLocal(device.y0, transform.m[3], transform.m[5], true);
+  const float x1 = DeviceEdgeToLocal(device.x1, transform.m[0], transform.m[4], false);
+  const float y1 = DeviceEdgeToLocal(device.y1, transform.m[3], transform.m[5], false);
+  return wy_rect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+}
+
+wy_rect SnapRectToDevice(const wy_rect& rect, const Affine2D& transform, bool minimum_one_pixel) {
+  DevicePixelRect device;
+  if (!SnapDeviceRect(rect, transform, minimum_one_pixel, &device)) {
+    return rect;
+  }
+  return LocalRectFromDevice(device, transform);
+}
+
+float SnapRadiusToDevice(float radius, const Affine2D& transform) {
+  if (!(radius > 0.0f) || !UniformScaleTransform(transform)) {
+    return radius;
+  }
+  const double scaled = static_cast<double>(radius) * static_cast<double>(transform.m[0]);
+  if (!std::isfinite(scaled) || scaled > kSnapCoordinateLimit) {
+    return radius;
+  }
+  return static_cast<float>(RoundDeviceCoordinate(scaled)) / transform.m[0];
+}
+
+int SnapBorderThickness(float width, float scale) {
+  if (!(width > 0.0f) || !std::isfinite(width)) {
+    return 0;
+  }
+  const double scaled = static_cast<double>(width) * static_cast<double>(scale);
+  if (!std::isfinite(scaled) || scaled > kSnapCoordinateLimit) {
+    return 0;
+  }
+  return std::max(1, RoundDeviceCoordinate(scaled));
+}
+
+void EmitRectCommand(CommandBuilder& builder, wy_rect rect, wy_color color, const float radius[4],
+                     const PaintState& state) {
   if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
@@ -77,6 +226,57 @@ void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float
     command.rect.radius[3] = 0.0f;
   }
   command.rect.state = state;
+}
+
+void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float radius[4],
+              const PaintState& state) {
+  if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  DevicePixelRect device;
+  if (!SnapDeviceRect(rect, state.transform, true, &device)) {
+    EmitRectCommand(builder, rect, color, radius, state);
+    return;
+  }
+  const wy_rect snapped = LocalRectFromDevice(device, state.transform);
+  if (radius == nullptr) {
+    EmitRectCommand(builder, snapped, color, nullptr, state);
+    return;
+  }
+  float snapped_radius[4] = {radius[0], radius[1], radius[2], radius[3]};
+  for (float& value : snapped_radius) {
+    value = SnapRadiusToDevice(value, state.transform);
+  }
+  EmitRectCommand(builder, snapped, color, snapped_radius, state);
+}
+
+void TransformPathVerbs(std::vector<PathVerb>* verbs, const Affine2D& transform) {
+  for (PathVerb& verb : *verbs) {
+    int count = 0;
+    if (verb.kind == PathVerbKind::kCubicTo) {
+      count = 6;
+    } else if (verb.kind == PathVerbKind::kQuadTo) {
+      count = 4;
+    } else if (verb.kind == PathVerbKind::kMoveTo || verb.kind == PathVerbKind::kLineTo) {
+      count = 2;
+    }
+    for (int index = 0; index + 1 < count; index += 2) {
+      float x = 0.0f;
+      float y = 0.0f;
+      AffineApply(transform, verb.values[index], verb.values[index + 1], &x, &y);
+      verb.values[index] = x;
+      verb.values[index + 1] = y;
+    }
+  }
+}
+
+wy_rect EmitClipRect(CommandBuilder& builder, wy_rect rect, const PaintState& state) {
+  const wy_rect snapped = SnapRectToDevice(rect, state.transform, true);
+  PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
+  clip.clip.rect = true;
+  clip.clip.rect_value = snapped;
+  clip.clip.transform = state.transform;
+  return snapped;
 }
 
 void AppendRoundedRectContour(std::vector<PathVerb>& verbs, const wy_rect& rect, const float rx[4],
@@ -147,6 +347,99 @@ void AppendRoundedRectContour(std::vector<PathVerb>& verbs, const wy_rect& rect,
   verbs.push_back(close);
 }
 
+bool HasRoundedBorderRadius(const wy_style& style) {
+  bool rounded = false;
+  for (float radius : style.border_radius) {
+    if (!std::isfinite(radius) || std::fabs(radius) > kSnapCoordinateLimit) {
+      return false;
+    }
+    rounded = rounded || radius > 0.0f;
+  }
+  return rounded;
+}
+
+struct RoundedOverflowClip {
+  wy_rect rect;
+  float rx[4] = {};
+  float ry[4] = {};
+};
+
+// Resolves the padding-box clip geometry for an overflow-hidden node with
+// rounded corners. Inner radii follow CSS: max(0, outer_radius - border_width)
+// per corner axis. When the border box snaps to device pixels the geometry
+// mirrors EmitBorder's snapped inner contour so clipped children meet the
+// border ring without a seam.
+bool ResolveRoundedOverflowClip(const Node& node, const PaintState& state,
+                                RoundedOverflowClip* out) {
+  const wy_style& style = node.style;
+  const wy_rect rect = node.layout;
+  const float top = style.border_width[0];
+  const float right = style.border_width[1];
+  const float bottom = style.border_width[2];
+  const float left = style.border_width[3];
+  const bool finite_borders =
+      std::isfinite(top) && std::isfinite(right) && std::isfinite(bottom) && std::isfinite(left) &&
+      std::fabs(top) <= kSnapCoordinateLimit && std::fabs(right) <= kSnapCoordinateLimit &&
+      std::fabs(bottom) <= kSnapCoordinateLimit && std::fabs(left) <= kSnapCoordinateLimit;
+  if (!finite_borders || !HasRoundedBorderRadius(style)) {
+    return false;
+  }
+  const double sx = static_cast<double>(state.transform.m[0]);
+  const double sy = static_cast<double>(state.transform.m[3]);
+  const auto scaled_in_range = [](float width, double scale) {
+    return width <= 0.0f || static_cast<double>(width) * scale <= kSnapCoordinateLimit;
+  };
+  const bool borders_in_range = scaled_in_range(top, sy) && scaled_in_range(right, sx) &&
+                                scaled_in_range(bottom, sy) && scaled_in_range(left, sx);
+  DevicePixelRect outer_device;
+  if (borders_in_range && SnapDeviceRect(rect, state.transform, true, &outer_device)) {
+    const int top_px = SnapBorderThickness(top, state.transform.m[3]);
+    const int right_px = SnapBorderThickness(right, state.transform.m[0]);
+    const int bottom_px = SnapBorderThickness(bottom, state.transform.m[3]);
+    const int left_px = SnapBorderThickness(left, state.transform.m[0]);
+    const DevicePixelRect inner_device{outer_device.x0 + left_px, outer_device.y0 + top_px,
+                                       outer_device.x1 - right_px, outer_device.y1 - bottom_px};
+    if (inner_device.x1 > inner_device.x0 && inner_device.y1 > inner_device.y0) {
+      out->rect = LocalRectFromDevice(inner_device, state.transform);
+      const bool uniform_scale = UniformScaleTransform(state.transform);
+      for (int index = 0; index < 4; ++index) {
+        const float radius = std::max(0.0f, style.border_radius[index]);
+        const float outer_radius =
+            uniform_scale ? SnapRadiusToDevice(radius, state.transform) : radius;
+        const int horizontal_px = (index == 0 || index == 3) ? left_px : right_px;
+        const int vertical_px = (index == 0 || index == 1) ? top_px : bottom_px;
+        const float horizontal = static_cast<float>(horizontal_px) / state.transform.m[0];
+        const float vertical = static_cast<float>(vertical_px) / state.transform.m[3];
+        out->rx[index] = std::max(0.0f, outer_radius - horizontal);
+        out->ry[index] = std::max(0.0f, outer_radius - vertical);
+      }
+      return true;
+    }
+  }
+  out->rect = wy_rect{rect.x + left, rect.y + top, std::max(0.0f, rect.w - left - right),
+                      std::max(0.0f, rect.h - top - bottom)};
+  if (!(out->rect.w > 0.0f) || !(out->rect.h > 0.0f)) {
+    return false;
+  }
+  for (int index = 0; index < 4; ++index) {
+    const float radius = std::max(0.0f, style.border_radius[index]);
+    const float horizontal = (index == 0 || index == 3) ? left : right;
+    const float vertical = (index == 0 || index == 1) ? top : bottom;
+    out->rx[index] = std::max(0.0f, radius - horizontal);
+    out->ry[index] = std::max(0.0f, radius - vertical);
+  }
+  return true;
+}
+
+void EmitClipRoundedRect(CommandBuilder& builder, const wy_rect& rect, const float rx[4],
+                         const float ry[4], const PaintState& state) {
+  PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipPath);
+  clip.clip.rect = false;
+  clip.clip.fill_rule = WY_FILL_NONZERO;
+  clip.clip.transform = state.transform;
+  AppendRoundedRectContour(clip.clip.verbs, rect, rx, ry);
+}
+
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   const wy_color color = style.border_color;
@@ -162,44 +455,143 @@ void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& sta
   for (float radius : style.border_radius) {
     rounded = rounded || radius > 0.0f;
   }
-  const wy_rect inner_rect{rect.x + left, rect.y + top, rect.w - left - right,
-                           rect.h - top - bottom};
+  const bool finite_borders =
+      std::isfinite(top) && std::isfinite(right) && std::isfinite(bottom) && std::isfinite(left) &&
+      std::fabs(top) <= kSnapCoordinateLimit && std::fabs(right) <= kSnapCoordinateLimit &&
+      std::fabs(bottom) <= kSnapCoordinateLimit && std::fabs(left) <= kSnapCoordinateLimit;
+  const double sx = static_cast<double>(state.transform.m[0]);
+  const double sy = static_cast<double>(state.transform.m[3]);
+  const auto scaled_in_range = [](float width, double scale) {
+    return width <= 0.0f || static_cast<double>(width) * scale <= kSnapCoordinateLimit;
+  };
+  const bool borders_in_range = scaled_in_range(top, sy) && scaled_in_range(right, sx) &&
+                                scaled_in_range(bottom, sy) && scaled_in_range(left, sx);
+  DevicePixelRect outer_device;
+  if (!finite_borders || !borders_in_range ||
+      !SnapDeviceRect(rect, state.transform, true, &outer_device)) {
+    const wy_rect inner_rect{rect.x + left, rect.y + top, rect.w - left - right,
+                             rect.h - top - bottom};
+    if (rounded && top > 0.0f && right > 0.0f && bottom > 0.0f && left > 0.0f &&
+        inner_rect.w > 0.0f && inner_rect.h > 0.0f) {
+      const float outer_rx[4] = {style.border_radius[0], style.border_radius[1],
+                                 style.border_radius[2], style.border_radius[3]};
+      const float horizontal[4] = {left, right, right, left};
+      const float vertical[4] = {top, top, bottom, bottom};
+      float inner_rx[4];
+      float inner_ry[4];
+      for (int index = 0; index < 4; ++index) {
+        inner_rx[index] = std::max(0.0f, outer_rx[index] - horizontal[index]);
+        inner_ry[index] = std::max(0.0f, outer_rx[index] - vertical[index]);
+      }
+      PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+      paint.path.state = state;
+      paint.path.color = color;
+      paint.path.fill_rule = WY_FILL_EVENODD;
+      paint.path.shape = PaintShapeKind::kNone;
+      AppendRoundedRectContour(paint.path.verbs, rect, outer_rx, outer_rx);
+      AppendRoundedRectContour(paint.path.verbs, inner_rect, inner_rx, inner_ry);
+      return;
+    }
+    if (top > 0.0f) {
+      EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
+    }
+    if (bottom > 0.0f) {
+      EmitRect(builder, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
+               state);
+    }
+    if (left > 0.0f) {
+      EmitRect(builder, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
+               state);
+    }
+    if (right > 0.0f) {
+      EmitRect(builder,
+               wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom}, color,
+               nullptr, state);
+    }
+    return;
+  }
+
+  const int top_px = SnapBorderThickness(top, state.transform.m[3]);
+  const int right_px = SnapBorderThickness(right, state.transform.m[0]);
+  const int bottom_px = SnapBorderThickness(bottom, state.transform.m[3]);
+  const int left_px = SnapBorderThickness(left, state.transform.m[0]);
+  const DevicePixelRect inner_device{outer_device.x0 + left_px, outer_device.y0 + top_px,
+                                     outer_device.x1 - right_px, outer_device.y1 - bottom_px};
   if (rounded && top > 0.0f && right > 0.0f && bottom > 0.0f && left > 0.0f &&
-      inner_rect.w > 0.0f && inner_rect.h > 0.0f) {
-    const float outer_rx[4] = {style.border_radius[0], style.border_radius[1],
-                               style.border_radius[2], style.border_radius[3]};
-    const float horizontal[4] = {left, right, right, left};
-    const float vertical[4] = {top, top, bottom, bottom};
-    float inner_rx[4];
-    float inner_ry[4];
+      inner_device.x1 > inner_device.x0 && inner_device.y1 > inner_device.y0) {
+    const wy_rect outer_local = LocalRectFromDevice(outer_device, state.transform);
+    const wy_rect inner_local = LocalRectFromDevice(inner_device, state.transform);
+    const bool uniform_scale = UniformScaleTransform(state.transform);
+    float outer_rx[4] = {};
+    float outer_ry[4] = {};
+    float inner_rx[4] = {};
+    float inner_ry[4] = {};
     for (int index = 0; index < 4; ++index) {
-      inner_rx[index] = std::max(0.0f, outer_rx[index] - horizontal[index]);
-      inner_ry[index] = std::max(0.0f, outer_rx[index] - vertical[index]);
+      const float radius = std::max(0.0f, style.border_radius[index]);
+      const float outer_radius =
+          uniform_scale ? SnapRadiusToDevice(radius, state.transform) : radius;
+      outer_rx[index] = outer_radius;
+      outer_ry[index] = outer_radius;
+      const int horizontal_px = (index == 0 || index == 3) ? left_px : right_px;
+      const int vertical_px = (index == 0 || index == 1) ? top_px : bottom_px;
+      const float horizontal = static_cast<float>(horizontal_px) / state.transform.m[0];
+      const float vertical = static_cast<float>(vertical_px) / state.transform.m[3];
+      inner_rx[index] = std::max(0.0f, outer_radius - horizontal);
+      inner_ry[index] = std::max(0.0f, outer_radius - vertical);
     }
     PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
     paint.path.state = state;
     paint.path.color = color;
     paint.path.fill_rule = WY_FILL_EVENODD;
     paint.path.shape = PaintShapeKind::kNone;
-    AppendRoundedRectContour(paint.path.verbs, rect, outer_rx, outer_rx);
-    AppendRoundedRectContour(paint.path.verbs, inner_rect, inner_rx, inner_ry);
+    AppendRoundedRectContour(paint.path.verbs, outer_local, outer_rx, outer_ry);
+    AppendRoundedRectContour(paint.path.verbs, inner_local, inner_rx, inner_ry);
     return;
   }
-  if (top > 0.0f) {
-    EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
+
+  auto emit_device_rect = [&](int x0, int y0, int x1, int y1) {
+    if (x1 <= x0 || y1 <= y0) {
+      return;
+    }
+    const DevicePixelRect device{x0, y0, x1, y1};
+    EmitRectCommand(builder, LocalRectFromDevice(device, state.transform), color, nullptr, state);
+  };
+  if (top_px > 0) {
+    emit_device_rect(outer_device.x0, outer_device.y0, outer_device.x1, outer_device.y0 + top_px);
   }
-  if (bottom > 0.0f) {
-    EmitRect(builder, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
-             state);
+  if (bottom_px > 0) {
+    emit_device_rect(outer_device.x0, outer_device.y1 - bottom_px, outer_device.x1,
+                     outer_device.y1);
   }
-  if (left > 0.0f) {
-    EmitRect(builder, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
-             state);
+  if (left_px > 0) {
+    emit_device_rect(outer_device.x0, outer_device.y0 + top_px, outer_device.x0 + left_px,
+                     outer_device.y1 - bottom_px);
   }
-  if (right > 0.0f) {
-    EmitRect(builder, wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom},
-             color, nullptr, state);
+  if (right_px > 0) {
+    emit_device_rect(outer_device.x1 - right_px, outer_device.y0 + top_px, outer_device.x1,
+                     outer_device.y1 - bottom_px);
   }
+}
+
+void SnapCanvasPathShape(PaintPath* path, const PaintState& state) {
+  if (path->shape != PaintShapeKind::kRoundedRect || path->stroke || path->verbs.empty()) {
+    return;
+  }
+  const Affine2D combined = AffineMultiply(state.transform, path->shape_transform);
+  DevicePixelRect device;
+  if (!SnapDeviceRect(path->shape_rect, combined, true, &device)) {
+    return;
+  }
+  const wy_rect snapped_rect = LocalRectFromDevice(device, combined);
+  const float radius = SnapRadiusToDevice(path->shape_radius[0], combined);
+  path->shape_rect = snapped_rect;
+  for (float& value : path->shape_radius) {
+    value = radius;
+  }
+  const float rx[4] = {radius, radius, radius, radius};
+  path->verbs.clear();
+  AppendRoundedRectContour(path->verbs, snapped_rect, rx, rx);
+  TransformPathVerbs(&path->verbs, path->shape_transform);
 }
 
 PathVerb ToVerb(const CanvasCommand& command, float offset_x, float offset_y) {
@@ -360,6 +752,7 @@ void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& nod
           paint.path.gradient.angle = command.gradient_angle;
           paint.path.gradient.stops = command.gradient_stops;
         }
+        SnapCanvasPathShape(&paint.path, paint.path.state);
         break;
       }
       case CanvasCommandType::kStroke: {
@@ -924,10 +1317,7 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     if (parent != nullptr && parent->extras != nullptr && parent->extras->component != nullptr) {
       const ComponentData* parent_data = parent->extras->component.get();
       if (parent_data->type_id == WY_TYPE_INPUT || parent_data->type_id == WY_TYPE_TEXT_AREA) {
-        PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
-        clip.clip.rect = true;
-        clip.clip.rect_value = InputContentViewport(*parent);
-        clip.clip.transform = state.transform;
+        EmitClipRect(builder, InputContentViewport(*parent), state);
         editor_text_clip = true;
       }
     }
@@ -941,7 +1331,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   const bool clip_children = (paint_flags & kNodePaintClipChildren) != 0 && !node.children.empty();
   if (clip_children) {
     // Overflow clips at the padding box: children must never overpaint the
-    // node's own border.
+    // node's own border. Rounded nodes clip to the padding box with inner
+    // corner radii so the child subtree cannot cover the border ring either.
     const float inset_left = style.border_width[3];
     const float inset_right = style.border_width[1];
     const float inset_top = style.border_width[0];
@@ -949,11 +1340,28 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     const wy_rect padding_box{node.layout.x + inset_left, node.layout.y + inset_top,
                               std::max(0.0f, node.layout.w - inset_left - inset_right),
                               std::max(0.0f, node.layout.h - inset_top - inset_bottom)};
-    PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipRect);
-    clip.clip.rect = true;
-    clip.clip.rect_value = padding_box;
-    clip.clip.transform = state.transform;
-    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, padding_box));
+    wy_rect clip_bounds = padding_box;
+    bool resolved = false;
+    if (HasRoundedBorderRadius(style)) {
+      RoundedOverflowClip geometry;
+      if (ResolveRoundedOverflowClip(node, state, &geometry)) {
+        resolved = true;
+        bool rounded_clip = false;
+        for (int index = 0; index < 4; ++index) {
+          rounded_clip = rounded_clip || (geometry.rx[index] > 0.0f && geometry.ry[index] > 0.0f);
+        }
+        if (rounded_clip) {
+          EmitClipRoundedRect(builder, geometry.rect, geometry.rx, geometry.ry, state);
+          clip_bounds = geometry.rect;
+        } else {
+          clip_bounds = EmitClipRect(builder, geometry.rect, state);
+        }
+      }
+    }
+    if (!resolved) {
+      clip_bounds = EmitClipRect(builder, padding_box, state);
+    }
+    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, clip_bounds));
   }
 
   const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;

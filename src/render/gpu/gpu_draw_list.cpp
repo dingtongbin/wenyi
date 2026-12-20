@@ -643,6 +643,9 @@ bool DrawList::EmitPathPrimitives(const PaintPath& path,
   }
   if (path.stroke) {
     flags += 2.0f;
+    if (StrokeUsesCapsuleCoverage(path, source_segments)) {
+      flags += 128.0f;
+    }
   }
   WriteFloat(&uniform, 10, flags);
   WriteFloat(&uniform, 11, opacity);
@@ -719,6 +722,20 @@ bool DrawList::EmitPathStream(const std::vector<GpuSegment>& segments, const Bou
     WriteFloat(&uniform, 20, inv0 * offset_x + inv1 * offset_y);
     WriteFloat(&uniform, 21, inv2 * offset_x + inv3 * offset_y);
     flags += 32.0f;
+    // A conformal (uniform scale plus rotation) local-to-device transform maps
+    // every Euclidean local SDF distance to physical pixels by one constant
+    // factor. Passing that factor avoids screen-space derivatives, whose quad
+    // footprint breaks down on thin rings and over-blurs diagonal edges.
+    const float sx = std::hypot(transform.m[0], transform.m[1]);
+    const float sy = std::hypot(transform.m[2], transform.m[3]);
+    const float axis_dot = transform.m[0] * transform.m[2] + transform.m[1] * transform.m[3];
+    const float max_scale = std::max(sx, sy);
+    if (sx > 1.0e-4f && sy > 1.0e-4f && max_scale > 0.0f &&
+        std::fabs(sx - sy) <= 1.0e-4f * max_scale &&
+        std::fabs(axis_dot) <= 1.0e-4f * max_scale * max_scale) {
+      WriteFloat(&uniform, 22, sx);
+      flags += 64.0f;
+    }
   }
   WriteFloat(&uniform, 10, flags);
   // Tiled quads overlap by the AA guard band so derivatives stay continuous

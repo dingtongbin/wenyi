@@ -2154,7 +2154,7 @@ void TestPointerPressFeedback() {
   expect_state(frame, VisualState::kFocus, "programmatic-focus");
   pointer(WY_EVENT_POINTER_MOVE, point.first, point.second, 0);
   frame = CaptureFrame(*window, "pointer focused hover");
-  expect_state(frame, VisualState::kHover, "focused-hover");
+  expect_state(frame, VisualState::kFocus, "focused-hover");
   pointer(WY_EVENT_POINTER_DOWN, point.first, point.second, 1);
   frame = CaptureFrame(*window, "pointer focused pressed");
   expect_state(frame, VisualState::kPressed, "focused-pressed");

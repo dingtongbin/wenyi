@@ -1633,11 +1633,62 @@ void TestAntialiasDefault() {
     uint32_t height = 0;
     uint32_t stride = 0;
     const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
-    const uint8_t* partial = pixels + 0 * stride + 0 * 4;
+    const uint8_t* outside = pixels + 0 * stride + 0 * 4;
     const uint8_t* inside = pixels + 2 * stride + 2 * 4;
-    WY_TEST_CHECK(partial[0] > 30 && partial[0] < 120);
-    WY_TEST_CHECK(partial[2] > 140 && partial[2] < 230);
+    WY_TEST_CHECK(outside[0] < 50 && outside[2] > 200);
     WY_TEST_CHECK(inside[0] > 200 && inside[2] < 50);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+
+  // Curved shapes keep antialiased edge coverage under the default renderer.
+  config.width = 32;
+  config.height = 32;
+  ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 255, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc);
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 32.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 32.0f;
+  const wy_node canvas_node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
+  WY_TEST_CHECK(canvas_node != 0);
+  wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+  WY_TEST_CHECK(canvas != nullptr);
+  if (canvas != nullptr) {
+    wy_canvas_begin_path(canvas);
+    wy_canvas_circle(canvas, 16.0f, 16.0f, 6.0f);
+    wy_canvas_fill(canvas, wy_color{255, 0, 0, 255}, WY_FILL_NONZERO);
+    WY_TEST_CHECK(wy_canvas_end(canvas) == WY_OK);
+  }
+  image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool found_partial = false;
+    for (uint32_t y = 0; y < height && !found_partial; ++y) {
+      for (uint32_t x = 0; x < width; ++x) {
+        const uint8_t* pixel =
+            pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+        if (pixel[0] > 30 && pixel[0] < 225 && pixel[2] > 30 && pixel[2] < 225) {
+          found_partial = true;
+          break;
+        }
+      }
+    }
+    WY_TEST_CHECK(found_partial);
     wy_image_release(image);
   }
   wy_context_destroy(ctx);
@@ -4595,6 +4646,314 @@ void TestCoreRangePointerInteraction() {
   pointer(WY_EVENT_POINTER_UP, bar_x, bar_rect.y + bar_rect.h * 0.75f);
   WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bar, WY_PROP_DRAGGING), 0);
 
+  // A full-size paint-only Canvas overlay child (the custom-drawn slider
+  // pattern) covers the internal track and receives hit testing. Dragging
+  // through it must still update the Range and preserve thumb grab offset.
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+  wy_style canvas_style = {};
+  wy_style_init(&canvas_style);
+  canvas_style.position = WY_POSITION_ABSOLUTE;
+  canvas_style.left.kind = WY_LENGTH_PX;
+  canvas_style.left.value = 0.0f;
+  canvas_style.top.kind = WY_LENGTH_PX;
+  canvas_style.top.value = 0.0f;
+  canvas_style.width.kind = WY_LENGTH_PX;
+  canvas_style.width.value = 232.0f;
+  canvas_style.height.kind = WY_LENGTH_PX;
+  canvas_style.height.value = 22.0f;
+  canvas_style.z_index = 1;
+  wy_canvas_desc canvas_desc = {};
+  wy_canvas_desc_init(&canvas_desc);
+  canvas_desc.style = canvas_style;
+  const wy_node canvas_overlay = wy_canvas_create(ctx, range, &canvas_desc);
+  WY_TEST_CHECK(canvas_overlay != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wenyi::ComponentData* overlay_data = wenyi::DataFor(ctx, range);
+  const wenyi::Node* overlay_track =
+      overlay_data != nullptr ? wenyi::FindNode(ctx, overlay_data->track_node) : nullptr;
+  const wenyi::Node* overlay_thumb =
+      overlay_data != nullptr ? wenyi::FindNode(ctx, overlay_data->thumb_node) : nullptr;
+  const wenyi::Node* overlay_node = wenyi::FindNode(ctx, canvas_overlay);
+  WY_TEST_CHECK(overlay_track != nullptr && overlay_thumb != nullptr && overlay_node != nullptr);
+  if (overlay_data != nullptr && overlay_track != nullptr && overlay_thumb != nullptr &&
+      overlay_node != nullptr) {
+    const float overlay_track_x = overlay_track->layout.x;
+    const float overlay_track_y = overlay_track->layout.y;
+    const float overlay_track_w = overlay_track->layout.w;
+    const float overlay_center_y = overlay_track_y + overlay_track->layout.h * 0.5f;
+    const float overlay_thumb_w = overlay_thumb->layout.w;
+    const double overlay_travel = static_cast<double>(overlay_track_w - overlay_thumb_w);
+    auto overlay_fraction_x = [&](double fraction) {
+      return overlay_track_x + overlay_thumb_w * 0.5f +
+             static_cast<float>(fraction * overlay_travel);
+    };
+    const float drag_x = overlay_fraction_x(0.40);
+    WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, drag_x, overlay_center_y) == canvas_overlay);
+    WY_TEST_CHECK(overlay_node->layout.x <= overlay_track_x &&
+                  overlay_node->layout.x + overlay_node->layout.w >=
+                      overlay_track_x + overlay_track_w);
+    WY_TEST_CHECK(overlay_node->layout.y <= overlay_track_y &&
+                  overlay_node->layout.y + overlay_node->layout.h >=
+                      overlay_track_y + overlay_track->layout.h);
+    pointer(WY_EVENT_POINTER_DOWN, drag_x, overlay_center_y);
+    expect_value(0.40);
+    WY_TEST_CHECK(dragging());
+    pointer(WY_EVENT_POINTER_MOVE, overlay_fraction_x(0.80), overlay_center_y);
+    expect_value(0.80);
+    pointer(WY_EVENT_POINTER_MOVE, overlay_fraction_x(0.15), overlay_center_y);
+    expect_value(0.15);
+    pointer(WY_EVENT_POINTER_UP, overlay_fraction_x(0.15), overlay_center_y);
+    WY_TEST_CHECK(!dragging());
+    expect_value(0.15);
+
+    // Pressing the visual thumb through the overlay keeps the grab offset.
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    overlay_data = wenyi::DataFor(ctx, range);
+    overlay_thumb =
+        overlay_data != nullptr ? wenyi::FindNode(ctx, overlay_data->thumb_node) : nullptr;
+    WY_TEST_CHECK(overlay_thumb != nullptr);
+    if (overlay_thumb != nullptr) {
+      const float thumb_center_x = overlay_thumb->layout.x + overlay_thumb->style.transform[4] +
+                                   overlay_thumb->layout.w * 0.5f;
+      const float grab = 4.0f;
+      const float press_x = thumb_center_x + grab;
+      WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, press_x, overlay_center_y) ==
+                    canvas_overlay);
+      pointer(WY_EVENT_POINTER_DOWN, press_x, overlay_center_y);
+      expect_value(0.25);
+      WY_TEST_CHECK(dragging());
+      pointer(WY_EVENT_POINTER_MOVE, overlay_fraction_x(0.30) + grab, overlay_center_y);
+      expect_value(0.30);
+      pointer(WY_EVENT_POINTER_UP, overlay_fraction_x(0.30) + grab, overlay_center_y);
+      WY_TEST_CHECK(!dragging());
+    }
+  }
+
+  // Nested passive container overlays (the Fluent focus-ring shape) are also
+  // paint-only Range interaction surfaces when they intersect the track.
+  wy_style ring_outer_style = {};
+  wy_style_init(&ring_outer_style);
+  ring_outer_style.position = WY_POSITION_ABSOLUTE;
+  ring_outer_style.left.kind = WY_LENGTH_PX;
+  ring_outer_style.left.value = 0.0f;
+  ring_outer_style.top.kind = WY_LENGTH_PX;
+  ring_outer_style.top.value = 0.0f;
+  ring_outer_style.width.kind = WY_LENGTH_PX;
+  ring_outer_style.width.value = 232.0f;
+  ring_outer_style.height.kind = WY_LENGTH_PX;
+  ring_outer_style.height.value = 22.0f;
+  ring_outer_style.z_index = 8;
+  wy_component_desc ring_outer_desc = wy_component_desc_zero();
+  ring_outer_desc.type_id = WY_TYPE_CONTAINER;
+  ring_outer_desc.parent = range;
+  ring_outer_desc.style = &ring_outer_style;
+  wy_component ring_outer = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &ring_outer_desc, &ring_outer), WY_OK);
+  wy_style ring_inner_style = ring_outer_style;
+  ring_inner_style.z_index = 9;
+  wy_component_desc ring_inner_desc = wy_component_desc_zero();
+  ring_inner_desc.type_id = WY_TYPE_CONTAINER;
+  ring_inner_desc.parent = ring_outer;
+  ring_inner_desc.style = &ring_inner_style;
+  wy_component ring_inner = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &ring_inner_desc, &ring_inner), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  if (ring_outer != 0 && ring_inner != 0) {
+    overlay_data = wenyi::DataFor(ctx, range);
+    overlay_track =
+        overlay_data != nullptr ? wenyi::FindNode(ctx, overlay_data->track_node) : nullptr;
+    WY_TEST_CHECK(overlay_track != nullptr);
+    if (overlay_track != nullptr) {
+      const float ring_center_y = overlay_track->layout.y + overlay_track->layout.h * 0.5f;
+      const float ring_press_x = fraction_x(0.5);
+      WY_TEST_CHECK(wenyi::HitTestSceneNode(ctx, root, ring_press_x, ring_center_y) == ring_inner);
+      pointer(WY_EVENT_POINTER_DOWN, ring_press_x, ring_center_y);
+      expect_value(0.5);
+      WY_TEST_CHECK(dragging());
+      pointer(WY_EVENT_POINTER_MOVE, fraction_x(0.75), ring_center_y);
+      expect_value(0.75);
+      pointer(WY_EVENT_POINTER_UP, fraction_x(0.75), ring_center_y);
+      WY_TEST_CHECK(!dragging());
+    }
+  }
+
+  wy_context_destroy(ctx);
+}
+
+void TestCoreFocusStatePrecedence() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style base = {};
+  wy_style_init(&base);
+  SetStyleBox(&base, 20.0f, 20.0f, 200.0f, 32.0f);
+  base.background = wy_color{1, 1, 1, 255};
+  auto make_component = [&](uint32_t type_id, const wy_style& style) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type_id;
+    desc.parent = root;
+    desc.style = &style;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  auto set_states = [&](wy_component component, const wy_style& style) {
+    for (uint32_t state = WY_STYLE_STATE_NORMAL; state <= WY_STYLE_STATE_ERROR; ++state) {
+      wy_style state_style = style;
+      switch (state) {
+        case WY_STYLE_STATE_HOVER:
+          state_style.background = wy_color{10, 10, 10, 255};
+          break;
+        case WY_STYLE_STATE_PRESSED:
+          state_style.background = wy_color{40, 40, 40, 255};
+          break;
+        case WY_STYLE_STATE_FOCUS:
+          state_style.background = wy_color{70, 70, 70, 255};
+          break;
+        case WY_STYLE_STATE_DISABLED:
+          state_style.background = wy_color{100, 100, 100, 255};
+          break;
+        case WY_STYLE_STATE_SELECTED:
+          state_style.background = wy_color{90, 90, 90, 255};
+          break;
+        default:
+          state_style.background = style.background;
+          break;
+      }
+      WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, component, state, &state_style), WY_OK);
+    }
+  };
+  auto computed_red = [&](wy_component component) {
+    wy_style out = {};
+    wy_style_init(&out);
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, component, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                             *static_cast<wy_style*>(user) =
+                                 *static_cast<const wy_style*>(item->data);
+                           }
+                           return WY_QUERY_STOP;
+                         },
+                         &out),
+                     WY_OK);
+    return out.background.r;
+  };
+  auto state_value = [&](wy_component component) {
+    uint64_t state = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, component, WY_QUERY_STATE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<uint64_t*>(user) = item->value.u64;
+                           return WY_QUERY_STOP;
+                         },
+                         &state),
+                     WY_OK);
+    return state;
+  };
+
+  // Text inputs keep focus-visible on pointer focus. Focus must win over
+  // hover immediately after the click instead of appearing only on leave.
+  const wy_component input = make_component(WY_TYPE_INPUT, base);
+  WY_TEST_CHECK(input != 0);
+  set_states(input, base);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect input_rect = wy_node_get_layout(ctx, input);
+  const float input_cx = input_rect.x + input_rect.w * 0.5f;
+  const float input_cy = input_rect.y + input_rect.h * 0.5f;
+  WY_TEST_CHECK_EQ(computed_red(input), 1);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, input_cx, input_cy, 0),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 10);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, input_cx, input_cy, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 40);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, input_cx, input_cy, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 70);
+  uint64_t bits = state_value(input);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_HOVERED) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 600.0f, 400.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 70);
+  bits = state_value(input);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_HOVERED) == 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 100);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, input, WY_PROP_ENABLED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 70);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, input_cx, input_cy, 0),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 70);
+  wenyi::ComponentData* input_data = wenyi::DataFor(ctx, input);
+  WY_TEST_CHECK(input_data != nullptr);
+  if (input_data != nullptr) {
+    input_data->selected_candidate = 0;
+    wenyi::ApplyStateStyle(ctx, input, *input_data);
+    WY_TEST_CHECK_EQ(computed_red(input), 90);
+    input_data->selected_candidate = -1;
+    wenyi::ApplyStateStyle(ctx, input, *input_data);
+    WY_TEST_CHECK_EQ(computed_red(input), 70);
+  }
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 600.0f, 400.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 70);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(input), 1);
+
+  // Keyboard/programmatic focus on a button wins over hover until a pointer
+  // press switches to pointer modality; pointer-focused controls keep
+  // hover/pressed feedback because focus_visible is false.
+  wy_style button_base = base;
+  SetStyleBox(&button_base, 20.0f, 100.0f, 200.0f, 40.0f);
+  button_base.background = wy_color{1, 1, 1, 255};
+  const wy_component button = make_component(WY_TYPE_BUTTON, button_base);
+  WY_TEST_CHECK(button != 0);
+  set_states(button, button_base);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_FOCUSABLE, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect button_rect = wy_node_get_layout(ctx, button);
+  const float bx = button_rect.x + button_rect.w * 0.5f;
+  const float by = button_rect.y + button_rect.h * 0.5f;
+  WY_TEST_CHECK_EQ(computed_red(button), 1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 70);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, bx, by, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 70);
+  bits = state_value(button);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_HOVERED) != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 100);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_ENABLED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 70);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 40);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, bx, by, 1), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 10);
+  bits = state_value(button);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+  WY_TEST_CHECK((bits & WY_COMPONENT_STATE_HOVERED) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 600.0f, 400.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(computed_red(button), 1);
+
   wy_context_destroy(ctx);
 }
 
@@ -6172,6 +6531,7 @@ int main() {
   TestCoreModalViewportCentering();
   TestCoreOverlayPlacement();
   TestCoreRangePointerInteraction();
+  TestCoreFocusStatePrecedence();
   TestCoreTransformedSubtreeGeometry();
   TestCoreScrollAreaWheelAndThumbDrag();
   TestCoreProgressBarAxisGeometry();

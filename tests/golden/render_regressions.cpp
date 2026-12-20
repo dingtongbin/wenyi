@@ -734,6 +734,423 @@ bool TestSnappedClipRect() {
   return ok;
 }
 
+void SetBorderWidths(wy_style* style, float top, float right, float bottom, float left) {
+  style->border_width[0] = top;
+  style->border_width[1] = right;
+  style->border_width[2] = bottom;
+  style->border_width[3] = left;
+}
+
+void SetCornerRadii(wy_style* style, float top_left, float top_right, float bottom_right,
+                    float bottom_left) {
+  style->border_radius[0] = top_left;
+  style->border_radius[1] = top_right;
+  style->border_radius[2] = bottom_right;
+  style->border_radius[3] = bottom_left;
+}
+
+bool TestRoundedOverflowClipping() {
+  constexpr wy_color kBackground = {10, 14, 22, 255};
+  constexpr wy_color kFace = {30, 80, 140, 255};
+  constexpr wy_color kBorder = {250, 210, 40, 255};
+  constexpr wy_color kChildFill = {240, 240, 240, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(220, 180, scale, kBackground);
+    ok = Check(ctx != nullptr, "rounded overflow context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    auto create_parent = [&](float x, float y, float w, float h, bool rounded) -> wy_node {
+      wy_style parent = {};
+      wy_style_init(&parent);
+      SetAbsoluteStyle(&parent, x, y, w, h);
+      parent.background = kFace;
+      parent.border_color = kBorder;
+      SetBorderWidths(&parent, 2.0f, 2.0f, 2.0f, 2.0f);
+      const float radius = rounded ? 12.0f : 0.0f;
+      SetCornerRadii(&parent, radius, radius, radius, radius);
+      parent.overflow_x = WY_OVERFLOW_HIDDEN;
+      parent.overflow_y = WY_OVERFLOW_HIDDEN;
+      const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &parent);
+      if (box == 0) {
+        return 0;
+      }
+      wy_style child = {};
+      wy_style_init(&child);
+      SetAbsoluteStyle(&child, -24.0f, -24.0f, 160.0f, 120.0f);
+      child.background = kChildFill;
+      if (wy_box_create(ctx, box, &child) == 0) {
+        return 0;
+      }
+      return box;
+    };
+    const wy_node rounded_box = create_parent(20.0f, 16.0f, 96.0f, 64.0f, true);
+    const wy_node square_box = create_parent(20.0f, 100.0f, 96.0f, 64.0f, false);
+    ok = Check(rounded_box != 0 && square_box != 0, "rounded overflow boxes create") && ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "rounded overflow capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+
+    const int x0 = RoundDevice(20.0f * scale);
+    const int y0 = RoundDevice(16.0f * scale);
+    const int x1 = RoundDevice(116.0f * scale);
+    const int y1 = RoundDevice(80.0f * scale);
+    const int border_px = BorderPixels(2.0f, scale);
+    const int outer_radius = RoundDevice(12.0f * scale);
+    const int inner_radius = outer_radius - border_px;
+    const int mid_x = (x0 + x1) / 2;
+    const int mid_y = (y0 + y1) / 2;
+    ok = CheckPixel(raster, mid_x, mid_y, kChildFill, "rounded overflow child fills interior",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, x0, mid_y, kBorder, "rounded overflow left border preserved", scale) &&
+         ok;
+    ok = CheckPixel(raster, x0 + border_px - 1, mid_y, kBorder,
+                    "rounded overflow inner border preserved", scale) &&
+         ok;
+    ok = CheckPixel(raster, x0 + border_px, mid_y, kChildFill,
+                    "rounded overflow child meets snapped border edge", scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - border_px - 1, mid_y, kChildFill,
+                    "rounded overflow right interior child fills", scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - border_px, mid_y, kBorder,
+                    "rounded overflow right border preserved", scale) &&
+         ok;
+    // A pixel inside the rectangular padding box corner but outside both the
+    // rounded clip and the outer border arc must stay parent background. A
+    // rectangular-only clip lets the opaque child overwrite this corner.
+    ok = CheckPixel(raster, x0 + border_px, y0 + border_px, kBackground,
+                    "rounded overflow top-left corner is parent background", scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - border_px - 1, y1 - border_px - 1, kBackground,
+                    "rounded overflow bottom-right corner is parent background", scale) &&
+         ok;
+    const float arc_center_x = static_cast<float>(x0 + outer_radius);
+    const float arc_center_y = static_cast<float>(y0 + outer_radius);
+    const float ring_radius = static_cast<float>(outer_radius + inner_radius) * 0.5f;
+    const int ring_x = static_cast<int>(std::floor(arc_center_x - ring_radius * 0.70710678f));
+    const int ring_y = static_cast<int>(std::floor(arc_center_y - ring_radius * 0.70710678f));
+    ok = CheckPixel(raster, ring_x, ring_y, kBorder, "rounded overflow corner border arc preserved",
+                    scale, 6) &&
+         ok;
+
+    // Radius zero keeps the rectangular padding-box clip.
+    const int sx0 = RoundDevice(20.0f * scale);
+    const int sy0 = RoundDevice(100.0f * scale);
+    const int sx1 = RoundDevice(116.0f * scale);
+    const int sy1 = RoundDevice(164.0f * scale);
+    const int smid_x = (sx0 + sx1) / 2;
+    const int smid_y = (sy0 + sy1) / 2;
+    ok = CheckPixel(raster, sx0, sy0, kBorder, "square overflow corner stays border", scale) && ok;
+    ok = CheckPixel(raster, sx0 + border_px, sy0 + border_px, kChildFill,
+                    "square overflow inner corner keeps child fill", scale) &&
+         ok;
+    ok = CheckPixel(raster, sx1 - border_px - 1, sy1 - border_px - 1, kChildFill,
+                    "square overflow bottom-right inner corner keeps child fill", scale) &&
+         ok;
+    ok = CheckPixel(raster, smid_x, sy0 + border_px, kChildFill,
+                    "square overflow child meets top border", scale) &&
+         ok;
+    ok = CheckPixel(raster, smid_x, smid_y, kChildFill, "square overflow child fills interior",
+                    scale) &&
+         ok;
+  }
+  return ok;
+}
+
+bool TestRoundedOverflowPerCorner() {
+  constexpr wy_color kBackground = {10, 14, 22, 255};
+  constexpr wy_color kFace = {30, 80, 140, 255};
+  constexpr wy_color kBorder = {250, 210, 40, 255};
+  constexpr wy_color kChildFill = {240, 240, 240, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(220, 140, scale, kBackground);
+    ok = Check(ctx != nullptr, "per-corner overflow context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style parent = {};
+    wy_style_init(&parent);
+    SetAbsoluteStyle(&parent, 24.0f, 20.0f, 120.0f, 64.0f);
+    parent.background = kFace;
+    parent.border_color = kBorder;
+    SetBorderWidths(&parent, 2.0f, 1.0f, 3.0f, 2.0f);
+    SetCornerRadii(&parent, 16.0f, 0.0f, 12.0f, 0.0f);
+    parent.overflow_x = WY_OVERFLOW_HIDDEN;
+    parent.overflow_y = WY_OVERFLOW_HIDDEN;
+    const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &parent);
+    ok = Check(box != 0, "per-corner overflow parent creates") && ok;
+    wy_style child = {};
+    wy_style_init(&child);
+    SetAbsoluteStyle(&child, -24.0f, -24.0f, 200.0f, 140.0f);
+    child.background = kChildFill;
+    ok = Check(box != 0 && wy_box_create(ctx, box, &child) != 0,
+               "per-corner overflow child creates") &&
+         ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "per-corner overflow capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+
+    const int x0 = RoundDevice(24.0f * scale);
+    const int y0 = RoundDevice(20.0f * scale);
+    const int x1 = RoundDevice(144.0f * scale);
+    const int y1 = RoundDevice(84.0f * scale);
+    const int left_px = BorderPixels(2.0f, scale);
+    const int right_px = BorderPixels(1.0f, scale);
+    const int top_px = BorderPixels(2.0f, scale);
+    const int bottom_px = BorderPixels(3.0f, scale);
+    const int inner_x0 = x0 + left_px;
+    const int inner_y0 = y0 + top_px;
+    const int inner_x1 = x1 - right_px;
+    const int inner_y1 = y1 - bottom_px;
+    const int mid_x = (x0 + x1) / 2;
+    const int mid_y = (y0 + y1) / 2;
+    ok = CheckPixel(raster, mid_x, mid_y, kChildFill, "per-corner child fills interior", scale) &&
+         ok;
+
+    // Per-side border thickness around the straight edges.
+    ok = CheckPixel(raster, mid_x, y0, kBorder, "per-corner top border preserved", scale) && ok;
+    ok = CheckPixel(raster, mid_x, y0 + top_px - 1, kBorder, "per-corner top border thickness",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, mid_x, y0 + top_px, kChildFill, "per-corner top inner edge clean",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - 1, mid_y, kBorder, "per-corner right border preserved", scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - right_px, mid_y, kBorder, "per-corner right border thickness",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, x1 - right_px - 1, mid_y, kChildFill,
+                    "per-corner right inner edge clean", scale) &&
+         ok;
+    ok = CheckPixel(raster, mid_x, y1 - 1, kBorder, "per-corner bottom border preserved", scale) &&
+         ok;
+    ok = CheckPixel(raster, mid_x, y1 - bottom_px, kBorder, "per-corner bottom border thickness",
+                    scale) &&
+         ok;
+    ok = CheckPixel(raster, mid_x, y1 - bottom_px - 1, kChildFill,
+                    "per-corner bottom inner edge clean", scale) &&
+         ok;
+    ok = CheckPixel(raster, x0, mid_y, kBorder, "per-corner left border preserved", scale) && ok;
+    ok = CheckPixel(raster, x0 + left_px, mid_y, kChildFill, "per-corner left inner edge clean",
+                    scale) &&
+         ok;
+
+    // Rounded corners: top-left radius 16 and bottom-right radius 12 clip.
+    ok = CheckPixel(raster, inner_x0, inner_y0, kBackground,
+                    "per-corner top-left clip corner is background", scale) &&
+         ok;
+    ok = CheckPixel(raster, inner_x1 - 1, inner_y1 - 1, kBackground,
+                    "per-corner bottom-right clip corner is background", scale) &&
+         ok;
+    // Square corners: top-right and bottom-left radius 0 keep child fill.
+    ok = CheckPixel(raster, inner_x1 - 1, inner_y0, kChildFill,
+                    "per-corner top-right square corner keeps child fill", scale) &&
+         ok;
+    ok = CheckPixel(raster, inner_x0, inner_y1 - 1, kChildFill,
+                    "per-corner bottom-left square corner keeps child fill", scale) &&
+         ok;
+    const int tl_outer = RoundDevice(16.0f * scale);
+    const int tl_inner = tl_outer - left_px;
+    const float tl_center_x = static_cast<float>(x0 + tl_outer);
+    const float tl_center_y = static_cast<float>(y0 + tl_outer);
+    const float tl_ring = static_cast<float>(tl_outer + tl_inner) * 0.5f;
+    const int tl_ring_x = static_cast<int>(std::floor(tl_center_x - tl_ring * 0.70710678f));
+    const int tl_ring_y = static_cast<int>(std::floor(tl_center_y - tl_ring * 0.70710678f));
+    ok = CheckPixel(raster, tl_ring_x, tl_ring_y, kBorder,
+                    "per-corner top-left border arc preserved", scale, 6) &&
+         ok;
+  }
+  return ok;
+}
+
+bool TestNestedRoundedOverflowClip() {
+  constexpr wy_color kBackground = {10, 14, 22, 255};
+  constexpr wy_color kParentFace = {30, 80, 140, 255};
+  constexpr wy_color kChildFace = {20, 140, 80, 255};
+  constexpr wy_color kBorder = {250, 210, 40, 255};
+  constexpr wy_color kGrandchildFill = {230, 40, 40, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(220, 160, scale, kBackground);
+    ok = Check(ctx != nullptr, "nested rounded overflow context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style parent = {};
+    wy_style_init(&parent);
+    SetAbsoluteStyle(&parent, 24.0f, 24.0f, 140.0f, 96.0f);
+    parent.background = kParentFace;
+    SetCornerRadii(&parent, 24.0f, 0.0f, 0.0f, 0.0f);
+    parent.overflow_x = WY_OVERFLOW_HIDDEN;
+    parent.overflow_y = WY_OVERFLOW_HIDDEN;
+    const wy_node outer = wy_box_create(ctx, wy_context_root(ctx), &parent);
+    ok = Check(outer != 0, "nested rounded overflow parent creates") && ok;
+    wy_style child = {};
+    wy_style_init(&child);
+    SetAbsoluteStyle(&child, 0.0f, 0.0f, 120.0f, 80.0f);
+    child.background = kChildFace;
+    child.border_color = kBorder;
+    SetBorderWidths(&child, 2.0f, 2.0f, 2.0f, 2.0f);
+    SetCornerRadii(&child, 0.0f, 0.0f, 12.0f, 0.0f);
+    child.overflow_x = WY_OVERFLOW_HIDDEN;
+    child.overflow_y = WY_OVERFLOW_HIDDEN;
+    const wy_node inner = wy_box_create(ctx, outer, &child);
+    ok = Check(inner != 0, "nested rounded overflow child creates") && ok;
+    wy_style grandchild = {};
+    wy_style_init(&grandchild);
+    SetAbsoluteStyle(&grandchild, -20.0f, -20.0f, 200.0f, 200.0f);
+    grandchild.background = kGrandchildFill;
+    ok = Check(inner != 0 && wy_box_create(ctx, inner, &grandchild) != 0,
+               "nested rounded overflow grandchild creates") &&
+         ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "nested rounded overflow capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+
+    const int px0 = RoundDevice(24.0f * scale);
+    const int py0 = RoundDevice(24.0f * scale);
+    const int px1 = RoundDevice(164.0f * scale);
+    const int py1 = RoundDevice(120.0f * scale);
+    const int cx1 = RoundDevice(144.0f * scale);
+    const int cy1 = RoundDevice(104.0f * scale);
+    const int mid_x = (px0 + cx1) / 2;
+    const int mid_y = (py0 + cy1) / 2;
+    ok = CheckPixel(raster, mid_x, mid_y, kGrandchildFill,
+                    "nested rounded overflow grandchild fills interior", scale) &&
+         ok;
+
+    // Inner child lies inside the parent top-left rounded clip: a pixel inside
+    // the child's rectangular bounds but outside the parent's rounded clip must
+    // show the root background, not the grandchild.
+    const int outer_corner_offset = static_cast<int>(6.0f * scale);
+    ok = CheckPixel(raster, px0 + outer_corner_offset, py0 + outer_corner_offset, kBackground,
+                    "nested parent rounded clip hides child corner", scale) &&
+         ok;
+
+    // The child's own bottom-right rounded clip removes the grandchild from its
+    // padding-box corner and preserves the child's border arc inside it.
+    const int child_border_px = BorderPixels(2.0f, scale);
+    const int child_outer = RoundDevice(12.0f * scale);
+    const int child_inner = child_outer - child_border_px;
+    const float child_center_x = static_cast<float>(cx1 - child_outer);
+    const float child_center_y = static_cast<float>(cy1 - child_outer);
+    const float child_ring = static_cast<float>(child_outer + child_inner) * 0.5f;
+    const int child_ring_x =
+        static_cast<int>(std::floor(child_center_x + child_ring * 0.70710678f));
+    const int child_ring_y =
+        static_cast<int>(std::floor(child_center_y + child_ring * 0.70710678f));
+    ok = CheckPixel(raster, child_ring_x, child_ring_y, kBorder,
+                    "nested child corner border arc preserved", scale, 8) &&
+         ok;
+    ok = CheckPixel(raster, cx1 - child_border_px - 1, cy1 - child_border_px - 1, kParentFace,
+                    "nested child rounded clip corner shows parent background", scale) &&
+         ok;
+    // The parent bottom-right corner is square, so the parent still paints
+    // around the child's clipped corner.
+    ok = CheckPixel(raster, (cx1 + px1) / 2, (cy1 + py1) / 2, kParentFace,
+                    "nested parent paints around clipped child corner", scale) &&
+         ok;
+  }
+  return ok;
+}
+
+bool TestTransformedRoundedOverflowClip() {
+  constexpr wy_color kBackground = {10, 14, 22, 255};
+  constexpr wy_color kFace = {30, 80, 140, 255};
+  constexpr wy_color kBorder = {250, 210, 40, 255};
+  constexpr wy_color kChildFill = {240, 240, 240, 255};
+  const float scales[] = {1.0f, 1.5f, 2.0f};
+  constexpr double kPi = 3.14159265358979323846;
+  const double angle = kPi / 6.0;
+  const double cosine = std::cos(angle);
+  const double sine = std::sin(angle);
+  const double center_x = 60.0 + 50.0;
+  const double center_y = 40.0 + 35.0;
+  auto map_point = [&](double local_x, double local_y, float scale, int* out_x, int* out_y) {
+    const double ox = local_x - center_x;
+    const double oy = local_y - center_y;
+    const double rx = ox * cosine - oy * sine;
+    const double ry = ox * sine + oy * cosine;
+    const double dx = (center_x + rx) * static_cast<double>(scale);
+    const double dy = (center_y + ry) * static_cast<double>(scale);
+    *out_x = static_cast<int>(std::floor(dx));
+    *out_y = static_cast<int>(std::floor(dy));
+  };
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(220, 180, scale, kBackground);
+    ok = Check(ctx != nullptr, "transformed rounded overflow context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style parent = {};
+    wy_style_init(&parent);
+    SetAbsoluteStyle(&parent, 60.0f, 40.0f, 100.0f, 70.0f);
+    parent.background = kFace;
+    parent.border_color = kBorder;
+    SetBorderWidths(&parent, 2.0f, 2.0f, 2.0f, 2.0f);
+    SetCornerRadii(&parent, 16.0f, 16.0f, 16.0f, 16.0f);
+    parent.transform[0] = static_cast<float>(cosine);
+    parent.transform[1] = static_cast<float>(sine);
+    parent.transform[2] = static_cast<float>(-sine);
+    parent.transform[3] = static_cast<float>(cosine);
+    parent.overflow_x = WY_OVERFLOW_HIDDEN;
+    parent.overflow_y = WY_OVERFLOW_HIDDEN;
+    const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &parent);
+    ok = Check(box != 0, "transformed rounded overflow parent creates") && ok;
+    wy_style child = {};
+    wy_style_init(&child);
+    SetAbsoluteStyle(&child, -30.0f, -30.0f, 220.0f, 160.0f);
+    child.background = kChildFill;
+    ok = Check(box != 0 && wy_box_create(ctx, box, &child) != 0,
+               "transformed rounded overflow child creates") &&
+         ok;
+    Raster raster;
+    ok = Check(Capture(ctx, &raster), "transformed rounded overflow capture succeeds") && ok;
+    wy_context_destroy(ctx);
+    if (!ok) {
+      continue;
+    }
+
+    int px = 0;
+    int py = 0;
+    map_point(center_x, center_y, scale, &px, &py);
+    ok = CheckPixel(raster, px, py, kChildFill, "transformed rounded overflow center child fill",
+                    scale) &&
+         ok;
+    // Local (63, 43) sits inside the rotated rectangle's square top-left corner
+    // but outside the rounded clip (corner arc center (76, 56), radius 16).
+    map_point(63.0, 43.0, scale, &px, &py);
+    ok = CheckPixel(raster, px, py, kBackground,
+                    "transformed rounded overflow clips corner under rotation", scale) &&
+         ok;
+    // Border arc at the top-left 45 degree midpoint (radius 15, border spans
+    // radii 14..16) must survive the rotated rounded clip.
+    map_point(76.0 - 15.0 * 0.70710678, 56.0 - 15.0 * 0.70710678, scale, &px, &py);
+    ok = CheckPixel(raster, px, py, kBorder, "transformed rounded overflow border arc preserved",
+                    scale, 8) &&
+         ok;
+  }
+  return ok;
+}
+
 bool TestSnappedCanvasRectFill() {
   constexpr wy_color kBackground = {255, 255, 255, 255};
   constexpr wy_color kFill = {15, 108, 189, 255};
@@ -1006,6 +1423,10 @@ int main() {
        ok;
   ok = Check(TestRotatedNodesStayUnsnapped(), "rotated nodes stay unsnapped") && ok;
   ok = Check(TestSnappedClipRect(), "device-pixel snapped clip rects") && ok;
+  ok = Check(TestRoundedOverflowClipping(), "rounded overflow clipping") && ok;
+  ok = Check(TestRoundedOverflowPerCorner(), "rounded overflow per-corner radii") && ok;
+  ok = Check(TestNestedRoundedOverflowClip(), "nested rounded overflow clips") && ok;
+  ok = Check(TestTransformedRoundedOverflowClip(), "transformed rounded overflow clips") && ok;
   ok = Check(TestSnappedCanvasRectFill(), "device-pixel snapped canvas rect fills") && ok;
   if (ok) {
     std::printf(

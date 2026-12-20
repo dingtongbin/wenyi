@@ -347,6 +347,99 @@ void AppendRoundedRectContour(std::vector<PathVerb>& verbs, const wy_rect& rect,
   verbs.push_back(close);
 }
 
+bool HasRoundedBorderRadius(const wy_style& style) {
+  bool rounded = false;
+  for (float radius : style.border_radius) {
+    if (!std::isfinite(radius) || std::fabs(radius) > kSnapCoordinateLimit) {
+      return false;
+    }
+    rounded = rounded || radius > 0.0f;
+  }
+  return rounded;
+}
+
+struct RoundedOverflowClip {
+  wy_rect rect;
+  float rx[4] = {};
+  float ry[4] = {};
+};
+
+// Resolves the padding-box clip geometry for an overflow-hidden node with
+// rounded corners. Inner radii follow CSS: max(0, outer_radius - border_width)
+// per corner axis. When the border box snaps to device pixels the geometry
+// mirrors EmitBorder's snapped inner contour so clipped children meet the
+// border ring without a seam.
+bool ResolveRoundedOverflowClip(const Node& node, const PaintState& state,
+                                RoundedOverflowClip* out) {
+  const wy_style& style = node.style;
+  const wy_rect rect = node.layout;
+  const float top = style.border_width[0];
+  const float right = style.border_width[1];
+  const float bottom = style.border_width[2];
+  const float left = style.border_width[3];
+  const bool finite_borders =
+      std::isfinite(top) && std::isfinite(right) && std::isfinite(bottom) && std::isfinite(left) &&
+      std::fabs(top) <= kSnapCoordinateLimit && std::fabs(right) <= kSnapCoordinateLimit &&
+      std::fabs(bottom) <= kSnapCoordinateLimit && std::fabs(left) <= kSnapCoordinateLimit;
+  if (!finite_borders || !HasRoundedBorderRadius(style)) {
+    return false;
+  }
+  const double sx = static_cast<double>(state.transform.m[0]);
+  const double sy = static_cast<double>(state.transform.m[3]);
+  const auto scaled_in_range = [](float width, double scale) {
+    return width <= 0.0f || static_cast<double>(width) * scale <= kSnapCoordinateLimit;
+  };
+  const bool borders_in_range = scaled_in_range(top, sy) && scaled_in_range(right, sx) &&
+                                scaled_in_range(bottom, sy) && scaled_in_range(left, sx);
+  DevicePixelRect outer_device;
+  if (borders_in_range && SnapDeviceRect(rect, state.transform, true, &outer_device)) {
+    const int top_px = SnapBorderThickness(top, state.transform.m[3]);
+    const int right_px = SnapBorderThickness(right, state.transform.m[0]);
+    const int bottom_px = SnapBorderThickness(bottom, state.transform.m[3]);
+    const int left_px = SnapBorderThickness(left, state.transform.m[0]);
+    const DevicePixelRect inner_device{outer_device.x0 + left_px, outer_device.y0 + top_px,
+                                       outer_device.x1 - right_px, outer_device.y1 - bottom_px};
+    if (inner_device.x1 > inner_device.x0 && inner_device.y1 > inner_device.y0) {
+      out->rect = LocalRectFromDevice(inner_device, state.transform);
+      const bool uniform_scale = UniformScaleTransform(state.transform);
+      for (int index = 0; index < 4; ++index) {
+        const float radius = std::max(0.0f, style.border_radius[index]);
+        const float outer_radius =
+            uniform_scale ? SnapRadiusToDevice(radius, state.transform) : radius;
+        const int horizontal_px = (index == 0 || index == 3) ? left_px : right_px;
+        const int vertical_px = (index == 0 || index == 1) ? top_px : bottom_px;
+        const float horizontal = static_cast<float>(horizontal_px) / state.transform.m[0];
+        const float vertical = static_cast<float>(vertical_px) / state.transform.m[3];
+        out->rx[index] = std::max(0.0f, outer_radius - horizontal);
+        out->ry[index] = std::max(0.0f, outer_radius - vertical);
+      }
+      return true;
+    }
+  }
+  out->rect = wy_rect{rect.x + left, rect.y + top, std::max(0.0f, rect.w - left - right),
+                      std::max(0.0f, rect.h - top - bottom)};
+  if (!(out->rect.w > 0.0f) || !(out->rect.h > 0.0f)) {
+    return false;
+  }
+  for (int index = 0; index < 4; ++index) {
+    const float radius = std::max(0.0f, style.border_radius[index]);
+    const float horizontal = (index == 0 || index == 3) ? left : right;
+    const float vertical = (index == 0 || index == 1) ? top : bottom;
+    out->rx[index] = std::max(0.0f, radius - horizontal);
+    out->ry[index] = std::max(0.0f, radius - vertical);
+  }
+  return true;
+}
+
+void EmitClipRoundedRect(CommandBuilder& builder, const wy_rect& rect, const float rx[4],
+                         const float ry[4], const PaintState& state) {
+  PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipPath);
+  clip.clip.rect = false;
+  clip.clip.fill_rule = WY_FILL_NONZERO;
+  clip.clip.transform = state.transform;
+  AppendRoundedRectContour(clip.clip.verbs, rect, rx, ry);
+}
+
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   const wy_color color = style.border_color;
@@ -1238,7 +1331,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   const bool clip_children = (paint_flags & kNodePaintClipChildren) != 0 && !node.children.empty();
   if (clip_children) {
     // Overflow clips at the padding box: children must never overpaint the
-    // node's own border.
+    // node's own border. Rounded nodes clip to the padding box with inner
+    // corner radii so the child subtree cannot cover the border ring either.
     const float inset_left = style.border_width[3];
     const float inset_right = style.border_width[1];
     const float inset_top = style.border_width[0];
@@ -1246,8 +1340,28 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     const wy_rect padding_box{node.layout.x + inset_left, node.layout.y + inset_top,
                               std::max(0.0f, node.layout.w - inset_left - inset_right),
                               std::max(0.0f, node.layout.h - inset_top - inset_bottom)};
-    const wy_rect snapped_clip = EmitClipRect(builder, padding_box, state);
-    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, snapped_clip));
+    wy_rect clip_bounds = padding_box;
+    bool resolved = false;
+    if (HasRoundedBorderRadius(style)) {
+      RoundedOverflowClip geometry;
+      if (ResolveRoundedOverflowClip(node, state, &geometry)) {
+        resolved = true;
+        bool rounded_clip = false;
+        for (int index = 0; index < 4; ++index) {
+          rounded_clip = rounded_clip || (geometry.rx[index] > 0.0f && geometry.ry[index] > 0.0f);
+        }
+        if (rounded_clip) {
+          EmitClipRoundedRect(builder, geometry.rect, geometry.rx, geometry.ry, state);
+          clip_bounds = geometry.rect;
+        } else {
+          clip_bounds = EmitClipRect(builder, geometry.rect, state);
+        }
+      }
+    }
+    if (!resolved) {
+      clip_bounds = EmitClipRect(builder, padding_box, state);
+    }
+    child_clip = IntersectRects(visible_clip, TransformedBounds(state.transform, clip_bounds));
   }
 
   const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;

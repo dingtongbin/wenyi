@@ -36,6 +36,7 @@
 #include "adapters/android/android_platform_support.h"
 #include "adapters/chrome_hit_test.h"
 #include "adapters/platform_adapter.h"
+#include "adapters/sdl3/sdl3_dialog_filter.h"
 #include "adapters/sdl3/sdl3_platform_events.h"
 #include "platform/system_font.h"
 #include "wenyi/wenyi.h"
@@ -1493,7 +1494,7 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
       request->filters.resize(desc.filters.size());
       for (size_t index = 0; index < desc.filters.size(); ++index) {
         request->filter_names[index] = desc.filters[index].name;
-        request->filter_patterns[index] = desc.filters[index].pattern;
+        request->filter_patterns[index] = Sdl3DialogFilterPattern(desc.filters[index].pattern);
         request->filters[index].name = request->filter_names[index].c_str();
         request->filters[index].pattern = request->filter_patterns[index].c_str();
       }

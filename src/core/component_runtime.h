@@ -117,6 +117,10 @@ struct ComponentRuntime {
   wy_node range_component = 0;
   int32_t range_pointer_id = -1;
   float range_grab_x = 0.0f;
+  /* Pointer capture owned by a component extension (Term selection drag or
+   * mouse reporting). Kept separate from the core widget press state. */
+  wy_node extension_pointer_component = 0;
+  int32_t extension_pointer_id = -1;
   /* Set only while the core routes an input activation through the public
    * invoke path, so the resulting WY_EVENT_ACTIVATED reports the real source. */
   uint32_t activation_source = 0;
@@ -127,10 +131,10 @@ struct ComponentRuntime {
   int32_t context_menu_pointer_id = -1;
 };
 
-// True for the live public component type IDs (the original 25 plus the
-// additive ContextMenu type; reserved IDs are rejected).
+// True for the live public component type IDs (the original 25 plus Term type
+// 27 and the additive ContextMenu type 28; reserved IDs are rejected).
 inline bool IsLiveComponentType(uint32_t type) {
-  return (type >= 1 && type <= 25) || type == WY_TYPE_CONTEXT_MENU;
+  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || type == WY_TYPE_CONTEXT_MENU;
 }
 
 ComponentRuntime& Runtime(wy_context* ctx);
@@ -240,15 +244,20 @@ bool HasActiveTimeBasedMotion(wy_context* ctx);
 // Routes a wheel event to the nearest native scrollable component under the
 // target that can consume it (multiline TextArea, List, ScrollArea). Returns
 // true when consumed so outer/ancestor scrolling stays untouched.
-bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double delta_y);
+bool HandleWheelDefault(wy_context* ctx, wy_node target, const DebugEvent& event);
 
 // Scrolls a multiline TextArea by a wheel/key delta without moving the caret.
 // Returns true when the target belongs to a TextArea that can scroll.
 bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta);
 
 // Advances the time-based pre-freeze 2D behaviors that have no animation handle
-// (Tooltip hover delay). Called by wy_context_frame before animations.
+// (Tooltip hover delay, Term cursor/blink). Called by wy_context_frame before
+// animations.
 void AdvanceTimeBased2D(wy_context* ctx, double dt);
+
+// Runs post-layout extension hooks (Term auto-fit/repaint). Called once per
+// layout pass before caret/IME and overlay synchronization.
+void SyncComponentExtensions(wy_context* ctx);
 
 // Default/reset helpers for slice properties.
 void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data);

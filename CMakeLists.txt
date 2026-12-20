@@ -4,6 +4,7 @@ project(wenyi
   VERSION 0.1.0
   DESCRIPTION "Retained-mode, self-drawn GUI framework"
   LANGUAGES CXX)
+enable_language(C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -21,7 +22,7 @@ set(WY_SDL3_SOURCE_DIR "" CACHE PATH
   "Path to an SDL3 source tree (used by the Android build when WY_ENABLE_GPU=ON)")
 option(WY_ENABLE_API_FREEZE "Enforce the frozen public API/ABI lock" ON)
 option(WY_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
-option(WY_BUILD_EXTENSIONS "Build optional in-tree extension scaffolding (term is an external project)" ON)
+option(WY_BUILD_EXTENSIONS "Build optional in-tree extension scaffolding" ON)
 
 # Compiler cache, dev-fast profile, PCH, lld and the opt-in unity helper. The
 # module only changes how the existing translation units are built; it never
@@ -55,7 +56,7 @@ endif()
 # Fuzz builds instrument the framework itself, not only the harness; otherwise
 # libFuzzer would explore just the thin entry point. The whole build therefore
 # carries SanitizerCoverage counters and the matching runtime.
-set(WY_FUZZ_TARGETS text path events image api)
+set(WY_FUZZ_TARGETS text path events image api term)
 set(WY_FUZZ_RUNTIME "")
 set(WY_FUZZ_EXTRA_LINK_FLAGS "")
 if(WY_BUILD_FUZZERS)
@@ -334,6 +335,8 @@ function(wenyi_configure_object target)
   endif()
 endfunction()
 
+add_subdirectory(term)
+
 add_library(wenyi_core OBJECT
   src/core/a11y.cpp
   src/core/context.cpp
@@ -481,6 +484,8 @@ endif()
 
 target_sources(wenyi PRIVATE
   $<TARGET_OBJECTS:wenyi_core>
+  $<TARGET_OBJECTS:wenyi_term>
+  $<TARGET_OBJECTS:wenyi_term_vterm>
   $<TARGET_OBJECTS:wenyi_text>
   $<TARGET_OBJECTS:wenyi_platform>
   $<TARGET_OBJECTS:wenyi_adapters>
@@ -598,6 +603,39 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_font_weight_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_font_weight COMMAND wenyi_font_weight_tests)
+
+  add_executable(wenyi_term_tests term/tests/term_test.cpp)
+  target_link_libraries(wenyi_term_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_term_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_term_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_term_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_term COMMAND wenyi_term_tests)
+
+  add_executable(wenyi_term_golden_tests term/tests/term_golden.cpp)
+  target_link_libraries(wenyi_term_golden_tests PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_term_golden_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_term_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_term_golden
+    COMMAND wenyi_term_golden_tests
+      "${CMAKE_CURRENT_SOURCE_DIR}/term/tests/baseline/term_160x64.rgba")
+  set_tests_properties(wenyi_term_golden PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+  add_executable(wenyi_term_fuzz_smoke_tests term/tests/term_fuzz_smoke.cpp)
+  target_link_libraries(wenyi_term_fuzz_smoke_tests PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_term_fuzz_smoke_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_term_fuzz_smoke_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_term_fuzz_smoke COMMAND wenyi_term_fuzz_smoke_tests)
 
   add_executable(wenyi_backend_tests tests/unit/test_backend.cpp)
   target_link_libraries(wenyi_backend_tests PRIVATE wenyi::wenyi)
@@ -1738,6 +1776,22 @@ if(WY_BUILD_BENCH)
       COMMAND wenyi_bench_layout --out "${CMAKE_BINARY_DIR}/perf/layout.json")
   endif()
 
+  add_executable(wenyi_term_bench term/tests/term_bench.cpp)
+  target_link_libraries(wenyi_term_bench PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_term_bench PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_term_bench PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_term_bench PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_term_bench PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_term_bench
+      COMMAND wenyi_term_bench --out "${CMAKE_BINARY_DIR}/perf/term.json")
+  endif()
+
   add_executable(wenyi_bench_raster tests/bench/raster_bench.cpp)
   target_link_libraries(wenyi_bench_raster PRIVATE wenyi::wenyi)
   target_compile_definitions(wenyi_bench_raster PRIVATE
@@ -1826,7 +1880,7 @@ if(WY_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_fuzz_gate.py"
         --build-dir "${CMAKE_BINARY_DIR}"
         --out-dir "${CMAKE_BINARY_DIR}/fuzz-gate"
-        --targets text,path,events,image,api
+        --targets text,path,events,image,api,term
         --compiler "${CMAKE_CXX_COMPILER}"
         --runs 1200
         --seed 1)
@@ -1838,7 +1892,7 @@ endif()
 if(WY_BUILD_EXTENSIONS)
   # Official optional components build only against the public C/C++ API and
   # the composition layer. See extensions/CMakeLists.txt for the convention.
-  # The terminal emulator is an external project and is not part of this tree.
+  # The built-in Term component (type 27) is part of the core library under term/.
   add_subdirectory(extensions)
 endif()
 

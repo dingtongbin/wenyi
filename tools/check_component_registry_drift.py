@@ -6,8 +6,8 @@
 Cross-checks the canonical component schema, the generated registry table,
 the public component header constants, the ABI lock counts and the schema's
 selfcheck matrix totals. The gate fails on stale generated data, mismatched
-IDs/names, missing reserved type-26 metadata or an inconsistent 27-card /
-222-interaction conformance matrix.
+IDs/names, missing reserved type-26 metadata or an inconsistent 28-card /
+236-interaction conformance matrix.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    28: "ContextMenu",
+    27: "Term", 28: "ContextMenu",
 }
 EXPECTED_STYLE_PROPERTIES = {
     1: "color", 2: "background", 3: "border", 4: "radius", 5: "shadow",
@@ -114,6 +114,8 @@ def main() -> int:
         errors.append("future_3d.header_installed must be false")
     if future.get("reserved_type_ids") != [26]:
         errors.append("future_3d.reserved_type_ids must be exactly [26]")
+    if future.get("reserved_type_range") != "0x001A..0x001A":
+        errors.append("future_3d.reserved_type_range must be exactly type 26 (0x001A..0x001A)")
     if int(future.get("type_contract", {}).get("extra_props", [0])[0] or 0) != 0x0C01:
         errors.append("future_3d.type_contract must preserve the 3D property metadata")
 
@@ -198,17 +200,17 @@ def main() -> int:
     if set(schema.get("animation_capabilities_current", [])) != EXPECTED_ANIMATION_CURRENT:
         errors.append("animation_capabilities_current drift")
 
-    # 4. Selfcheck matrix: 27 cards / 222 observed interactions.
+    # 4. Selfcheck matrix: 28 cards / 236 observed interactions.
     cards = schema.get("selfcheck_cards", [])
     totals = schema.get("selfcheck_totals", {})
-    if len(cards) != 27:
-        errors.append(f"selfcheck_cards must have 27 cards, got {len(cards)}")
+    if len(cards) != 28:
+        errors.append(f"selfcheck_cards must have 28 cards, got {len(cards)}")
     observed = sum(int(card.get("observed", 0)) for card in cards)
     required = sum(int(card.get("required", 0)) for card in cards)
-    if observed != 222 or required != 203:
-        errors.append(f"selfcheck matrix totals must be 203 required / 222 observed, got {required}/{observed}")
-    if totals != {"cards": 27, "required": 203, "observed": 222}:
-        errors.append("selfcheck_totals must record 27 cards / 203 required / 222 observed")
+    if observed != 236 or required != 215:
+        errors.append(f"selfcheck matrix totals must be 215 required / 236 observed, got {required}/{observed}")
+    if totals != {"cards": 28, "required": 215, "observed": 236}:
+        errors.append("selfcheck_totals must record 28 cards / 215 required / 236 observed")
 
     # 5. Generated registry table is byte-stable and pinned to this schema hash.
     sys.path.insert(0, str(ROOT / "tools"))
@@ -330,7 +332,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("component registry drift gate ok: schema/generated/header/selfcheck/lock consistent "
-          f"({len(type_ids)} live types + reserved 26, 203/222 matrix, sha256 {schema_hash[:12]})")
+          f"({len(type_ids)} live types + reserved 26, 215/236 matrix, sha256 {schema_hash[:12]})")
     return 0
 
 

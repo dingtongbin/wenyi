@@ -187,6 +187,14 @@ bool SameStyle(const wy_style& a, const wy_style& b) {
 
 }  // namespace
 
+ComponentData::~ComponentData() {
+  if (extension_ops != nullptr && extension_ops->destroy != nullptr && extension_state != nullptr) {
+    extension_ops->destroy(extension_state);
+  }
+  extension_state = nullptr;
+  extension_ops = nullptr;
+}
+
 ComponentRuntime& Runtime(wy_context* ctx) {
   if (ctx == nullptr || ctx->app.components == nullptr) {
     return EmptyRuntime();
@@ -996,6 +1004,14 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       SetLength(&style.height, WY_LENGTH_PX,
                 static_cast<float>(data.size > 0.0 ? data.size : 28.0));
       break;
+    case WY_TYPE_TERM:
+      style.display = WY_DISPLAY_BLOCK;
+      clip_children();
+      default_background(wy_color{12, 12, 12, 255});
+      if (style.height.kind == WY_LENGTH_AUTO) {
+        SetLength(&style.height, WY_LENGTH_PX, 432.0f);
+      }
+      break;
     case WY_TYPE_TOOLTIP:
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
@@ -1117,6 +1133,7 @@ bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
     case WY_TYPE_TOOLTIP:
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
+    case WY_TYPE_TERM:
     case WY_TYPE_CONTEXT_MENU:
       return false;
     case WY_TYPE_TEXT:
@@ -1712,7 +1729,14 @@ void HandleModalBackdrop(wy_context* ctx, wy_node hit) {
 void ApplyTextInput(wy_context* ctx, const DebugEvent& event) {
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
-  if (data == nullptr || data->read_only || event.text.empty()) {
+  if (data == nullptr || event.text.empty()) {
+    return;
+  }
+  if (data->extension_ops != nullptr && data->extension_ops->text_input != nullptr) {
+    data->extension_ops->text_input(ctx, component, *data, event.text);
+    return;
+  }
+  if (data->read_only) {
     return;
   }
   if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
@@ -1726,6 +1750,10 @@ void ApplyTextEditing(wy_context* ctx, const DebugEvent& event) {
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
   if (data == nullptr) {
+    return;
+  }
+  if (data->extension_ops != nullptr && data->extension_ops->text_editing != nullptr) {
+    data->extension_ops->text_editing(ctx, component, *data, event.text);
     return;
   }
   if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
@@ -1746,6 +1774,11 @@ void ApplyTextCandidates(wy_context* ctx, const DebugEvent& event) {
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
   if (data == nullptr) {
+    return;
+  }
+  if (data->extension_ops != nullptr && data->extension_ops->text_candidates != nullptr) {
+    data->extension_ops->text_candidates(ctx, component, *data, event.candidate_count,
+                                         event.selected_candidate);
     return;
   }
   if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
@@ -2094,6 +2127,11 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, focused_component);
+  if (!stopped && data != nullptr && data->extension_ops != nullptr &&
+      data->extension_ops->key_event != nullptr &&
+      data->extension_ops->key_event(ctx, focused_component, *data, event)) {
+    return;
+  }
   if (!stopped && data != nullptr && !(event.modifiers & WY_MOD_ALT) &&
       IsTextSelectionComponent(*data)) {
     if (HandleTextEditorKey(ctx, focused_component, *data, event)) {
@@ -2699,7 +2737,9 @@ void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component) {
   SyncScrollIndicatorNode(ctx, *node, *data);
 }
 
-bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double delta_y) {
+bool HandleWheelDefault(wy_context* ctx, wy_node target, const DebugEvent& event) {
+  const double delta_x = event.dx;
+  const double delta_y = event.dy;
   if (ctx == nullptr || !IsOwnerThread(ctx) || !std::isfinite(delta_x) || !std::isfinite(delta_y) ||
       (delta_x == 0.0 && delta_y == 0.0)) {
     return false;
@@ -2708,6 +2748,11 @@ bool HandleWheelDefault(wy_context* ctx, wy_node target, double delta_x, double 
   for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
     ComponentData* data = DataFor(ctx, target);
     if (data != nullptr) {
+      if (data->extension_ops != nullptr && data->extension_ops->wheel_event != nullptr) {
+        if (data->extension_ops->wheel_event(ctx, target, *data, event)) {
+          return true;
+        }
+      }
       if (data->type_id == WY_TYPE_TEXT_AREA) {
         if (delta_y != 0.0 && ScrollTextAreaNodeBy(ctx, target, delta_y)) {
           return true;
@@ -2801,9 +2846,24 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
     case WY_EVENT_POINTER_ENTER:
       UpdateComponentHoverChain(ctx, event.target, true);
       return;
-    case WY_EVENT_POINTER_LEAVE:
+    case WY_EVENT_POINTER_LEAVE: {
       UpdateComponentHoverChain(ctx, event.target, false);
+      for (wy_node node = event.target; node != 0;) {
+        ComponentData* data = DataFor(ctx, node);
+        if (data != nullptr && data->extension_ops != nullptr &&
+            data->extension_ops->pointer_event != nullptr) {
+          bool capture = false;
+          (void)data->extension_ops->pointer_event(ctx, node, *data, event, &capture);
+          break;
+        }
+        const Node* current = FindNode(ctx, node);
+        if (current == nullptr) {
+          break;
+        }
+        node = current->parent;
+      }
       return;
+    }
     case WY_EVENT_POINTER_DOWN: {
       HandleModalBackdrop(ctx, event.target);
       const wy_node active_menu = ActiveContextMenu(ctx);
@@ -2854,6 +2914,27 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
             }
           }
         }
+      }
+      for (wy_node node = event.target; node != 0;) {
+        ComponentData* extension_data = DataFor(ctx, node);
+        if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
+            extension_data->extension_ops->pointer_event != nullptr) {
+          bool capture = false;
+          if (extension_data->extension_ops->pointer_event(ctx, node, *extension_data, event,
+                                                           &capture)) {
+            runtime.extension_pointer_component = capture ? node : 0;
+            runtime.extension_pointer_id = capture ? event.pointer_id : -1;
+            return;
+          }
+          break;
+        }
+        const Node* current = FindNode(ctx, node);
+        if (current == nullptr) {
+          break;
+        }
+        node = current->parent;
+      }
+      if (event.button == WY_POINTER_BUTTON_RIGHT) {
         ClearRangeDrag(runtime);
         ClearTextDrag(runtime);
         runtime.pressed_component = 0;
@@ -3021,6 +3102,46 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         SetContextMenuSelection(ctx, active_menu, item);
         return;
       }
+      if (runtime.extension_pointer_component != 0) {
+        ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
+        if (extension_data == nullptr || extension_data->extension_ops == nullptr ||
+            extension_data->extension_ops->pointer_event == nullptr) {
+          runtime.extension_pointer_component = 0;
+          runtime.extension_pointer_id = -1;
+        } else {
+          bool capture = false;
+          (void)extension_data->extension_ops->pointer_event(
+              ctx, runtime.extension_pointer_component, *extension_data, event, &capture);
+          if (!capture) {
+            runtime.extension_pointer_component = 0;
+            runtime.extension_pointer_id = -1;
+          }
+          return;
+        }
+      }
+      if (runtime.scroll_component == 0) {
+        for (wy_node node = event.target; node != 0;) {
+          ComponentData* extension_data = DataFor(ctx, node);
+          if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
+              extension_data->extension_ops->pointer_event != nullptr) {
+            bool capture = false;
+            if (extension_data->extension_ops->pointer_event(ctx, node, *extension_data, event,
+                                                             &capture)) {
+              if (capture) {
+                runtime.extension_pointer_component = node;
+                runtime.extension_pointer_id = event.pointer_id;
+              }
+              return;
+            }
+            break;
+          }
+          const Node* current = FindNode(ctx, node);
+          if (current == nullptr) {
+            break;
+          }
+          node = current->parent;
+        }
+      }
       if (runtime.scroll_component != 0 && runtime.scroll_pointer_id == event.pointer_id) {
         ComponentData* scroll_data = DataFor(ctx, runtime.scroll_component);
         const Node* scroll_node = FindNode(ctx, runtime.scroll_component);
@@ -3145,6 +3266,18 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         }
         return;
       }
+      if (runtime.extension_pointer_component != 0) {
+        ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
+        if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
+            extension_data->extension_ops->pointer_event != nullptr) {
+          bool capture = false;
+          (void)extension_data->extension_ops->pointer_event(
+              ctx, runtime.extension_pointer_component, *extension_data, event, &capture);
+        }
+        runtime.extension_pointer_component = 0;
+        runtime.extension_pointer_id = -1;
+        return;
+      }
       const bool scroll_consumed = runtime.scroll_component != 0 &&
                                    runtime.scroll_pointer_id == event.pointer_id &&
                                    runtime.scroll_active;
@@ -3205,6 +3338,17 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
     case WY_EVENT_POINTER_CANCEL:
       runtime.context_menu_pressed_item = -1;
       runtime.context_menu_pointer_id = -1;
+      if (runtime.extension_pointer_component != 0) {
+        ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
+        if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
+            extension_data->extension_ops->pointer_event != nullptr) {
+          bool capture = false;
+          (void)extension_data->extension_ops->pointer_event(
+              ctx, runtime.extension_pointer_component, *extension_data, event, &capture);
+        }
+        runtime.extension_pointer_component = 0;
+        runtime.extension_pointer_id = -1;
+      }
       CancelScrollFling(runtime);
       runtime.scroll_component = 0;
       runtime.scroll_pointer_id = -1;
@@ -3239,6 +3383,16 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
     case WY_EVENT_KEY_DOWN:
       HandleKeyInput(ctx, event, stopped);
       return;
+    case WY_EVENT_FOCUS_IN:
+    case WY_EVENT_FOCUS_OUT: {
+      const wy_node component = NearestComponentNode(ctx, event.target);
+      ComponentData* data = DataFor(ctx, component);
+      if (data != nullptr && data->extension_ops != nullptr &&
+          data->extension_ops->focus_event != nullptr) {
+        data->extension_ops->focus_event(ctx, component, *data, event.type == WY_EVENT_FOCUS_IN);
+      }
+      return;
+    }
     case WY_EVENT_TEXT_INPUT:
       ApplyTextInput(ctx, event);
       return;
@@ -3280,6 +3434,10 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           }
         }
         return;
+      }
+      if (data->extension_ops != nullptr && data->extension_ops->a11y_action != nullptr) {
+        data->extension_ops->a11y_action(ctx, component, *data, event.a11y_action,
+                                         event.a11y_value);
       }
       if (event.a11y_action == WY_A11Y_ACTION_ACTIVATE) {
         if (data->type_id == WY_TYPE_MODAL && data->open) {
@@ -3359,6 +3517,11 @@ void SyncInputCaretMetrics(wy_context* ctx) {
   Node* node = FindNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, ctx->focused);
   if (node == nullptr || data == nullptr) {
+    return;
+  }
+  if (data->extension_ops != nullptr && data->extension_ops->measure_ime != nullptr) {
+    data->extension_ops->measure_ime(ctx, node->id, *data);
+    PublishComponentImeMetrics(ctx, node->id, *data);
     return;
   }
   if (data->type_id != WY_TYPE_INPUT && data->type_id != WY_TYPE_TEXT_AREA) {
@@ -3779,7 +3942,16 @@ bool HasActiveTimeBasedMotion(wy_context* ctx) {
   if (ctx == nullptr || ctx->app.components == nullptr) {
     return false;
   }
-  return ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx);
+  if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx)) {
+    return true;
+  }
+  const wy_node focused = ctx->focused;
+  ComponentData* data = DataFor(ctx, focused);
+  if (data != nullptr && data->extension_ops != nullptr &&
+      data->extension_ops->has_motion != nullptr) {
+    return data->extension_ops->has_motion(ctx, focused, *data);
+  }
+  return false;
 }
 
 namespace {
@@ -3833,6 +4005,14 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
     return;
   }
   AdvanceScrollFling(ctx, dt);
+  {
+    const wy_node focused = ctx->focused;
+    ComponentData* data = DataFor(ctx, focused);
+    if (data != nullptr && data->extension_ops != nullptr &&
+        data->extension_ops->advance != nullptr) {
+      data->extension_ops->advance(ctx, focused, *data, dt);
+    }
+  }
   if (FocusedInputBlinksCaret(ctx)) {
     constexpr double kCaretBlinkPeriodSeconds = 0.53;
     ComponentData* focused_data = DataFor(ctx, ctx->focused);
@@ -3884,6 +4064,35 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
   for (wy_node notification : notifications) {
     wy_value argument = wy_value_f64(delta_ms);
     wy_component_invoke(ctx, notification, WY_ACTION_TICK, &argument, 1, nullptr);
+  }
+}
+
+void SyncComponentExtensions(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
+      !ctx->app.components->has_components) {
+    return;
+  }
+  Node* root = FindNode(ctx, SceneRoot(ctx));
+  if (root == nullptr) {
+    return;
+  }
+  thread_local std::vector<Node*> stack;
+  stack.clear();
+  stack.push_back(root);
+  while (!stack.empty()) {
+    Node* node = stack.back();
+    stack.pop_back();
+    ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
+    if (data != nullptr && data->extension_ops != nullptr &&
+        data->extension_ops->sync_layout != nullptr) {
+      data->extension_ops->sync_layout(ctx, node->id, *data);
+    }
+    for (wy_node child_id : node->children) {
+      Node* child = ctx->nodes.Get(child_id);
+      if (child != nullptr) {
+        stack.push_back(child);
+      }
+    }
   }
 }
 

@@ -19,7 +19,8 @@ instances and short usage/status labels. Every demoable entry has a live native
 demo: the real second native top-level window path, buttons and icon buttons
 (all variants/sizes plus glyph and public texture icon paths), inputs and text
 areas (sizes, keyboard/IME, editing actions, read-only/disabled/secure,
-max length, multiline Enter and overflow scroll), form controls (checked,
+max length, multiline Enter and overflow scroll), the built-in Term component
+(libvterm parsing, write/reset controls, row-text status), form controls (checked,
 indeterminate, grouped, sizes, disabled, pointer/keyboard/button range), range,
 virtualized and plain lists, vertical and horizontal ScrollView/ScrollArea
 scroll overflow and vertical/horizontal ScrollBar (unified Chrome-like 4px
@@ -52,12 +53,12 @@ every catalog category. APIs that cannot be demonstrated as controls get an
 honest API-only entry in the reference mode.
 
 The catalog is static and generated from the public headers by
-`tools/generate_demo_api_catalog.py`. It currently contains 540 entries across
-33 category records (Overview plus 32 category pages): 377 C ABI exports (201
-app = 153 core + 48 component, 123 app runtime, 54 diagnostics), 137 public
-C++ client/UI types (118 classes/structs + 19 enums), 980 public methods
-(owner/name) and 25 public free functions. Forty-two entries have live demo
-branches: 40 UI/client component or helper demos (including `wenyi::client::Canvas`)
+`tools/generate_demo_api_catalog.py`. It currently contains 542 entries across
+33 category records (Overview plus 32 category pages): 378 C ABI exports (201
+app = 153 core + 48 component, 123 app runtime, 54 diagnostics), 138 public
+C++ client/UI types (119 classes/structs + 19 enums), 1005 public methods
+(owner/name) and 25 public free functions. Forty-three entries have live demo
+branches: 41 UI/client component or helper demos (including `wenyi::client::Canvas`)
 plus the two additive C ABI probes.
 
 `tools/check_demo_api_coverage.py` compares the catalog with every `WY_API`

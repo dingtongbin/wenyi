@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 // CABI-003 runtime content registry/introspection conformance target.
-// Verifies ABI identity/feature negotiation, all registry kinds, all 25 live
-// type metadata records, reserved View3D type-26 metadata, metadata at/get
+// Verifies ABI identity/feature negotiation, all registry kinds, all 27 live
+// type metadata records (including Term type 27 and ContextMenu type 28),
+// reserved View3D type-26 metadata, metadata at/get
 // parity, membership counts, capabilities, 2D animation capability metadata and
 // WY_QUERY_SLOTS introspection through public C ABI calls only.
 #include <cstdint>
@@ -255,15 +256,15 @@ void TestTypesAndReservedMetadata() {
                                     "Column",
                                     "Container",
                                     "",
-                                    "",
+                                    "Term",
                                     "ContextMenu"};
-  const uint32_t expected_ids[26] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
-                                     14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28};
+  const uint32_t expected_ids[27] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28};
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 26u);
+  WY_TEST_CHECK_EQ(count, 27u);
   CheckCatalogParity(WY_REGISTRY_TYPE, 0);
-  for (uint32_t index = 0; index < 26; ++index) {
+  for (uint32_t index = 0; index < 27; ++index) {
     wy_metadata meta = {};
     WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, index, &meta), WY_OK);
     const uint32_t expected_id = expected_ids[index];
@@ -277,6 +278,13 @@ void TestTypesAndReservedMetadata() {
     WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_NONE));
     WY_TEST_CHECK_EQ(meta.event_class, UINT32_MAX);
   }
+  wy_metadata term = {};
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, WY_TYPE_TERM, &term), WY_OK);
+  WY_TEST_CHECK_EQ(term.id, 27u);
+  WY_TEST_CHECK(StrText(term.name) == "Term");
+  WY_TEST_CHECK((term.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK((term.flags & WY_META_FLAG_RESERVED) == 0);
+  WY_TEST_CHECK_EQ(term.base_type, 1u);
   wy_metadata reserved = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 26, &reserved), WY_OK);
   WY_TEST_CHECK_EQ(reserved.id, 26u);
@@ -286,9 +294,9 @@ void TestTypesAndReservedMetadata() {
   WY_TEST_CHECK_EQ(reserved.base_type, 0u);
   wy_metadata missing = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 0, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 27, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 29, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 1, 1, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 26, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 27, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 1, nullptr), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, nullptr), WY_ERR_INVALID_ARGUMENT);
   wy_metadata too_small = {};
@@ -305,8 +313,8 @@ void TestTypesAndReservedMetadata() {
 }
 
 void TestPropertyEventActionQueryCatalogs() {
-  const uint32_t expected_ids[26] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
-                                     14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28};
+  const uint32_t expected_ids[27] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28};
   const uint32_t common_props[] = {
       WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,      WY_PROP_FOCUSED,
       WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,        WY_PROP_CURSOR,
@@ -405,6 +413,8 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 8, WY_COMPONENT_EVENT_TEXT_CANDIDATES, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_INPUT_TEXT));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 27, WY_COMPONENT_EVENT_TERM_OUTPUT, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_TERM));
 
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 2, WY_ACTION_ACTIVATE, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_NONE));
@@ -679,6 +689,8 @@ int main() {
     std::fprintf(stderr, "cabi registry failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi registry ok: ABI identity, 26 live types + reserved 26, catalogs, slots\n");
+  std::printf(
+      "cabi registry ok: ABI identity, 27 live types (Term 27, ContextMenu 28) + "
+      "reserved 26, catalogs, slots\n");
   return 0;
 }

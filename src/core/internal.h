@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/component_extension.h"
 #include "core/debug_control.h"
 #include "core/resource_store.h"
 #include "paint/frame_analysis.h"
@@ -213,6 +214,7 @@ enum {
 // generic component runtime (and lazily for scene roots), so raw Canvas/Image
 // nodes keep the empty-tree memory budget.
 struct ComponentData {
+  ~ComponentData();
   uint32_t type_id = 0;
   uint32_t flags = 0;
   uint64_t stable_id = 0;
@@ -399,6 +401,10 @@ struct ComponentData {
   wy_node title_node = 0;
   wy_node message_node = 0;
   std::vector<wy_node> spinner_dots;
+
+  /* Built-in extension state for types implemented outside src/core (Term). */
+  const ComponentExtensionOps* extension_ops = nullptr;
+  void* extension_state = nullptr;
 };
 
 // Last successful text measurement for one node. Reflows revisit the same text
@@ -1364,6 +1370,10 @@ void SyncTextEditorScroll(wy_context* ctx, wy_node id, ComponentData& data, bool
 // text layout without touching the scroll offset. Used by both the normal
 // refresh path and wheel scrolling.
 inline void MeasureInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
+  if (data.extension_ops != nullptr && data.extension_ops->measure_ime != nullptr) {
+    data.extension_ops->measure_ime(ctx, node.id, data);
+    return;
+  }
   const InputTextBox box = ResolveInputTextBox(ctx, node, data);
   if (!box.valid) {
     return;

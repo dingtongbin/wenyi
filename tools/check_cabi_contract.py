@@ -7,7 +7,7 @@ This checker is executable evidence, not a prose checklist. It parses the
 public headers, the canonical component schema, the API lock and the acceptance
 registry and fails on a component theme/token ABI, an IR/VDOM/JSON/XML/YAML/QML/
 template/TypeScript/Vue/Qt-signal public surface, a term or future wy3d_ symbol,
-a non-25 current type set, a live View3D type, missing schema metadata, invalid
+a type set other than the current live types, a live View3D type, missing schema metadata, invalid
 style IDs or a stale generated registry.
 
 Negative fixtures are planted under tests/cabi/fixtures and must fail the same
@@ -43,7 +43,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    28: "ContextMenu",
+    27: "Term", 28: "ContextMenu",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -145,6 +145,13 @@ def check_schema(schema: dict, errors: list[str]) -> None:
         errors.append("future 3D namespace must be wy3d_")
 
     ranges = schema.get("ranges", {})
+    for key, name, expected in (
+            ("property", "property", "0x0D00..0x0DFF"),
+            ("event_id", "event", "0x0700..0x07FF"),
+            ("action", "action", "0x0400..0x04FF"),
+            ("query", "query", "0x0800..0x08FF")):
+        if ranges.get(key, {}).get("term") != expected:
+            errors.append(f"ranges.{name}.term must be {expected}")
     for key, name in (("property", "property"), ("event_id", "event"),
                       ("action", "action"), ("query", "query")):
         start_end = ranges.get(key, {}).get("3d", "")
@@ -159,8 +166,9 @@ def check_schema(schema: dict, errors: list[str]) -> None:
             errors.append(f"value_kinds is missing {kind}")
 
     classes = schema.get("event_class_indices", {})
-    if len(classes) < 18 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17:
-        errors.append("event_class_indices must define the 18 current class indices")
+    if (len(classes) < 19 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17 or
+            classes.get("TERM") != 18):
+        errors.append("event_class_indices must define the 19 current class indices")
 
     properties = set(schema.get("properties", {}))
     property_contract = set(schema.get("property_contract", {}))

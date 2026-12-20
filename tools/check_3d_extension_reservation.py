@@ -56,7 +56,7 @@ EXPECTED_TYPES = {
     23: "Row",
     24: "Column",
     25: "Container",
-    28: "ContextMenu",
+    27: "Term", 28: "ContextMenu",
 }
 EXPECTED_RESOURCES = {
     "mesh", "material", "texture", "camera", "instance", "light", "render_target",
@@ -113,11 +113,12 @@ def main() -> int:
     registry = json.loads(read_text(REGISTRY_PATH, errors) or "{}")
     acceptance_checker = read_text(CHECK_ACCEPTANCE, errors)
 
-    # 1. Current public component set matches EXPECTED_TYPES; View3D type 26 is reserved.
+    # 1. Current public component set matches EXPECTED_TYPES (27 live types);
+    # View3D type 26 is reserved.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     checks += 1
     require(type_ids == EXPECTED_TYPES, errors,
-            "schema type_ids must match the current live component types")
+            "schema type_ids must be exactly the current live component types")
     reserved = schema.get("reserved_type_ids", {})
     checks += 1
     require(reserved == {"26": "View3D"}, errors,
@@ -143,8 +144,8 @@ def main() -> int:
     require(component_range is not None and component_range[0] <= 26 <= component_range[1],
             errors, "future_3d.reserved_type_range must contain type 26")
     checks += 1
-    require(component_range is not None and component_range[1] >= 31,
-            errors, "future_3d.reserved_type_range must reserve a 3D type block through 31")
+    require(component_range is not None and component_range == (26, 26),
+            errors, "future_3d.reserved_type_range must reserve type 26 only (Term 27 and ContextMenu 28 are live)")
     extension_range = parse_range(ranges.get("component_type", {}).get("extension"))
     checks += 1
     require(extension_range is not None and extension_range[0] <= extension_range[1],
@@ -264,9 +265,10 @@ def main() -> int:
     require(ext.get("release") is True and ext.get("status") == "pass",
             errors, "EXT-001 must be a release-blocking pass gate")
     checks += 1
-    require("26" in gates.get("CABI-001", {}).get("title", "") and
-            "type 26" in gates.get("CABI-001", {}).get("title", "").lower(),
-            errors, "CABI-001 must scope the current live types plus reserved type 26")
+    cabi_title = gates.get("CABI-001", {}).get("title", "")
+    require("26" in cabi_title and "27" in cabi_title and "28" in cabi_title and
+            "Term" in cabi_title and "ContextMenu" in cabi_title and "View3D" in cabi_title,
+            errors, "CABI-001 must scope the current runtime to 27 types with Term 27 and ContextMenu 28 plus reserved View3D type 26")
     checks += 1
     require(gates.get("REL-005", {}).get("release") is True and
             "future 3d" in gates.get("REL-005", {}).get("title", "").lower(),
@@ -279,7 +281,7 @@ def main() -> int:
     doc_requirements = {
         "docs/ABI.md": ("3D extension reservation", "reserved", "wenyi_3d.h"),
         "docs/ARCHITECTURE.md": ("EXT-001", "reserved", "deferred"),
-        "docs/ACCEPTANCE.md": ("EXT-001", "reserved future View3D", "25"),
+        "docs/ACCEPTANCE.md": ("EXT-001", "reserved future View3D", "26"),
         "docs/adr/0011-permanent-c-abi/README.md": ("reserved", "wenyi_3d.h", "deferred"),
     }
     for doc_name, tokens in doc_requirements.items():

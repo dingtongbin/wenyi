@@ -6,6 +6,16 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Add the built-in Term component as public component type 27
+  (`WY_TYPE_TERM`) backed privately by the vendored MIT-licensed libvterm
+  parser. Term exposes primary/alternate screens, scrollback, reflow, cursor
+  and DEC modes, SGR attributes with 16/256/truecolor cells, wide/combining/
+  emoji cells, selection/copy/paste/clipboard/search, mouse reporting,
+  bracketed paste/focus events, OSC title/hyperlinks/colors/clipboard,
+  keyboard encoding modes, IME composition, accessibility metadata and
+  deterministic cell/row/metrics queries through the generic component C ABI.
+  Type 26 remains reserved for future View3D; existing component behavior is
+  unchanged.
 - Add framework-owned text selection and context menus: press-drag selection
   through the real pointer path (including Fluent-like child overlays), fixed
   Shift+Arrow/Home/End/Up/Down and word navigation, selection collapse after
@@ -93,7 +103,7 @@ Initial release.
 - Retained-mode, self-drawn 2D scene tree with style, box layout, paint,
   display list, input dispatch and typed events.
 - 25 built-in 2D component types with a generic Property / Event / Action /
-  Query C ABI and versioned content registry.
+  Query C ABI and versioned content registry; later releases add Term type 27.
 - Software 2D renderer and Windows Vulkan/D3D12 GPU 2D rendering through SDL3.
 - Windows x64 window lifecycle, high-DPI scaling, multi-window support, custom
   chrome, native input/IME, clipboard/drag/drop/dialogs and UIA accessibility.
@@ -104,8 +114,8 @@ Initial release.
 
 - Header-only C++17 `wenyi::client` RAII wrappers over the core and component C
   ABI, including optional diagnostics wrappers.
-- Composable `wenyi::ui` element wrappers for all built-in 2D components and
-  reusable layout, form, display, scroll and overlay helpers.
+- Composable `wenyi::ui` element wrappers for all 27 built-in 2D components and
+  reusable layout, form, display, scroll, terminal and overlay helpers.
 - Runtime-backed `State<T>` and `bind_*` helpers using AppStore slices and store
   bindings, with app/window/page/component scopes.
 - C++ wrappers for the application runtime: store, selectors, bindings,

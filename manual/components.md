@@ -2,10 +2,11 @@
 
 Release version: **0.1.0**.
 
-wenyi provides 26 live built-in 2D component types (the original 25 plus the
-additive `ContextMenu` type 28). The component runtime is exposed through
-`wenyi/wenyi_components.h`; metadata and type IDs are available through the
-public registry/introspection API and `schemas/component.schema.json`.
+wenyi provides 27 live built-in 2D component types (the original 25 plus Term
+type 27 and the additive `ContextMenu` type 28). The component runtime is
+exposed through `wenyi/wenyi_components.h`; metadata and type IDs are available
+through the public registry/introspection API and
+`schemas/component.schema.json`.
 
 ## Component types
 
@@ -36,10 +37,11 @@ public registry/introspection API and `schemas/component.schema.json`.
 | 23 | Row | Layout |
 | 24 | Column | Layout |
 | 25 | Container | Layout/composition |
+| 27 | Term | Terminal |
 | 28 | ContextMenu | Overlay |
 
 Type 26 (`View3D`) is reserved for a future extension and is not a current
-creatable 2D component. Type 27 is reserved for a future extension.
+creatable 2D component.
 
 ## Generic component contract
 
@@ -96,6 +98,36 @@ standalone `Scrollbar` indicators) share the plain default 4px thickness,
 transparent track and neutral pill thumb; explicit thickness and style
 overrides remain authoritative. `ProgressBar` indeterminate segments advance
 along the active axis.
+
+## Terminal component
+
+`Term` (type 27) is a retained terminal component whose parser and screen state
+are provided by a privately vendored libvterm implementation under `term/`.
+libvterm headers and types never appear in public headers or the app C ABI.
+Applications create a Term through the generic component API or
+`wy_component_term_create` and use the static-inline convenience wrappers in
+`wenyi/wenyi_components.h` (there is no separate public terminal header).
+
+Term supports primary and alternate screens, scrollback with configurable
+limits, resize/reflow, cursor and DEC modes, SGR attributes with 16/256/true
+color cells, wide/combining/emoji cells, selection, copy/paste/clipboard,
+literal and regular-expression search, mouse reporting (X10/SGR/urxvt),
+bracketed paste, focus reporting, OSC title/hyperlinks/colors/clipboard, keyboard
+encoding modes, IME composition and accessibility metadata. Rendering is done by
+a private Canvas child through public Canvas APIs; all component state is
+queried through generic properties, actions and queries such as
+`WY_PROP_TERM_COLS`, `WY_PROP_TERM_TITLE`, `WY_ACTION_TERM_WRITE`,
+`WY_ACTION_TERM_RESIZE`, `WY_QUERY_TERM_CELL_AT`, `WY_QUERY_TERM_ROW_TEXT` and
+`WY_QUERY_TERM_METRICS`.
+
+Term palette and colors are explicit local properties (default palette,
+`WY_PROP_TERM_BACKGROUND`, `WY_PROP_TERM_FOREGROUND`, cursor/selection/search/
+link colors and `WY_ACTION_TERM_SET_PALETTE_COLOR`), never a Theme type, token
+scope or switch.
+
+Current Term evidence is deterministic Windows headless software rendering and
+C ABI tests. Real-device GPU/window/IME validation on physical platforms is
+still pending and is not claimed by the unit, golden, fuzz or benchmark suites.
 
 ## Text selection, read-only text and context menus
 

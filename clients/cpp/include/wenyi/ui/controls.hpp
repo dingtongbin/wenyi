@@ -29,206 +29,6 @@
 
 namespace wenyi::ui {
 
-namespace detail {
-
-inline std::string editor_text(Element& element) {
-  const client::Result<std::string> text = element.component().get_str(WY_PROP_TEXT);
-  return text.ok() ? text.value() : std::string();
-}
-
-inline int64_t editor_i64(Element& element, uint32_t property) {
-  return element.component().get_i64(property).value_or(0);
-}
-
-inline void editor_set_selection(Element& element, int64_t anchor, int64_t caret) {
-  wy_value args[2] = {wy_value_i64(anchor), wy_value_i64(caret)};
-  element.component().invoke(WY_ACTION_SET_SELECTION, args, 2);
-}
-
-inline void editor_set_caret(Element& element, int64_t caret) {
-  element.component().invoke_i64(WY_ACTION_SET_CARET, caret);
-}
-
-inline void editor_set_text(Element& element, const std::string& text) {
-  element.component().set_str(WY_PROP_TEXT, text);
-}
-
-inline int32_t editor_prev_utf8(const std::string& text, int32_t offset) {
-  if (offset <= 0 || text.empty()) {
-    return 0;
-  }
-  int32_t index = std::min<int32_t>(offset, static_cast<int32_t>(text.size()));
-  --index;
-  while (index > 0 &&
-         (static_cast<unsigned char>(text[static_cast<size_t>(index)]) & 0xC0u) == 0x80u) {
-    --index;
-  }
-  return index;
-}
-
-inline int32_t editor_next_utf8(const std::string& text, int32_t offset) {
-  if (offset >= static_cast<int32_t>(text.size())) {
-    return static_cast<int32_t>(text.size());
-  }
-  int32_t index = std::max(0, offset);
-  ++index;
-  while (index < static_cast<int32_t>(text.size()) &&
-         (static_cast<unsigned char>(text[static_cast<size_t>(index)]) & 0xC0u) == 0x80u) {
-    ++index;
-  }
-  return index;
-}
-
-inline int32_t editor_prev_word(const std::string& text, int32_t offset) {
-  int32_t index = std::min<int32_t>(offset, static_cast<int32_t>(text.size()));
-  while (index > 0 && (text[static_cast<size_t>(index - 1)] == ' ' ||
-                       text[static_cast<size_t>(index - 1)] == '\t' ||
-                       text[static_cast<size_t>(index - 1)] == '\n')) {
-    --index;
-  }
-  while (index > 0 && text[static_cast<size_t>(index - 1)] != ' ' &&
-         text[static_cast<size_t>(index - 1)] != '\t' &&
-         text[static_cast<size_t>(index - 1)] != '\n') {
-    --index;
-  }
-  return index;
-}
-
-inline int32_t editor_next_word(const std::string& text, int32_t offset) {
-  int32_t index = std::max(0, offset);
-  const int32_t size = static_cast<int32_t>(text.size());
-  while (index < size && text[static_cast<size_t>(index)] != ' ' &&
-         text[static_cast<size_t>(index)] != '\t' && text[static_cast<size_t>(index)] != '\n') {
-    ++index;
-  }
-  while (index < size &&
-         (text[static_cast<size_t>(index)] == ' ' || text[static_cast<size_t>(index)] == '\t' ||
-          text[static_cast<size_t>(index)] == '\n')) {
-    ++index;
-  }
-  return index;
-}
-
-// Auto-repeat is meaningful only for direct editing and navigation keys.
-// Modifier shortcuts (select-all, copy, cut, paste, undo, redo) stay
-// edge-triggered so holding a chord does not repeat a destructive action.
-inline bool editor_repeatable_key(int32_t key) {
-  switch (key) {
-    case WY_KEY_BACKSPACE:
-    case WY_KEY_DELETE:
-    case WY_KEY_LEFT:
-    case WY_KEY_RIGHT:
-    case WY_KEY_HOME:
-    case WY_KEY_END:
-      return true;
-    default:
-      return false;
-  }
-}
-
-inline bool handle_editor_key(Element& editor, const client::KeyInputEvent& event) {
-  if (!event.raw_input() || event.event_id != WY_COMPONENT_EVENT_KEY_DOWN) {
-    return false;
-  }
-  if (event.repeat && !editor_repeatable_key(event.key)) {
-    return false;
-  }
-  if (editor.component().get_bool(WY_PROP_READ_ONLY).value_or(false)) {
-    return false;
-  }
-  const bool control = event.ctrl();
-  const bool shift = event.shift();
-  const std::string text = editor_text(editor);
-  const int64_t caret = editor_i64(editor, WY_PROP_CARET);
-  const int64_t selection_start = editor_i64(editor, WY_PROP_SELECTION_START);
-  const int64_t selection_end = editor_i64(editor, WY_PROP_SELECTION_END);
-  const bool has_selection = selection_start != selection_end;
-
-  if (control) {
-    switch (event.key) {
-      case 'a':
-      case 'A':
-        editor_set_selection(editor, 0, static_cast<int64_t>(text.size()));
-        return true;
-      case 'c':
-      case 'C':
-        editor.component().invoke(WY_ACTION_COPY);
-        return true;
-      case 'x':
-      case 'X':
-        editor.component().invoke(WY_ACTION_CUT);
-        return true;
-      case 'v':
-      case 'V':
-        editor.component().invoke(WY_ACTION_PASTE);
-        return true;
-      case 'z':
-      case 'Z':
-        if (shift) {
-          editor.component().invoke(WY_ACTION_REDO);
-        } else {
-          editor.component().invoke(WY_ACTION_UNDO);
-        }
-        return true;
-      case 'y':
-      case 'Y':
-        editor.component().invoke(WY_ACTION_REDO);
-        return true;
-      default:
-        break;
-    }
-  }
-
-  if (event.key == WY_KEY_BACKSPACE || event.key == WY_KEY_DELETE) {
-    int32_t erase_start = static_cast<int32_t>(caret);
-    int32_t erase_end = static_cast<int32_t>(caret);
-    if (has_selection) {
-      erase_start = static_cast<int32_t>(selection_start);
-      erase_end = static_cast<int32_t>(selection_end);
-    } else if (event.key == WY_KEY_BACKSPACE) {
-      erase_start = editor_prev_utf8(text, static_cast<int32_t>(caret));
-    } else {
-      erase_end = editor_next_utf8(text, static_cast<int32_t>(caret));
-    }
-    if (erase_start != erase_end) {
-      std::string updated = text;
-      updated.erase(static_cast<size_t>(erase_start), static_cast<size_t>(erase_end - erase_start));
-      editor_set_text(editor, updated);
-      editor_set_caret(editor, erase_start);
-    }
-    return true;
-  }
-
-  if (event.key == WY_KEY_LEFT || event.key == WY_KEY_RIGHT) {
-    int64_t target = caret;
-    if (!shift && has_selection) {
-      target = event.key == WY_KEY_LEFT ? selection_start : selection_end;
-    } else if (event.key == WY_KEY_LEFT) {
-      target = control ? editor_prev_word(text, static_cast<int32_t>(caret))
-                       : editor_prev_utf8(text, static_cast<int32_t>(caret));
-    } else {
-      target = control ? editor_next_word(text, static_cast<int32_t>(caret))
-                       : editor_next_utf8(text, static_cast<int32_t>(caret));
-    }
-    const int64_t anchor =
-        shift ? (caret == selection_end ? selection_start : selection_end) : target;
-    editor_set_selection(editor, anchor, target);
-    return true;
-  }
-
-  if (event.key == WY_KEY_HOME || event.key == WY_KEY_END) {
-    const int64_t target = event.key == WY_KEY_HOME ? 0 : static_cast<int64_t>(text.size());
-    const int64_t anchor =
-        shift ? (caret == selection_end ? selection_start : selection_end) : target;
-    editor_set_selection(editor, anchor, target);
-    return true;
-  }
-
-  return false;
-}
-
-}  // namespace detail
-
 // Named wrapper for native Component type 1. Element remains the common base
 // for every typed wrapper; Component is the explicit generic-host surface.
 class Component : public Element {
@@ -348,6 +148,33 @@ class Text : public Element {
     style.wrap(value);
     text_style(style);
     return *this;
+  }
+
+  // Opt-in read-only selection/copy mode for logs, previews and details.
+  Text& selectable(bool value) {
+    if (valid()) {
+      ui().report(component().set_bool(WY_PROP_SELECTABLE, value), "text.selectable");
+    }
+    return *this;
+  }
+
+  bool selectable() const {
+    return const_cast<Text*>(this)->component().get_bool(WY_PROP_SELECTABLE).value_or(false);
+  }
+
+  Text& copy() {
+    if (valid()) {
+      ui().report(component().as_void(component().invoke(WY_ACTION_COPY)), "text.copy");
+    }
+    return *this;
+  }
+
+  int64_t selection_start() const {
+    return const_cast<Text*>(this)->component().get_i64(WY_PROP_SELECTION_START).value_or(0);
+  }
+
+  int64_t selection_end() const {
+    return const_cast<Text*>(this)->component().get_i64(WY_PROP_SELECTION_END).value_or(0);
   }
 
  private:
@@ -484,15 +311,6 @@ class Input : public Element {
         placeholder_(placeholder),
         size_(size) {
     apply_visual();
-    client::Result<client::Subscription> keys =
-        component().on_key([this](const client::KeyInputEvent& event) {
-          return detail::handle_editor_key(*this, event);
-        });
-    if (keys.ok()) {
-      subscriptions_.push_back(std::move(keys).value());
-    } else {
-      ui().report(keys.status(), "input.on_key");
-    }
   }
 
   Input& placeholder(std::string_view value) {

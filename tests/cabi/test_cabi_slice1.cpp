@@ -118,7 +118,7 @@ void TestAbiIdentity() {
 void TestRegistry() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 25u);
+  WY_TEST_CHECK_EQ(count, 26u);
   wy_metadata meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &meta), WY_OK);

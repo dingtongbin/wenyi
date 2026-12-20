@@ -952,6 +952,10 @@ int32_t UiaControlTypeForRole(int32_t role, wy_node_kind kind) {
       return UIA_WindowControlTypeId;
     case WY_A11Y_ROLE_PROGRESS:
       return UIA_ProgressBarControlTypeId;
+    case 18: /* WY_A11Y_ROLE_MENU (components-tier role) */
+      return UIA_MenuControlTypeId;
+    case 19: /* WY_A11Y_ROLE_MENU_ITEM (components-tier role) */
+      return UIA_MenuItemControlTypeId;
     default:
       break;
   }
@@ -965,7 +969,7 @@ int32_t UiaControlTypeForRole(int32_t role, wy_node_kind kind) {
   }
 }
 
-bool UiaRoleSupportsInvoke(int32_t role) { return role == WY_A11Y_ROLE_BUTTON; }
+bool UiaRoleSupportsInvoke(int32_t role) { return role == WY_A11Y_ROLE_BUTTON || role == 19; }
 
 bool UiaRoleSupportsToggle(int32_t role) {
   return role == WY_A11Y_ROLE_CHECKBOX || role == WY_A11Y_ROLE_RADIO || role == WY_A11Y_ROLE_SWITCH;

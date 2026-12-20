@@ -1150,7 +1150,7 @@
     },
     {
       "id": "CABI-001",
-      "title": "Generic component C runtime creates, destroys and controls the current 25 component types, with a reserved extension slot for future View3D type 26",
+      "title": "Generic component C runtime creates, destroys and controls the current 26 live 2D component types (original 25 plus ContextMenu type 28), with a reserved extension slot for future View3D type 26",
       "tier": "G2",
       "owner": "api/components",
       "status": "pass",
@@ -1163,6 +1163,7 @@
         "src/core/component_registry_data.h",
         "tests/cabi/test_cabi_slice1.cpp",
         "tests/cabi/test_cabi_types.cpp",
+        "tests/cabi/test_cabi_selection.cpp",
         "tests/cabi/test_cabi_conformance.cpp",
         "CMakeLists.txt",
         "docs/ABI.md",
@@ -1170,7 +1171,7 @@
         "docs/adr/0011-permanent-c-abi/component.schema.json",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_conformance executes the complete 27-card / 222-interaction matrix (203 required plus 19 additional observed interactions) and writes a deterministic JSONL trace, covering all 25 current 2D types, generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_conformance executes the complete 27-card / 222-interaction matrix (203 required plus 19 additional observed interactions) and writes a deterministic JSONL trace, covering all 26 live 2D types, generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports. wenyi_cabi_selection covers framework text drag/selection, clipboard shortcuts, selectable read-only Text, default text context menus and the reusable ContextMenu component (type 28) through the public C ABI. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-002",
@@ -1195,11 +1196,11 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 25 current types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 201-symbol app ABI or 123 runtime / 54 diagnostics tiers. The 222-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
+      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 26 live types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 201-symbol app ABI or 123 runtime / 54 diagnostics tiers. The 222-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
     },
     {
       "id": "CABI-003",
-      "title": "Versioned content registry and introspection API for ABI identity, the current 25 types, reserved future View3D type 26 metadata, properties/events/actions/queries, capabilities and schema",
+      "title": "Versioned content registry and introspection API for ABI identity, the current 26 live 2D types (original 25 plus ContextMenu type 28), reserved future View3D type 26 metadata, properties/events/actions/queries, capabilities and schema",
       "tier": "G2",
       "owner": "api/registry",
       "status": "pass",
@@ -1212,6 +1213,7 @@
         "src/core/component_registry_data.h",
         "tests/cabi/test_cabi_slice1.cpp",
         "tests/cabi/test_cabi_types.cpp",
+        "tests/cabi/test_cabi_selection.cpp",
         "tests/cabi/test_cabi_registry.cpp",
         "tools/check_component_registry_drift.py",
         "tools/check_cabi_contract.py",
@@ -1220,7 +1222,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/ABI.md"
       ],
-      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 25 live type metadata records, reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 27-card / 203-required / 222-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 26 live type metadata records, reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 27-card / 203-required / 222-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-004",
@@ -1242,7 +1244,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "acceptance/enterprise.json"
       ],
-      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols, live wy3d_/WY_TYPE_VIEW3D, a non-25 type set, invalid style IDs and stale generated registry metadata. It now also enforces one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, and no legacy wy_view3d_/mesh/material/instance/camera export in app. Negative fixtures for theme/QML/signal/3D and a positive allowlist fixture are wired as wenyi_cabi_contract."
+      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols, live wy3d_/WY_TYPE_VIEW3D, a non-live type set, invalid style IDs and stale generated registry metadata. It now also enforces one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, and no legacy wy_view3d_/mesh/material/instance/camera export in app. Negative fixtures for theme/QML/signal/3D and a positive allowlist fixture are wired as wenyi_cabi_contract."
     },
     {
       "id": "WIN-003",

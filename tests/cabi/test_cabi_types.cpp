@@ -149,6 +149,15 @@ void TestAllTypesCreate() {
     WY_TEST_CHECK_EQ(info.type_id, type);
     WY_TEST_CHECK_EQ(wy_component_destroy(ctx, component), WY_OK);
   }
+  {
+    const wy_component menu = CreateType(ctx, WY_TYPE_CONTEXT_MENU, root);
+    WY_TEST_CHECK(menu != 0);
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, menu, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_CONTEXT_MENU));
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, menu), WY_OK);
+  }
   wy_component reserved = 0;
   wy_component_desc desc = wy_component_desc_zero();
   desc.type_id = 26;

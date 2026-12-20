@@ -56,6 +56,7 @@ EXPECTED_TYPES = {
     23: "Row",
     24: "Column",
     25: "Container",
+    28: "ContextMenu",
 }
 EXPECTED_RESOURCES = {
     "mesh", "material", "texture", "camera", "instance", "light", "render_target",
@@ -112,11 +113,11 @@ def main() -> int:
     registry = json.loads(read_text(REGISTRY_PATH, errors) or "{}")
     acceptance_checker = read_text(CHECK_ACCEPTANCE, errors)
 
-    # 1. Current public component set is exactly 25 types; View3D type 26 is reserved.
+    # 1. Current public component set matches EXPECTED_TYPES; View3D type 26 is reserved.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     checks += 1
     require(type_ids == EXPECTED_TYPES, errors,
-            "schema type_ids must be exactly the current 25 component types")
+            "schema type_ids must match the current live component types")
     reserved = schema.get("reserved_type_ids", {})
     checks += 1
     require(reserved == {"26": "View3D"}, errors,
@@ -263,9 +264,9 @@ def main() -> int:
     require(ext.get("release") is True and ext.get("status") == "pass",
             errors, "EXT-001 must be a release-blocking pass gate")
     checks += 1
-    require("25" in gates.get("CABI-001", {}).get("title", "") and
-            "26" in gates.get("CABI-001", {}).get("title", ""),
-            errors, "CABI-001 must scope the current runtime to 25 types plus reserved type 26")
+    require("26" in gates.get("CABI-001", {}).get("title", "") and
+            "type 26" in gates.get("CABI-001", {}).get("title", "").lower(),
+            errors, "CABI-001 must scope the current live types plus reserved type 26")
     checks += 1
     require(gates.get("REL-005", {}).get("release") is True and
             "future 3d" in gates.get("REL-005", {}).get("title", "").lower(),

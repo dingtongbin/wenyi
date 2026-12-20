@@ -34,7 +34,7 @@ wenyi/ui/form.hpp                Checkbox, Radio, Toggle, Range
 wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
 wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
 wenyi/ui/data.hpp                List and ListModel adapter
-wenyi/ui/overlays.hpp            Tooltip, Modal, Notification
+wenyi/ui/overlays.hpp            Tooltip, Modal, Notification, ContextMenu
 wenyi/ui/reactive.hpp            State<T> and bind_* helpers
 ```
 
@@ -72,7 +72,7 @@ Checkbox / Radio / Toggle / Range
 Badge / ProgressBar / Spinner
 ScrollArea / ScrollBar / ScrollView
 List / ListModel
-Tooltip / Modal / Notification
+Tooltip / Modal / Notification / ContextMenu
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
 ```
 
@@ -98,7 +98,11 @@ wenyi::ui::Column page(root);
 page.width_percent(100.0f).height_percent(100.0f).padding(24.0f).gap(12.0f);
 
 wenyi::ui::Text title(page, "Hello");
+wenyi::ui::Text details(page, "log line");
+details.selectable(true);
 wenyi::ui::Input name(page, "Your name");
+wenyi::ui::ContextMenu menu(page);
+menu.item("Open").item("Copy path").attach_to(title);
 wenyi::ui::Button button(page, "Say hello");
 
 button.on_activate([&](const wenyi::client::ComponentEvent&) {

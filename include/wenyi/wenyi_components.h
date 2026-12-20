@@ -10,10 +10,11 @@
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
  * layer or Qt signal/slot semantics.
  *
- * The current public component set has 25 2D types and all 25 have a live
- * generic runtime. The List data-provider and 2D property animation APIs are
- * additive sub-slices. View3D type 26 is reserved metadata only and is never
- * creatable.
+ * The current public component set has 26 live 2D types (the original 25 plus
+ * additive ContextMenu type 28) and all have a live generic runtime. The List
+ * data-provider, context-menu items and 2D property animation APIs are additive
+ * sub-slices. View3D type 26 is reserved metadata only and is never creatable;
+ * type 27 is reserved for a future extension.
  *
  * Conventions follow the ABI rules: every record starts with uint32_t
  * struct_size, input records must be at least their minimum size, outputs write
@@ -341,7 +342,10 @@ enum {
   WY_TYPE_FOCUS_SCOPE = 22,
   WY_TYPE_ROW = 23,
   WY_TYPE_COLUMN = 24,
-  WY_TYPE_CONTAINER = 25
+  WY_TYPE_CONTAINER = 25,
+  /* Additive plain popup menu used by the framework text context menu and by
+   * applications that attach business menu items to a component. */
+  WY_TYPE_CONTEXT_MENU = 28
 };
 
 enum {
@@ -416,6 +420,9 @@ enum {
   WY_PROP_COMPOSITION_END = 0x011A,
   WY_PROP_MULTILINE = 0x011B,
   WY_PROP_ACCEPT_TAB = 0x011C,
+  /* Opt-in read-only selection/copy mode for Text previews, logs and details.
+   * Plain Text keeps its historical non-selectable behavior when false. */
+  WY_PROP_SELECTABLE = 0x011D,
   WY_PROP_VALUE = 0x0201,
   WY_PROP_MIN = 0x0202,
   WY_PROP_MAX = 0x0203,
@@ -459,6 +466,9 @@ enum {
   WY_PROP_CAN_REDO = 0x030F,
   WY_PROP_DRAGGING = 0x0310,
   WY_PROP_EDITABLE = 0x0311,
+  /* ContextMenu component handle attached to any component: a right-click on
+   * the component or its descendants opens that menu at the pointer. */
+  WY_PROP_CONTEXT_MENU = 0x0312,
   WY_PROP_GAP = 0x0407,
   WY_PROP_PADDING = 0x0408,
   WY_PROP_MARGIN = 0x0409,
@@ -543,7 +553,9 @@ enum {
   WY_ACTION_SET_ITEM_COUNT = 0x0030,
   WY_ACTION_SET_ITEM_TEXT = 0x0031,
   WY_ACTION_SET_TEXT_PROVIDER = 0x0032,
-  WY_ACTION_ADVANCE = 0x0037
+  WY_ACTION_ADVANCE = 0x0037,
+  /* Opens a ContextMenu at an explicit scene-space point (args: x, y). */
+  WY_ACTION_OPEN_AT = 0x0038
 };
 
 enum {
@@ -602,13 +614,15 @@ enum {
 };
 
 /* The live wenyi.h role enum ends at progress; the registry/contract also
- * defines role metadata 14..17. Values are plain constants, not a second enum
+ * defines role metadata 14..19. Values are plain constants, not a second enum
  * field type. */
 enum {
   WY_A11Y_ROLE_GROUP = 14,
   WY_A11Y_ROLE_TOOLTIP = 15,
   WY_A11Y_ROLE_STATUS = 16,
-  WY_A11Y_ROLE_ALERT = 17
+  WY_A11Y_ROLE_ALERT = 17,
+  WY_A11Y_ROLE_MENU = 18,
+  WY_A11Y_ROLE_MENU_ITEM = 19
 };
 
 enum {
@@ -633,8 +647,12 @@ typedef struct wy_prop {
 
 #define WY_PROP_MIN_SIZE ((uint32_t)sizeof(wy_prop))
 
-/* List data-provider contract. Strings written by callbacks are borrowed for
- * the duration of the call and copied by the list. */
+/* Item flags carried by wy_data_item.flags. List ignores unknown flags;
+ * ContextMenu uses them to expose disabled and separator rows. */
+enum { WY_DATA_ITEM_FLAG_DISABLED = 1u << 0, WY_DATA_ITEM_FLAG_SEPARATOR = 1u << 1 };
+
+/* List/ContextMenu data-provider contract. Strings written by callbacks are
+ * borrowed for the duration of the call and copied by the owner. */
 typedef struct wy_data_item {
   uint32_t struct_size;
   uint32_t flags;
@@ -1375,6 +1393,25 @@ static inline wy_status wy_component_set_insets(wy_context* ctx, wy_component co
 
 static inline wy_status wy_component_invoke_toggle(wy_context* ctx, wy_component component) {
   return wy_component_invoke(ctx, component, WY_ACTION_TOGGLE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_invoke_str(wy_context* ctx, wy_component component,
+                                                uint32_t action, const char* utf8, uint32_t len) {
+  wy_value argument = wy_value_str(utf8, len);
+  return wy_component_invoke(ctx, component, action, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_invoke_i64(wy_context* ctx, wy_component component,
+                                                uint32_t action, int64_t value) {
+  wy_value argument = wy_value_i64(value);
+  return wy_component_invoke(ctx, component, action, &argument, 1, NULL);
+}
+
+/* Opens a ContextMenu component at a scene-space point. */
+static inline wy_status wy_component_open_context_menu(wy_context* ctx, wy_component menu, float x,
+                                                       float y) {
+  wy_value args[2] = {wy_value_f64(x), wy_value_f64(y)};
+  return wy_component_invoke(ctx, menu, WY_ACTION_OPEN_AT, args, 2, NULL);
 }
 
 static inline wy_status wy_component_invoke_set_value_f64(wy_context* ctx, wy_component component,

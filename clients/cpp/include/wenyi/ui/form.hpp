@@ -524,15 +524,6 @@ class TextArea : public Element {
     apply_visual();
     component().set_str(WY_PROP_PLACEHOLDER, placeholder_);
     a11y(client::A11yRole::kTextInput, placeholder_);
-    client::Result<client::Subscription> keys =
-        component().on_key([this](const client::KeyInputEvent& event) {
-          return detail::handle_editor_key(*this, event);
-        });
-    if (keys.ok()) {
-      subscriptions_.push_back(std::move(keys).value());
-    } else {
-      ui().report(keys.status(), "text_area.on_key");
-    }
   }
 
   TextArea& placeholder(std::string_view value) {

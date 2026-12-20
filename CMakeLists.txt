@@ -353,6 +353,7 @@ add_library(wenyi_core OBJECT
   src/core/font_resources.cpp
   src/core/text_metrics.cpp
   src/core/component_runtime.cpp
+  src/core/component_menu.cpp
   src/core/component_registry.cpp
   src/core/component_abi.cpp
   src/core/snapshot.cpp
@@ -1042,6 +1043,18 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_cabi_types PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_cabi_types COMMAND wenyi_cabi_types)
+
+  add_executable(wenyi_cabi_selection tests/cabi/test_cabi_selection.cpp)
+  target_link_libraries(wenyi_cabi_selection PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_cabi_selection PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_cabi_selection PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_cabi_selection PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_cabi_selection COMMAND wenyi_cabi_selection)
 
   add_executable(wenyi_cabi_animation tests/cabi/test_cabi_animation.cpp)
   target_link_libraries(wenyi_cabi_animation PRIVATE wenyi::wenyi)

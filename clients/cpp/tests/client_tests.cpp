@@ -5482,6 +5482,189 @@ void TestClientRunLoopAndPostQueue() {
   CheckOk(app_window->unregister(), "loop message window unregister");
 }
 
+void TestTextSelectionAndContextMenuWrappers() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 480;
+  app_options.height = 360;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "selection wrapper application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "selection wrapper tests";
+  window_options.native.width = 480;
+  window_options.native.height = 360;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "selection wrapper window");
+  if (!window.ok()) {
+    return;
+  }
+  wy_context* ctx = window->context().native_handle();
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f).padding(16.0f).gap(8.0f);
+
+  wenyi::ui::Input input(page, "Editable");
+  input.value("hello world");
+  input.width(260.0f).height(32.0f);
+  wenyi::ui::TextArea area(page, "Read only");
+  area.value("read only\ntext");
+  area.read_only(true);
+  area.width(260.0f).height(90.0f);
+  wenyi::ui::Text selectable(page, "log line");
+  selectable.selectable(true);
+  selectable.width(200.0f).height(30.0f);
+  Check(selectable.selectable(), "text selectable getter");
+
+  wenyi::ui::Container target(page);
+  target.width(200.0f).height(40.0f).background(wenyi::client::Color::rgb(0xEEEEEE));
+  wenyi::ui::ContextMenu menu(root);
+  menu.item("Open").item("Copy path");
+  menu.attach_to(target);
+  Check(menu.item_count() == 2, "context menu item count");
+  int activated = -1;
+  CheckOk(menu.on_item_activated([&activated](const wenyi::client::ComponentEvent& event) {
+    activated = static_cast<int>(event.payload.i64);
+  }),
+          "context menu activation subscription");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "selection wrapper initial commit");
+
+  // The Input's editing keys are handled by the framework core, not by the
+  // client wrapper: Shift+Right extends selection and Ctrl+A selects all.
+  const auto input_layout = input.layout();
+  CheckOk(input_layout, "selection wrapper input layout");
+  if (input_layout.ok()) {
+    const float y = input_layout.value().y + input_layout.value().h * 0.5f;
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, input_layout.value().x + 20.0f, y,
+                                    0) == WY_OK,
+          "selection wrapper input move");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, input_layout.value().x + 20.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper input down");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, input_layout.value().x + 120.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper input drag");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, input_layout.value().x + 120.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper input up");
+    Check(input.selection_start() < input.selection_end(), "selection wrapper input drag selects");
+    Check(input.caret() == input.selection_end(), "selection wrapper input caret at drag end");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_HOME, 0) == WY_OK,
+          "selection wrapper input home");
+    Check(input.caret() == 0, "selection wrapper input home caret");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, WY_MOD_SHIFT) == WY_OK,
+          "selection wrapper input shift right");
+    Check(input.selection_start() == 0 && input.selection_end() == 1 && input.caret() == 1,
+          "selection wrapper input shift right selection");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, WY_MOD_SHIFT) == WY_OK,
+          "selection wrapper input shift right 2");
+    Check(input.selection_end() == 2 && input.caret() == 2,
+          "selection wrapper input shift right extends");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, 'a', WY_MOD_CTRL) == WY_OK,
+          "selection wrapper input ctrl+a");
+    Check(input.selection_start() == 0 && input.selection_end() == 11,
+          "selection wrapper input select all");
+    // Right-click inside a framework window scene opens the default text menu.
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, input_layout.value().x + 24.0f, y,
+                                    0) == WY_OK,
+          "selection wrapper default menu move");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, input_layout.value().x + 24.0f, y,
+                                    WY_POINTER_BUTTON_RIGHT) == WY_OK,
+          "selection wrapper default menu down");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, input_layout.value().x + 24.0f, y,
+                                    WY_POINTER_BUTTON_RIGHT) == WY_OK,
+          "selection wrapper default menu up");
+    CheckOk(window->commit(WY_COMMIT_FORCE), "selection wrapper default menu commit");
+    wy_component default_menu = 0;
+    for (wy_component child : ChildComponents(ctx, root.handle())) {
+      wy_component_info info = {};
+      info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+      if (wy_component_get_info(ctx, child, &info) == WY_OK &&
+          info.type_id == static_cast<uint32_t>(WY_TYPE_CONTEXT_MENU)) {
+        wy_value open_value = wy_value_zero();
+        if (wy_component_get(ctx, child, WY_PROP_OPEN, &open_value) == WY_OK &&
+            open_value.u64 != 0) {
+          default_menu = child;
+        }
+      }
+    }
+    Check(default_menu != 0, "selection wrapper default text menu opens");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0) == WY_OK,
+          "selection wrapper default menu escape");
+    Check(input.is_focused(), "selection wrapper default menu restores input focus");
+  }
+
+  // Read-only TextArea remains selectable through the actual pointer path.
+  const auto area_layout = area.layout();
+  CheckOk(area_layout, "selection wrapper textarea layout");
+  if (area_layout.ok()) {
+    const float y = area_layout.value().y + 16.0f;
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, area_layout.value().x + 20.0f, y,
+                                    0) == WY_OK,
+          "selection wrapper textarea move");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, area_layout.value().x + 20.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper textarea down");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, area_layout.value().x + 100.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper textarea drag");
+    Check(area.selection_start() < area.selection_end(), "selection wrapper textarea drag selects");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, area_layout.value().x + 100.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper textarea up");
+  }
+
+  // Selectable Text wrapper exposes focus, keyboard selection and copy state.
+  const auto text_layout = selectable.layout();
+  CheckOk(text_layout, "selection wrapper text layout");
+  if (text_layout.ok()) {
+    const float y = text_layout.value().y + 10.0f;
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, text_layout.value().x + 10.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper text down");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, text_layout.value().x + 80.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper text drag");
+    Check(selectable.selection_start() < selectable.selection_end(),
+          "selection wrapper text pointer selects");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, text_layout.value().x + 80.0f, y,
+                                    1) == WY_OK,
+          "selection wrapper text up");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_END, WY_MOD_SHIFT) == WY_OK,
+          "selection wrapper text shift end");
+    Check(selectable.selection_end() == 8, "selection wrapper text shift end selects line end");
+    CheckOk(window->commit(WY_COMMIT_FORCE), "selection wrapper selection commit");
+  }
+
+  // Attached business menu opens on right-click and reports the selected index.
+  const auto target_layout = target.layout();
+  CheckOk(target_layout, "selection wrapper target layout");
+  if (target_layout.ok()) {
+    const float x = target_layout.value().x + 20.0f;
+    const float y = target_layout.value().y + 20.0f;
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y, 0) == WY_OK,
+          "selection wrapper target move");
+    Check(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, y, WY_POINTER_BUTTON_RIGHT) ==
+              WY_OK,
+          "selection wrapper target right down");
+    Check(
+        wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, y, WY_POINTER_BUTTON_RIGHT) == WY_OK,
+        "selection wrapper target right up");
+    CheckOk(window->commit(WY_COMMIT_FORCE), "selection wrapper menu commit");
+    Check(menu.open(), "selection wrapper business menu opens");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_END, 0) == WY_OK,
+          "selection wrapper menu end");
+    Check(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0) == WY_OK,
+          "selection wrapper menu enter");
+    Check(!menu.open(), "selection wrapper business menu closes on activation");
+    Check(activated == 1, "selection wrapper business menu item index");
+  }
+  Check(window->ui().ok(), "selection wrapper ui ok");
+}
+
 }  // namespace
 
 int main() {
@@ -5513,6 +5696,7 @@ int main() {
   TestTextAreaEditingAndModalDefaults();
   TestScrollViewInputImeAreaFollowsScroll();
   TestScrollbarAndNestedWheelContainment();
+  TestTextSelectionAndContextMenuWrappers();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

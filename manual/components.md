@@ -2,9 +2,10 @@
 
 Release version: **0.1.0**.
 
-wenyi provides 25 built-in 2D component types. The component runtime is exposed
-through `wenyi/wenyi_components.h`; metadata and type IDs are available through
-the public registry/introspection API and `schemas/component.schema.json`.
+wenyi provides 26 live built-in 2D component types (the original 25 plus the
+additive `ContextMenu` type 28). The component runtime is exposed through
+`wenyi/wenyi_components.h`; metadata and type IDs are available through the
+public registry/introspection API and `schemas/component.schema.json`.
 
 ## Component types
 
@@ -35,9 +36,10 @@ the public registry/introspection API and `schemas/component.schema.json`.
 | 23 | Row | Layout |
 | 24 | Column | Layout |
 | 25 | Container | Layout/composition |
+| 28 | ContextMenu | Overlay |
 
 Type 26 (`View3D`) is reserved for a future extension and is not a current
-creatable 2D component.
+creatable 2D component. Type 27 is reserved for a future extension.
 
 ## Generic component contract
 
@@ -94,6 +96,53 @@ standalone `Scrollbar` indicators) share the plain default 4px thickness,
 transparent track and neutral pill thumb; explicit thickness and style
 overrides remain authoritative. `ProgressBar` indeterminate segments advance
 along the active axis.
+
+## Text selection, read-only text and context menus
+
+`Input` and `TextArea` support framework-owned press-drag selection (including
+over passive child overlays such as Fluent underlines and validation icons),
+Shift+Arrow/Home/End/Up/Down selection, Ctrl/Cmd+A/C/X/V, word navigation and
+selection painting. Read-only `Input`/`TextArea` keep selection and copy
+available while blocking edits and paste/cut. Secure inputs disable copy/cut
+and never leak text to the clipboard.
+
+Plain `Text` keeps its historical non-selectable rendering and accessibility
+behavior. Set `WY_PROP_SELECTABLE` to `true` for a read-only selectable log,
+preview or detail view: pointer drag, keyboard selection, `WY_ACTION_COPY`,
+selection rects and the default context menu (Copy/Select All) work without
+allowing edits. Turning `WY_PROP_SELECTABLE` off clears the selection and
+restores the plain Text contract.
+
+Right-clicking an editable or selectable text component opens the
+framework-owned default edit menu (Cut/Copy/Paste/Select All) at the pointer.
+Items are disabled according to selection, read-only and secure state; the menu
+is self-drawn, clamps inside the viewport, supports pointer hover/click,
+Up/Down/Home/End/Enter/Escape/Tab keyboard navigation, outside-click dismissal,
+focus restoration and `menu`/`menu_item` accessibility roles and states.
+
+The native `ContextMenu` component (type 28) is the reusable public mechanism
+for application and component-kit menus:
+
+- create it under the scene root or any parent and add items with
+  `WY_ACTION_APPEND_ITEM`, `WY_ACTION_REMOVE_ITEM`, `WY_ACTION_CLEAR_ITEMS`,
+  `WY_ACTION_SET_ITEM_COUNT`, `WY_ACTION_SET_ITEM_TEXT`, or a
+  `wy_data_provider` (item `flags` support `WY_DATA_ITEM_FLAG_DISABLED` and
+  `WY_DATA_ITEM_FLAG_SEPARATOR`);
+- subscribe to `WY_EVENT_ITEM_ACTIVATED`/`WY_EVENT_ITEM_SELECTED` (payload is
+  the item index) and lifecycle events (`opened`/`closed`/`dismissed`);
+- open it at a point with `WY_ACTION_OPEN_AT` (or
+  `wy_component_open_context_menu`) or `WY_ACTION_OPEN`/`WY_ACTION_SHOW`;
+- attach it to any component with `WY_PROP_CONTEXT_MENU`: right-clicking that
+  component or a descendant automatically opens the attached menu at the
+  pointer (attached business menus take precedence over the default text
+  menu);
+- query items with `WY_QUERY_ITEM_COUNT`/`ITEM_TEXT`/`ITEM_RECT`/`ITEM_AT` and
+  the data provider query; invoke `WY_ACTION_SELECT_INDEX`/`ACTIVATE` for
+  programmatic or accessibility activation.
+
+Application menus only supply business items and handle the item-activated
+index; the framework owns layout, painting, viewport clamping, input, focus and
+accessibility.
 
 ## Events and input
 

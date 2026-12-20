@@ -515,4 +515,103 @@ class Notification : public Element {
   std::vector<client::Subscription> subscriptions_;
 };
 
+// Plain ContextMenu popup over the native type-28 component. Applications add
+// business items and either open the menu at a point or attach it to a target
+// component; the framework owns right-click dispatch, placement clamping,
+// pointer/keyboard navigation, dismissal and accessibility.
+class ContextMenu : public Element {
+ public:
+  explicit ContextMenu(Element& parent)
+      : Element(parent.ui(), parent.handle(), WY_TYPE_CONTEXT_MENU, context_menu_style()) {
+    a11y(client::A11yRole::kMenu, "Context menu");
+  }
+
+  ContextMenu& item(std::string_view label) {
+    ui().report(component().as_void(component().invoke_str(WY_ACTION_APPEND_ITEM, label)),
+                "context_menu.item");
+    return *this;
+  }
+
+  ContextMenu& clear_items() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_CLEAR_ITEMS)),
+                "context_menu.clear_items");
+    return *this;
+  }
+
+  ContextMenu& item_height(double value) {
+    component().set_f64(WY_PROP_ITEM_HEIGHT, value);
+    return *this;
+  }
+
+  ContextMenu& open_at(float x, float y) {
+    wy_value args[2] = {wy_value_f64(static_cast<double>(x)), wy_value_f64(static_cast<double>(y))};
+    ui().report(component().as_void(component().invoke(WY_ACTION_OPEN_AT, args, 2)),
+                "context_menu.open_at");
+    return *this;
+  }
+
+  ContextMenu& close() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_CLOSE)), "context_menu.close");
+    return *this;
+  }
+
+  ContextMenu& dismiss() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_DISMISS)), "context_menu.dismiss");
+    return *this;
+  }
+
+  // Attaches this menu to a target component so a right-click on the target or
+  // any descendant opens it at the pointer.
+  ContextMenu& attach_to(Element& target) {
+    ui().report(target.component().set_handle(WY_PROP_CONTEXT_MENU, handle()),
+                "context_menu.attach_to");
+    return *this;
+  }
+
+  bool open() const {
+    return const_cast<ContextMenu*>(this)->component().get_bool(WY_PROP_OPEN).value_or(false);
+  }
+
+  int64_t item_count() const {
+    return const_cast<ContextMenu*>(this)->component().get_i64(WY_PROP_ITEM_COUNT).value_or(0);
+  }
+
+  template <typename F>
+  client::Result<void> on_item_activated(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_ACTIVATION, WY_EVENT_ITEM_ACTIVATED,
+                           std::forward<F>(callback), "context_menu.on_item_activated");
+  }
+
+  template <typename F>
+  client::Result<void> on_dismissed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_DISMISSED, std::forward<F>(callback),
+                           "context_menu.on_dismissed");
+  }
+
+ private:
+  template <typename F>
+  client::Result<void> subscribe_event(uint32_t event_class, uint32_t event_id, F&& callback,
+                                       const char* operation) {
+    client::Result<client::Subscription> subscription = component().subscribe(
+        WY_EVENT_CLASS_MASK(event_class), event_id, std::forward<F>(callback));
+    if (!subscription.ok()) {
+      ui().report(subscription.status(), operation);
+      return client::Result<void>(subscription.status(), subscription.error());
+    }
+    subscriptions_.push_back(std::move(subscription).value());
+    return client::success();
+  }
+
+  static client::Style context_menu_style() {
+    client::Style style;
+    style.padding(4.0f)
+        .background(client::Color::rgb(0xFFFFFF))
+        .border(1.0f, client::Color::rgb(0x8A8A8A))
+        .radius(4.0f);
+    return style;
+  }
+
+  std::vector<client::Subscription> subscriptions_;
+};
+
 }  // namespace wenyi::ui

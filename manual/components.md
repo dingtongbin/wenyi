@@ -128,6 +128,9 @@ pointer is over a keyboard-focused control. Axis-aligned rect fills, borders,
 clip rectangles and Canvas rounded-rect fills snap to device pixels when the
 paint transform is scale/translation-only; transformed and curved paths keep
 subpixel antialiasing. Layout and hit testing remain in unscaled layout units.
+Overflow-hidden nodes clip children to the padding box; rounded nodes use the
+inner corner contour so child layers never cover the border ring or spill past
+the rounded shape.
 
 Style fields include colors, typography, spacing, border, radius, shadow,
 opacity, cursor and transforms. Style values are explicit data, not a global

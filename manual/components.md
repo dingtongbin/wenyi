@@ -115,8 +115,10 @@ behavior.
 ## Layout and style
 
 Components inherit a box layout model (size, display, flow, align, padding,
-margin, flex behavior, overflow and positioning). Styling is expressed through
-the public style primitives and per-state style slots:
+margin, flex behavior, overflow and positioning). `Container` defaults to a
+column layout and honors an explicit non-default `display` style such as row.
+Styling is expressed through the public style primitives and per-state style
+slots:
 
 ```text
 normal / hover / pressed / disabled / focus / selected / error

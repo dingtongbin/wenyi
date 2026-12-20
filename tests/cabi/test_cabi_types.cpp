@@ -260,6 +260,99 @@ void TestCompositionAndSlots() {
   wy_context_destroy(ctx);
 }
 
+void TestContainerExplicitDisplay() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 200.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 80.0f;
+
+  wy_style child_style = {};
+  wy_style_init(&child_style);
+  child_style.width.kind = WY_LENGTH_PX;
+  child_style.width.value = 40.0f;
+  child_style.height.kind = WY_LENGTH_PX;
+  child_style.height.value = 20.0f;
+
+  /* An unset display keeps the intrinsic column layout. */
+  const wy_component column_container = CreateType(ctx, WY_TYPE_CONTAINER, root, &box_style);
+  const wy_component column_first =
+      CreateType(ctx, WY_TYPE_CONTAINER, column_container, &child_style);
+  const wy_component column_second =
+      CreateType(ctx, WY_TYPE_CONTAINER, column_container, &child_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* column_node = wenyi::FindNode(ctx, column_container);
+  WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_COLUMN);
+  wy_rect column_first_rect = wy_node_get_layout(ctx, column_first);
+  wy_rect column_second_rect = wy_node_get_layout(ctx, column_second);
+  WY_TEST_CHECK(std::fabs(column_first_rect.x - column_second_rect.x) < 0.01f);
+  WY_TEST_CHECK(std::fabs(column_second_rect.y - (column_first_rect.y + 20.0f)) < 0.01f);
+
+  /* Creation style display=row wins over the container column default. */
+  wy_style row_style = box_style;
+  row_style.display = WY_DISPLAY_ROW;
+  const wy_component row_container = CreateType(ctx, WY_TYPE_CONTAINER, root, &row_style);
+  const wy_component row_first = CreateType(ctx, WY_TYPE_CONTAINER, row_container, &child_style);
+  const wy_component row_second = CreateType(ctx, WY_TYPE_CONTAINER, row_container, &child_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* row_node = wenyi::FindNode(ctx, row_container);
+  WY_TEST_CHECK(row_node != nullptr && row_node->style.display == WY_DISPLAY_ROW);
+  wy_rect row_first_rect = wy_node_get_layout(ctx, row_first);
+  wy_rect row_second_rect = wy_node_get_layout(ctx, row_second);
+  WY_TEST_CHECK(std::fabs(row_first_rect.y - row_second_rect.y) < 0.01f);
+  WY_TEST_CHECK(std::fabs(row_second_rect.x - (row_first_rect.x + 40.0f)) < 0.01f);
+
+  /* wy_component_set_style switches display, NONE hides, and null resets to
+   * the intrinsic column default. */
+  wy_style none_style = box_style;
+  none_style.display = WY_DISPLAY_NONE;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, &none_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column_container);
+  WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_NONE);
+  column_first_rect = wy_node_get_layout(ctx, column_first);
+  column_second_rect = wy_node_get_layout(ctx, column_second);
+  WY_TEST_CHECK(column_first_rect.w == 0.0f && column_first_rect.h == 0.0f);
+  WY_TEST_CHECK(column_second_rect.w == 0.0f && column_second_rect.h == 0.0f);
+
+  wy_style switched_style = box_style;
+  switched_style.display = WY_DISPLAY_ROW;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, &switched_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column_container);
+  WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_ROW);
+  column_first_rect = wy_node_get_layout(ctx, column_first);
+  column_second_rect = wy_node_get_layout(ctx, column_second);
+  WY_TEST_CHECK(std::fabs(column_first_rect.y - column_second_rect.y) < 0.01f);
+  WY_TEST_CHECK(std::fabs(column_second_rect.x - (column_first_rect.x + 40.0f)) < 0.01f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column_container);
+  WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_COLUMN);
+  column_first_rect = wy_node_get_layout(ctx, column_first);
+  column_second_rect = wy_node_get_layout(ctx, column_second);
+  WY_TEST_CHECK(std::fabs(column_second_rect.y - (column_first_rect.y + 20.0f)) < 0.01f);
+
+  /* An explicit display=column keeps the container column layout. */
+  wy_style column_explicit_style = box_style;
+  column_explicit_style.display = WY_DISPLAY_COLUMN;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, &column_explicit_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column_container);
+  WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_COLUMN);
+
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, nullptr), WY_OK);
+}
+
 void TestForms() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1504,6 +1597,7 @@ void TestRegistryMetadata() {
 int main() {
   TestAllTypesCreate();
   TestCompositionAndSlots();
+  TestContainerExplicitDisplay();
   TestForms();
   TestScrollAndList();
   TestListProvider();

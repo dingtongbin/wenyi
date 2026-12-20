@@ -1035,12 +1035,19 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         static_cast<float>(data.border_width);
     SetRadius(style.border_radius, static_cast<float>(data.border_radius));
   }
-  // An explicit WY_DISPLAY_NONE on a component (through the creation style or
+  // An explicit display on a component (through the creation style or
   // wy_component_set_style) must win over the intrinsic row/column/block
-  // display defaults so hidden components collapse out of layout.
-  if (data.has_explicit_style && data.explicit_style.has_value() &&
-      data.explicit_style->display == WY_DISPLAY_NONE) {
-    style.display = WY_DISPLAY_NONE;
+  // display defaults. WY_DISPLAY_BLOCK is the wy_style_init default and means
+  // the caller left display unset; WY_DISPLAY_NONE always wins so hidden
+  // components collapse out of layout. A Container defaults to column but
+  // respects any other explicit display, such as row for a horizontal bar.
+  if (data.has_explicit_style && data.explicit_style.has_value()) {
+    const int32_t explicit_display = data.explicit_style->display;
+    if (explicit_display == WY_DISPLAY_NONE) {
+      style.display = WY_DISPLAY_NONE;
+    } else if (data.type_id == WY_TYPE_CONTAINER && explicit_display != WY_DISPLAY_BLOCK) {
+      style.display = explicit_display;
+    }
   }
   RefreshPaintFlags(*node);
 }

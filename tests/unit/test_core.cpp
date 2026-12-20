@@ -6425,6 +6425,89 @@ void TestCoreHorizontalScrollArea() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreContainerExplicitDisplay() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 240;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style row_style = {};
+  wy_style_init(&row_style);
+  SetStyleBox(&row_style, 10.0f, 10.0f, 200.0f, 80.0f);
+  row_style.display = WY_DISPLAY_ROW;
+  wy_component_desc container_desc = wy_component_desc_zero();
+  container_desc.type_id = WY_TYPE_CONTAINER;
+  container_desc.parent = root;
+  container_desc.style = &row_style;
+  wy_component container = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &container_desc, &container), WY_OK);
+
+  wy_style child_style = {};
+  wy_style_init(&child_style);
+  child_style.width.kind = WY_LENGTH_PX;
+  child_style.width.value = 40.0f;
+  child_style.height.kind = WY_LENGTH_PX;
+  child_style.height.value = 20.0f;
+  wy_component_desc child_desc = wy_component_desc_zero();
+  child_desc.type_id = WY_TYPE_CONTAINER;
+  child_desc.parent = container;
+  child_desc.style = &child_style;
+  wy_component first = 0;
+  wy_component second = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &child_desc, &first), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &child_desc, &second), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  const wenyi::Node* node = wenyi::FindNode(ctx, container);
+  WY_TEST_CHECK(node != nullptr && node->style.display == WY_DISPLAY_ROW);
+  wy_rect first_rect = wy_node_get_layout(ctx, first);
+  wy_rect second_rect = wy_node_get_layout(ctx, second);
+  WY_TEST_CHECK(std::fabs(first_rect.y - second_rect.y) < 0.01f);
+  WY_TEST_CHECK(std::fabs(second_rect.x - (first_rect.x + 40.0f)) < 0.01f);
+
+  // Clearing the explicit style restores the intrinsic column default.
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, container, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  node = wenyi::FindNode(ctx, container);
+  WY_TEST_CHECK(node != nullptr && node->style.display == WY_DISPLAY_COLUMN);
+  first_rect = wy_node_get_layout(ctx, first);
+  second_rect = wy_node_get_layout(ctx, second);
+  WY_TEST_CHECK(std::fabs(first_rect.x - second_rect.x) < 0.01f);
+  WY_TEST_CHECK(std::fabs(second_rect.y - (first_rect.y + 20.0f)) < 0.01f);
+
+  // Container also accepts an explicit column display and keeps intrinsic
+  // defaults for other component types (Row remains row with a default style).
+  wy_style explicit_column_style = {};
+  wy_style_init(&explicit_column_style);
+  explicit_column_style.display = WY_DISPLAY_COLUMN;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, container, &explicit_column_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  node = wenyi::FindNode(ctx, container);
+  WY_TEST_CHECK(node != nullptr && node->style.display == WY_DISPLAY_COLUMN);
+
+  wy_style row_column_style = {};
+  wy_style_init(&row_column_style);
+  row_column_style.display = WY_DISPLAY_COLUMN;
+  wy_component_desc row_desc = wy_component_desc_zero();
+  row_desc.type_id = WY_TYPE_ROW;
+  row_desc.parent = root;
+  row_desc.style = &row_column_style;
+  wy_component row = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &row_desc, &row), WY_OK);
+  node = wenyi::FindNode(ctx, row);
+  WY_TEST_CHECK(node != nullptr && node->style.display == WY_DISPLAY_ROW);
+
+  wy_context_destroy(ctx);
+}
+
 void TestMobileRootInsetsAndFocusedEditorReveal() {
   wy_config config = {};
   wy_config_init(&config);
@@ -6714,6 +6797,7 @@ int main() {
   TestCoreFocusStatePrecedence();
   TestCoreTransformedSubtreeGeometry();
   TestCoreScrollAreaWheelAndThumbDrag();
+  TestCoreContainerExplicitDisplay();
   TestCoreProgressBarAxisGeometry();
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();

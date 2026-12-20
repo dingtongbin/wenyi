@@ -1118,7 +1118,7 @@ void EmitInputCaret(wy_context* ctx, const Node& node, const ComponentData& data
     return;
   }
   // Only an enabled, editable, focused field owns an active caret.
-  if (!node.focused || !node.enabled || data.read_only) {
+  if (!node.focused || !node.enabled || data.read_only || !data.caret_blink_visible) {
     return;
   }
   const InputTextBox box = ResolveInputTextBox(ctx, node, data);

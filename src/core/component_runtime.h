@@ -223,8 +223,8 @@ void SyncScrollIndicators(wy_context* ctx);
 // immediate offset/drag change.
 void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component);
 
-// True while a touch fling is still producing motion that needs frame ticks.
-bool HasActiveTimeBasedMotion(const wy_context* ctx);
+// True while a touch fling or focused input caret blink needs frame ticks.
+bool HasActiveTimeBasedMotion(wy_context* ctx);
 
 // Routes a wheel event to the nearest native scrollable component under the
 // target that can consume it (multiline TextArea, List, ScrollArea). Returns

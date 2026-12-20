@@ -232,6 +232,34 @@ bool QueryWindowsImeFont(HIMC himc, LOGFONTW* out) {
   return true;
 }
 
+// Measures the pixel cell height of a composition LOGFONTW for centered IMM
+// composition/candidate placement. Signed lfHeight values are character
+// heights; the returned text metric height is always positive.
+int MeasureWindowsCompositionFontHeight(HWND hwnd, const LOGFONTW& font) {
+  if (hwnd == nullptr) {
+    return 0;
+  }
+  HFONT gdi_font = CreateFontIndirectW(&font);
+  if (gdi_font == nullptr) {
+    return 0;
+  }
+  int height = 0;
+  HDC dc = GetDC(hwnd);
+  if (dc != nullptr) {
+    HGDIOBJ previous = SelectObject(dc, gdi_font);
+    TEXTMETRICW metrics = {};
+    if (GetTextMetricsW(dc, &metrics)) {
+      height = static_cast<int>(metrics.tmHeight);
+    }
+    if (previous != nullptr) {
+      SelectObject(dc, previous);
+    }
+    ReleaseDC(hwnd, dc);
+  }
+  DeleteObject(gdi_font);
+  return height;
+}
+
 // Borderless SDL windows keep their client hit-testing, but Windows still needs
 // a work-area clamp for maximize and DWM decoration for shadow/rounded corners.
 LRESULT CALLBACK ChromeSubclassProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
@@ -1771,7 +1799,16 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     area.y = static_cast<int>(std::lround(rect.y));
     area.w = static_cast<int>(std::lround(rect.width));
     area.h = static_cast<int>(std::lround(rect.height));
-    return SDL_SetTextInputArea(sdl_window, &area, cursor);
+    const bool ok = SDL_SetTextInputArea(sdl_window, &area, cursor);
+#if defined(_WIN32)
+    // SDL 3.4.x Windows uses signed LOGFONTW.lfHeight as font_height when
+    // centering ptCurrentPos, which pushes native composition below the input.
+    // Re-apply centered IMM geometry using the measured unsigned font height.
+    if (ok) {
+      (void)ApplyWindowsImeArea(sdl_window, area, cursor);
+    }
+#endif
+    return ok;
   }
 
   bool a11y_available() const override {
@@ -2246,6 +2283,64 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     bool override_active = false;
     int applied_height = 0;
   };
+
+  // Positions the native IMM composition and candidate windows inside the
+  // requested text input area. SDL 3.4.x passes the signed LOGFONTW.lfHeight
+  // directly into its centering math, shifting composition down by roughly a
+  // line; this applies the measured unsigned height and centered origin.
+  static bool ApplyWindowsImeArea(SDL_Window* window, const SDL_Rect& area, int cursor) {
+    HWND hwnd = WindowHwnd(window);
+    if (hwnd == nullptr) {
+      return false;
+    }
+    HIMC himc = ImmGetContext(hwnd);
+    if (himc == nullptr) {
+      return false;
+    }
+    int font_height = area.h;
+    LOGFONTW font = {};
+    if (ImmGetCompositionFontW(himc, &font)) {
+      const int measured = MeasureWindowsCompositionFontHeight(hwnd, font);
+      if (measured > 0) {
+        font_height = measured;
+      } else if (font.lfHeight != 0) {
+        font_height = static_cast<int>(std::abs(font.lfHeight));
+      }
+    }
+    int top = area.y;
+    int height = area.h;
+    if (font_height > height) {
+      top -= (font_height - height) / 2;
+      height = font_height;
+    }
+    const int baseline_y = top + (height - font_height) / 2;
+    const LONG right = static_cast<LONG>(area.x) + area.w;
+    const LONG bottom = static_cast<LONG>(top) + height;
+
+    COMPOSITIONFORM composition = {};
+    composition.dwStyle = CFS_RECT;
+    composition.ptCurrentPos.x = area.x + cursor;
+    composition.ptCurrentPos.y = baseline_y;
+    composition.rcArea.left = area.x;
+    composition.rcArea.right = right;
+    composition.rcArea.top = top;
+    composition.rcArea.bottom = bottom;
+    (void)ImmSetCompositionWindow(himc, &composition);
+
+    CANDIDATEFORM candidate = {};
+    candidate.dwIndex = 0;
+    candidate.dwStyle = CFS_EXCLUDE;
+    candidate.ptCurrentPos.x = area.x + cursor;
+    candidate.ptCurrentPos.y = top;
+    candidate.rcArea.left = area.x;
+    candidate.rcArea.right = right;
+    candidate.rcArea.top = top;
+    candidate.rcArea.bottom = bottom;
+    (void)ImmSetCandidateWindow(himc, &candidate);
+
+    ImmReleaseContext(hwnd, himc);
+    return true;
+  }
 
   // Maps the mapped window-unit font size to the negative GDI character height
   // used by LOGFONT. Zero means restore the platform default.

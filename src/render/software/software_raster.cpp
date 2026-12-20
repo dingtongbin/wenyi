@@ -12,7 +12,8 @@
 namespace wenyi::software {
 
 bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const PaintState& state,
-                         const StrokeGeometry& geometry, const Affine2D& inverse) {
+                         const StrokeGeometry& geometry, const Affine2D& inverse,
+                         const std::vector<Clip>& clips) {
   if (!state.antialias) {
     return false;
   }
@@ -72,11 +73,24 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const PaintSta
     include_world(world.bx, world.by, 0.0f);
     include_world(world.cx, world.cy, 0.0f);
   }
-  const int x0 = std::max(0, static_cast<int>(std::floor(bounds.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(bounds.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(bounds.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(bounds.max_y)));
+  int clip_x0 = 0;
+  int clip_y0 = 0;
+  int clip_x1 = surface.width;
+  int clip_y1 = surface.height;
+  if (!clips.empty() &&
+      !ComputeClipPixelScissor(clips, surface, &clip_x0, &clip_y0, &clip_x1, &clip_y1)) {
+    return true;
+  }
+  const int x0 = std::max(clip_x0, static_cast<int>(std::floor(bounds.min_x)));
+  const int y0 = std::max(clip_y0, static_cast<int>(std::floor(bounds.min_y)));
+  const int x1 = std::min(clip_x1, static_cast<int>(std::ceil(bounds.max_x)));
+  const int y1 = std::min(clip_y1, static_cast<int>(std::ceil(bounds.max_y)));
   if (x0 >= x1 || y0 >= y1) {
+    return true;
+  }
+  const bool shape_clips = HasShapeClips(clips);
+  ClipRowEvaluator clip_eval;
+  if (shape_clips && !clip_eval.Initialize(clips, surface)) {
     return true;
   }
   constexpr int kSubSamples = 8;
@@ -225,11 +239,27 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const PaintSta
       }
     }
   }
+  if (shape_clips) {
+    std::sort(touched.begin(), touched.end(),
+              [](const TouchedPixel& a, const TouchedPixel& b) { return a.index < b.index; });
+  }
+  int evaluated_row = -1;
   for (const TouchedPixel& pixel : touched) {
     const int covered = std::popcount(bits[pixel.index]);
     bits[pixel.index] = 0;
     if (covered == 0) {
       continue;
+    }
+    float clip_coverage = 1.0f;
+    if (shape_clips) {
+      if (pixel.y != evaluated_row) {
+        clip_eval.BuildRowBands(pixel.y);
+        evaluated_row = pixel.y;
+      }
+      clip_coverage = clip_eval.ColumnCoverage(pixel.x);
+      if (clip_coverage <= 0.0f) {
+        continue;
+      }
     }
     float lx = 0.0f;
     float ly = 0.0f;
@@ -237,7 +267,7 @@ bool RasterizeStrokeMask(Surface& surface, const PaintPath& path, const PaintSta
                 &lx, &ly);
     Color color =
         path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
-    color.a *= static_cast<float>(covered) / (kSubSamples * kSubSamples);
+    color.a *= static_cast<float>(covered) / (kSubSamples * kSubSamples) * clip_coverage;
     BlendCoverage(surface, pixel.x, pixel.y, color, 1.0f, state.opacity, state.blend);
   }
   return true;
@@ -252,10 +282,17 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
   if (!AffineInvert(state.transform, &inverse)) {
     return;
   }
+  ClipRowEvaluator clip_eval(clips, surface);
+  if (!clip_eval.valid()) {
+    return;
+  }
+  const bool shape_clips = clip_eval.has_shape_clips();
   // Analytic shapes do not need flattened segments; try the SDF path before
-  // paying for curve flattening.
-  if (!path.stroke && clips.empty() && path.shape != PaintShapeKind::kNone &&
-      RasterizeShapeSdf(surface, path, state)) {
+  // paying for curve flattening. Axis-aligned rect clips run the same analytic
+  // path with scissor bounds; shape clips fall back to the clipped scanline
+  // fill so boundary coverage stays exact.
+  if (!path.stroke && path.shape != PaintShapeKind::kNone &&
+      RasterizeShapeSdf(surface, path, state, clips)) {
     return;
   }
   SoftwareScratch* scratch = CurrentSoftwareScratch();
@@ -294,48 +331,78 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
       return;
     }
   }
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
+  const int x0 = std::max(clip_eval.scissor_x0(), static_cast<int>(std::floor(world.min_x)));
+  const int y0 = std::max(clip_eval.scissor_y0(), static_cast<int>(std::floor(world.min_y)));
+  const int x1 = std::min(clip_eval.scissor_x1(), static_cast<int>(std::ceil(world.max_x)));
+  const int y1 = std::min(clip_eval.scissor_y1(), static_cast<int>(std::ceil(world.max_y)));
+  if (x0 >= x1 || y0 >= y1) {
+    return;
+  }
   const StrokeGeometry stroke = path.stroke ? BuildStroke(path, flatten) : StrokeGeometry{};
-  if (path.stroke && clips.empty() && RasterizeStrokeMask(surface, path, state, stroke, inverse)) {
+  if (path.stroke && RasterizeStrokeMask(surface, path, state, stroke, inverse, clips)) {
     return;
   }
   const float half = std::max(0.25f, path.stroke_width * 0.5f);
   const int kSamples = state.antialias ? 8 : 1;
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      int covered = 0;
-      for (int sy = 0; sy < kSamples; ++sy) {
-        const float sample_y =
-            static_cast<float>(y) + (static_cast<float>(sy) + 0.5f) / static_cast<float>(kSamples);
-        for (int sx = 0; sx < kSamples; ++sx) {
-          const float sample_x = static_cast<float>(x) +
-                                 (static_cast<float>(sx) + 0.5f) / static_cast<float>(kSamples);
-          if (!InsideClips(clips, sample_x, sample_y)) {
-            continue;
-          }
-          float lx = 0.0f;
-          float ly = 0.0f;
-          AffineApply(inverse, sample_x, sample_y, &lx, &ly);
-          const bool inside = path.stroke ? PointInStroke(lx, ly, stroke, half)
-                                          : PointInFill(lx, ly, flatten, path.fill_rule);
-          if (inside) {
-            ++covered;
-          }
+  const auto shape_coverage = [&](int x, int y) {
+    int covered = 0;
+    for (int sy = 0; sy < kSamples; ++sy) {
+      const float sample_y =
+          static_cast<float>(y) + (static_cast<float>(sy) + 0.5f) / static_cast<float>(kSamples);
+      for (int sx = 0; sx < kSamples; ++sx) {
+        const float sample_x =
+            static_cast<float>(x) + (static_cast<float>(sx) + 0.5f) / static_cast<float>(kSamples);
+        float lx = 0.0f;
+        float ly = 0.0f;
+        AffineApply(inverse, sample_x, sample_y, &lx, &ly);
+        const bool inside = path.stroke ? PointInStroke(lx, ly, stroke, half)
+                                        : PointInFill(lx, ly, flatten, path.fill_rule);
+        if (inside) {
+          ++covered;
         }
       }
-      if (covered == 0) {
-        continue;
+    }
+    return static_cast<float>(covered) / static_cast<float>(kSamples * kSamples);
+  };
+  const auto blend_shape = [&](int x, int y, float coverage) {
+    if (coverage <= 0.0f) {
+      return;
+    }
+    float lx = 0.0f;
+    float ly = 0.0f;
+    AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &lx, &ly);
+    Color color =
+        path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
+    color.a *= coverage;
+    BlendPixel(surface, x, y, color, state.opacity, state.blend);
+  };
+  for (int y = y0; y < y1; ++y) {
+    if (!shape_clips) {
+      for (int x = x0; x < x1; ++x) {
+        blend_shape(x, y, shape_coverage(x, y));
       }
-      float lx = 0.0f;
-      float ly = 0.0f;
-      AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &lx, &ly);
-      Color color =
-          path.use_gradient ? SampleGradient(path.gradient, lx, ly) : FromWyColor(path.color);
-      color.a *= static_cast<float>(covered) / static_cast<float>(kSamples * kSamples);
-      BlendPixel(surface, x, y, color, state.opacity, state.blend);
+      continue;
+    }
+    if (!clip_eval.BuildRowBands(y)) {
+      continue;
+    }
+    for (const auto& range : clip_eval.full_columns()) {
+      const int begin = std::max(x0, range.first);
+      const int end = std::min(x1, range.second);
+      for (int x = begin; x < end; ++x) {
+        blend_shape(x, y, shape_coverage(x, y));
+      }
+    }
+    for (const auto& range : clip_eval.edge_columns()) {
+      const int begin = std::max(x0, range.first);
+      const int end = std::min(x1, range.second);
+      for (int x = begin; x < end; ++x) {
+        const float clip_coverage = clip_eval.EdgeCoverage(x);
+        if (clip_coverage <= 0.0f) {
+          continue;
+        }
+        blend_shape(x, y, shape_coverage(x, y) * clip_coverage);
+      }
     }
   }
 }
@@ -394,10 +461,26 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
   Bounds local{image.dst.x, image.dst.y, image.dst.x + image.dst.w, image.dst.y + image.dst.h};
   Bounds world;
   TransformBounds(image.state.transform, local, &world);
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
+  int clip_x0 = 0;
+  int clip_y0 = 0;
+  int clip_x1 = surface.width;
+  int clip_y1 = surface.height;
+  if (!clips.empty() &&
+      !ComputeClipPixelScissor(clips, surface, &clip_x0, &clip_y0, &clip_x1, &clip_y1)) {
+    return;
+  }
+  const int x0 = std::max(clip_x0, static_cast<int>(std::floor(world.min_x)));
+  const int y0 = std::max(clip_y0, static_cast<int>(std::floor(world.min_y)));
+  const int x1 = std::min(clip_x1, static_cast<int>(std::ceil(world.max_x)));
+  const int y1 = std::min(clip_y1, static_cast<int>(std::ceil(world.max_y)));
+  if (x0 >= x1 || y0 >= y1) {
+    return;
+  }
+  const bool shape_clips = HasShapeClips(clips);
+  ClipRowEvaluator clip_eval;
+  if (shape_clips && !clip_eval.Initialize(clips, surface)) {
+    return;
+  }
   wy_rect src = image.src;
   if (src.w <= 0.0f || src.h <= 0.0f) {
     src = wy_rect{0.0f, 0.0f, static_cast<float>(texture->width),
@@ -419,7 +502,7 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
   int full_x1 = x1;
   int full_y0 = y1;
   int full_y1 = y1;
-  if (axis_aligned && clips.empty()) {
+  if (axis_aligned) {
     full_x0 = std::max(x0, static_cast<int>(std::ceil(world.min_x)) + 2);
     full_x1 = std::min(x1, static_cast<int>(std::floor(world.max_x)) - 2);
     full_y0 = std::max(y0, static_cast<int>(std::ceil(world.min_y)) + 2);
@@ -433,7 +516,7 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
   }
   const float full_tint_alpha = tint.a * static_cast<float>(sample_count * sample_count) /
                                 static_cast<float>(sample_count * sample_count);
-  auto draw_slow = [&](int x, int y) {
+  auto draw_shape_slow = [&](int x, int y, float clip_coverage, bool center_clip_inside) {
     Color first_color{};
     bool has_color = false;
     int covered = 0;
@@ -443,9 +526,6 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
       for (int sx = 0; sx < sample_count; ++sx) {
         const float sample_x = static_cast<float>(x) +
                                (static_cast<float>(sx) + 0.5f) / static_cast<float>(sample_count);
-        if (!InsideClips(clips, sample_x, sample_y)) {
-          continue;
-        }
         float lx = 0.0f;
         float ly = 0.0f;
         AffineApply(inverse, sample_x, sample_y, &lx, &ly);
@@ -460,23 +540,22 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
         }
       }
     }
-    if (covered == 0) {
+    if (covered == 0 || clip_coverage <= 0.0f) {
       return;
     }
     float local_x = 0.0f;
     float local_y = 0.0f;
     AffineApply(inverse, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, &local_x,
                 &local_y);
-    const bool center_inside =
-        local_x >= image.dst.x && local_x < image.dst.x + image.dst.w && local_y >= image.dst.y &&
-        local_y < image.dst.y + image.dst.h &&
-        InsideClips(clips, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+    const bool center_inside = center_clip_inside && local_x >= image.dst.x &&
+                               local_x < image.dst.x + image.dst.w && local_y >= image.dst.y &&
+                               local_y < image.dst.y + image.dst.h;
     Color color = center_inside ? sample_image(local_x, local_y) : first_color;
     color.r *= tint.r;
     color.g *= tint.g;
     color.b *= tint.b;
-    color.a *=
-        tint.a * static_cast<float>(covered) / static_cast<float>(sample_count * sample_count);
+    color.a *= tint.a * static_cast<float>(covered) /
+               static_cast<float>(sample_count * sample_count) * clip_coverage;
     BlendPixel(surface, x, y, color, image.state.opacity, image.state.blend);
   };
   auto draw_full = [&](int x, int y) {
@@ -491,21 +570,78 @@ void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
     color.a *= full_tint_alpha;
     BlendPixel(surface, x, y, color, image.state.opacity, image.state.blend);
   };
-  for (int y = y0; y < y1; ++y) {
-    if (y >= full_y0 && y < full_y1) {
-      for (int x = x0; x < full_x0; ++x) {
-        draw_slow(x, y);
+  if (!shape_clips) {
+    for (int y = y0; y < y1; ++y) {
+      if (y >= full_y0 && y < full_y1) {
+        for (int x = x0; x < full_x0; ++x) {
+          draw_shape_slow(x, y, 1.0f, true);
+        }
+        for (int x = full_x0; x < full_x1; ++x) {
+          draw_full(x, y);
+        }
+        for (int x = full_x1; x < x1; ++x) {
+          draw_shape_slow(x, y, 1.0f, true);
+        }
+      } else {
+        for (int x = x0; x < x1; ++x) {
+          draw_shape_slow(x, y, 1.0f, true);
+        }
       }
-      for (int x = full_x0; x < full_x1; ++x) {
+    }
+    return;
+  }
+  std::vector<Span> spans;
+  for (int y = y0; y < y1; ++y) {
+    if (!clip_eval.BuildRowBands(y)) {
+      continue;
+    }
+    clip_eval.SpansAt(static_cast<float>(y) + 0.5f, &spans);
+    const bool row_full = y >= full_y0 && y < full_y1;
+    const auto center_in_clip = [&](int x) {
+      const float center_x = static_cast<float>(x) + 0.5f;
+      for (const Span& span : spans) {
+        if (center_x < span.start) {
+          break;
+        }
+        if (center_x < span.end) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const auto draw_range = [&](int begin, int end, bool full_clip) {
+      if (begin >= end) {
+        return;
+      }
+      if (!row_full || !full_clip) {
+        for (int x = begin; x < end; ++x) {
+          const float clip_coverage = full_clip ? 1.0f : clip_eval.EdgeCoverage(x);
+          if (clip_coverage <= 0.0f) {
+            continue;
+          }
+          draw_shape_slow(x, y, clip_coverage, full_clip || center_in_clip(x));
+        }
+        return;
+      }
+      const int slow_left_end = std::min(end, full_x0);
+      for (int x = begin; x < slow_left_end; ++x) {
+        draw_shape_slow(x, y, 1.0f, true);
+      }
+      const int fast_begin = std::max(begin, full_x0);
+      const int fast_end = std::min(end, full_x1);
+      for (int x = fast_begin; x < fast_end; ++x) {
         draw_full(x, y);
       }
-      for (int x = full_x1; x < x1; ++x) {
-        draw_slow(x, y);
+      const int slow_right_begin = std::max(begin, full_x1);
+      for (int x = slow_right_begin; x < end; ++x) {
+        draw_shape_slow(x, y, 1.0f, true);
       }
-    } else {
-      for (int x = x0; x < x1; ++x) {
-        draw_slow(x, y);
-      }
+    };
+    for (const auto& range : clip_eval.full_columns()) {
+      draw_range(std::max(x0, range.first), std::min(x1, range.second), true);
+    }
+    for (const auto& range : clip_eval.edge_columns()) {
+      draw_range(std::max(x0, range.first), std::min(x1, range.second), false);
     }
   }
 }

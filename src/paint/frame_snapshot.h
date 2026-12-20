@@ -203,6 +203,13 @@ struct PaintClip {
   wy_fill_rule fill_rule = WY_FILL_NONZERO;
   std::vector<PathVerb> verbs;
   Affine2D transform;
+  // Analytic rounded-rect metadata for rounded overflow clips. Backends that
+  // support analytic rounded clips can skip flattening the contour verbs; the
+  // verbs remain populated for lossless adapters and fallback renderers.
+  bool rounded = false;
+  wy_rect rounded_rect = {};
+  float rounded_radius_x[4] = {};
+  float rounded_radius_y[4] = {};
 };
 
 struct PaintLayer {
@@ -355,6 +362,16 @@ struct PaintCommand {
         clip.fill_rule = WY_FILL_NONZERO;
         clip.verbs.clear();
         clip.transform = Affine2D{};
+        clip.rounded = false;
+        clip.rounded_rect = {};
+        clip.rounded_radius_x[0] = 0.0f;
+        clip.rounded_radius_x[1] = 0.0f;
+        clip.rounded_radius_x[2] = 0.0f;
+        clip.rounded_radius_x[3] = 0.0f;
+        clip.rounded_radius_y[0] = 0.0f;
+        clip.rounded_radius_y[1] = 0.0f;
+        clip.rounded_radius_y[2] = 0.0f;
+        clip.rounded_radius_y[3] = 0.0f;
         break;
       case PaintCommandKind::kPushLayer:
       case PaintCommandKind::kPopLayer:

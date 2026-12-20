@@ -437,6 +437,10 @@ void EmitClipRoundedRect(CommandBuilder& builder, const wy_rect& rect, const flo
   clip.clip.rect = false;
   clip.clip.fill_rule = WY_FILL_NONZERO;
   clip.clip.transform = state.transform;
+  clip.clip.rounded = true;
+  clip.clip.rounded_rect = rect;
+  std::memcpy(clip.clip.rounded_radius_x, rx, sizeof(clip.clip.rounded_radius_x));
+  std::memcpy(clip.clip.rounded_radius_y, ry, sizeof(clip.clip.rounded_radius_y));
   AppendRoundedRectContour(clip.clip.verbs, rect, rx, ry);
 }
 

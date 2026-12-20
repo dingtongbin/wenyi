@@ -280,10 +280,15 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
     return false;
   }
   const Bounds world = SegmentBounds(world_segments);
-  const int x0 = std::max(0, static_cast<int>(std::floor(world.min_x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(world.min_y)));
-  const int x1 = std::min(surface.width, static_cast<int>(std::ceil(world.max_x)));
-  const int y1 = std::min(surface.height, static_cast<int>(std::ceil(world.max_y)));
+  ClipRowEvaluator clip_eval(clips, surface);
+  if (!clip_eval.valid()) {
+    return true;
+  }
+  const bool use_shape_clips = clip_eval.has_shape_clips();
+  const int x0 = std::max(clip_eval.scissor_x0(), static_cast<int>(std::floor(world.min_x)));
+  const int y0 = std::max(clip_eval.scissor_y0(), static_cast<int>(std::floor(world.min_y)));
+  const int x1 = std::min(clip_eval.scissor_x1(), static_cast<int>(std::ceil(world.max_x)));
+  const int y1 = std::min(clip_eval.scissor_y1(), static_cast<int>(std::ceil(world.max_y)));
   if (x0 >= x1 || y0 >= y1) {
     return true;
   }
@@ -331,14 +336,6 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
   }
   ActiveEdgeTable edges(&scratch->edge_entries, &scratch->active_edges);
   edges.Build(world_segments);
-  std::vector<ActiveEdgeTable> clip_tables;
-  clip_tables.reserve(clips.size());
-  for (const Clip& clip : clips) {
-    clip_tables.emplace_back();
-    clip_tables.back().Build(clip.segments);
-  }
-  std::vector<const std::vector<const EdgeEntry*>*> clip_rows;
-  clip_rows.reserve(clips.size());
   row_full.reserve(128);
   row_partial.reserve(32);
   std::array<float, 16> sub_sample_y{};
@@ -389,22 +386,18 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
     touched_lo = static_cast<int>(span_columns);
     touched_hi = 0;
     const std::vector<const EdgeEntry*>& row_segments = edges.AtRow(y);
-    clip_rows.clear();
-    for (ActiveEdgeTable& table : clip_tables) {
-      clip_rows.push_back(&table.AtRow(y));
-    }
     const float top = static_cast<float>(y);
     const float bottom = static_cast<float>(y + 1);
     for (int sub = 0; sub < kSubSamples; ++sub) {
       sub_sample_y[sub] = static_cast<float>(y) +
                           (static_cast<float>(sub) + 0.5f) / static_cast<float>(kSubSamples);
-      if (clips.empty()) {
+      if (!use_shape_clips) {
         sub_crossings[sub].clear();
         sub_left_winding[sub] = 0;
         sub_left_count[sub] = 0;
       }
     }
-    if (clips.empty()) {
+    if (!use_shape_clips) {
       // Edges entirely right of the clip range never contribute; left edges
       // that span the whole row contribute the same winding to every subrow.
       // Hoist both out of the per-subrow scan; edges spanning the whole row
@@ -482,7 +475,7 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
     }
     for (int sub = 0; sub < kSubSamples; ++sub) {
       const float sample_y = sub_sample_y[sub];
-      if (clips.empty()) {
+      if (!use_shape_clips) {
         if (even_odd) {
           EmitSpansFromCrossings<true>(row_segments, sample_y, x0f, x1f, sub_left_winding[sub],
                                        sub_left_count[sub], &sub_crossings[sub], accumulate_span);
@@ -494,14 +487,13 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
       }
       spans.clear();
       CollectSpans(row_segments, path.fill_rule, sample_y, x0f, x1f, &crossings, &spans);
-      for (size_t clip_index = 0; clip_index < clips.size(); ++clip_index) {
-        if (spans.empty()) {
-          break;
+      if (!spans.empty()) {
+        clip_eval.SpansAt(sample_y, &clip_spans);
+        if (clip_spans.empty()) {
+          spans.clear();
+        } else {
+          IntersectSpans(&spans, clip_spans);
         }
-        clip_spans.clear();
-        CollectSpans(*clip_rows[clip_index], clips[clip_index].rule, sample_y, x0f, x1f, &crossings,
-                     &clip_spans);
-        IntersectSpans(&spans, clip_spans);
       }
       for (const Span& span : spans) {
         accumulate_span(span.start, span.end);

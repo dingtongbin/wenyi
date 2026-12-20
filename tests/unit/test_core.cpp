@@ -4,6 +4,7 @@
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi.hpp"
 
+#include "../../src/adapters/sdl3/sdl3_dialog_filter.h"
 #include "../../src/core/component_runtime.h"
 #include "../../src/core/internal.h"
 #include "../../src/paint/frame_analysis.h"
@@ -583,7 +584,46 @@ void TestDisplayNone() {
   WY_TEST_CHECK(hidden_rect.h == 0.0f);
   WY_TEST_CHECK(wy_node_get_layout(ctx, visible).y == 0.0f);
 
+  // Explicit WY_DISPLAY_NONE on a typed component must beat its intrinsic
+  // display default (Row/Column/List/Button etc.) both at creation and through
+  // wy_component_set_style.
+  wy_style column_style = {};
+  wy_style_init(&column_style);
+  column_style.width.kind = WY_LENGTH_PX;
+  column_style.width.value = 50.0f;
+  column_style.height.kind = WY_LENGTH_PX;
+  column_style.height.value = 50.0f;
+  wy_component_desc column_desc = wy_component_desc_zero();
+  column_desc.type_id = WY_TYPE_COLUMN;
+  column_desc.parent = root;
+  column_desc.style = &column_style;
+  wy_component column = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &column_desc, &column), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wenyi::Node* column_node = wenyi::FindNode(ctx, column);
+  WY_TEST_CHECK(column_node != nullptr && column_node->layout.h == 50.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column, &hidden_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column);
+  WY_TEST_CHECK(column_node != nullptr && column_node->layout.w == 0.0f &&
+                column_node->layout.h == 0.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column, &column_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  column_node = wenyi::FindNode(ctx, column);
+  WY_TEST_CHECK(column_node != nullptr && column_node->layout.h == 50.0f);
+
   wy_context_destroy(ctx);
+}
+
+void TestSdl3DialogFilterPattern() {
+  using wenyi::Sdl3DialogFilterPattern;
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*") == "*");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*.*") == "*");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*.zip") == "zip");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*.zip;*.tar;*.tar.gz") == "zip;tar;tar.gz");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*.jpg; *.png") == "jpg;png");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("*.zip;*.*") == "*");
+  WY_TEST_CHECK(Sdl3DialogFilterPattern("") == "*");
 }
 
 void TestRelativeOffset() {
@@ -6506,6 +6546,7 @@ int main() {
   TestAlignSelfIntrinsicWidth();
   TestMinWidth();
   TestDisplayNone();
+  TestSdl3DialogFilterPattern();
   TestAbsoluteLayout();
   TestRelativeOffset();
   TestSoftwareCapture();

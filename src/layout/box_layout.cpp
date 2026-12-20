@@ -387,6 +387,16 @@ float AlignOffset(wy_align align, float available, float used) {
   }
 }
 
+void ClearLayoutSubtree(wy_context* ctx, Node* node) {
+  if (node == nullptr) {
+    return;
+  }
+  node->layout = wy_rect{0.0f, 0.0f, 0.0f, 0.0f};
+  for (wy_node child_id : node->children) {
+    ClearLayoutSubtree(ctx, ctx->nodes.Get(child_id));
+  }
+}
+
 void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content_y, float content_w,
                      float content_h) {
   const bool row = node->style.display == WY_DISPLAY_ROW;
@@ -414,7 +424,14 @@ void ArrangeChildren(wy_context* ctx, Node* node, float content_x, float content
 
   for (wy_node child_id : node->children) {
     Node* child = ctx->nodes.Get(child_id);
-    if (child == nullptr || child->style.display == WY_DISPLAY_NONE) {
+    if (child == nullptr) {
+      continue;
+    }
+    if (child->style.display == WY_DISPLAY_NONE) {
+      if (child->layout.w != 0.0f || child->layout.h != 0.0f || child->layout.x != 0.0f ||
+          child->layout.y != 0.0f) {
+        ClearLayoutSubtree(ctx, child);
+      }
       continue;
     }
     if (IsAbsoluteChild(*child)) {

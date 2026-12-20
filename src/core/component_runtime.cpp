@@ -1035,6 +1035,13 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         static_cast<float>(data.border_width);
     SetRadius(style.border_radius, static_cast<float>(data.border_radius));
   }
+  // An explicit WY_DISPLAY_NONE on a component (through the creation style or
+  // wy_component_set_style) must win over the intrinsic row/column/block
+  // display defaults so hidden components collapse out of layout.
+  if (data.has_explicit_style && data.explicit_style.has_value() &&
+      data.explicit_style->display == WY_DISPLAY_NONE) {
+    style.display = WY_DISPLAY_NONE;
+  }
   RefreshPaintFlags(*node);
 }
 

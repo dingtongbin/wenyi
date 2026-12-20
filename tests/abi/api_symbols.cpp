@@ -232,6 +232,8 @@ int main() {
   (void)wy_surface_resize_fn;
   auto* wy_text_caret_at_fn = &wy_text_caret_at;
   (void)wy_text_caret_at_fn;
+  auto* wy_text_measure_fn = &wy_text_measure;
+  (void)wy_text_measure_fn;
   auto* wy_text_offset_at_fn = &wy_text_offset_at;
   (void)wy_text_offset_at_fn;
   auto* wy_window_begin_drag_fn = &wy_window_begin_drag;

@@ -4,7 +4,7 @@
  * wenyi diagnostics C ABI tier.
  *
  * These entry points produce diagnostic artifacts or deterministic test input.
- * They are intentionally outside the final 200-symbol application ABI:
+ * They are intentionally outside the final 201-symbol application ABI:
  * dumps, capture, replay and input injection are tooling/test routes, not the
  * business application contract. Include this header explicitly (or define
  * WY_ENABLE_DIAGNOSTICS before including wenyi.h) when a diagnostic or test

@@ -11,6 +11,10 @@ All notable user-visible changes are documented here.
 - Respect an explicit `Container` style `display` (for example row) instead of
   always forcing column; the intrinsic column layout still applies when
   `display` is unset.
+- Add public text measurement: `wy_text_measure` returns layout width/height,
+  resolved line height, primary-face ascent/descent, first-line baseline and
+  line count using the same shaping/wrapping path as Text nodes and caret
+  queries, with `Context::text_measure` / `wy::text_measure` C++ wrappers.
 - Add additive diagnostics tree dump options: `wy_tree_dump_desc`,
   `wy_context_dump_tree_ex` and `wy_window_dump_tree_ex` support pretty-printed
   JSON, a concise summary mode, subtree selection by node handle, exact/prefix

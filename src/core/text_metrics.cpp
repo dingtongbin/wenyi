@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -257,6 +258,63 @@ wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len,
     offset = NextUtf8Offset(span.line->text, offset);
   }
   *out_byte_offset = static_cast<int32_t>(span.start + best_offset);
+  return WY_OK;
+}
+
+wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len,
+                          const wy_text_style* style, float max_width, int32_t wrap,
+                          wy_text_metrics* out) {
+  if (out == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  const uint32_t requested_size = out->struct_size;
+  *out = {};
+  if (requested_size != 0 && requested_size < WY_TEXT_METRICS_MIN_SIZE) {
+    return WY_ERR_ABI_STRUCT_TOO_SMALL;
+  }
+  if (ctx == nullptr || (utf8 == nullptr && len != 0) || len > kMaxTextMetricBytes ||
+      !std::isfinite(max_width) || max_width < 0.0f || wrap < 0 || wrap > 2) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  wy_text_style defaults = {};
+  if (style == nullptr) {
+    wy_text_style_init(&defaults);
+    style = &defaults;
+  }
+  const std::string text = utf8 == nullptr ? std::string() : std::string(utf8, len);
+  const wenyi::Font* font = ResolveMetricFont(ctx, style->font);
+  if (font == nullptr || !font->valid()) {
+    return WY_ERR_INVALID_STATE;
+  }
+  const wenyi::TextLayoutOptions options = MakeOptions(*style, max_width, wrap);
+  if (!ValidTextStyle(options)) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  const float line_height = LineHeight(options);
+  const float ascent = font->Ascent(style->size);
+  const float descent = font->Descent(style->size);
+  wy_text_metrics metrics = {};
+  metrics.struct_size = WY_TEXT_METRICS_MIN_SIZE;
+  metrics.line_height = line_height;
+  metrics.ascent = ascent;
+  metrics.descent = descent;
+  if (!text.empty()) {
+    const std::shared_ptr<const wenyi::TextLayout> layout = font->LayoutTextShared(text, options);
+    if (layout != nullptr) {
+      metrics.width = layout->width;
+      metrics.height = layout->height;
+      metrics.line_count = static_cast<int32_t>(layout->lines.size());
+    }
+  }
+  if (metrics.line_count > 0) {
+    metrics.baseline = (line_height - (ascent + descent)) * 0.5f + ascent;
+  }
+  const uint32_t written =
+      requested_size == 0
+          ? static_cast<uint32_t>(sizeof(metrics))
+          : std::min<uint32_t>(requested_size, static_cast<uint32_t>(sizeof(metrics)));
+  std::memcpy(out, &metrics, written);
+  out->struct_size = written;
   return WY_OK;
 }
 

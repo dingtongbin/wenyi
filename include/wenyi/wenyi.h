@@ -685,6 +685,25 @@ typedef struct wy_text_caret {
   int32_t byte_offset;
 } wy_text_caret;
 
+/* Text layout and font metrics returned by wy_text_measure. width/height are
+ * the layout extents in logical units; line_height is the resolved line box
+ * height; ascent/descent are the primary face metrics at the style font size;
+ * baseline is the first-line baseline offset from the top of the text layout
+ * box (0 when line_count is 0); line_count is the number of laid-out lines. */
+typedef struct wy_text_metrics {
+  uint32_t struct_size;
+  int32_t line_count;
+  float width;
+  float height;
+  float line_height;
+  float ascent;
+  float descent;
+  float baseline;
+  uint32_t reserved;
+} wy_text_metrics;
+
+#define WY_TEXT_METRICS_MIN_SIZE ((uint32_t)sizeof(wy_text_metrics))
+
 typedef struct wy_stroke {
   uint32_t struct_size;
   float width;
@@ -1587,6 +1606,18 @@ WY_API wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t le
 WY_API wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len,
                                    const wy_text_style* style, float max_width, int32_t wrap,
                                    float x, float y, int32_t* out_byte_offset);
+/// Measures UTF-8 text with the same deterministic layout used by Text nodes
+/// and wy_text_caret_at. `style` may be NULL for the default 16px style; its
+/// wrap field is ignored in favor of the explicit `wrap` argument (0 = no
+/// wrap, 1 = word/ICU line breaking, 2 = character breaking). `max_width == 0`
+/// means unconstrained; max_width > 0 constrains wrapped lines. On success out
+/// receives layout width/height, resolved line_height, primary-face
+/// ascent/descent, first-line baseline offset and line_count (0 for empty
+/// text). out->struct_size may be 0 for the current layout or at least
+/// WY_TEXT_METRICS_MIN_SIZE; out is cleared on failure.
+WY_API wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len,
+                                 const wy_text_style* style, float max_width, int32_t wrap,
+                                 wy_text_metrics* out);
 /// Creates a Canvas node; desc may be NULL for defaults. Returns 0 on failure.
 WY_API wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas_desc* desc);
 /// Creates an Image node referencing an existing texture. Returns 0 on failure.

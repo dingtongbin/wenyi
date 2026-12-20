@@ -297,14 +297,14 @@ def check_lock(lock: dict, errors: list[str]) -> None:
     app_core = c_api.get("app_core", [])
     components = c_api.get("components", [])
     diagnostics = c_api.get("diagnostics", [])
-    if len(app) != 200:
-        errors.append(f"app ABI lock must remain exactly 200 exports, got {len(app)}")
+    if len(app) != 201:
+        errors.append(f"app ABI lock must remain exactly 201 exports, got {len(app)}")
     if not components:
         errors.append("components family is missing from the app lock")
     if sorted(set(app_core) | set(components)) != sorted(app):
         errors.append("app lock must equal the app_core + component families")
     if set(app) & set(diagnostics):
-        errors.append("diagnostics symbols must not be part of the app 200")
+        errors.append("diagnostics symbols must not be part of the app 201")
     if set(app_core) & set(components):
         errors.append("app_core and component families must not overlap")
     all_symbols = "\n".join(app + diagnostics)
@@ -314,7 +314,7 @@ def check_lock(lock: dict, errors: list[str]) -> None:
     if any("wy_term" in symbol for symbol in app + diagnostics):
         errors.append("app/diagnostics lock must not contain term symbols")
     if any(re.search(r"\bwy_(?:view3d|mesh|material|instance|camera)_", symbol) for symbol in app):
-        errors.append("legacy 3D exports must remain outside the app 200")
+        errors.append("legacy 3D exports must remain outside the app 201")
     if len(components) != len(set(components)):
         errors.append("components lock contains duplicate declarations")
     header_functions = parse_functions((ROOT / "include" / "wenyi" / "wenyi_components.h")
@@ -440,7 +440,7 @@ def main() -> int:
         for error in errors:
             print(f"  {error}")
         return 1
-    print("CABI contract static gate ok: one 200 app export line, separate diagnostics tier, "
+    print("CABI contract static gate ok: one 201 app export line, separate diagnostics tier, "
           "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, 25 current types, "
           "type 26 reserved, schema metadata complete")
     return 0

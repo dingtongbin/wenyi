@@ -440,6 +440,144 @@ void TestTextCaretMetrics() {
   wy_context_destroy(ctx);
 }
 
+void TestTextMeasureMetrics() {
+  wy_context* ctx = CreateTextTestContext(400, 160);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_text_style style = {};
+  wy_text_style_init(&style);
+  style.size = 20.0f;
+
+  // Zero-initialized out uses the current layout; width/height/baseline match
+  // the text layout and caret coordinate space.
+  const char* hello = "Hello";
+  wy_text_metrics metrics = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 0, &metrics) == WY_OK);
+  WY_TEST_CHECK_EQ(metrics.struct_size, WY_TEXT_METRICS_MIN_SIZE);
+  WY_TEST_CHECK_EQ(metrics.reserved, 0u);
+  WY_TEST_CHECK_EQ(metrics.line_count, 1);
+  WY_TEST_CHECK(metrics.width > 0.0f);
+  WY_TEST_CHECK(std::fabs(metrics.line_height - 24.0f) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(metrics.height - 24.0f) < 1e-4f);
+  WY_TEST_CHECK(metrics.ascent > 0.0f);
+  WY_TEST_CHECK(metrics.descent >= 0.0f);
+  WY_TEST_CHECK(std::fabs(metrics.baseline -
+                          ((metrics.line_height - (metrics.ascent + metrics.descent)) * 0.5f +
+                           metrics.ascent)) < 1e-4f);
+  wy_text_caret end = {};
+  WY_TEST_CHECK(wy_text_caret_at(ctx, hello, 5, &style, 0.0f, 0, 5, &end) == WY_OK);
+  WY_TEST_CHECK(std::fabs(end.x - metrics.width) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(end.height - metrics.line_height) < 1e-4f);
+  WY_TEST_CHECK(end.line_index == 0);
+
+  // Explicit line height changes line boxes and first-line baseline.
+  style.line_height = 30.0f;
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 0, &metrics) == WY_OK);
+  WY_TEST_CHECK(std::fabs(metrics.line_height - 30.0f) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(metrics.height - 30.0f) < 1e-4f);
+  WY_TEST_CHECK(std::fabs(metrics.baseline - ((30.0f - (metrics.ascent + metrics.descent)) * 0.5f +
+                                              metrics.ascent)) < 1e-4f);
+
+  // Wrapping constrains lines; wrap=0 keeps one natural-width line.
+  style.line_height = 20.0f;
+  const char long_text[] = "Hello world example text";
+  const uint32_t long_len = sizeof(long_text) - 1;
+  wy_text_metrics wrapped = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, long_text, long_len, &style, 80.0f, 1, &wrapped) == WY_OK);
+  WY_TEST_CHECK(wrapped.line_count >= 2);
+  WY_TEST_CHECK(wrapped.width <= 80.5f);
+  WY_TEST_CHECK(std::fabs(wrapped.height - static_cast<float>(wrapped.line_count) * 20.0f) < 1e-4f);
+  wy_text_metrics unwrapped = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, long_text, long_len, &style, 80.0f, 0, &unwrapped) == WY_OK);
+  WY_TEST_CHECK_EQ(unwrapped.line_count, 1);
+  WY_TEST_CHECK(unwrapped.width > 80.0f);
+  WY_TEST_CHECK(std::fabs(unwrapped.height - 20.0f) < 1e-4f);
+  wy_text_metrics chars = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, "abcdefgh", 8, &style, 25.0f, 2, &chars) == WY_OK);
+  WY_TEST_CHECK(chars.line_count >= 2);
+  WY_TEST_CHECK(chars.width <= 25.5f);
+
+  // Text node layout height uses the same shaping/line metrics.
+  wy_text_style node_text_style = style;
+  node_text_style.wrap = 1;
+  const wy_node node =
+      wy_text_create(ctx, wy_context_root(ctx), long_text, long_len, &node_text_style);
+  WY_TEST_CHECK(node != 0);
+  wy_style node_style = {};
+  wy_style_init(&node_style);
+  node_style.width.kind = WY_LENGTH_PX;
+  node_style.width.value = 80.0f;
+  WY_TEST_CHECK(wy_node_set_style(ctx, node, &node_style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect node_layout = wy_node_get_layout(ctx, node);
+  WY_TEST_CHECK(std::fabs(node_layout.h - wrapped.height) < 0.01f);
+  wy_node_destroy(ctx, node);
+
+  // Empty and multiline text report line counts and extents consistently.
+  wy_text_metrics empty = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, nullptr, 0, &style, 0.0f, 0, &empty) == WY_OK);
+  WY_TEST_CHECK_EQ(empty.line_count, 0);
+  WY_TEST_CHECK(empty.width == 0.0f && empty.height == 0.0f && empty.baseline == 0.0f);
+  WY_TEST_CHECK(std::fabs(empty.line_height - 20.0f) < 1e-4f);
+  WY_TEST_CHECK(empty.ascent > 0.0f);
+  wy_text_metrics lines = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, "a\nb", 3, &style, 0.0f, 0, &lines) == WY_OK);
+  WY_TEST_CHECK_EQ(lines.line_count, 2);
+  WY_TEST_CHECK(std::fabs(lines.height - 40.0f) < 1e-4f);
+  WY_TEST_CHECK(lines.width > 0.0f);
+
+  // NULL style uses the default 16px style; a larger caller struct_size writes
+  // only the current library layout; the default font handle matches handle 0.
+  wy_text_metrics defaulted = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, nullptr, 0.0f, 0, &defaulted) == WY_OK);
+  WY_TEST_CHECK(std::fabs(defaulted.line_height - 19.2f) < 1e-3f);
+  WY_TEST_CHECK_EQ(defaulted.line_count, 1);
+  wy_text_style default_font_style = style;
+  default_font_style.font = wy_font_default(ctx);
+  wy_text_metrics with_default_font = {};
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &default_font_style, 0.0f, 0, &with_default_font) ==
+                WY_OK);
+  WY_TEST_CHECK(std::fabs(with_default_font.width - metrics.width) < 1e-4f);
+  struct ExtendedMetrics {
+    wy_text_metrics metrics;
+    uint32_t extra;
+  };
+  ExtendedMetrics extended = {};
+  extended.metrics.struct_size = static_cast<uint32_t>(sizeof(ExtendedMetrics));
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 0, &extended.metrics) == WY_OK);
+  WY_TEST_CHECK_EQ(extended.metrics.struct_size, WY_TEXT_METRICS_MIN_SIZE);
+  WY_TEST_CHECK_EQ(extended.metrics.line_count, 1);
+  WY_TEST_CHECK(extended.metrics.width > 0.0f);
+
+  // Error paths clear out and reject invalid input/struct sizes.
+  wy_text_metrics error_out = {};
+  error_out.struct_size = 4;
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 0, &error_out) ==
+                WY_ERR_ABI_STRUCT_TOO_SMALL);
+  WY_TEST_CHECK_EQ(error_out.struct_size, 0u);
+  WY_TEST_CHECK(wy_text_measure(nullptr, hello, 5, &style, 0.0f, 0, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 0, nullptr) ==
+                WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, nullptr, 5, &style, 0.0f, 0, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, (1u << 24) + 1u, &style, 0.0f, 0, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, -1.0f, 0, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, std::numeric_limits<float>::quiet_NaN(), 0,
+                                &error_out) == WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &style, 0.0f, 3, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  wy_text_style invalid_style = style;
+  invalid_style.size = 0.0f;
+  WY_TEST_CHECK(wy_text_measure(ctx, hello, 5, &invalid_style, 0.0f, 0, &error_out) ==
+                WY_ERR_INVALID_ARGUMENT);
+  wy_context_destroy(ctx);
+}
+
 void TestTextWrappedLineGlyphParity() {
   const wenyi::Font& font = wenyi::Font::Embedded();
   WY_TEST_CHECK(font.valid());
@@ -518,6 +656,7 @@ void TestTextWrappedLineGlyphParity() {
 
 void RunTextLayoutTests() {
   TestTextCaretMetrics();
+  TestTextMeasureMetrics();
   TestTextIcuAndBidiOrder();
   TestTextArabicJoining();
   TestTextLineBreaking();

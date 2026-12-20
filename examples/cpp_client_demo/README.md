@@ -52,10 +52,10 @@ every catalog category. APIs that cannot be demonstrated as controls get an
 honest API-only entry in the reference mode.
 
 The catalog is static and generated from the public headers by
-`tools/generate_demo_api_catalog.py`. It currently contains 539 entries across
-33 category records (Overview plus 32 category pages): 376 C ABI exports (200
-app = 152 core + 48 component, 123 app runtime, 53 diagnostics), 137 public
-C++ client/UI types (118 classes/structs + 19 enums), 979 public methods
+`tools/generate_demo_api_catalog.py`. It currently contains 540 entries across
+33 category records (Overview plus 32 category pages): 377 C ABI exports (201
+app = 153 core + 48 component, 123 app runtime, 53 diagnostics), 137 public
+C++ client/UI types (118 classes/structs + 19 enums), 980 public methods
 (owner/name) and 25 public free functions. Forty-two entries have live demo
 branches: 40 UI/client component or helper demos (including `wenyi::client::Canvas`)
 plus the two additive C ABI probes.

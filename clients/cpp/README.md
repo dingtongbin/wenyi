@@ -2,7 +2,7 @@
 
 The modern composable C++17 client is the only shipped high-level wenyi client.
 Python, Go, Rust, Java and other client bindings were removed. It builds against
-the final 200-export application surface (152 core +
+the final 201-export application surface (153 core +
 48 component exports) plus the separate public diagnostics tier for tools/tests.
 
 - `include/wenyi/client/` — thin RAII C++17 wrapper over `wenyi.h`,

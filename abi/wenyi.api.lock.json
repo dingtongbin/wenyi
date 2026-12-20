@@ -160,6 +160,7 @@
       "wy_status wy_surface_query_present_mode(wy_surface* surface, int32_t mode, uint8_t* out_supported)",
       "wy_status wy_surface_resize(wy_surface* surface, int32_t width, int32_t height)",
       "wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, int32_t byte_offset, wy_text_caret* out)",
+      "wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, wy_text_metrics* out)",
       "wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, float x, float y, int32_t* out_byte_offset)",
       "wy_status wy_window_begin_drag(wy_window* window)",
       "wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out)",
@@ -314,6 +315,7 @@
       "wy_status wy_surface_query_present_mode(wy_surface* surface, int32_t mode, uint8_t* out_supported)",
       "wy_status wy_surface_resize(wy_surface* surface, int32_t width, int32_t height)",
       "wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, int32_t byte_offset, wy_text_caret* out)",
+      "wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, wy_text_metrics* out)",
       "wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len, const wy_text_style* style, float max_width, int32_t wrap, float x, float y, int32_t* out_byte_offset)",
       "wy_status wy_window_begin_drag(wy_window* window)",
       "wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out)",
@@ -595,8 +597,8 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "1a0511939b9005b644130832888536cf67e46547f13584ac37d6b6507f230c0c",
-    "include/wenyi/wenyi.hpp": "070de24f42e5e0918740f7a0b7583b317b37c2e7974e43afc3ec85cbe8cbb070",
+    "include/wenyi/wenyi.h": "10911a4424f02b49a953b47f85df3347159b4bb681c29f7103fb77b614db54d1",
+    "include/wenyi/wenyi.hpp": "ffcc69fa4f15af6b1ed47e4cc3dd9e7a39ff0102e1df5a2478275ef8d2dca063",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
     "include/wenyi/wenyi_components.h": "b16695b4f97a734285bf9d1ca3f3e1201bd84d44700fe64f08407ad0001373d9",
@@ -820,6 +822,22 @@
         "y": 8
       },
       "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_text_metrics",
+      "offsets": {
+        "ascent": 20,
+        "baseline": 28,
+        "descent": 24,
+        "height": 12,
+        "line_count": 4,
+        "line_height": 16,
+        "reserved": 32,
+        "struct_size": 0,
+        "width": 8
+      },
+      "size": 36
     },
     {
       "align": 8,
@@ -2912,6 +2930,22 @@
         "y": 8
       },
       "size": 24
+    },
+    {
+      "align": 4,
+      "name": "wy_text_metrics",
+      "offsets": {
+        "ascent": 20,
+        "baseline": 28,
+        "descent": 24,
+        "height": 12,
+        "line_count": 4,
+        "line_height": 16,
+        "reserved": 32,
+        "struct_size": 0,
+        "width": 8
+      },
+      "size": 36
     },
     {
       "align": 4,

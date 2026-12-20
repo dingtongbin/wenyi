@@ -314,8 +314,8 @@ def main() -> int:
     if LOCK_PATH.is_file():
         lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
         c_api = lock.get("c_api", {})
-        if len(c_api.get("app", [])) != 200:
-            errors.append("lock app surface must remain exactly 200")
+        if len(c_api.get("app", [])) != 201:
+            errors.append("lock app surface must remain exactly 201")
         if len(c_api.get("components", [])) != 48:
             errors.append("lock component subset must remain 48")
         if len(c_api.get("app_runtime", [])) != 123:

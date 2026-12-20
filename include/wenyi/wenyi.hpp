@@ -1234,6 +1234,12 @@ inline wy_status text_offset_at(wy_context* ctx, std::string_view text, const Te
                            max_width, wrap, x, y, out_byte_offset);
 }
 
+inline wy_status text_measure(wy_context* ctx, std::string_view text, const TextStyle& style,
+                              float max_width, int32_t wrap, wy_text_metrics* out) {
+  return wy_text_measure(ctx, text.data(), static_cast<uint32_t>(text.size()), &style.raw(),
+                         max_width, wrap, out);
+}
+
 // Lowercase element factories over one retained scene. They take an existing
 // Element so the parent carries its Document context; there is no second tree
 // or second event route.

@@ -568,7 +568,7 @@ if(MINGW AND WY_BUILD_SHARED)
 endif()
 
 # In-tree tests and examples keep access to the separate diagnostics tier through
-# the opt-in umbrella include. The installed app ABI still counts only the 200 app
+# the opt-in umbrella include. The installed app ABI still counts only the 201 app
 # symbols; diagnostics remain a separate tier. The C++ client is the only
 # high-level client; Python/Go bindings were removed.
 add_compile_definitions(WY_ENABLE_DIAGNOSTICS=1)
@@ -1088,7 +1088,7 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_api_symbols COMMAND wenyi_api_symbols)
 
-  # Compile and link a strict C99 consumer against the final 200 app surface.
+  # Compile and link a strict C99 consumer against the final 201 app surface.
   enable_language(C)
   add_executable(wenyi_c_header_c99 tests/cabi/c_header_c99.c)
   target_link_libraries(wenyi_c_header_c99 PRIVATE wenyi::wenyi)
@@ -1619,7 +1619,7 @@ if(WY_BUILD_TESTS)
     endif()
 
     # Legacy View3D GPU acceptance is removed: 3D is not current product
-    # support and no wy_view3d_* app export remains in the final 200 ABI.
+    # support and no wy_view3d_* app export remains in the final 201 ABI.
     if(WIN32)
       add_test(NAME wenyi_gpu_2d_acceptance_d3d12
         COMMAND wenyi_gpu_2d_acceptance d3d12)

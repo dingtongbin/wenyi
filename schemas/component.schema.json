@@ -607,7 +607,7 @@
     {"bit": 3, "name": "text_input", "supported": true},
     {"bit": 4, "name": "component_subscriptions", "supported": true},
     {"bit": 5, "name": "2d_animation", "supported": true, "reason": "2D property animation core is live including frame advance, reduced motion and WY_COMPONENT_EVENT_ANIMATION_COMPLETED"},
-    {"bit": 6, "name": "diagnostics", "supported": false, "reason": "component-tier feature bit stays reserved; the separate 53-function diagnostics tier is outside the app 200"},
+    {"bit": 6, "name": "diagnostics", "supported": false, "reason": "component-tier feature bit stays reserved; the separate 53-function diagnostics tier is outside the app 201"},
     {"bit": 7, "name": "3d", "supported": false, "reason": "3D is deferred and reserved"},
     {"bit": 8, "name": "context_post", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides post/pump/wake/tasks"},
     {"bit": 9, "name": "app_subscriptions", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides message/store subscriptions and component subscriptions cover the context root"},
@@ -1860,7 +1860,7 @@
     "source_of_truth": "This file is the canonical machine-readable metadata source for current component types, properties, events, actions, queries, style property/state IDs, animation metadata, reserved future 3D metadata and a11y roles. The current public component set is exactly 25 types; View3D type 26 is a reserved future extension and is not live or generated for the current release. DRAFT_wenyi.h and DRAFT_wenyi_components.h are historical pre-decision artifacts and are not generation inputs or sources of truth.",
     "theme_abi": "Removed 2026-12-12. No Theme component/value/theme-token API; style_properties/style_states replace theme_tokens. The legacy Theme selfcheck card is mapped to generic style/state-style/system-theme/reduced-motion routes because Theme is not an ABI type.",
     "3d": "DEFERRED, NOT CURRENT PRODUCT SUPPORT. View3D is reserved as component type 26 for the future enterprise 3D tier after 2D excellence. wenyi_3d.h is a future separate public standard-C header in the same permanent additive-only ABI lineage; it is not installed and no current release may claim 3D support. The 2D architecture must preserve the reserved type/range IDs, header/symbol namespace, backend/platform capability hooks, opaque mesh/material/texture/camera/instance/light/render-target resource model and scene extension paths, and additive schema/version rules now (EXT-001). The existing Windows Vulkan/D3D12 View3D subset is legacy 2D-scene regression evidence only, not current product 3D.",
-    "budget": "190/230 is pre-decision and provisional. Removing the theme ABI retires at least six draft functions. The current app ABI lock is 200 functions. Future 3D and animation symbols in wenyi_3d.h are outside the current 2D release budget and must be regenerated only when the deferred 3D tier is activated; no final count is frozen.",
+    "budget": "190/230 is pre-decision and provisional. Removing the theme ABI retires at least six draft functions. The current app ABI lock is 201 functions. Future 3D and animation symbols in wenyi_3d.h are outside the current 2D release budget and must be regenerated only when the deferred 3D tier is activated; no final count is frozen.",
     "selfcheck": "The 27-card/222-interaction inventory is executed by wenyi_cabi_conformance through the current C ABI; card numbers are display order, not type IDs (card 26 is FocusScope, reserved future type 26 is View3D). It is not the current 25-type component count."
   },
   "reserved_type_ids": {
@@ -1902,7 +1902,7 @@
     "no_2d_only_assumptions": [
       "The 2D scene node kind enum keeps the View3D region kind as an append-only extension point.",
       "Render backends keep a capability bit and an append-only View3D display-list command for future 3D.",
-      "The app ABI lock contains exactly the current 200 2D/app symbols and no future wy3d_ symbols.",
+      "The app ABI lock contains exactly the current 201 2D/app symbols and no future wy3d_ symbols.",
       "Current component generation covers exactly 25 types and leaves type 26 ungenerated and reserved."
     ],
     "type_contract": {

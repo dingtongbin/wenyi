@@ -58,6 +58,21 @@ renderer selection and event injection. The diagnostics tools produce JSON
 snapshots, BMP/PNG captures, logical tree dumps, display lists, event logs,
 frame statistics and bundles.
 
+`wy_context_dump_tree` and `wy_window_dump_tree` keep the compact one-line
+tree JSON default. `wy_context_dump_tree_ex` / `wy_window_dump_tree_ex` accept
+an optional `wy_tree_dump_desc` (initialized with `wy_tree_dump_desc_init`):
+
+- `WY_TREE_DUMP_PRETTY` indents and wraps the same JSON document; `indent`
+  selects 1..16 spaces per level (0 means 2).
+- `WY_TREE_DUMP_SUMMARY` emits a concise `"mode":"summary"` document whose
+  nodes carry path, kind, debug name, layout, key styles, text and children
+  instead of the full style/paint records.
+- `node` dumps one subtree by handle; `debug_name` matches exact debug names;
+  `debug_name_prefix` matches category prefixes such as `modal.`; `kind_mask`
+  restricts matches to `WY_NODE_*` kinds. Matching nodes include their
+  descendants. Invalid descriptors, handles, flags, masks or indentation return
+  explicit `wy_status` errors.
+
 Public debug CLI:
 
 ```sh

@@ -107,9 +107,9 @@ inline constexpr ApiCategory kApiCategories[] = {
      "tasks with deterministic clocks.",
      "运行时窗口注册表、消息总线、请求/回复以及带确定性时钟的所有者线程任务的类型化封装。"},
     {"C++ Client · Diagnostics", "Diagnostics", "诊断",
-     "Optional thin C++ wrapper over the separate 51-function diagnostics tier for tools, tests "
+     "Optional thin C++ wrapper over the separate 53-function diagnostics tier for tools, tests "
      "and debugging frontends.",
-     "用于工具、测试与调试前端的独立 51 函数诊断层可选轻量 C++ 封装。"},
+     "用于工具、测试与调试前端的独立 53 函数诊断层可选轻量 C++ 封装。"},
     {"C++ UI · App", "App", "应用",
      "Application/window creation and the client-owned frame and event loop.",
      "应用/窗口创建以及客户端拥有的帧与事件循环。"},
@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 537 entries
+    // 539 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -1740,6 +1740,19 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wy_window_dump_a11y", "C ABI · Diagnostics", "wy_window_dump_a11y",
      "Dumps the window accessibility tree.", "转储窗口无障碍树。",
      "WY_API wy_status wy_window_dump_a11y(wy_window* window, wy_buffer** out);", false},
+    {"wy_context_dump_tree_ex", "C ABI · Diagnostics", "wy_context_dump_tree_ex",
+     "Dumps the scene tree with optional pretty printing, concise summary mode and node/name/kind "
+     "filters.",
+     "按可选的格式化、简洁摘要模式以及节点/名称/类型过滤条件转储场景树。",
+     "WY_API wy_status wy_context_dump_tree_ex(wy_context* ctx, const wy_tree_dump_desc* desc, "
+     "wy_buffer** out);",
+     false},
+    {"wy_window_dump_tree_ex", "C ABI · Diagnostics", "wy_window_dump_tree_ex",
+     "Dumps the window scene tree with the same formatting and filter options as the context dump.",
+     "使用与上下文转储相同的格式化和过滤选项转储窗口场景树。",
+     "WY_API wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc, "
+     "wy_buffer** out);",
+     false},
     {"wy_context_capture", "C ABI · Diagnostics", "wy_context_capture",
      "Synchronous capture and image access.", "捕获上下文。",
      "WY_API wy_status wy_context_capture(wy_context* ctx, wy_image** out);", false},
@@ -2092,8 +2105,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      "\nresize(w, "
      "h)\nminimize()\nrestore()\nmaximize()\nset_fullscreen(bool)\nset_cursor(shape)\nset_pointer_"
      "capture(bool)\nmetrics()\nroot()\ncommit(flags)\npresent()\nrequest_frame()\npump_events("
-     "callback)\ncapture_bmp(path)\ndump_tree()\ndump_display_list()\ndump_a11y()\nWindow()\nframe("
-     ")\nneeds_frame()\noperator bool()\noperator=()\npoll()\nrequest_close()\n~Window()",
+     "callback)\ncapture_bmp(path)\ndump_tree()\ndump_display_list()\ndump_a11y()\nWindow()\ndump_"
+     "tree_ex()\nframe()\nneeds_frame()\noperator "
+     "bool()\noperator=()\npoll()\nrequest_close()\n~Window()",
      false},
     {"wenyi::client::Component", "C++ Client · Runtime", "Component",
      "RAII or non-owning handle to one public component, with typed property, style, event, action "
@@ -2504,10 +2518,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "\nCapturedImage()\noperator bool()\noperator=()\n~CapturedImage()",
      false},
     {"wenyi::client::Diagnostics", "C++ Client · Diagnostics", "Diagnostics",
-     "Optional thin wrapper over the separate 51-function diagnostics tier: dumps, captures, "
+     "Optional thin wrapper over the separate 53-function diagnostics tier: dumps, captures, "
      "injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction "
      "and crash context.",
-     "独立 51 "
+     "独立 53 "
      "函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊"
      "断包、脱敏与崩溃上下文。",
      "schema_version()\ninfo_json()\ndump_tree()\ndump_font_provider()\ndump_display_list()\ndump_"
@@ -2519,8 +2533,8 @@ inline constexpr ApiEntry kApiEntries[] = {
      "\ncontext_debug_command_json()\napp_debug_command_json()\ncontext_replay_jsonl()"
      "\ndiagnostics_diff_json()\nimage_diff_json()\ndiagnostics_bmp_diff_json()\nstack_json()"
      "\nerror_context_json()\nbundle_write()\nset_redaction_mode()\nget_redaction_mode()\nset_"
-     "value_sensitivity()\ninstall_crash_handler()\nuninstall_crash_handler()\ncrash_context_json("
-     ")",
+     "value_sensitivity()\ninstall_crash_handler()\nuninstall_crash_handler()\ncrash_context_json()"
+     "\ndump_tree_ex()",
      false},
     {"wenyi::ui::ApplicationOptions", "C++ UI · App", "ApplicationOptions",
      "Application creation options: size, headless flag, renderer, driver, scale, FPS, "
@@ -2555,7 +2569,8 @@ inline constexpr ApiEntry kApiEntries[] = {
      "static create(Application&, "
      "WindowOptions)\nvalid()\nheadless()\nui()\nnative()\ncontext()\nroot()\nshow(bool)\nset_"
      "title(string_view)\nrequest_close()\ncapture_bmp(path)\ndump_tree()\ncommit(flags)\npresent()"
-     "\nrequest_frame()\nrun(RunOptions)\nWindow()\noperator bool()\noperator=()\nruntime()",
+     "\nrequest_frame()\nrun(RunOptions)\nWindow()\ndump_tree_ex()\noperator "
+     "bool()\noperator=()\nruntime()",
      true},
     {"wenyi::ui::UiContext", "C++ UI · App", "UiContext",
      "Per-window UI context: root handle, shared application runtime access, root style/focus, key "
@@ -2851,6 +2866,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 537;
+inline constexpr unsigned kApiEntryCount = 539;
 
 }  // namespace wenyi_demo

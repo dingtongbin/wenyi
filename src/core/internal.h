@@ -1404,6 +1404,17 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id);
 void AdvanceAnimations(wy_context* ctx, double dt);
 bool IsDescendant(const wy_context* ctx, wy_node ancestor, wy_node node);
 std::string DumpTree(const wy_context* ctx);
+
+struct TreeDumpOptions {
+  uint32_t flags = 0;
+  wy_node node = 0;
+  std::string debug_name;
+  std::string debug_name_prefix;
+  uint32_t kind_mask = 0;
+  uint32_t indent = 2;
+};
+
+std::string DumpTree(const wy_context* ctx, const TreeDumpOptions& options);
 std::string DumpDisplayList(wy_context* ctx);
 std::string DumpEvents(const wy_context* ctx);
 std::string DumpA11y(const wy_context* ctx);

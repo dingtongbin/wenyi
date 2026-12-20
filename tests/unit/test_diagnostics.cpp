@@ -1062,6 +1062,214 @@ void TestW5DRedactionAndCheckpoint() {
   wy_context_destroy(ctx);
 }
 
+std::string CompactJson(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  bool in_string = false;
+  bool escaped = false;
+  for (const char ch : text) {
+    if (in_string) {
+      out.push_back(ch);
+      if (escaped) {
+        escaped = false;
+      } else if (ch == '\\') {
+        escaped = true;
+      } else if (ch == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (ch == '"') {
+      in_string = true;
+      out.push_back(ch);
+      continue;
+    }
+    if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') {
+      continue;
+    }
+    out.push_back(ch);
+  }
+  return out;
+}
+
+void TestTreeDumpOptions() {
+  wy_context* ctx = MakeContext(320, 200);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component panel_a =
+      MakeComponent(ctx, WY_TYPE_CONTAINER, "panel.a", "Panel A", WY_A11Y_ROLE_GENERIC);
+  const wy_component panel_b =
+      MakeComponent(ctx, WY_TYPE_CONTAINER, "panel.b", "Panel B", WY_A11Y_ROLE_GENERIC);
+  auto make_child = [&](uint32_t type, wy_component parent, const char* debug_name) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type;
+    desc.parent = parent;
+    desc.debug_name = MakeStr(debug_name);
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  const wy_component title_a = make_child(WY_TYPE_TEXT, panel_a, "panel.a.title");
+  const wy_component inner_a = make_child(WY_TYPE_CONTAINER, panel_a, "panel.a.inner");
+  const wy_component inner_label = make_child(WY_TYPE_TEXT, inner_a, "panel.a.inner.label");
+  const wy_component title_b = make_child(WY_TYPE_TEXT, panel_b, "panel.b.title");
+  WY_TEST_CHECK(panel_a != 0 && panel_b != 0 && title_a != 0 && inner_a != 0 && inner_label != 0 &&
+                title_b != 0);
+  SetText(ctx, title_a, "Alpha");
+  SetText(ctx, inner_label, "Inner");
+  SetText(ctx, title_b, "Beta");
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  auto dump_ex = [&](const wy_tree_dump_desc* desc) {
+    wy_buffer* buffer = nullptr;
+    WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, desc, &buffer), WY_OK);
+    return buffer == nullptr ? std::string() : ReadBuffer(buffer);
+  };
+
+  // The legacy compact dump and a default/NULL descriptor remain byte-identical.
+  wy_buffer* legacy_buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree(ctx, &legacy_buffer), WY_OK);
+  const std::string compact = legacy_buffer == nullptr ? std::string() : ReadBuffer(legacy_buffer);
+  WY_TEST_CHECK(!compact.empty());
+  WY_TEST_CHECK(compact.find('\n') == std::string::npos);
+  WY_TEST_CHECK_EQ(dump_ex(nullptr), compact);
+  wy_tree_dump_desc desc = {};
+  wy_tree_dump_desc_init(&desc);
+  WY_TEST_CHECK_EQ(desc.struct_size, WY_TREE_DUMP_DESC_MIN_SIZE);
+  WY_TEST_CHECK_EQ(desc.flags, 0u);
+  WY_TEST_CHECK_EQ(desc.indent, 2u);
+  WY_TEST_CHECK_EQ(dump_ex(&desc), compact);
+
+  // Pretty mode is equivalent JSON with indentation; custom indent applies.
+  desc.flags = WY_TREE_DUMP_PRETTY;
+  const std::string pretty = dump_ex(&desc);
+  WY_TEST_CHECK(pretty.find('\n') != std::string::npos);
+  WY_TEST_CHECK(Has(pretty, "\n  \"root\":"));
+  WY_TEST_CHECK_EQ(CompactJson(pretty), compact);
+  desc.indent = 4;
+  const std::string pretty_four = dump_ex(&desc);
+  WY_TEST_CHECK(Has(pretty_four, "\n    \"root\":"));
+  WY_TEST_CHECK_EQ(CompactJson(pretty_four), compact);
+  desc.indent = 0;
+  WY_TEST_CHECK_EQ(CompactJson(dump_ex(&desc)), compact);
+
+  // Subtree dump by node handle includes the node and all descendants only.
+  wy_tree_dump_desc subtree = {};
+  wy_tree_dump_desc_init(&subtree);
+  subtree.node = panel_a;
+  const std::string subtree_json = dump_ex(&subtree);
+  WY_TEST_CHECK(Has(subtree_json, ("\"root\":" + std::to_string(panel_a)).c_str()));
+  WY_TEST_CHECK(Has(subtree_json, "\"debug_name\":\"panel.a\""));
+  WY_TEST_CHECK(Has(subtree_json, "\"debug_name\":\"panel.a.title\""));
+  WY_TEST_CHECK(Has(subtree_json, "\"debug_name\":\"panel.a.inner\""));
+  WY_TEST_CHECK(Has(subtree_json, "\"debug_name\":\"panel.a.inner.label\""));
+  WY_TEST_CHECK(!Has(subtree_json, "panel.b"));
+
+  // Exact debug-name filter emits the matched subtree.
+  wy_tree_dump_desc filter = {};
+  wy_tree_dump_desc_init(&filter);
+  filter.debug_name = "panel.a.inner";
+  const std::string exact = dump_ex(&filter);
+  WY_TEST_CHECK(Has(exact, "\"debug_name\":\"panel.a.inner\""));
+  WY_TEST_CHECK(Has(exact, "\"debug_name\":\"panel.a.inner.label\""));
+  WY_TEST_CHECK(!Has(exact, "panel.a.title"));
+  WY_TEST_CHECK(!Has(exact, "panel.b"));
+
+  // Debug-name prefix (category) filter emits every matching subtree.
+  filter.debug_name = nullptr;
+  filter.debug_name_prefix = "panel.";
+  const std::string prefix = dump_ex(&filter);
+  WY_TEST_CHECK(Has(prefix, "panel.a.title"));
+  WY_TEST_CHECK(Has(prefix, "panel.a.inner.label"));
+  WY_TEST_CHECK(Has(prefix, "panel.b.title"));
+  WY_TEST_CHECK(!Has(prefix, "\"debug_name\":\"\""));
+
+  // Subtree scope combines with filters: only panel.a matches inside panel_a.
+  subtree.debug_name_prefix = "panel.";
+  const std::string scoped = dump_ex(&subtree);
+  WY_TEST_CHECK(Has(scoped, "panel.a.title"));
+  WY_TEST_CHECK(!Has(scoped, "panel.b"));
+
+  // Kind-mask filter selects text nodes only; invalid mask bits are rejected.
+  filter.debug_name_prefix = nullptr;
+  filter.kind_mask = 1u << WY_NODE_TEXT;
+  const std::string text_only = dump_ex(&filter);
+  WY_TEST_CHECK(Has(text_only, "\"kind\":\"text\""));
+  WY_TEST_CHECK(Has(text_only, "panel.a.title"));
+  WY_TEST_CHECK(Has(text_only, "panel.b.title"));
+  WY_TEST_CHECK(!Has(text_only, "\"kind\":\"box\""));
+
+  // Summary mode keeps concise node records with path and key styles.
+  wy_tree_dump_desc summary = {};
+  wy_tree_dump_desc_init(&summary);
+  summary.flags = WY_TREE_DUMP_SUMMARY;
+  const std::string summary_json = dump_ex(&summary);
+  WY_TEST_CHECK(Has(summary_json, "\"mode\":\"summary\""));
+  WY_TEST_CHECK(Has(summary_json, "\"path\":\""));
+  WY_TEST_CHECK(Has(summary_json, ("#" + std::to_string(root) + "/panel.a/panel.a.title").c_str()));
+  WY_TEST_CHECK(Has(summary_json, "\"kind\":\"box\""));
+  WY_TEST_CHECK(Has(summary_json, "\"layout\":"));
+  WY_TEST_CHECK(Has(summary_json, "\"style\":{\"display\":"));
+  WY_TEST_CHECK(!Has(summary_json, "\"paint\":"));
+  WY_TEST_CHECK(!Has(summary_json, "\"text_style\":"));
+  WY_TEST_CHECK(summary_json.find('\n') == std::string::npos);
+  summary.flags |= WY_TREE_DUMP_PRETTY;
+  const std::string pretty_summary = dump_ex(&summary);
+  WY_TEST_CHECK(pretty_summary.find('\n') != std::string::npos);
+  WY_TEST_CHECK_EQ(CompactJson(pretty_summary), summary_json);
+
+  // A filter with no matches succeeds with an empty node list.
+  wy_tree_dump_desc no_match = {};
+  wy_tree_dump_desc_init(&no_match);
+  no_match.debug_name = "does.not.exist";
+  const std::string empty = dump_ex(&no_match);
+  WY_TEST_CHECK(Has(empty, "\"nodes\":[]"));
+
+  // Empty name/prefix strings behave like no filter.
+  wy_tree_dump_desc empty_filter = {};
+  wy_tree_dump_desc_init(&empty_filter);
+  empty_filter.debug_name = "";
+  empty_filter.debug_name_prefix = "";
+  WY_TEST_CHECK_EQ(dump_ex(&empty_filter), compact);
+
+  // Error paths reject invalid inputs without leaking a buffer.
+  wy_buffer* error_buffer = reinterpret_cast<wy_buffer*>(0x1);
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(nullptr, nullptr, &error_buffer),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK(error_buffer == nullptr);
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, nullptr, nullptr), WY_ERR_INVALID_ARGUMENT);
+  wy_tree_dump_desc invalid = {};
+  wy_tree_dump_desc_init(&invalid);
+  invalid.struct_size = 0;
+  error_buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer),
+                   WY_ERR_ABI_STRUCT_TOO_SMALL);
+  WY_TEST_CHECK(error_buffer == nullptr);
+  wy_tree_dump_desc_init(&invalid);
+  invalid.flags = 1u << 20;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer), WY_ERR_INVALID_ARGUMENT);
+  wy_tree_dump_desc_init(&invalid);
+  invalid.indent = 17;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer), WY_ERR_INVALID_ARGUMENT);
+  wy_tree_dump_desc_init(&invalid);
+  invalid.kind_mask = 1u << 20;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer), WY_ERR_INVALID_ARGUMENT);
+  wy_tree_dump_desc_init(&invalid);
+  invalid.reserved = 1;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer), WY_ERR_INVALID_ARGUMENT);
+  wy_tree_dump_desc_init(&invalid);
+  invalid.node = 0xdeadbeefu;
+  WY_TEST_CHECK_EQ(wy_context_dump_tree_ex(ctx, &invalid, &error_buffer), WY_ERR_INVALID_HANDLE);
+  error_buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_window_dump_tree_ex(nullptr, nullptr, &error_buffer), WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK(error_buffer == nullptr);
+
+  wy_context_destroy(ctx);
+}
+
 void TestBoundsAndUnavailable() {
   wy_context* ctx = MakeContext(200, 120);
   WY_TEST_CHECK(ctx != nullptr);
@@ -1108,6 +1316,7 @@ int main() {
   TestRedactionAndAutomation();
   TestRuntimeSnapshotsAndWaits();
   TestW5DRedactionAndCheckpoint();
+  TestTreeDumpOptions();
   TestBoundsAndUnavailable();
   if (wenyi_test::Failures() != 0) {
     std::cerr << "wenyi_diagnostics: " << wenyi_test::Failures() << " failure(s)\n";

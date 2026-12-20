@@ -722,6 +722,31 @@ void TestFakeWindowContract() {
   WY_TEST_CHECK(wy_window_show(window, 1) == WY_OK);
   WY_TEST_CHECK(g_last_show == 1);
 
+  // Window tree dumps share the context tree dump options path.
+  wy_buffer* window_tree = nullptr;
+  WY_TEST_CHECK(wy_window_dump_tree(window, &window_tree) == WY_OK && window_tree != nullptr);
+  if (window_tree != nullptr) {
+    uint32_t tree_size = 0;
+    const char* tree_data = wy_buffer_data(window_tree, &tree_size);
+    const std::string tree(tree_data != nullptr ? tree_data : "", tree_size);
+    WY_TEST_CHECK(tree.find('\n') == std::string::npos);
+    wy_buffer_release(window_tree);
+  }
+  wy_tree_dump_desc window_dump = {};
+  wy_tree_dump_desc_init(&window_dump);
+  window_dump.flags = WY_TREE_DUMP_PRETTY | WY_TREE_DUMP_SUMMARY;
+  window_tree = nullptr;
+  WY_TEST_CHECK(wy_window_dump_tree_ex(window, &window_dump, &window_tree) == WY_OK &&
+                window_tree != nullptr);
+  if (window_tree != nullptr) {
+    uint32_t tree_size = 0;
+    const char* tree_data = wy_buffer_data(window_tree, &tree_size);
+    const std::string tree(tree_data != nullptr ? tree_data : "", tree_size);
+    WY_TEST_CHECK(tree.find('\n') != std::string::npos);
+    WY_TEST_CHECK(tree.find("\"mode\": \"summary\"") != std::string::npos);
+    wy_buffer_release(window_tree);
+  }
+
   wy_window_metrics metrics = {};
   WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width == 40 && metrics.logical_height == 30);

@@ -320,8 +320,8 @@ def main() -> int:
             errors.append("lock component subset must remain 48")
         if len(c_api.get("app_runtime", [])) != 123:
             errors.append("lock app_runtime tier must remain 123")
-        if len(c_api.get("diagnostics", [])) != 51:
-            errors.append("lock diagnostics tier must remain 51")
+        if len(c_api.get("diagnostics", [])) != 53:
+            errors.append("lock diagnostics tier must remain 53")
 
     if errors:
         print("component registry drift gate failed:")

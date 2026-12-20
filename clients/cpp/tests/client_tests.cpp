@@ -3890,6 +3890,19 @@ void TestDiagnosticsWrapper() {
   auto tree = wenyi::client::Diagnostics::dump_tree(window->context());
   CheckOk(tree, "diagnostics dump tree");
   Check(tree.ok() && !tree.value().empty(), "diagnostics tree non-empty");
+  wy_tree_dump_desc dump_desc = {};
+  wy_tree_dump_desc_init(&dump_desc);
+  dump_desc.flags = WY_TREE_DUMP_PRETTY | WY_TREE_DUMP_SUMMARY;
+  auto tree_ex = wenyi::client::Diagnostics::dump_tree_ex(window->context(), dump_desc);
+  CheckOk(tree_ex, "diagnostics dump tree ex");
+  Check(tree_ex.ok() && tree_ex.value().find("\"mode\": \"summary\"") != std::string::npos &&
+            tree_ex.value().find('\n') != std::string::npos,
+        "diagnostics tree ex summary pretty");
+  auto window_tree_ex = window->dump_tree_ex(dump_desc);
+  CheckOk(window_tree_ex, "window dump tree ex");
+  Check(window_tree_ex.ok() &&
+            window_tree_ex.value().find("\"mode\": \"summary\"") != std::string::npos,
+        "window dump tree ex summary");
   auto scene_snapshot =
       wenyi::client::Diagnostics::context_snapshot_json(window->context(), WY_DIAG_CORE_SCENE);
   CheckOk(scene_snapshot, "diagnostics core snapshot");

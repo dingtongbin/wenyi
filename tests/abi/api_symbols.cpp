@@ -696,6 +696,8 @@ int main() {
   (void)wy_context_dump_font_provider_fn;
   auto* wy_context_dump_tree_fn = &wy_context_dump_tree;
   (void)wy_context_dump_tree_fn;
+  auto* wy_context_dump_tree_ex_fn = &wy_context_dump_tree_ex;
+  (void)wy_context_dump_tree_ex_fn;
   auto* wy_context_hit_test_json_fn = &wy_context_hit_test_json;
   (void)wy_context_hit_test_json_fn;
   auto* wy_context_inject_file_drop_fn = &wy_context_inject_file_drop;
@@ -758,6 +760,8 @@ int main() {
   (void)wy_window_dump_display_list_fn;
   auto* wy_window_dump_tree_fn = &wy_window_dump_tree;
   (void)wy_window_dump_tree_fn;
+  auto* wy_window_dump_tree_ex_fn = &wy_window_dump_tree_ex;
+  (void)wy_window_dump_tree_ex_fn;
   auto* wy_register_platform_adapter_fn = &wy_register_platform_adapter;
   (void)wy_register_platform_adapter_fn;
   auto* wy_register_render_backend_adapter_fn = &wy_register_render_backend_adapter;

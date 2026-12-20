@@ -255,6 +255,22 @@ class Window {
     return window_.dump_tree();
   }
 
+  client::Result<std::string> dump_tree_ex(const wy_tree_dump_desc& desc) {
+    if (headless()) {
+      wy_buffer* buffer = nullptr;
+      const wy_status status = wy_context_dump_tree_ex(headless_scene_, &desc, &buffer);
+      if (status != WY_OK || buffer == nullptr) {
+        return client::Result<std::string>(client::Status(status), context_->error());
+      }
+      uint32_t size = 0;
+      const char* data = wy_buffer_data(buffer, &size);
+      std::string result = data == nullptr ? std::string() : std::string(data, size);
+      wy_buffer_release(buffer);
+      return client::Result<std::string>(std::move(result));
+    }
+    return window_.dump_tree_ex(desc);
+  }
+
   client::Result<void> commit(uint32_t flags = WY_COMMIT_NONE) {
     const wy_frame_id frame = headless() ? wy_context_commit(headless_scene_, flags)
                                          : wy_window_commit(window_.native_handle(), flags);

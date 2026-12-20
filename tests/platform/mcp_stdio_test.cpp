@@ -233,7 +233,7 @@ void TestStaticBoundary() {
     };
     count_symbols("app", 200);
     count_symbols("app_runtime", 123);
-    count_symbols("diagnostics", 51);
+    count_symbols("diagnostics", 53);
   }
 
   // MCP tooling has no network dependency, no private core include and no

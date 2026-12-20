@@ -11,6 +11,11 @@ All notable user-visible changes are documented here.
 - Respect an explicit `Container` style `display` (for example row) instead of
   always forcing column; the intrinsic column layout still applies when
   `display` is unset.
+- Add additive diagnostics tree dump options: `wy_tree_dump_desc`,
+  `wy_context_dump_tree_ex` and `wy_window_dump_tree_ex` support pretty-printed
+  JSON, a concise summary mode, subtree selection by node handle, exact/prefix
+  debug-name filters and node-kind masks while keeping the compact default
+  output unchanged.
 - Fix Windows IME composition/candidate vertical placement with SDL 3.4.x by
   applying centered IMM geometry from the measured positive composition font
   height instead of SDL's signed `lfHeight`, with a real Windows placement test.

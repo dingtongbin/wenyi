@@ -3786,6 +3786,16 @@ void TestCppWrapper() {
   if (dump) {
     WY_TEST_CHECK(dump->text().find("card") != std::string_view::npos);
   }
+  wy_tree_dump_desc dump_desc = {};
+  wy_tree_dump_desc_init(&dump_desc);
+  dump_desc.flags = WY_TREE_DUMP_PRETTY | WY_TREE_DUMP_SUMMARY;
+  auto dump_ex = document->dump_tree_ex(dump_desc);
+  WY_TEST_CHECK(dump_ex.has_value());
+  if (dump_ex) {
+    WY_TEST_CHECK(dump_ex->text().find("\"mode\": \"summary\"") != std::string_view::npos);
+    WY_TEST_CHECK(dump_ex->text().find('\n') != std::string_view::npos);
+    WY_TEST_CHECK(dump_ex->text().find("card") != std::string_view::npos);
+  }
   auto display = document->dump_display_list();
   WY_TEST_CHECK(display.has_value());
   WY_TEST_CHECK(document->inject_pointer(WY_EVENT_POINTER_DOWN, 12.0f, 12.0f, 1) == WY_OK);

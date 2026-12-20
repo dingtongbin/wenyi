@@ -2032,6 +2032,82 @@ int AddReentrantSecondaryHook(void* user, const wy_event*) {
   return 0;
 }
 
+void TestPointerInjectionEx() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  wy_style box_style = {};
+  wy_style_init(&box_style);
+  box_style.width.kind = WY_LENGTH_PX;
+  box_style.width.value = 100.0f;
+  box_style.height.kind = WY_LENGTH_PX;
+  box_style.height.value = 100.0f;
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
+
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 50.0f, 50.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 7, 0.5f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 50.0f, 1,
+                                                WY_POINTER_TYPE_PEN, 9, 0.75f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 60.0f, 50.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 7, 0.0f),
+                   WY_OK);
+  // Legacy pointer injection keeps mouse/pointer_id 0/pressure 0 semantics.
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 40.0f, 40.0f, 0),
+                   WY_OK);
+
+  wy_buffer* events = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_events(ctx, &events), WY_OK);
+  if (events != nullptr) {
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(events, &size);
+    const std::string json(data == nullptr ? "" : data, size);
+    WY_TEST_CHECK(json.find("\"pointer_type\":1") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pointer_id\":7") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pressure\":0.5") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pointer_type\":2") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pointer_id\":9") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pressure\":0.75") != std::string::npos);
+    WY_TEST_CHECK(json.find("\"pointer_type\":0") != std::string::npos);
+    wy_buffer_release(events);
+  }
+
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
+                                                99, 0, 0.0f),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, -1, 0.0f),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 1, 1.5f),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 1, -0.1f),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 1,
+                                                std::numeric_limits<float>::quiet_NaN()),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_KEY_DOWN, 10.0f, 10.0f, 1,
+                                                WY_POINTER_TYPE_MOUSE, 0, 0.0f),
+                   WY_ERR_INVALID_ARGUMENT);
+
+  wy_context_destroy(ctx);
+  (void)box;
+}
+
 void TestEventHookReentrancy() {
   wy_config config = {};
   wy_config_init(&config);
@@ -6794,6 +6870,7 @@ int main() {
   TestContextResizeAndLetterbox();
   TestRetainedSettersInvalidateOnlyWhatChanged();
   TestDebugEventsAndFlags();
+  TestPointerInjectionEx();
   TestEventHookReentrancy();
   TestDebugArtifacts();
   TestTextIntrinsicLayout();

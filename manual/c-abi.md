@@ -234,8 +234,12 @@ automation metadata/actions, waits, debug control, replay, structured diffs,
 bundles, redaction and crash context. Tree dumps keep the compact one-line JSON
 default and offer optional pretty-printing, concise summary mode and
 node/debug-name/kind filters through `wy_tree_dump_desc` and the
-`wy_context_dump_tree_ex` / `wy_window_dump_tree_ex` entry points. It is
-intended for tools, tests, inspectors, AI clients and the external MCP bridge.
+`wy_context_dump_tree_ex` / `wy_window_dump_tree_ex` entry points.
+Deterministic pointer injection accepts pointer type (mouse/touch/pen),
+multi-pointer IDs and normalized pressure through
+`wy_context_inject_pointer_ex`; the legacy `wy_context_inject_pointer` remains
+the mouse/ID 0/pressure 0 shorthand. It is intended for tools, tests,
+inspectors, AI clients and the external MCP bridge.
 
 MCP is **not** part of any wenyi C ABI. The MCP bridge is an external stdio
 program that consumes the diagnostics protocol.

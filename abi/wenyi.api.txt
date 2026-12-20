@@ -359,6 +359,7 @@ C ABI functions (diagnostics: include/wenyi/wenyi_diagnostics.h):
   wy_status wy_context_inject_file_drop(wy_context* ctx, const char* const* paths, uint32_t path_count, const char* utf8, uint32_t utf8_len, float x, float y)
   wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, uint32_t modifiers)
   wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y, uint32_t button)
+  wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x, float y, uint32_t button, int32_t pointer_type, int32_t pointer_id, float pressure)
   wy_status wy_context_inject_text(wy_context* ctx, const char* utf8, uint32_t len)
   wy_status wy_context_inject_text_candidates(wy_context* ctx, const char* const* candidates, uint32_t candidate_count, int32_t selected_candidate)
   wy_status wy_context_inject_text_editing(wy_context* ctx, const char* utf8, uint32_t len, int32_t selection_start, int32_t selection_end, int32_t composition_start, int32_t composition_end)

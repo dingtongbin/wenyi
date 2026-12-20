@@ -677,6 +677,9 @@ void TestRecordReplay() {
   WY_TEST_CHECK(Has(start, "\"active\":true"));
   WY_TEST_CHECK_EQ(wy_context_frame(runtime.ctx, 0.016), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(runtime.ctx, WY_EVENT_POINTER_DOWN, 12, 12, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(runtime.ctx, WY_EVENT_POINTER_MOVE, 14, 14, 1,
+                                                WY_POINTER_TYPE_TOUCH, 3, 0.5f),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_text(runtime.ctx, "rec", 3), WY_OK);
   WY_TEST_CHECK_EQ(wy_node_set_focus(runtime.ctx, runtime.password, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_text(runtime.ctx, "hunter2-secret", 14), WY_OK);
@@ -698,6 +701,9 @@ void TestRecordReplay() {
   WY_TEST_CHECK(Has(recorded, "\"record\":\"message\""));
   WY_TEST_CHECK(Has(recorded, "\"record\":\"task\""));
   WY_TEST_CHECK(Has(recorded, "\"type\":0"));
+  WY_TEST_CHECK(Has(recorded, "\"pointer_type\":1"));
+  WY_TEST_CHECK(Has(recorded, "\"pointer_id\":3"));
+  WY_TEST_CHECK(Has(recorded, "\"pressure\":0.5"));
   WY_TEST_CHECK(Has(recorded, "\"redacted\":true"));
   WY_TEST_CHECK(!Has(recorded, "hunter2-secret"));
 
@@ -711,7 +717,7 @@ void TestRecordReplay() {
     const std::string document = ReadBuffer(result);
     WY_TEST_CHECK(Has(document, "\"ok\":true"));
     WY_TEST_CHECK(Has(document, "\"frames\":1"));
-    WY_TEST_CHECK(Has(document, "\"inputs\":2"));
+    WY_TEST_CHECK(Has(document, "\"inputs\":3"));
     WY_TEST_CHECK(Has(document, "\"skipped_redacted\":1"));
     WY_TEST_CHECK(Has(document, "\"message_markers\":1"));
     WY_TEST_CHECK(Has(document, "\"task_markers\":1"));

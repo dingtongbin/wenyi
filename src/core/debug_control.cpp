@@ -1301,6 +1301,12 @@ void DebugRecordInput(wy_context* ctx, const DebugInput& input) {
       line.Double(input.y);
       line.Key("button");
       line.UInt(input.button);
+      line.Key("pointer_type");
+      line.Int(input.pointer_type);
+      line.Key("pointer_id");
+      line.Int(input.pointer_id);
+      line.Key("pressure");
+      line.Double(input.pressure);
       break;
     case DebugInputKind::kKey:
       line.Key("type");
@@ -1413,6 +1419,17 @@ void DebugRecordInput(wy_context* ctx, const DebugInput& input) {
 wy_status DebugSubmitInput(wy_context* ctx, DebugInput&& input) {
   if (ctx == nullptr) {
     return WY_ERR_INVALID_HANDLE;
+  }
+  if (input.kind == DebugInputKind::kPointer) {
+    const bool valid_type =
+        input.pointer_type == WY_POINTER_TYPE_UNKNOWN ||
+        input.pointer_type == WY_POINTER_TYPE_MOUSE || input.pointer_type == WY_POINTER_TYPE_TOUCH ||
+        input.pointer_type == WY_POINTER_TYPE_PEN;
+    if (!valid_type || input.pointer_id < 0 || !std::isfinite(input.pressure) ||
+        input.pressure < 0.0f || input.pressure > 1.0f) {
+      SetError(ctx, WY_ERR_INVALID_ARGUMENT, "pointer input parameters are invalid");
+      return WY_ERR_INVALID_ARGUMENT;
+    }
   }
   DebugRecordInput(ctx, input);
   DebugControl* control = DebugControlFor(ctx);
@@ -5606,11 +5623,25 @@ wy_status ReplayJsonlText(wy_context* ctx, std::string_view text, std::string* r
       uint64_t button = 0;
       ReadUInt(record, "button", &button);
       input.button = static_cast<uint32_t>(button);
+      int64_t pointer_type = WY_POINTER_TYPE_MOUSE;
+      ReadInt(record, "pointer_type", &pointer_type);
+      input.pointer_type = static_cast<int32_t>(pointer_type);
+      int64_t pointer_id = 0;
+      ReadInt(record, "pointer_id", &pointer_id);
+      input.pointer_id = static_cast<int32_t>(pointer_id);
+      ReadFloat(record, "pressure", &input.pressure);
     } else if (type == WY_EVENT_POINTER_CANCEL) {
       input.kind = DebugInputKind::kPointer;
       input.event_type = type;
       ReadFloat(record, "x", &input.x);
       ReadFloat(record, "y", &input.y);
+      int64_t pointer_type = WY_POINTER_TYPE_MOUSE;
+      ReadInt(record, "pointer_type", &pointer_type);
+      input.pointer_type = static_cast<int32_t>(pointer_type);
+      int64_t pointer_id = 0;
+      ReadInt(record, "pointer_id", &pointer_id);
+      input.pointer_id = static_cast<int32_t>(pointer_id);
+      ReadFloat(record, "pressure", &input.pressure);
     } else if (type == WY_EVENT_WHEEL) {
       input.kind = DebugInputKind::kWheel;
       double x = 0.0;
@@ -6630,6 +6661,13 @@ std::string DebugCommandJson(wy_context* ctx, std::string_view command) {
         uint64_t button = 0;
         ReadUInt(request, "button", &button);
         input.button = static_cast<uint32_t>(button);
+        int64_t pointer_type = WY_POINTER_TYPE_MOUSE;
+        ReadInt(request, "pointer_type", &pointer_type);
+        input.pointer_type = static_cast<int32_t>(pointer_type);
+        int64_t pointer_id = 0;
+        ReadInt(request, "pointer_id", &pointer_id);
+        input.pointer_id = static_cast<int32_t>(pointer_id);
+        ReadFloat(request, "pressure", &input.pressure);
       } else if (name == "input.key") {
         int32_t event_type = -1;
         const JsonValue* event = request.Find("event");

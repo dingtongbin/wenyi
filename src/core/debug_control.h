@@ -158,6 +158,9 @@ struct DebugInput {
   float dx = 0.0f;
   float dy = 0.0f;
   uint32_t button = 0;
+  int32_t pointer_type = WY_POINTER_TYPE_MOUSE;
+  int32_t pointer_id = 0;
+  float pressure = 0.0f;
   uint32_t modifiers = 0;
   int32_t key = 0;
   std::string text;

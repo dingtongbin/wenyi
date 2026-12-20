@@ -2735,6 +2735,52 @@ void TestListInitialMaterialization() {
     WY_TEST_CHECK_EQ(tall_data->last_materialized, 3);
   }
   WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_NONE), 0);
+
+  // Selected row visuals use the component's StateSelected style. The row
+  // background/radius follows selected_index and clears when selection is -1.
+  wy_style selected_row_style = {};
+  wy_style_init(&selected_row_style);
+  selected_row_style.background = wy_color{0x12, 0x34, 0x56, 0xFF};
+  selected_row_style.border_radius[0] = selected_row_style.border_radius[1] =
+      selected_row_style.border_radius[2] = selected_row_style.border_radius[3] = 4.0f;
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, tall_list, WY_STYLE_STATE_SELECTED, &selected_row_style),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tall_list, WY_PROP_SELECTED_INDEX, 2), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  tall_data = wenyi::DataFor(ctx, tall_list);
+  WY_TEST_CHECK(tall_data != nullptr && tall_data->item_nodes.size() > 2u);
+  if (tall_data != nullptr && tall_data->item_nodes.size() > 2u) {
+    wenyi::Node* row2 = wenyi::FindNode(ctx, tall_data->item_nodes[2]);
+    wenyi::Node* row1 = wenyi::FindNode(ctx, tall_data->item_nodes[1]);
+    WY_TEST_CHECK(row2 != nullptr && row1 != nullptr);
+    if (row2 != nullptr && row1 != nullptr) {
+      WY_TEST_CHECK(row2->style.background.r == 0x12 && row2->style.background.g == 0x34 &&
+                    row2->style.background.b == 0x56 && row2->style.background.a == 0xFF);
+      WY_TEST_CHECK(std::fabs(row2->style.border_radius[0] - 4.0f) < 0.01f);
+      WY_TEST_CHECK(row1->style.background.a == 0);
+      WY_TEST_CHECK(std::fabs(row1->style.border_radius[0]) < 0.01f);
+    }
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tall_list, WY_PROP_SELECTED_INDEX, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  tall_data = wenyi::DataFor(ctx, tall_list);
+  if (tall_data != nullptr && tall_data->item_nodes.size() > 2u) {
+    wenyi::Node* row2 = wenyi::FindNode(ctx, tall_data->item_nodes[2]);
+    wenyi::Node* row1 = wenyi::FindNode(ctx, tall_data->item_nodes[1]);
+    WY_TEST_CHECK(row2 != nullptr && row1 != nullptr);
+    if (row2 != nullptr && row1 != nullptr) {
+      WY_TEST_CHECK(row2->style.background.a == 0);
+      WY_TEST_CHECK(row1->style.background.a == 0xFF && row1->style.background.r == 0x12);
+    }
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tall_list, WY_PROP_SELECTED_INDEX, -1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  tall_data = wenyi::DataFor(ctx, tall_list);
+  if (tall_data != nullptr && tall_data->item_nodes.size() > 2u) {
+    wenyi::Node* row1 = wenyi::FindNode(ctx, tall_data->item_nodes[1]);
+    WY_TEST_CHECK(row1 != nullptr && row1->style.background.a == 0);
+  }
   wy_context_destroy(ctx);
 }
 

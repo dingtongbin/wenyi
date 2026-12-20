@@ -11,6 +11,8 @@ All notable user-visible changes are documented here.
 - Fix Windows IME composition/candidate vertical placement with SDL 3.4.x by
   applying centered IMM geometry from the measured positive composition font
   height instead of SDL's signed `lfHeight`, with a real Windows placement test.
+- Single-line Input IME area now spans the full field height so candidate
+  windows open below the input instead of covering it.
 - Snap axis-aligned rect fills, borders, clip rectangles and Canvas rounded
   rect fills to device pixels at fractional display scales while preserving
   subpixel antialiasing for transformed and curved paths.

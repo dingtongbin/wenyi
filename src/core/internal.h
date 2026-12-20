@@ -232,6 +232,10 @@ struct ComponentData {
   bool can_undo = false;
   bool can_redo = false;
   bool editing = false;
+  /* Caret blink phase for focused editable inputs. Reset to visible by focus
+   * and edit/caret metric refreshes; Advanced by core frame time. */
+  bool caret_blink_visible = true;
+  double caret_blink_elapsed = 0.0;
   wy_rect caret_rect = {};
   wy_rect ime_area = {};
   /* Logical layout font size of the resolved painted text box for IME
@@ -1374,6 +1378,8 @@ void PublishComponentImeMetrics(wy_context* ctx, wy_node id, const ComponentData
 // focused so platform IME windows and caret queries agree with painting.
 inline void RefreshInputCaretMetrics(wy_context* ctx, Node& node, ComponentData& data) {
   UpdateInputCaretMetrics(ctx, node, data);
+  data.caret_blink_visible = true;
+  data.caret_blink_elapsed = 0.0;
   PublishComponentImeMetrics(ctx, node.id, data);
 }
 void FocusNode(wy_context* ctx, wy_node id);

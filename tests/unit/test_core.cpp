@@ -2903,6 +2903,78 @@ void TestInputHorizontalScroll() {
   wy_context_destroy(ctx);
 }
 
+void TestInputCaretBlink() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 80;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style style = {};
+  wy_style_init(&style);
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 200.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 32.0f;
+  style.padding[1] = 8.0f;
+  style.padding[3] = 8.0f;
+  style.border_width[0] = style.border_width[1] = style.border_width[2] =
+      style.border_width[3] = 1.0f;
+  style.border_color = wy_color{0x76, 0x76, 0x76, 255};
+  style.background = wy_color{255, 255, 255, 255};
+  wy_text_style text = {};
+  wy_text_style_init(&text);
+  text.size = 14.0f;
+  text.line_height = 19.6f;
+  text.color = wy_color{0, 0, 0, 255};
+  text.wrap = 0;
+  const wy_component input = CreateEditorComponent(ctx, root, style, text);
+  WY_TEST_CHECK(input != 0);
+  if (input == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, input, WY_PROP_TEXT, "blink", 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 5), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wenyi::Node* node = wenyi::FindNode(ctx, input);
+  WY_TEST_CHECK(node != nullptr);
+  auto caret_visible = [&]() {
+    const std::unique_ptr<wenyi::FrameSnapshot> snapshot = wenyi::BuildFrameSnapshot(ctx);
+    return snapshot != nullptr && node != nullptr &&
+           SnapshotHasRect(*snapshot, wy_color{0, 0, 0, 255}, 1.0f, 4.0f, node->layout);
+  };
+  WY_TEST_CHECK(caret_visible());
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  // Half a period keeps the caret visible; crossing the period hides it.
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.3), WY_OK);
+  WY_TEST_CHECK(caret_visible());
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.3), WY_OK);
+  WY_TEST_CHECK(!caret_visible());
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.6), WY_OK);
+  WY_TEST_CHECK(caret_visible());
+  // Editing/caret changes restart the visible phase so typing never leaves the
+  // caret hidden by an arbitrary phase boundary.
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_CARET, 4), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(caret_visible());
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.3), WY_OK);
+  WY_TEST_CHECK(caret_visible());
+  // Blur stops the blink motion source.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK(!caret_visible());
+  wy_context_destroy(ctx);
+}
+
 void TestTextAreaVerticalScrollAndSelection() {
   wy_config config = {};
   wy_config_init(&config);
@@ -6627,6 +6699,7 @@ int main() {
   TestFontResources();
   TestFontContentSharing();
   TestTextInputCaretAndSelection();
+  TestInputCaretBlink();
   TestListInitialMaterialization();
   TestInputHorizontalScroll();
   TestTextAreaVerticalScrollAndSelection();

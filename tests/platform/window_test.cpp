@@ -1430,6 +1430,24 @@ bool QueryNativeImeFontHeight(HWND hwnd, LONG* out_height) {
   return true;
 }
 
+bool QueryNativeImePlacement(HWND hwnd, COMPOSITIONFORM* out_composition,
+                             CANDIDATEFORM* out_candidate) {
+  if (hwnd == nullptr || out_composition == nullptr || out_candidate == nullptr) {
+    return false;
+  }
+  HIMC context = ImmGetContext(hwnd);
+  if (context == nullptr) {
+    return false;
+  }
+  *out_composition = {};
+  *out_candidate = {};
+  out_candidate->dwIndex = 0;
+  const bool composition_ok = ImmGetCompositionWindow(context, out_composition) != FALSE;
+  const bool candidate_ok = ImmGetCandidateWindow(context, 0, out_candidate) != FALSE;
+  ImmReleaseContext(hwnd, context);
+  return composition_ok && candidate_ok;
+}
+
 // Real Windows composition-font gate: a hidden SDL3 framework window verifies
 // that focused Input/TextArea font sizes reach the IMM32 composition font and
 // that explicit/custom ownership restores the platform default.
@@ -1543,6 +1561,20 @@ void TestRealImeFontSync() {
     WY_TEST_CHECK_EQ(wy_component_invoke(scene, first, WY_ACTION_FOCUS, nullptr, 0, nullptr),
                      WY_OK);
     check_height(20.0f);
+    COMPOSITIONFORM composition = {};
+    CANDIDATEFORM candidate = {};
+    if (QueryNativeImePlacement(hwnd, &composition, &candidate)) {
+      const LONG area_height = composition.rcArea.bottom - composition.rcArea.top;
+      // Native composition must start near the top of the requested area, not
+      // at its bottom edge from the SDL signed-lfHeight bug.
+      WY_TEST_CHECK(area_height > 0);
+      WY_TEST_CHECK(composition.ptCurrentPos.y >= composition.rcArea.top - 4);
+      WY_TEST_CHECK(composition.ptCurrentPos.y <=
+                    composition.rcArea.top + area_height / 2);
+      WY_TEST_CHECK_EQ(candidate.ptCurrentPos.y, composition.rcArea.top);
+    } else {
+      std::printf("real Windows IME placement check skipped: composition area unavailable\n");
+    }
 
     wy_text_style resized_style = {};
     wy_text_style_init(&resized_style);

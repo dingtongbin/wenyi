@@ -695,6 +695,8 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
     if (next_text) {
       if (upcoming_data != nullptr) {
         upcoming_data->text_reveal_caret = true;
+        upcoming_data->caret_blink_visible = true;
+        upcoming_data->caret_blink_elapsed = 0.0;
       }
       SetPlatformTextInputFocus(ctx, true);
     }

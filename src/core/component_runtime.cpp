@@ -3313,11 +3313,28 @@ bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta) {
   return false;
 }
 
-bool HasActiveTimeBasedMotion(const wy_context* ctx) {
+namespace {
+
+bool FocusedInputBlinksCaret(wy_context* ctx) {
   if (ctx == nullptr || ctx->app.components == nullptr) {
     return false;
   }
-  return ctx->app.components->scroll_fling_component != 0;
+  const Node* node = FindNode(ctx, ctx->focused);
+  const ComponentData* data = DataFor(ctx, ctx->focused);
+  if (node == nullptr || data == nullptr || !node->focused || !node->enabled ||
+      data->read_only) {
+    return false;
+  }
+  return data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA;
+}
+
+}  // namespace
+
+bool HasActiveTimeBasedMotion(wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return false;
+  }
+  return ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx);
 }
 
 namespace {
@@ -3371,6 +3388,23 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
     return;
   }
   AdvanceScrollFling(ctx, dt);
+  if (FocusedInputBlinksCaret(ctx)) {
+    constexpr double kCaretBlinkPeriodSeconds = 0.53;
+    ComponentData* focused_data = DataFor(ctx, ctx->focused);
+    if (focused_data != nullptr) {
+      focused_data->caret_blink_elapsed += dt;
+      bool toggled = false;
+      while (focused_data->caret_blink_elapsed >= kCaretBlinkPeriodSeconds) {
+        focused_data->caret_blink_elapsed -= kCaretBlinkPeriodSeconds;
+        focused_data->caret_blink_visible = !focused_data->caret_blink_visible;
+        toggled = true;
+      }
+      if (toggled) {
+        MarkPaintDirty(ctx, ctx->focused);
+        ctx->dirty = true;
+      }
+    }
+  }
   std::vector<wy_node> tooltips;
   std::vector<wy_node> notifications;
   ctx->nodes.ForEach([&](Node& node) {

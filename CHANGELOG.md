@@ -6,6 +6,11 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Blink the focused Input/TextArea caret (~0.53s phase), resetting visible on
+  focus and edit/caret refreshes, with frame-loop motion and headless tests.
+- Fix Windows IME composition/candidate vertical placement with SDL 3.4.x by
+  applying centered IMM geometry from the measured positive composition font
+  height instead of SDL's signed `lfHeight`, with a real Windows placement test.
 - Snap axis-aligned rect fills, borders, clip rectangles and Canvas rounded
   rect fills to device pixels at fractional display scales while preserving
   subpixel antialiasing for transformed and curved paths.

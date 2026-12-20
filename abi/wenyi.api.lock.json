@@ -602,7 +602,7 @@
     "include/wenyi/wenyi.hpp": "9f64144978419b8df18b8e78c34854dd719675f3a36acc6c707d2c7f93124bcd",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
-    "include/wenyi/wenyi_components.h": "b16695b4f97a734285bf9d1ca3f3e1201bd84d44700fe64f08407ad0001373d9",
+    "include/wenyi/wenyi_components.h": "d8ed58b5546d487b595cd6209dcf78dfcf94a437516cf7234e6893f7c12fda1f",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
   },
@@ -1485,6 +1485,120 @@
         "width": 24,
         "x": 16,
         "y": 20
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_cell",
+      "offsets": {
+        "baseline": 28,
+        "bg": 48,
+        "buffer_row": 8,
+        "col": 12,
+        "double_height": 32,
+        "double_width": 36,
+        "fg": 44,
+        "flags": 4,
+        "font": 20,
+        "reserved": 64,
+        "reserved0": 40,
+        "resolved_bg": 56,
+        "resolved_fg": 52,
+        "struct_size": 0,
+        "underline": 24,
+        "width": 16
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_row",
+      "offsets": {
+        "buffer_row": 8,
+        "cols": 12,
+        "cursor_col": 16,
+        "flags": 4,
+        "reserved": 24,
+        "reserved0": 20,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_metrics",
+      "offsets": {
+        "active_search_match": 56,
+        "baseline": 72,
+        "buffer_rows": 24,
+        "cell_height": 64,
+        "cell_width": 60,
+        "cols": 8,
+        "cursor_col": 36,
+        "cursor_row": 32,
+        "cursor_style": 40,
+        "flags": 4,
+        "font_size": 68,
+        "mouse_mode": 44,
+        "reserved": 96,
+        "reserved0": 88,
+        "rows": 12,
+        "scroll_offset": 28,
+        "scrollback_limit": 20,
+        "scrollback_rows": 16,
+        "scrollbar_thumb_height": 80,
+        "scrollbar_thumb_top": 76,
+        "scrollbar_width": 84,
+        "search_match_count": 52,
+        "selection_mode": 48,
+        "struct_size": 0
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_selection",
+      "offsets": {
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "reserved": 32,
+        "reserved0": 24,
+        "start_col": 12,
+        "start_row": 8,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_search_match",
+      "offsets": {
+        "col": 12,
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "length": 24,
+        "reserved": 32,
+        "reserved0": 28,
+        "row": 8,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_link",
+      "offsets": {
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "reserved": 32,
+        "reserved0": 24,
+        "start_col": 12,
+        "start_row": 8,
+        "struct_size": 0
       },
       "size": 48
     },
@@ -3593,6 +3707,120 @@
         "width": 24,
         "x": 16,
         "y": 20
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_cell",
+      "offsets": {
+        "baseline": 28,
+        "bg": 48,
+        "buffer_row": 8,
+        "col": 12,
+        "double_height": 32,
+        "double_width": 36,
+        "fg": 44,
+        "flags": 4,
+        "font": 20,
+        "reserved": 64,
+        "reserved0": 40,
+        "resolved_bg": 56,
+        "resolved_fg": 52,
+        "struct_size": 0,
+        "underline": 24,
+        "width": 16
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_row",
+      "offsets": {
+        "buffer_row": 8,
+        "cols": 12,
+        "cursor_col": 16,
+        "flags": 4,
+        "reserved": 24,
+        "reserved0": 20,
+        "struct_size": 0
+      },
+      "size": 40
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_metrics",
+      "offsets": {
+        "active_search_match": 56,
+        "baseline": 72,
+        "buffer_rows": 24,
+        "cell_height": 64,
+        "cell_width": 60,
+        "cols": 8,
+        "cursor_col": 36,
+        "cursor_row": 32,
+        "cursor_style": 40,
+        "flags": 4,
+        "font_size": 68,
+        "mouse_mode": 44,
+        "reserved": 96,
+        "reserved0": 88,
+        "rows": 12,
+        "scroll_offset": 28,
+        "scrollback_limit": 20,
+        "scrollback_rows": 16,
+        "scrollbar_thumb_height": 80,
+        "scrollbar_thumb_top": 76,
+        "scrollbar_width": 84,
+        "search_match_count": 52,
+        "selection_mode": 48,
+        "struct_size": 0
+      },
+      "size": 128
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_selection",
+      "offsets": {
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "reserved": 32,
+        "reserved0": 24,
+        "start_col": 12,
+        "start_row": 8,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_search_match",
+      "offsets": {
+        "col": 12,
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "length": 24,
+        "reserved": 32,
+        "reserved0": 28,
+        "row": 8,
+        "struct_size": 0
+      },
+      "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_term_link",
+      "offsets": {
+        "end_col": 20,
+        "end_row": 16,
+        "flags": 4,
+        "reserved": 32,
+        "reserved0": 24,
+        "start_col": 12,
+        "start_row": 8,
+        "struct_size": 0
       },
       "size": 48
     },

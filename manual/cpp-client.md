@@ -33,6 +33,7 @@ wenyi/ui/controls.hpp            Text, Button, Input, TextArea, ScrollView ...
 wenyi/ui/form.hpp                Checkbox, Radio, Toggle, Range
 wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
 wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
+wenyi/ui/term.hpp                Term wrapper over native terminal type 27
 wenyi/ui/data.hpp                List and ListModel adapter
 wenyi/ui/overlays.hpp            Tooltip, Modal, Notification
 wenyi/ui/reactive.hpp            State<T> and bind_* helpers
@@ -71,6 +72,7 @@ Text / Button / IconButton / Input / TextArea
 Checkbox / Radio / Toggle / Range
 Badge / ProgressBar / Spinner
 ScrollArea / ScrollBar / ScrollView
+Term
 List / ListModel
 Tooltip / Modal / Notification
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
@@ -109,7 +111,8 @@ window->commit(WY_COMMIT_FORCE);
 ```
 
 The official capability browser in `examples/cpp_client_demo` shows live
-wrappers for all 25 current 2D component types. It is a plain API browser, not
+wrappers for all 26 current component types (25 original 2D types plus Term type
+27). It is a plain API browser, not
 a theme or product UI.
 
 ## Reactive state and runtime backing

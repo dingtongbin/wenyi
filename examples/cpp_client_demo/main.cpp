@@ -3167,6 +3167,8 @@ class ApiBrowser {
       BuildInputDemo(area);
     } else if (id == "wenyi::ui::TextArea") {
       BuildTextAreaDemo(area);
+    } else if (id == "wenyi::ui::Term") {
+      BuildTermDemo(area);
     } else if (id == "wenyi::ui::Checkbox") {
       BuildCheckboxDemo(area);
     } else if (id == "wenyi::ui::Radio") {
@@ -4131,6 +4133,37 @@ class ApiBrowser {
     RegisterProbeAction("wenyi::ui::TextArea", focus_button, [this, editor, status]() {
       return editor->is_focused() &&
              status->text().find(T("focused: ", "已聚焦：")) != std::string::npos;
+    });
+    render();
+  }
+
+  void BuildTermDemo(ui::Element& area) {
+    auto* term = Keep<ui::Term>(area, client::Style{}.width(320.0f).height(128.0f));
+    term->cell_size(8.0, 16.0);
+    auto* status = KeepBlockText(area, T("Terminal: idle", "终端：空闲"), ui::TextRole::kBody);
+    auto* row = Keep<ui::Row>(area, row_style());
+    auto* write_button = Keep<ui::Button>(*row, T("Write", "写入"));
+    auto* reset_button = Keep<ui::Button>(*row, T("Reset", "重置"));
+    auto render = [this, term, status]() {
+      const auto row_text = term->row_text(0);
+      const std::string line = row_text.ok() ? row_text.value() : std::string();
+      SetTextIfChanged(status, std::string(T("Terminal: ", "终端：")) +
+                                   (line.empty() ? T("idle", "空闲") : line) +
+                                   T(" | cols: ", " | 列：") + std::to_string(term->columns()) +
+                                   T(" rows: ", " 行：") + std::to_string(term->rows()));
+    };
+    write_button->on_activate([this, term, render](const client::ComponentEvent&) {
+      term->write("hello\r\n");
+      render();
+    });
+    reset_button->on_activate([this, term, render](const client::ComponentEvent&) {
+      term->reset();
+      render();
+    });
+    RegisterProbeAction("wenyi::ui::Term", write_button, [this, term, status]() {
+      const auto row_text = term->row_text(0);
+      return row_text.ok() && row_text.value() == "hello" &&
+             status->text().find(T("Terminal: ", "终端：")) != std::string::npos;
     });
     render();
   }

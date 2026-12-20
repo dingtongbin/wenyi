@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 541 entries
+    // 542 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -2698,6 +2698,19 @@ inline constexpr ApiEntry kApiEntries[] = {
      "max_length()\nsize(), disabled()\nundo(), redo(), copy(), cut(), paste(), clear()\ncaret(), "
      "selection_*()\non_text_input(callback)\nselection_end()\nselection_start()",
      true},
+    {"wenyi::ui::Term", "C++ UI · Controls", "Term",
+     "Native terminal component (type 27) with libvterm parsing, scrollback, selection, search, "
+     "mouse/IME input and explicit palette properties.",
+     "原生终端组件（类型 27），支持 libvterm 解析、回滚、选择、搜索、鼠标/IME "
+     "输入与显式调色板属性。",
+     "Term(parent, Style)\nwrite(bytes)\nsend_text(text)\npaste(text)\nresize(cols, "
+     "rows)\ncell_size(width, "
+     "height)\nscroll_to(offset)\nscroll_lines(delta)\nset_selection(start_row, start_col, "
+     "end_row, end_col)\nclear_selection()\nclear_scrollback()\nreset()\nset_palette_color(index, "
+     "color)\nsearch(query, flags, "
+     "out_count)\ntitle()\nselected_text()\nrow_text(row)\ncolumns()\nrows()\ncursor_row()\ncursor_"
+     "column()\nscroll_offset()\nscrollback_rows()\nalternate_screen()",
+     true},
     {"wenyi::ui::Checkbox", "C++ UI · Form", "Checkbox",
      "Checkbox with label, checked/indeterminate state, size, disabled state and change event.",
      "复选框，支持标签、选中/不确定状态、尺寸、禁用状态与变更事件。",
@@ -2885,6 +2898,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 541;
+inline constexpr unsigned kApiEntryCount = 542;
 
 }  // namespace wenyi_demo

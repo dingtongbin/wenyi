@@ -7,6 +7,11 @@ license texts are documented in docs/DEPENDENCIES.md and third_party/README.md.
 Inter Regular TTF is licensed under the SIL Open Font License 1.1; see
 assets/fonts/Inter-OFL.txt.
 
+The built-in Term component (type 27) uses a privately vendored libvterm fork
+licensed under the MIT License; see term/third_party/libvterm/LICENSE and
+LICENSES/MIT-libvterm.txt. libvterm is compiled only into the Term object
+library and is not part of any public header or ABI.
+
 Noto Sans SC, Noto Sans Arabic and Noto Emoji are test fixtures for the
 deterministic font corpus, licensed under the SIL Open Font License 1.1; see
 assets/fonts/FONT_LICENSES.md and the matching assets/fonts/*-OFL.txt files.

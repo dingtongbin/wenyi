@@ -118,7 +118,7 @@ void TestAbiIdentity() {
 void TestRegistry() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 25u);
+  WY_TEST_CHECK_EQ(count, 26u);
   wy_metadata meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &meta), WY_OK);
@@ -131,6 +131,13 @@ void TestRegistry() {
   WY_TEST_CHECK_EQ(meta.id, 26u);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
   WY_TEST_CHECK(meta.name.len == 6 && std::memcmp(meta.name.data, "View3D", 6) == 0);
+
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 25, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.id, 27u);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK(meta.name.len == 4 && std::memcmp(meta.name.data, "Term", 4) == 0);
 
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_PROPERTY, 2, &count), WY_OK);
   WY_TEST_CHECK(count > 20);

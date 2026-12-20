@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// Component C ABI family conformance: all 25 current 2D types, slots,
-// data-provider List, focus/overlay actions, style metadata, 2D animation.
+// Component C ABI family conformance: all 26 current types (25 original 2D
+// types plus Term type 27), slots, data-provider List, focus/overlay actions,
+// style metadata, 2D animation.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -140,7 +141,10 @@ void TestAllTypesCreate() {
     return;
   }
   const wy_component root = wy_context_root(ctx);
-  for (uint32_t type = 1; type <= 25; ++type) {
+  for (uint32_t type = 1; type <= 27; ++type) {
+    if (type == 26) {
+      continue;
+    }
     const wy_component component = CreateType(ctx, type, root);
     WY_TEST_CHECK(component != 0);
     wy_component_info info = {};
@@ -1607,6 +1611,12 @@ void TestRegistryMetadata() {
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 26, &meta), WY_OK);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) == 0);
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 27, &meta), WY_OK);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
+  WY_TEST_CHECK(meta.name.len == 4 && std::memcmp(meta.name.data, "Term", 4) == 0);
 }
 
 }  // namespace

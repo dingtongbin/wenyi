@@ -23,5 +23,6 @@
 #include "wenyi/ui/overlays.hpp"
 #include "wenyi/ui/reactive.hpp"
 #include "wenyi/ui/scroll.hpp"
+#include "wenyi/ui/term.hpp"
 #include "wenyi/ui/ui_context.hpp"
 #include "wenyi/ui/visual.hpp"

@@ -40,8 +40,11 @@ void AssignA11yRole(wenyi::Node* node, int32_t role) { node->a11y_role = role; }
 bool IsRoot(const wy_context* ctx, wy_node id) { return ctx != nullptr && ctx->nodes.IsRoot(id); }
 
 // App/extension types have the common contract only. Type 1 is the common
-// component contract, so it is the correct membership owner for them.
-uint32_t ContractOwner(uint32_t type) { return (type >= 1 && type <= 25) ? type : 1; }
+// component contract, so it is the correct membership owner for them. Term
+// type 27 owns its own contract entry.
+uint32_t ContractOwner(uint32_t type) {
+  return ((type >= 1 && type <= 25) || type == WY_TYPE_TERM) ? type : 1;
+}
 
 wy_status LookupComponent(wy_context* ctx, wy_node id, std::string_view operation, Lookup* out) {
   if (ctx == nullptr || out == nullptr) {
@@ -680,6 +683,14 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                                   nullptr, nullptr, 0, 0);
     wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
     return WY_OK;
+  }
+  if (lookup.data != nullptr && lookup.data->extension_ops != nullptr &&
+      lookup.data->extension_ops->set_property != nullptr) {
+    wy_status extension_status = WY_OK;
+    if (lookup.data->extension_ops->set_property(lookup.ctx, lookup.id, *lookup.data, prop, value,
+                                                 operation, &extension_status)) {
+      return extension_status;
+    }
   }
   switch (lookup.type) {
     case WY_TYPE_BUTTON:
@@ -3251,6 +3262,19 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
   ComponentData* data = lookup.data;
   wy_value result = {};
   result.struct_size = WY_VALUE_MIN_SIZE;
+  if (data != nullptr && data->extension_ops != nullptr &&
+      data->extension_ops->get_property != nullptr) {
+    wy_value extension_value = {};
+    extension_value.struct_size = WY_VALUE_MIN_SIZE;
+    wy_status extension_status = WY_OK;
+    if (data->extension_ops->get_property(lookup.ctx, lookup.id, *data, prop, &extension_value,
+                                          operation, &extension_status)) {
+      if (extension_status != WY_OK) {
+        return extension_status;
+      }
+      return WriteValueOut(lookup.ctx, out, extension_value, operation);
+    }
+  }
   switch (prop) {
     case WY_PROP_VISIBLE:
       result = MakeBool(node->visible);
@@ -3677,6 +3701,14 @@ wy_status ResetProperty(Lookup& lookup, uint32_t prop, std::string_view operatio
   if ((flags & WY_META_FLAG_READ_ONLY) != 0 || def->transport != 0) {
     return Fail(lookup.ctx, WY_ERR_READ_ONLY, "property is read-only or dedicated", 7, operation);
   }
+  if (lookup.data != nullptr && lookup.data->extension_ops != nullptr &&
+      lookup.data->extension_ops->reset_property != nullptr) {
+    wy_status extension_status = WY_OK;
+    if (lookup.data->extension_ops->reset_property(lookup.ctx, lookup.id, *lookup.data, prop,
+                                                   operation, &extension_status)) {
+      return extension_status;
+    }
+  }
   wy_value value = {};
   value.struct_size = WY_VALUE_MIN_SIZE;
   switch (def->value_kind) {
@@ -3770,7 +3802,7 @@ wy_status BuildInfo(Lookup& lookup, wy_component_info* out, std::string_view ope
 }
 
 bool IsCreatableType(uint32_t type) {
-  return (type >= 1 && type <= 25) || (type >= 0x0200 && type <= 0x03FF);
+  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || (type >= 0x0200 && type <= 0x03FF);
 }
 
 double ApplyEasing(uint32_t easing, double t) {
@@ -4449,6 +4481,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         break;
       case WY_TYPE_INPUT:
       case WY_TYPE_TEXT_AREA:
+      case WY_TYPE_TERM:
         lookup.node->a11y_role = WY_A11Y_ROLE_TEXT_INPUT;
         lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
         break;
@@ -4634,6 +4667,17 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     }
   }
   wenyi::ApplyStateStyle(ctx, host, *lookup.data);
+
+  const wenyi::ComponentExtensionOps* extension = wenyi::ComponentExtensionFor(desc->type_id);
+  if (extension != nullptr && extension->create != nullptr) {
+    lookup.data->extension_ops = extension;
+    const wy_status extension_status =
+        extension->create(ctx, host, *lookup.data, "component.create");
+    if (extension_status != WY_OK) {
+      wenyi::DestroyNode(ctx, host);
+      return extension_status;
+    }
+  }
 
   for (uint32_t index = 0; index < desc->prop_count; ++index) {
     const wy_prop& prop = desc->props[index];
@@ -5062,6 +5106,15 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
   if (result != nullptr) {
     result->struct_size = WY_VALUE_MIN_SIZE;
     result->kind = WY_VALUE_NONE;
+  }
+
+  if (action != WY_ACTION_FOCUS && action != WY_ACTION_BLUR && lookup.data != nullptr &&
+      lookup.data->extension_ops != nullptr && lookup.data->extension_ops->invoke != nullptr) {
+    wy_status extension_status = WY_OK;
+    if (lookup.data->extension_ops->invoke(lookup.ctx, lookup.id, *lookup.data, action, args, argc,
+                                           result, &extension_status)) {
+      return extension_status;
+    }
   }
 
   switch (action) {
@@ -5807,6 +5860,15 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
     }
     return WY_OK;
   };
+
+  if (lookup.data != nullptr && lookup.data->extension_ops != nullptr &&
+      lookup.data->extension_ops->query != nullptr) {
+    wy_status extension_status = WY_OK;
+    if (lookup.data->extension_ops->query(lookup.ctx, lookup.id, *lookup.data, query, args, argc,
+                                          fn, user, &extension_status)) {
+      return extension_status;
+    }
+  }
 
   switch (query) {
     case WY_QUERY_INFO: {

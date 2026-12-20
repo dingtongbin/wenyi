@@ -11,7 +11,7 @@ layer over the same ABI, not a separate runtime.
 | Header | Surface | Intended consumers |
 | --- | --- | --- |
 | `wenyi/wenyi.h` | Core application ABI: context, window, scene, layout, style, input, web-like 2D nodes, canvas, images, animation, registry | Applications and language bindings |
-| `wenyi/wenyi_components.h` | Component runtime ABI: 25 built-in 2D component types, generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
+| `wenyi/wenyi_components.h` | Component runtime ABI: 26 built-in 2D component types (25 original types plus Term type 27), generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
 | `wenyi/wenyi_app.h` | Application runtime ABI: state store, selectors, bindings, components, pages, router, window registry, message bus, tasks and timers | Applications and language bindings |
 | `wenyi/wenyi_diagnostics.h` | Optional diagnostics ABI: snapshots, waits, automation, debug control, replay, bundles, crash context | Tools, tests, inspectors and AI tooling |
 | `wenyi/wenyi_platform.h` | Platform adapter tier | Platform/embedder implementations only |
@@ -162,8 +162,8 @@ call as `Context::text_measure` and `wy::text_measure`.
 
 ## 4. Component API
 
-The current component model has 25 built-in 2D component types. All are
-creatable through a small generic surface:
+The current component model has 26 built-in component types (25 original 2D
+types plus Term type 27). All are creatable through a small generic surface:
 
 ```c
 wy_component_create(ctx, &desc, &component);

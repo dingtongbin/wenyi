@@ -25,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TARGETS = ("text", "path", "events", "image", "api")
+TARGETS = ("text", "path", "events", "image", "api", "term")
 SUFFIX = ".exe" if os.name == "nt" else ""
 
 COVERAGE_RE = re.compile(r"cov:\s*(\d+)\s+ft:\s*(\d+)")
@@ -71,6 +71,13 @@ def seed_corpus(name: str) -> list[bytes]:
         args = bytes([7, 0, 0, 0, 1, 2, 3, 4, 16, 0, 0, 0, 64, 0, 0, 0, 2, 2, 0, 0,
                       1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])
         return [bytes([120, 120, 40]) + ops + args, bytes([64, 64, 8]) + args]
+    if name == "term":
+        return [
+            b"\x1b[2J\x1b[H\x1b[31mhello\x1b[0m\r\nworld",
+            b"\x1b]2;title\x07\x1b[?1049h\x1b[?2004h\x1b[38;2;1;2;3mX",
+            b"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\",
+            b"\xff\xfe\xc3\xa9\xe4\xbd\xa0",
+        ]
     return [b"seed"]
 
 

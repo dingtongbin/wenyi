@@ -27,6 +27,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
+    27: "Term",
 }
 
 FLAG_BITS = {
@@ -88,14 +89,14 @@ def render(schema_path: Path = SCHEMA_PATH) -> str:
 
     type_ids = {int(key): value for key, value in schema["type_ids"].items()}
     if type_ids != EXPECTED_TYPES:
-        raise SchemaError("type_ids must be exactly the current 25 component types")
+        raise SchemaError("type_ids must be exactly the 25 original types plus Term type 27")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
     if reserved != {26: "View3D"}:
         raise SchemaError("reserved_type_ids must contain only View3D type 26")
 
     implemented = {int(value) for value in schema.get("implemented_types", [])}
     if not implemented <= set(type_ids):
-        raise SchemaError("implemented_types must only contain current 25 types")
+        raise SchemaError("implemented_types must only contain current live types")
 
     kinds = schema["value_kinds"]
     event_classes = schema["event_class_indices"]

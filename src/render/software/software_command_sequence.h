@@ -62,32 +62,10 @@ void RenderSequence(wy_context* ctx, const Sequence& sequence, size_t begin, siz
     switch (command.kind) {
       case PaintCommandKind::kPushClipRect:
       case PaintCommandKind::kPushClipPath: {
-        Clip clip;
-        clip.rule = command.clip.fill_rule;
-        std::vector<Segment> local;
-        if (command.clip.rect) {
-          const wy_rect rect = command.clip.rect_value;
-          AddSegment(local, rect.x, rect.y, rect.x + rect.w, rect.y);
-          AddSegment(local, rect.x + rect.w, rect.y, rect.x + rect.w, rect.y + rect.h);
-          AddSegment(local, rect.x + rect.w, rect.y + rect.h, rect.x, rect.y + rect.h);
-          AddSegment(local, rect.x, rect.y + rect.h, rect.x, rect.y);
-        } else {
-          FlattenPath(command.clip.verbs, local, false);
-        }
         const Affine2D transform =
             translated ? TranslateTransform(command.clip.transform, translate_x, translate_y)
                        : command.clip.transform;
-        clip.segments.reserve(local.size());
-        for (const Segment& segment : local) {
-          float ax = 0.0f;
-          float ay = 0.0f;
-          float bx = 0.0f;
-          float by = 0.0f;
-          AffineApply(transform, segment.ax, segment.ay, &ax, &ay);
-          AffineApply(transform, segment.bx, segment.by, &bx, &by);
-          AddSegment(clip.segments, ax, ay, bx, by);
-        }
-        clips.push_back(std::move(clip));
+        clips.push_back(BuildClip(command.clip, transform));
         break;
       }
       case PaintCommandKind::kPopClip:

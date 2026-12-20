@@ -37,16 +37,40 @@ struct Color {
   float a = 0.0f;
 };
 
-struct Clip {
-  std::vector<Segment> segments;
-  wy_fill_rule rule = WY_FILL_NONZERO;
-};
-
 struct Bounds {
   float min_x = std::numeric_limits<float>::infinity();
   float min_y = std::numeric_limits<float>::infinity();
   float max_x = -std::numeric_limits<float>::infinity();
   float max_y = -std::numeric_limits<float>::infinity();
+};
+
+struct Span {
+  float start = 0.0f;
+  float end = 0.0f;
+};
+
+// Axis-aligned rectangle clips stay pixel-aligned scissor bounds instead of
+// becoming four-segment polygons; rounded clips keep analytic radii so the
+// renderer can evaluate exact row spans without flattening cubic corners.
+enum class ClipKind : uint8_t {
+  kRect = 0,
+  kRoundedRect = 1,
+  kPath = 2,
+};
+
+struct Clip {
+  ClipKind kind = ClipKind::kPath;
+  wy_fill_rule rule = WY_FILL_NONZERO;
+  Bounds bounds;
+  // kRect: world-space pixel-aligned rect (half-open right/bottom edges).
+  // kRoundedRect: world-space rounded-rect bounding rect.
+  wy_rect rect = {};
+  // kRoundedRect: world-space elliptical corner radii (TL, TR, BR, BL).
+  float radius_x[4] = {};
+  float radius_y[4] = {};
+  // kPath: world-space flattened segments.
+  std::vector<Segment> segments;
+  bool empty = false;
 };
 
 struct CommandInfo {
@@ -69,9 +93,62 @@ struct TouchedPixel {
   size_t index = 0;
 };
 
-struct Span {
-  float start = 0.0f;
-  float end = 0.0f;
+constexpr int kClipSubSamples = 8;
+
+// Evaluates combined active clip coverage. Rect clips are folded into integer
+// scissor bounds; rounded and path clips answer per-row span queries. Row bands
+// split each pixel row into guaranteed interior columns and only the columns
+// touched by an antialiased clip boundary.
+class ClipRowEvaluator {
+ public:
+  ClipRowEvaluator() = default;
+  ClipRowEvaluator(const std::vector<Clip>& clips, const Surface& surface) {
+    Initialize(clips, surface);
+  }
+
+  bool Initialize(const std::vector<Clip>& clips, const Surface& surface);
+  bool valid() const { return valid_; }
+  bool has_shape_clips() const { return has_shape_clips_; }
+  int scissor_x0() const { return scissor_x0_; }
+  int scissor_y0() const { return scissor_y0_; }
+  int scissor_x1() const { return scissor_x1_; }
+  int scissor_y1() const { return scissor_y1_; }
+
+  // Combined clip spans at world-space y, clamped to the clip scissor.
+  void SpansAt(float y, std::vector<Span>* out);
+  // Builds subrow spans and full/edge pixel column ranges for integer row y.
+  bool BuildRowBands(int y);
+  const std::vector<std::pair<int, int>>& full_columns() const { return full_columns_; }
+  const std::vector<std::pair<int, int>>& edge_columns() const { return edge_columns_; }
+  float EdgeCoverage(int column) const;
+  float ColumnCoverage(int column) const;
+
+ private:
+  void ComputeClipSpans(const Clip& clip, float y, std::vector<Span>* out);
+  static void IntersectSpans(const std::vector<Span>& a, const std::vector<Span>& b,
+                             std::vector<Span>* out);
+
+  const std::vector<Clip>* clips_ = nullptr;
+  std::vector<const Clip*> shape_clips_;
+  bool valid_ = true;
+  bool has_shape_clips_ = false;
+  int scissor_x0_ = 0;
+  int scissor_y0_ = 0;
+  int scissor_x1_ = 0;
+  int scissor_y1_ = 0;
+  float rect_x0_ = 0.0f;
+  float rect_x1_ = 0.0f;
+  float rect_y0_ = 0.0f;
+  float rect_y1_ = 0.0f;
+  std::array<std::vector<Span>, kClipSubSamples> sub_spans_;
+  std::vector<Span> current_spans_;
+  std::vector<Span> clip_spans_;
+  std::vector<Span> intersection_a_;
+  std::vector<Span> intersection_b_;
+  std::vector<std::pair<float, int>> crossings_;
+  std::vector<std::pair<int, int>> union_columns_;
+  std::vector<std::pair<int, int>> full_columns_;
+  std::vector<std::pair<int, int>> edge_columns_;
 };
 
 struct EdgeEntry {
@@ -107,6 +184,7 @@ struct SoftwareScratch {
   std::vector<std::pair<float, int>> crossings;
   std::vector<Span> spans;
   std::vector<Span> clip_spans;
+  std::vector<Span> clip_row_spans;
   std::vector<float> partial;
   std::vector<int32_t> full_delta;
   std::vector<const EdgeEntry*> row_full;
@@ -254,7 +332,12 @@ void TransformBounds(const Affine2D& transform, const Bounds& local, Bounds* out
 
 void AddSegment(std::vector<Segment>& segments, float ax, float ay, float bx, float by);
 void Include(Bounds* bounds, float x, float y);
+Clip BuildClip(const PaintClip& source, const Affine2D& transform);
+bool ClipContainsPoint(const Clip& clip, float x, float y);
 bool InsideClips(const std::vector<Clip>& clips, float x, float y);
+bool HasShapeClips(const std::vector<Clip>& clips);
+bool ComputeClipPixelScissor(const std::vector<Clip>& clips, const Surface& surface, int* x0,
+                             int* y0, int* x1, int* y1);
 void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& state,
                     const std::vector<Clip>& clips);
 void DrawImageDirect(wy_context* ctx, Surface& surface, const PaintImage& image,
@@ -278,7 +361,8 @@ void CompositeImage(Surface& target, const Image& source, int offset_x, int offs
                     int32_t blend, const std::vector<Clip>& clips);
 void DrawPath(Surface& surface, const PaintPath& path, const PaintState& state,
               const std::vector<Clip>& clips);
-bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState& state);
+bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState& state,
+                       const std::vector<Clip>& clips);
 void DrawRect(Surface& surface, const PaintRect& rect, const std::vector<Clip>& clips);
 void DrawImage(wy_context* ctx, Surface& surface, const PaintImage& image,
                const std::vector<Clip>& clips);

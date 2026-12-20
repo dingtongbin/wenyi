@@ -286,15 +286,6 @@ void TransformBounds(const Affine2D& transform, const Bounds& local, Bounds* out
   }
 }
 
-bool InsideClips(const std::vector<Clip>& clips, float x, float y) {
-  for (const Clip& clip : clips) {
-    if (!PointInFill(x, y, clip.segments, clip.rule)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 float Spread(float t, int32_t spread) {
   if (spread == WY_GRADIENT_REPEAT) {
     return t - std::floor(t);

@@ -16,6 +16,15 @@ All notable user-visible changes are documented here.
   deterministic cell/row/metrics queries through the generic component C ABI.
   Type 26 remains reserved for future View3D; existing component behavior is
   unchanged.
+- Speed up the software renderer with active clips: axis-aligned rect clips
+  intersect scissor bounds, rounded overflow clips keep analytic rounded-rect
+  metadata instead of flattening cubics, and path clips use per-row scanline
+  spans. Analytic rect/rounded-rect fast paths, text, images, stroke masks,
+  scanline fills and effect compositing now avoid per-pixel 8x8 clip
+  point-in-polygon sampling. The issue #22 modal/ScrollArea regression scene
+  drops from ~741ms to ~2.6ms raster p50 (rounded clip), ~116ms to ~1.3ms
+  (rect clip) and ~109ms to ~1.4ms (ScrollArea clip), with new clipped-pixel
+  regressions and a clipped-vs-unclipped raster benchmark.
 - Add additive `wy_context_inject_pointer_ex` diagnostics entry point carrying
   `pointer_type` (mouse/touch/pen/unknown), non-negative multi-pointer
   `pointer_id` and normalized 0..1 `pressure`; legacy

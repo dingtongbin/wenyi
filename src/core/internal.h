@@ -192,6 +192,24 @@ struct TextEditSnapshot {
   int32_t selection_end = 0;
 };
 
+// One ContextMenu row. Public menus fill labels from append-item actions or a
+// data provider; the framework default text menu stores an internal action id
+// that executes against menu_target.
+struct MenuItemRecord {
+  std::string label;
+  std::string a11y_name;
+  uint32_t flags = 0;  /* WY_DATA_ITEM_FLAG_* */
+  uint32_t action = 0; /* internal framework menu action */
+};
+
+enum {
+  kMenuItemActionNone = 0,
+  kMenuItemActionCut,
+  kMenuItemActionCopy,
+  kMenuItemActionPaste,
+  kMenuItemActionSelectAll
+};
+
 // Per-component state. It is allocated only for nodes created through the
 // generic component runtime (and lazily for scene roots), so raw Canvas/Image
 // nodes keep the empty-tree memory budget.
@@ -225,6 +243,8 @@ struct ComponentData {
   bool secure = false;
   bool multiline = false;
   bool accept_tab = false;
+  /* Opt-in read-only selection/copy mode for Text previews/logs/details. */
+  bool selectable = false;
   bool ime_active = false;
   bool pressed = false;
   bool hovered = false;
@@ -260,6 +280,18 @@ struct ComponentData {
    * public components, so the host contract and hit area stay authoritative. */
   wy_node scrollbar_track_node = 0;
   wy_node scrollbar_thumb_node = 0;
+
+  /* Attached ContextMenu component opened on right-click (0 = none). */
+  wy_node context_menu = 0;
+  /* ContextMenu popup state and materialized rows. */
+  bool menu_default_text = false;
+  wy_node menu_target = 0;
+  float menu_x = 0.0f;
+  float menu_y = 0.0f;
+  float menu_width = 0.0f;
+  float menu_height = 0.0f;
+  std::vector<MenuItemRecord> menu_items;
+  std::vector<wy_node> menu_item_nodes;
 
   /* Boolean/choice state shared by the action and overlay families. */
   bool checked = false;
@@ -1267,6 +1299,18 @@ inline InputTextBox ResolveInputTextBox(const wy_context* ctx, const Node& node,
 // Field content box: selection and IME geometry clip here so they never paint
 // over the host border or padding, and scrolled content has one viewport.
 inline wy_rect InputContentViewport(const Node& node) {
+  const float left = node.style.border_width[3] + node.style.padding[3];
+  const float top = node.style.border_width[0] + node.style.padding[0];
+  const float right = node.style.border_width[1] + node.style.padding[1];
+  const float bottom = node.style.border_width[2] + node.style.padding[2];
+  return wy_rect{node.layout.x + left, node.layout.y + top,
+                 std::max(0.0f, node.layout.w - left - right),
+                 std::max(0.0f, node.layout.h - top - bottom)};
+}
+
+// Text content box for Read-only selectable Text. Mirrors the painter's
+// padding/border inset so pointer hit-testing, selection and queries agree.
+inline wy_rect TextContentViewport(const Node& node) {
   const float left = node.style.border_width[3] + node.style.padding[3];
   const float top = node.style.border_width[0] + node.style.padding[0];
   const float right = node.style.border_width[1] + node.style.padding[1];

@@ -20,7 +20,7 @@ namespace {
 
 constexpr size_t kMaxA11yString = wenyi::kMaxPublicStringBytes;
 
-bool ValidRole(int32_t role) { return role >= WY_A11Y_ROLE_NONE && role <= WY_A11Y_ROLE_PROGRESS; }
+bool ValidRole(int32_t role) { return role >= WY_A11Y_ROLE_NONE && role <= WY_A11Y_ROLE_MENU_ITEM; }
 
 bool ValidInputScope(int32_t scope) {
   return scope >= WY_INPUT_SCOPE_TEXT && scope <= WY_INPUT_SCOPE_PIN;

@@ -1033,6 +1033,36 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         }
       }
       break;
+    case WY_TYPE_CONTEXT_MENU:
+      style.display = data.open ? WY_DISPLAY_BLOCK : WY_DISPLAY_NONE;
+      style.position = WY_POSITION_ABSOLUTE;
+      style.z_index = 60;
+      SetLength(&style.width, WY_LENGTH_PX, data.menu_width);
+      SetLength(&style.height, WY_LENGTH_PX, data.menu_height);
+      SetLength(&style.left, WY_LENGTH_PX, data.menu_x);
+      SetLength(&style.top, WY_LENGTH_PX, data.menu_y);
+      if (!data.has_explicit_style) {
+        if (!data.background_set && style.background.a == 0) {
+          style.background = wy_color{0xFF, 0xFF, 0xFF, 0xFF};
+        }
+        if (!data.border_set && style.border_width[0] == 0.0f && style.border_width[1] == 0.0f &&
+            style.border_width[2] == 0.0f && style.border_width[3] == 0.0f) {
+          style.border_color = wy_color{0x8A, 0x8A, 0x8A, 0xFF};
+          style.border_width[0] = style.border_width[1] = style.border_width[2] =
+              style.border_width[3] = 1.0f;
+        }
+        if (style.border_radius[0] == 0.0f && style.border_radius[1] == 0.0f &&
+            style.border_radius[2] == 0.0f && style.border_radius[3] == 0.0f) {
+          SetRadius(style.border_radius, 4.0f);
+        }
+        if (!data.padding_set && style.padding[0] == 0.0f && style.padding[1] == 0.0f &&
+            style.padding[2] == 0.0f && style.padding[3] == 0.0f) {
+          style.padding[0] = style.padding[1] = style.padding[2] = style.padding[3] = 4.0f;
+        }
+      }
+      style.overflow_x = WY_OVERFLOW_HIDDEN;
+      style.overflow_y = WY_OVERFLOW_HIDDEN;
+      break;
     default:
       break;
   }
@@ -1104,7 +1134,10 @@ bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
     case WY_TYPE_TERM:
+    case WY_TYPE_CONTEXT_MENU:
       return false;
+    case WY_TYPE_TEXT:
+      return !data.selectable;
     default:
       return true;
   }
@@ -1247,6 +1280,14 @@ bool IsTextEditor(const ComponentData& data) {
   return data.type_id == WY_TYPE_INPUT || data.type_id == WY_TYPE_TEXT_AREA;
 }
 
+bool IsSelectableTextComponent(const ComponentData& data) {
+  return data.type_id == WY_TYPE_TEXT && data.selectable;
+}
+
+bool IsTextSelectionComponent(const ComponentData& data) {
+  return IsTextEditor(data) || IsSelectableTextComponent(data);
+}
+
 int32_t ClampTextOffset(int32_t offset, size_t size) {
   if (offset < 0) {
     return 0;
@@ -1264,9 +1305,29 @@ bool TextOffsetFromPointer(wy_context* ctx, wy_node component, float x, float y,
                            int32_t* out_offset) {
   Node* node = FindNode(ctx, component);
   ComponentData* data = DataFor(ctx, component);
-  if (node == nullptr || data == nullptr || out_offset == nullptr || !IsTextEditor(*data) ||
-      !node->enabled) {
+  if (node == nullptr || data == nullptr || out_offset == nullptr ||
+      !IsTextSelectionComponent(*data) || !node->enabled) {
     return false;
+  }
+  if (IsSelectableTextComponent(*data)) {
+    float local_x = 0.0f;
+    float local_y = 0.0f;
+    if (!MapScenePointToNodeLayout(ctx, *node, x, y, &local_x, &local_y)) {
+      return false;
+    }
+    wy_text_style style = node->text_style;
+    if (style.size <= 0.0f) {
+      style.size = 16.0f;
+    }
+    const wy_rect viewport = TextContentViewport(*node);
+    int32_t offset = 0;
+    if (wy_text_offset_at(ctx, data->text.data(), static_cast<uint32_t>(data->text.size()), &style,
+                          viewport.w, style.wrap, local_x - viewport.x, local_y - viewport.y,
+                          &offset) != WY_OK) {
+      return false;
+    }
+    *out_offset = ClampTextOffset(offset, data->text.size());
+    return true;
   }
   const InputTextBox box = ResolveInputTextBox(ctx, *node, *data);
   if (!box.valid || box.text_node == nullptr) {
@@ -1288,7 +1349,8 @@ bool TextOffsetFromPointer(wy_context* ctx, wy_node component, float x, float y,
 }
 
 // Stores a collapsed caret or an anchored selection. Selection start/end stay
-// ordered so the client editor key handling can erase the range directly.
+// ordered so editing actions can erase the range directly; caret keeps the
+// moving end so shifted navigation can grow and shrink in either direction.
 void SetTextCaret(wy_context* ctx, wy_node component, int32_t offset, int32_t anchor) {
   Node* node = FindNode(ctx, component);
   ComponentData* data = DataFor(ctx, component);
@@ -1301,9 +1363,88 @@ void SetTextCaret(wy_context* ctx, wy_node component, int32_t offset, int32_t an
   data->selection_start = std::min(anchor, offset);
   data->selection_end = std::max(anchor, offset);
   data->text_reveal_caret = true;
-  RefreshInputCaretMetrics(ctx, *node, *data);
+  if (IsTextEditor(*data)) {
+    RefreshInputCaretMetrics(ctx, *node, *data);
+  } else {
+    data->text_reveal_caret = false;
+  }
   MarkPaintDirty(ctx, component);
-  MarkPaintDirty(ctx, data->text_node);
+  if (data->text_node != 0) {
+    MarkPaintDirty(ctx, data->text_node);
+  }
+}
+
+int32_t PreviousWordOffset(const std::string& text, int32_t offset) {
+  int32_t index = std::clamp<int32_t>(offset, 0, static_cast<int32_t>(text.size()));
+  auto is_space = [&](size_t position) {
+    const char character = text[position];
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r';
+  };
+  while (index > 0 && is_space(static_cast<size_t>(index - 1))) {
+    --index;
+  }
+  while (index > 0 && !is_space(static_cast<size_t>(index - 1))) {
+    --index;
+  }
+  return index;
+}
+
+int32_t NextWordOffset(const std::string& text, int32_t offset) {
+  const int32_t size = static_cast<int32_t>(text.size());
+  int32_t index = std::clamp<int32_t>(offset, 0, size);
+  auto is_space = [&](size_t position) {
+    const char character = text[position];
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r';
+  };
+  while (index < size && !is_space(static_cast<size_t>(index))) {
+    ++index;
+  }
+  while (index < size && is_space(static_cast<size_t>(index))) {
+    ++index;
+  }
+  return index;
+}
+
+int32_t VerticalTextOffset(wy_context* ctx, wy_node component, ComponentData& data, int32_t offset,
+                           bool down) {
+  Node* node = FindNode(ctx, component);
+  if (node == nullptr) {
+    return offset;
+  }
+  wy_text_style style = {};
+  float width = 0.0f;
+  if (IsTextEditor(data)) {
+    const InputTextBox box = ResolveInputTextBox(ctx, *node, data);
+    if (!box.valid) {
+      return offset;
+    }
+    style = box.style;
+    width = box.width;
+  } else {
+    style = node->text_style;
+    if (style.size <= 0.0f) {
+      style.size = 16.0f;
+    }
+    width = TextContentViewport(*node).w;
+  }
+  const int32_t clamped = ClampTextOffset(offset, data.text.size());
+  wy_text_caret caret = {};
+  caret.struct_size = sizeof(caret);
+  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &style,
+                       width, style.wrap, clamped, &caret) != WY_OK) {
+    return offset;
+  }
+  const float line_height = InputLineHeight(style);
+  if (line_height <= 0.0f) {
+    return offset;
+  }
+  const float target_y = down ? caret.y + line_height + 0.5f : std::max(0.0f, caret.y - 0.5f);
+  int32_t result = offset;
+  if (wy_text_offset_at(ctx, data.text.data(), static_cast<uint32_t>(data.text.size()), &style,
+                        width, style.wrap, caret.x, target_y, &result) != WY_OK) {
+    return offset;
+  }
+  return ClampTextOffset(result, data.text.size());
 }
 
 void ClearTextDrag(ComponentRuntime& runtime) {
@@ -1702,18 +1843,41 @@ bool ReplaceEditorSelection(wy_context* ctx, wy_node component, ComponentData& d
 // undo snapshots, caret reveal, metrics and semantic text events stay unified.
 bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data,
                          const DebugEvent& event) {
-  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+  const bool editor = IsTextEditor(data);
+  const bool selectable_text = IsSelectableTextComponent(data);
+  if (!editor && !selectable_text) {
     return false;
   }
+  const bool editable = editor && !data.read_only;
   const int32_t size = static_cast<int32_t>(data.text.size());
   const int32_t selection_start = std::clamp<int32_t>(data.selection_start, 0, size);
   const int32_t selection_end = std::clamp<int32_t>(data.selection_end, 0, size);
   const int32_t caret = std::clamp<int32_t>(data.caret, 0, size);
   const bool has_selection = selection_start < selection_end;
+  const bool shift = (event.modifiers & WY_MOD_SHIFT) != 0;
+  const bool word = (event.modifiers & (WY_MOD_CTRL | WY_MOD_SUPER)) != 0;
   const bool shortcut =
       (event.modifiers & (WY_MOD_CTRL | WY_MOD_SUPER)) != 0 && (event.modifiers & WY_MOD_ALT) == 0;
+  auto apply_selection = [&](int32_t anchor, int32_t focus) {
+    SetTextCaret(ctx, component, focus, anchor);
+    wy_value payload = wy_value_i64(data.selection_start);
+    DispatchComponentEvent(ctx, component, WY_EVENT_SELECTION_CHANGED, &payload, nullptr, nullptr,
+                           0, 0);
+  };
+  auto selection_anchor = [&]() {
+    if (!has_selection) {
+      return caret;
+    }
+    return caret <= selection_start ? selection_end : selection_start;
+  };
+  auto selection_moving_end = [&]() {
+    if (!has_selection) {
+      return caret;
+    }
+    return caret <= selection_start ? selection_start : selection_end;
+  };
 
-  if (shortcut && !(event.modifiers & WY_MOD_SHIFT)) {
+  if (shortcut) {
     if (event.repeat) {
       // Clipboard/selection/undo shortcuts are edge-triggered; holding the
       // key must not repeat destructive edits or copy/cut again.
@@ -1723,43 +1887,48 @@ bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data
     if (key >= 'A' && key <= 'Z') {
       key = key - 'A' + 'a';
     }
-    uint32_t action = 0;
-    switch (key) {
-      case 'a':
-        action = WY_ACTION_SET_SELECTION;
-        break;
-      case 'c':
-        action = WY_ACTION_COPY;
-        break;
-      case 'x':
-        action = WY_ACTION_CUT;
-        break;
-      case 'v':
-        action = WY_ACTION_PASTE;
-        break;
-      case 'z':
-        action = WY_ACTION_UNDO;
-        break;
-      case 'y':
-        action = WY_ACTION_REDO;
-        break;
-      default:
-        break;
-    }
-    if (action != 0) {
-      if (action == WY_ACTION_SET_SELECTION) {
-        wy_value selection[2] = {wy_value_i64(0), wy_value_i64(size)};
-        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
-      } else {
-        (void)wy_component_invoke(ctx, component, action, nullptr, 0, nullptr);
+    if (!shift) {
+      switch (key) {
+        case 'a': {
+          wy_value selection[2] = {wy_value_i64(0), wy_value_i64(size)};
+          (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
+          return true;
+        }
+        case 'c':
+          (void)wy_component_invoke(ctx, component, WY_ACTION_COPY, nullptr, 0, nullptr);
+          return true;
+        case 'x':
+          if (editable) {
+            (void)wy_component_invoke(ctx, component, WY_ACTION_CUT, nullptr, 0, nullptr);
+          }
+          return true;
+        case 'v':
+          if (editable) {
+            (void)wy_component_invoke(ctx, component, WY_ACTION_PASTE, nullptr, 0, nullptr);
+          }
+          return true;
+        case 'z':
+          if (editable) {
+            (void)wy_component_invoke(ctx, component, WY_ACTION_UNDO, nullptr, 0, nullptr);
+          }
+          return true;
+        case 'y':
+          if (editable) {
+            (void)wy_component_invoke(ctx, component, WY_ACTION_REDO, nullptr, 0, nullptr);
+          }
+          return true;
+        default:
+          break;
       }
+    } else if ((key == 'z' || key == 'Z') && editable) {
+      (void)wy_component_invoke(ctx, component, WY_ACTION_REDO, nullptr, 0, nullptr);
       return true;
     }
   }
 
   switch (event.key) {
     case WY_KEY_BACKSPACE:
-      if (data.read_only) {
+      if (!editable) {
         return true;
       }
       if (has_selection) {
@@ -1770,7 +1939,7 @@ bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data
       }
       return true;
     case WY_KEY_DELETE:
-      if (data.read_only) {
+      if (!editable) {
         return true;
       }
       if (has_selection) {
@@ -1781,45 +1950,75 @@ bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data
       }
       return true;
     case WY_KEY_LEFT:
-      if (event.modifiers & WY_MOD_SHIFT) {
-        const int32_t anchor = has_selection ? selection_end : caret;
-        const int32_t target =
-            has_selection ? selection_start : PreviousTextOffset(data.text, caret);
-        wy_value selection[2] = {wy_value_i64(std::min(anchor, target)),
-                                 wy_value_i64(std::max(anchor, target))};
-        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
-      } else {
-        SetEditorCaret(ctx, component,
-                       has_selection ? selection_start : PreviousTextOffset(data.text, caret));
+    case WY_KEY_RIGHT: {
+      const bool left = event.key == WY_KEY_LEFT;
+      if (!shift) {
+        int32_t target = caret;
+        if (has_selection) {
+          target = left ? selection_start : selection_end;
+        } else if (left) {
+          target =
+              word ? PreviousWordOffset(data.text, caret) : PreviousTextOffset(data.text, caret);
+        } else {
+          target = word ? NextWordOffset(data.text, caret) : NextTextOffset(data.text, caret);
+        }
+        SetEditorCaret(ctx, component, target);
+        return true;
       }
-      return true;
-    case WY_KEY_RIGHT:
-      if (event.modifiers & WY_MOD_SHIFT) {
-        const int32_t anchor = has_selection ? selection_start : caret;
-        const int32_t target = has_selection ? selection_end : NextTextOffset(data.text, caret);
-        wy_value selection[2] = {wy_value_i64(std::min(anchor, target)),
-                                 wy_value_i64(std::max(anchor, target))};
-        (void)wy_component_invoke(ctx, component, WY_ACTION_SET_SELECTION, selection, 2, nullptr);
+      const int32_t anchor = selection_anchor();
+      const int32_t moving = has_selection ? selection_moving_end()
+                                           : (caret <= selection_start ? selection_start : caret);
+      int32_t target = moving;
+      if (left) {
+        target =
+            word ? PreviousWordOffset(data.text, moving) : PreviousTextOffset(data.text, moving);
       } else {
-        SetEditorCaret(ctx, component,
-                       has_selection ? selection_end : NextTextOffset(data.text, caret));
+        target = word ? NextWordOffset(data.text, moving) : NextTextOffset(data.text, moving);
       }
+      apply_selection(anchor, target);
       return true;
+    }
     case WY_KEY_HOME:
     case WY_KEY_END: {
+      const bool multiline =
+          (data.type_id == WY_TYPE_TEXT_AREA && data.multiline) || selectable_text;
+      int32_t moving = shift ? (has_selection ? selection_moving_end() : caret) : caret;
       int32_t target = event.key == WY_KEY_HOME ? 0 : size;
-      if (data.type_id == WY_TYPE_TEXT_AREA && data.multiline) {
+      if (multiline) {
         if (event.key == WY_KEY_HOME) {
-          const size_t newline = data.text.rfind('\n', static_cast<size_t>(caret) == 0
+          const size_t newline = data.text.rfind('\n', static_cast<size_t>(moving) == 0
                                                            ? std::string::npos
-                                                           : static_cast<size_t>(caret - 1));
+                                                           : static_cast<size_t>(moving - 1));
           target = newline == std::string::npos ? 0 : static_cast<int32_t>(newline + 1);
         } else {
-          const size_t newline = data.text.find('\n', static_cast<size_t>(caret));
+          const size_t newline = data.text.find('\n', static_cast<size_t>(moving));
           target = newline == std::string::npos ? size : static_cast<int32_t>(newline);
         }
       }
-      SetEditorCaret(ctx, component, target);
+      if (shift) {
+        apply_selection(selection_anchor(), target);
+      } else {
+        SetEditorCaret(ctx, component, target);
+      }
+      return true;
+    }
+    case WY_KEY_UP:
+    case WY_KEY_DOWN: {
+      const bool multiline =
+          (data.type_id == WY_TYPE_TEXT_AREA && data.multiline) || selectable_text;
+      if (!multiline) {
+        return false;
+      }
+      const int32_t moving = shift ? (has_selection ? selection_moving_end() : caret) : caret;
+      const int32_t target =
+          VerticalTextOffset(ctx, component, data, moving, event.key == WY_KEY_DOWN);
+      if (shift) {
+        apply_selection(selection_anchor(), target);
+      } else if (has_selection) {
+        SetEditorCaret(ctx, component, target);
+      } else if (target != caret) {
+        SetEditorCaret(ctx, component, target);
+      }
       return true;
     }
     default:
@@ -1827,9 +2026,104 @@ bool HandleTextEditorKey(wy_context* ctx, wy_node component, ComponentData& data
   }
 }
 
+void MoveContextMenuSelection(wy_context* ctx, wy_node menu, int32_t direction) {
+  ComponentData* data = DataFor(ctx, menu);
+  if (data == nullptr || data->type_id != WY_TYPE_CONTEXT_MENU) {
+    return;
+  }
+  const int32_t count = static_cast<int32_t>(data->menu_items.size());
+  if (count <= 0) {
+    return;
+  }
+  auto selectable = [&](int32_t index) {
+    if (index < 0 || index >= count) {
+      return false;
+    }
+    return (data->menu_items[static_cast<size_t>(index)].flags &
+            (WY_DATA_ITEM_FLAG_DISABLED | WY_DATA_ITEM_FLAG_SEPARATOR)) == 0;
+  };
+  if (direction == -2 || direction == 2) {
+    if (direction == -2) {
+      for (int32_t index = 0; index < count; ++index) {
+        if (selectable(index)) {
+          SetContextMenuSelection(ctx, menu, index);
+          return;
+        }
+      }
+    } else {
+      for (int32_t index = count - 1; index >= 0; --index) {
+        if (selectable(index)) {
+          SetContextMenuSelection(ctx, menu, index);
+          return;
+        }
+      }
+    }
+    return;
+  }
+  const int32_t step = direction < 0 ? -1 : 1;
+  int32_t index = static_cast<int32_t>(data->selected_index);
+  if (index < 0) {
+    index = step > 0 ? -1 : count;
+  }
+  for (int32_t probe = 0; probe < count; ++probe) {
+    index = (index + step + count) % count;
+    if (selectable(index)) {
+      SetContextMenuSelection(ctx, menu, index);
+      return;
+    }
+  }
+}
+
 void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (event.type != WY_EVENT_KEY_DOWN) {
     return;
+  }
+  const wy_node active_menu = ActiveContextMenu(ctx);
+  if (active_menu != 0) {
+    ComponentData* menu_data = DataFor(ctx, active_menu);
+    if (event.key == WY_KEY_ESCAPE) {
+      CloseContextMenu(ctx, active_menu, true, true);
+      return;
+    }
+    switch (event.key) {
+      case WY_KEY_DOWN:
+        MoveContextMenuSelection(ctx, active_menu, 1);
+        return;
+      case WY_KEY_UP:
+        MoveContextMenuSelection(ctx, active_menu, -1);
+        return;
+      case WY_KEY_HOME:
+        MoveContextMenuSelection(ctx, active_menu, -2);
+        return;
+      case WY_KEY_END:
+        MoveContextMenuSelection(ctx, active_menu, 2);
+        return;
+      case WY_KEY_ENTER:
+      case WY_KEY_SPACE:
+        if (!event.repeat && menu_data != nullptr) {
+          if (menu_data->selected_index < 0) {
+            for (size_t index = 0; index < menu_data->menu_items.size(); ++index) {
+              if ((menu_data->menu_items[index].flags &
+                   (WY_DATA_ITEM_FLAG_DISABLED | WY_DATA_ITEM_FLAG_SEPARATOR)) == 0) {
+                SetContextMenuSelection(ctx, active_menu, static_cast<int32_t>(index));
+                break;
+              }
+            }
+          }
+          if (!ActivateContextMenuSelection(ctx, active_menu) && menu_data->selected_index >= 0) {
+            (void)ActivateContextMenuItem(ctx, active_menu,
+                                          static_cast<uint32_t>(menu_data->selected_index));
+          }
+        }
+        return;
+      case WY_KEY_TAB:
+        if (!event.repeat) {
+          CloseContextMenu(ctx, active_menu, true, true);
+        }
+        return;
+      default:
+        break;
+    }
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, focused_component);
@@ -1839,7 +2133,7 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
     return;
   }
   if (!stopped && data != nullptr && !(event.modifiers & WY_MOD_ALT) &&
-      (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA)) {
+      IsTextSelectionComponent(*data)) {
     if (HandleTextEditorKey(ctx, focused_component, *data, event)) {
       return;
     }
@@ -2516,6 +2810,33 @@ void FocusPointerTarget(wy_context* ctx, wy_node target) {
   FocusNodeFromPointer(ctx, 0);
 }
 
+void ResolveContextMenuTarget(wy_context* ctx, wy_node hit, wy_node* out_attached_menu,
+                              wy_node* out_text_target) {
+  if (out_attached_menu == nullptr || out_text_target == nullptr) {
+    return;
+  }
+  *out_attached_menu = 0;
+  *out_text_target = 0;
+  wy_node cursor = hit;
+  for (uint32_t depth = 0; cursor != 0 && depth < 4096; ++depth) {
+    const Node* node = FindNode(ctx, cursor);
+    if (node == nullptr) {
+      break;
+    }
+    const ComponentData* data = DataFor(ctx, cursor);
+    if (data != nullptr) {
+      if (data->context_menu != 0 && IsContextMenuNode(ctx, data->context_menu)) {
+        *out_attached_menu = data->context_menu;
+        return;
+      }
+      if (*out_text_target == 0 && node->enabled && IsTextSelectionComponent(*data)) {
+        *out_text_target = cursor;
+      }
+    }
+    cursor = node->parent;
+  }
+}
+
 void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (ctx == nullptr || !IsOwnerThread(ctx)) {
     return;
@@ -2545,9 +2866,54 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
     }
     case WY_EVENT_POINTER_DOWN: {
       HandleModalBackdrop(ctx, event.target);
+      const wy_node active_menu = ActiveContextMenu(ctx);
+      if (active_menu != 0) {
+        if (ChainContains(ctx, event.target, active_menu)) {
+          const int32_t item = ContextMenuItemAtPoint(ctx, active_menu, event.x, event.y);
+          runtime.context_menu_pressed_item = item;
+          runtime.context_menu_pointer_id = item >= 0 ? event.pointer_id : -1;
+          if (item >= 0) {
+            SetContextMenuSelection(ctx, active_menu, item);
+          }
+          return;
+        }
+        CloseContextMenu(ctx, active_menu, false, true);
+      }
       const wy_node focusable = NearestFocusableNode(ctx, event.target);
       if (focusable != 0) {
         FocusNodeFromPointer(ctx, focusable);
+      }
+      if (event.button == WY_POINTER_BUTTON_RIGHT) {
+        wy_node attached_menu = 0;
+        wy_node text_target = 0;
+        ResolveContextMenuTarget(ctx, event.target, &attached_menu, &text_target);
+        if (attached_menu != 0) {
+          const wy_node return_focus = ctx->focused != attached_menu ? ctx->focused : 0;
+          if (OpenContextMenuAt(ctx, attached_menu, event.x, event.y, return_focus)) {
+            ClearRangeDrag(runtime);
+            ClearTextDrag(runtime);
+            return;
+          }
+        } else if (text_target != 0) {
+          ComponentData* target_data = DataFor(ctx, text_target);
+          if (target_data != nullptr) {
+            int32_t offset = 0;
+            if (TextOffsetFromPointer(ctx, text_target, event.x, event.y, &offset)) {
+              const int32_t size = static_cast<int32_t>(target_data->text.size());
+              const int32_t start = std::clamp<int32_t>(target_data->selection_start, 0, size);
+              const int32_t end = std::clamp<int32_t>(target_data->selection_end, 0, size);
+              const bool inside_selection = start < end && offset >= start && offset <= end;
+              if (!inside_selection) {
+                SetTextCaret(ctx, text_target, offset, offset);
+              }
+            }
+            if (OpenDefaultTextContextMenu(ctx, text_target, event.x, event.y)) {
+              ClearRangeDrag(runtime);
+              ClearTextDrag(runtime);
+              return;
+            }
+          }
+        }
       }
       for (wy_node node = event.target; node != 0;) {
         ComponentData* extension_data = DataFor(ctx, node);
@@ -2567,6 +2933,17 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           break;
         }
         node = current->parent;
+      }
+      if (event.button == WY_POINTER_BUTTON_RIGHT) {
+        ClearRangeDrag(runtime);
+        ClearTextDrag(runtime);
+        runtime.pressed_component = 0;
+        runtime.pressed_node = 0;
+        runtime.pressed_pointer_id = -1;
+        return;
+      }
+      if (event.button == WY_POINTER_BUTTON_MIDDLE) {
+        return;
       }
       if (runtime.scroll_component != 0 && runtime.scroll_active &&
           runtime.scroll_pointer_id != event.pointer_id) {
@@ -2640,8 +3017,10 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.press_y = event.y;
         SetPressedChain(ctx, event.target, true);
         const bool text_editor = IsTextEditor(*data);
+        const bool selectable_text = IsSelectableTextComponent(*data);
+        const bool text_selection = text_editor || selectable_text;
         const bool owns_pointer_drag =
-            text_editor || data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR;
+            text_selection || data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR;
         if (!owns_pointer_drag) {
           bool horizontal = false;
           const wy_node scroll_node = NearestDragScrollable(ctx, event.target, &horizontal);
@@ -2663,14 +3042,22 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
             }
           }
         }
-        if (text_editor) {
+        if (text_selection) {
           int32_t offset = 0;
           if (node->enabled && TextOffsetFromPointer(ctx, component, event.x, event.y, &offset)) {
+            int32_t anchor = offset;
+            if ((event.modifiers & WY_MOD_SHIFT) != 0) {
+              const int32_t size = static_cast<int32_t>(data->text.size());
+              const int32_t start = std::clamp<int32_t>(data->selection_start, 0, size);
+              const int32_t end = std::clamp<int32_t>(data->selection_end, 0, size);
+              const int32_t caret = std::clamp<int32_t>(data->caret, 0, size);
+              anchor = start < end ? (caret <= start ? end : start) : caret;
+            }
             runtime.text_component = component;
-            runtime.text_anchor = offset;
-            SetTextCaret(ctx, component, offset, offset);
+            runtime.text_anchor = anchor;
+            SetTextCaret(ctx, component, offset, anchor);
           }
-          if (node->enabled &&
+          if (text_editor && node->enabled &&
               (event.pointer_type == WY_POINTER_TYPE_TOUCH ||
                event.pointer_type == WY_POINTER_TYPE_PEN || !ctx->text_input_running)) {
             // A tap on a field must be able to re-show an IME that the system
@@ -2707,6 +3094,14 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       return;
     }
     case WY_EVENT_POINTER_MOVE: {
+      const wy_node active_menu = ActiveContextMenu(ctx);
+      if (active_menu != 0) {
+        const int32_t item = ChainContains(ctx, event.target, active_menu)
+                                 ? ContextMenuItemAtPoint(ctx, active_menu, event.x, event.y)
+                                 : -1;
+        SetContextMenuSelection(ctx, active_menu, item);
+        return;
+      }
       if (runtime.extension_pointer_component != 0) {
         ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
         if (extension_data == nullptr || extension_data->extension_ops == nullptr ||
@@ -2856,6 +3251,21 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       return;
     }
     case WY_EVENT_POINTER_UP: {
+      const wy_node active_menu = ActiveContextMenu(ctx);
+      if (active_menu != 0 && runtime.context_menu_pressed_item >= 0 &&
+          runtime.context_menu_pointer_id == event.pointer_id) {
+        const int32_t pressed_item = runtime.context_menu_pressed_item;
+        runtime.context_menu_pressed_item = -1;
+        runtime.context_menu_pointer_id = -1;
+        const int32_t released_item =
+            ChainContains(ctx, event.target, active_menu)
+                ? ContextMenuItemAtPoint(ctx, active_menu, event.x, event.y)
+                : -1;
+        if (pressed_item >= 0 && released_item == pressed_item) {
+          (void)ActivateContextMenuItem(ctx, active_menu, static_cast<uint32_t>(pressed_item));
+        }
+        return;
+      }
       if (runtime.extension_pointer_component != 0) {
         ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
         if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
@@ -2926,6 +3336,8 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       return;
     }
     case WY_EVENT_POINTER_CANCEL:
+      runtime.context_menu_pressed_item = -1;
+      runtime.context_menu_pointer_id = -1;
       if (runtime.extension_pointer_component != 0) {
         ComponentData* extension_data = DataFor(ctx, runtime.extension_pointer_component);
         if (extension_data != nullptr && extension_data->extension_ops != nullptr &&
@@ -2994,6 +3406,33 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       const wy_node component = NearestComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
       if (component == 0 || data == nullptr) {
+        return;
+      }
+      if (data->type_id == WY_TYPE_CONTEXT_MENU) {
+        if (event.a11y_action == WY_A11Y_ACTION_ACTIVATE) {
+          int32_t index = -1;
+          for (size_t candidate = 0; candidate < data->menu_item_nodes.size(); ++candidate) {
+            if (data->menu_item_nodes[candidate] == event.target) {
+              index = static_cast<int32_t>(candidate);
+              break;
+            }
+          }
+          if (index < 0) {
+            index = static_cast<int32_t>(data->selected_index);
+          }
+          if (index < 0) {
+            for (size_t candidate = 0; candidate < data->menu_items.size(); ++candidate) {
+              if ((data->menu_items[candidate].flags &
+                   (WY_DATA_ITEM_FLAG_DISABLED | WY_DATA_ITEM_FLAG_SEPARATOR)) == 0) {
+                index = static_cast<int32_t>(candidate);
+                break;
+              }
+            }
+          }
+          if (index >= 0) {
+            (void)ActivateContextMenuItem(ctx, component, static_cast<uint32_t>(index));
+          }
+        }
         return;
       }
       if (data->extension_ops != nullptr && data->extension_ops->a11y_action != nullptr) {
@@ -3331,6 +3770,8 @@ void SyncOverlayPlacements(wy_context* ctx) {
     if (data != nullptr) {
       if (data->type_id == WY_TYPE_TOOLTIP) {
         PlaceTooltip(ctx, viewport, *node, *data);
+      } else if (data->type_id == WY_TYPE_CONTEXT_MENU) {
+        PlaceContextMenu(ctx, *node, *data, viewport);
       } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && node->visible &&
                  node->style.display != WY_DISPLAY_NONE) {
         notifications.push_back(node);
@@ -3489,8 +3930,7 @@ bool FocusedInputBlinksCaret(wy_context* ctx) {
   }
   const Node* node = FindNode(ctx, ctx->focused);
   const ComponentData* data = DataFor(ctx, ctx->focused);
-  if (node == nullptr || data == nullptr || !node->focused || !node->enabled ||
-      data->read_only) {
+  if (node == nullptr || data == nullptr || !node->focused || !node->enabled || data->read_only) {
     return false;
   }
   return data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA;

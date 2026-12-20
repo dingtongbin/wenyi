@@ -31,7 +31,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    27: "Term",
+    27: "Term", 28: "ContextMenu",
 }
 EXPECTED_STYLE_PROPERTIES = {
     1: "color", 2: "background", 3: "border", 4: "radius", 5: "shadow",
@@ -45,7 +45,7 @@ EXPECTED_ROLES = {
     0: "none", 1: "generic", 2: "button", 3: "checkbox", 4: "radio",
     5: "switch", 6: "slider", 7: "text_input", 8: "label", 9: "image",
     10: "list", 11: "list_item", 12: "dialog", 13: "progress", 14: "group",
-    15: "tooltip", 16: "status", 17: "alert",
+    15: "tooltip", 16: "status", 17: "alert", 18: "menu", 19: "menu_item",
 }
 EXPECTED_FEATURES = {
     0: "component_runtime", 1: "content_registry", 2: "style_primitives",
@@ -96,7 +96,7 @@ def main() -> int:
     # 1. Schema identity and current/reserved type sets.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     if type_ids != EXPECTED_TYPES:
-        errors.append("schema type_ids drift from the 26 current component types")
+        errors.append("schema type_ids drift from the current live component types")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
     if reserved != {26: "View3D"}:
         errors.append("schema reserved_type_ids must contain only type 26 View3D")
@@ -104,7 +104,7 @@ def main() -> int:
         errors.append("reserved type 26 must not be generated in the current type contract")
     implemented = {int(value) for value in schema.get("implemented_types", [])}
     if implemented != set(EXPECTED_TYPES):
-        errors.append("implemented_types must be exactly the 26 current types")
+        errors.append("implemented_types must be exactly the current live types")
     future = schema.get("future_3d", {})
     if future.get("status") != "deferred_future_enterprise_target":
         errors.append("future_3d must stay deferred")
@@ -231,13 +231,13 @@ def main() -> int:
         if not match or match.group(1) != schema_hash:
             errors.append("generated header schema hash does not match component.schema.json")
         for array_name, expected_size in (
-                ("kTypes", 26), ("kReservedTypes", 1),
+                ("kTypes", len(EXPECTED_TYPES)), ("kReservedTypes", 1),
                 ("kProperties", len(contracts["property"])),
                 ("kEvents", len(contracts["event"])),
                 ("kActions", len(contracts["action"])),
                 ("kQueries", len(contracts["query"])),
                 ("kStyleProperties", 10), ("kStyleStates", 7),
-                ("kA11yRoles", 18), ("kFeatures", 11),
+                ("kA11yRoles", len(EXPECTED_ROLES)), ("kFeatures", 11),
                 ("kAnimationCapabilities", 6), ("kResources3D", 7),
                 ("kDomains", 17)):
             pattern = f" {array_name}[{expected_size}] = "

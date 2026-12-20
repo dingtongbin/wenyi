@@ -17,6 +17,7 @@
 namespace {
 
 using wenyi::ComponentData;
+using wenyi::MenuItemRecord;
 using wenyi::Node;
 
 struct Lookup {
@@ -40,11 +41,10 @@ void AssignA11yRole(wenyi::Node* node, int32_t role) { node->a11y_role = role; }
 bool IsRoot(const wy_context* ctx, wy_node id) { return ctx != nullptr && ctx->nodes.IsRoot(id); }
 
 // App/extension types have the common contract only. Type 1 is the common
-// component contract, so it is the correct membership owner for them. Term
-// type 27 owns its own contract entry.
-uint32_t ContractOwner(uint32_t type) {
-  return ((type >= 1 && type <= 25) || type == WY_TYPE_TERM) ? type : 1;
-}
+// component contract, so it is the correct membership owner for them. Live
+// built-in types (including Term type 27 and ContextMenu type 28) own their
+// own contract entries.
+uint32_t ContractOwner(uint32_t type) { return wenyi::IsLiveComponentType(type) ? type : 1; }
 
 wy_status LookupComponent(wy_context* ctx, wy_node id, std::string_view operation, Lookup* out) {
   if (ctx == nullptr || out == nullptr) {
@@ -222,6 +222,10 @@ void SyncTextStyle(Lookup& lookup) {
                                lookup.data != nullptr ? lookup.data->title_node : 0,
                                lookup.data != nullptr ? lookup.data->message_node : 0};
   if (lookup.type == WY_TYPE_TEXT) {
+    return;
+  }
+  if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+    wenyi::SyncContextMenuStyle(lookup.ctx, lookup.id);
     return;
   }
   for (wy_node child : children) {
@@ -619,6 +623,8 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
                             std::string_view operation);
 wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                           std::string_view operation);
+wy_status SetMenuProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
+                          std::string_view operation);
 wy_status SetFeedbackProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                               std::string_view operation);
 wy_status SetUtilityProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
@@ -658,6 +664,9 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     return SetCommonProperty(lookup, prop, value, operation);
   }
   if (prop >= 0x0B01 && prop <= 0x0B05) {
+    return SetCommonProperty(lookup, prop, value, operation);
+  }
+  if (prop == WY_PROP_CONTEXT_MENU) {
     return SetCommonProperty(lookup, prop, value, operation);
   }
   if (prop == WY_PROP_EXPANDED) {
@@ -724,6 +733,8 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     case WY_TYPE_NOTIFICATION:
     case WY_TYPE_FOCUS_SCOPE:
       return SetOverlayProperty(lookup, prop, value, operation);
+    case WY_TYPE_CONTEXT_MENU:
+      return SetMenuProperty(lookup, prop, value, operation);
     case WY_TYPE_ROW:
     case WY_TYPE_COLUMN:
     case WY_TYPE_CONTAINER:
@@ -859,6 +870,22 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
       return WY_OK;
     }
+    case WY_PROP_CONTEXT_MENU: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      if (value.kind != WY_VALUE_HANDLE) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "context_menu expects a handle", 18,
+                    operation);
+      }
+      const wy_component menu = value.handle;
+      if (menu != 0 && !wenyi::IsContextMenuNode(lookup.ctx, menu)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "context_menu handle is not a ContextMenu",
+                    23, operation);
+      }
+      data->context_menu = menu;
+      return WY_OK;
+    }
     case WY_PROP_OPACITY: {
       double opacity = 0.0;
       if (!NumericValue(value, &opacity) || !std::isfinite(opacity) || opacity < 0.0 ||
@@ -874,7 +901,7 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
     }
     case WY_PROP_A11Y_ROLE: {
       int64_t role = 0;
-      if (!IntegerValue(value, &role) || role < 0 || role > 17) {
+      if (!IntegerValue(value, &role) || role < 0 || role > WY_A11Y_ROLE_MENU_ITEM) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "a11y role is invalid", 27, operation);
       }
       node->a11y_role = static_cast<int32_t>(role);
@@ -1011,6 +1038,7 @@ wy_status SetButtonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
 
 wy_status SetTextProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                           std::string_view operation) {
+  ComponentData* data = lookup.data;
   switch (prop) {
     case WY_PROP_TEXT: {
       std::string text;
@@ -1018,15 +1046,75 @@ wy_status SetTextProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       if (status != WY_OK) {
         return status;
       }
-      if (lookup.data == nullptr) {
+      if (data == nullptr) {
         return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
       }
-      lookup.data->text = std::move(text);
-      AssignNodeText(lookup.ctx, lookup.node, lookup.data->text);
-      if ((lookup.data->flags & 1u) == 0) {
-        lookup.node->MutableA11yName() = lookup.data->text;
+      data->text = std::move(text);
+      AssignNodeText(lookup.ctx, lookup.node, data->text);
+      ClampInputOffsets(lookup);
+      if ((data->flags & 1u) == 0) {
+        lookup.node->MutableA11yName() = data->text;
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      return WY_OK;
+    }
+    case WY_PROP_SELECTABLE: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      bool parsed = false;
+      if (!ValidBoolValue(value, &parsed)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "selectable expects bool", 10, operation);
+      }
+      if (data->selectable == parsed) {
+        return WY_OK;
+      }
+      data->selectable = parsed;
+      if (parsed) {
+        lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
+      } else {
+        lookup.node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_FOCUSABLE);
+        data->caret = 0;
+        data->selection_start = 0;
+        data->selection_end = 0;
+        if (lookup.ctx != nullptr && lookup.ctx->focused == lookup.id) {
+          wenyi::FocusNode(lookup.ctx, 0);
+        }
+      }
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
+      return WY_OK;
+    }
+    case WY_PROP_CARET:
+    case WY_PROP_SELECTION_START:
+    case WY_PROP_SELECTION_END: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      int64_t number = 0;
+      if (!IntegerValue(value, &number) || number < 0) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "text offset is invalid", 37, operation);
+      }
+      const int32_t offset = ClampOffset(number, data->text.size());
+      const int32_t previous_start = data->selection_start;
+      const int32_t previous_end = data->selection_end;
+      if (prop == WY_PROP_CARET) {
+        data->caret = offset;
+        data->selection_start = offset;
+        data->selection_end = offset;
+      } else if (prop == WY_PROP_SELECTION_START) {
+        data->selection_start = offset;
+      } else {
+        data->selection_end = offset;
+      }
+      ClampInputOffsets(lookup);
+      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      if (data->selection_start != previous_start || data->selection_end != previous_end) {
+        wy_value payload = MakeI64(prop == WY_PROP_CARET ? data->caret : data->selection_start);
+        wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SELECTION_CHANGED, &payload,
+                                      nullptr, nullptr, 0, 0);
+      }
       return WY_OK;
     }
     default:
@@ -2206,8 +2294,7 @@ void ApplyListSelectedRowStyles(Lookup& lookup) {
     if (row == nullptr) {
       continue;
     }
-    const int64_t row_index =
-        data->first_materialized + static_cast<int64_t>(index);
+    const int64_t row_index = data->first_materialized + static_cast<int64_t>(index);
     const bool selected = row_index >= 0 && row_index == data->selected_index;
     wy_color background = {};
     float radius = 0.0f;
@@ -2464,6 +2551,105 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       }
       RefreshList(lookup);
       wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_DATA_CHANGED, nullptr, nullptr,
+                                    nullptr, 0, 0);
+      return WY_OK;
+    }
+    default:
+      return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not implemented for this type", 22,
+                  operation);
+  }
+}
+
+wy_status SetMenuProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
+                          std::string_view operation) {
+  ComponentData* data = lookup.data;
+  if (data == nullptr) {
+    return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+  }
+  switch (prop) {
+    case WY_PROP_ITEM_HEIGHT: {
+      double number = 0.0;
+      if (!NumericValue(value, &number) || !std::isfinite(number) || number < 0.0) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "item_height must be non-negative", 33,
+                    operation);
+      }
+      data->item_height = number;
+      wenyi::RefreshContextMenu(lookup.ctx, lookup.id);
+      wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+      return WY_OK;
+    }
+    case WY_PROP_SELECTED_INDEX: {
+      int64_t number = -1;
+      if (!IntegerValue(value, &number) || number < -1 ||
+          (data->item_count > 0 && number >= data->item_count)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "selected_index is out of range", 39,
+                    operation);
+      }
+      if (number >= 0) {
+        const MenuItemRecord& item = data->menu_items[static_cast<size_t>(number)];
+        if ((item.flags & (WY_DATA_ITEM_FLAG_DISABLED | WY_DATA_ITEM_FLAG_SEPARATOR)) != 0) {
+          return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "selected menu item is not selectable",
+                      39, operation);
+        }
+      }
+      data->selected_index = static_cast<int32_t>(number);
+      wenyi::SyncContextMenuSelectionVisuals(lookup.ctx, lookup.id);
+      wy_value payload = MakeI64(number);
+      wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SELECTION_CHANGED, &payload,
+                                    nullptr, nullptr, 0, 0);
+      wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_ITEM_SELECTED, &payload,
+                                    nullptr, nullptr, 0, 0);
+      return WY_OK;
+    }
+    case WY_PROP_OPEN: {
+      bool parsed = false;
+      if (!ValidBoolValue(value, &parsed)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "open expects bool", 10, operation);
+      }
+      if (parsed == data->open) {
+        return WY_OK;
+      }
+      if (parsed) {
+        const wy_node return_focus =
+            lookup.ctx != nullptr && lookup.ctx->focused != lookup.id ? lookup.ctx->focused : 0;
+        if (!wenyi::OpenContextMenuAt(lookup.ctx, lookup.id, data->menu_x, data->menu_y,
+                                      return_focus)) {
+          return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "context menu could not open", 24,
+                      operation);
+        }
+      } else {
+        wenyi::CloseContextMenu(lookup.ctx, lookup.id, true, false);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_DATA_PROVIDER: {
+      if (value.kind != WY_VALUE_POINTER) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "data_provider expects a pointer", 19,
+                    operation);
+      }
+      if (value.ptr == nullptr) {
+        data->has_provider = false;
+        data->provider = {};
+      } else {
+        const auto* provider = static_cast<const wy_data_provider*>(value.ptr);
+        if (provider->struct_size < WY_DATA_PROVIDER_MIN_SIZE || provider->reserved[0] != 0 ||
+            provider->reserved[1] != 0 || provider->count == nullptr ||
+            (provider->item == nullptr && provider->text == nullptr)) {
+          return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "data provider is invalid", 40,
+                      operation);
+        }
+        data->provider = *provider;
+        data->provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+        if (data->provider.text == nullptr && data->text_provider != nullptr) {
+          data->provider.text = data->text_provider;
+        }
+        data->has_provider = true;
+        data->menu_default_text = false;
+      }
+      wenyi::RefreshContextMenu(lookup.ctx, lookup.id);
+      wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+      wy_value payload = MakeBool(data->has_provider);
+      wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_DATA_CHANGED, &payload, nullptr,
                                     nullptr, 0, 0);
       return WY_OK;
     }
@@ -3169,8 +3355,15 @@ wy_status CopySelection(Lookup& lookup, bool cut) {
   }
   const size_t start = static_cast<size_t>(lookup.data->selection_start);
   const size_t end = static_cast<size_t>(lookup.data->selection_end);
-  const std::string selected =
-      start < end ? lookup.data->text.substr(start, end - start) : lookup.data->text;
+  if (start >= end) {
+    return WY_OK;
+  }
+  std::string selected;
+  try {
+    selected = lookup.data->text.substr(start, end - start);
+  } catch (...) {
+    return WY_ERR_OUT_OF_MEMORY;
+  }
   const wy_status written = wy_context_clipboard_write_text(lookup.ctx, selected.data(),
                                                             static_cast<uint32_t>(selected.size()));
   if (written != WY_OK) {
@@ -3178,15 +3371,16 @@ wy_status CopySelection(Lookup& lookup, bool cut) {
   }
   if (cut) {
     PushEditSnapshot(lookup);
-    if (start < end) {
-      try {
-        lookup.data->text.erase(start, end - start);
-      } catch (...) {
-        return WY_ERR_OUT_OF_MEMORY;
-      }
-    } else {
-      lookup.data->text.clear();
+    try {
+      lookup.data->text.erase(start, end - start);
+    } catch (...) {
+      return WY_ERR_OUT_OF_MEMORY;
     }
+    lookup.data->caret = static_cast<int32_t>(std::min(start, lookup.data->text.size()));
+    lookup.data->selection_start = lookup.data->caret;
+    lookup.data->selection_end = lookup.data->caret;
+    lookup.data->composition_start = lookup.data->caret;
+    lookup.data->composition_end = lookup.data->caret;
     ClampInputOffsets(lookup);
     UpdateDisplay(lookup);
     lookup.data->text_reveal_caret = true;
@@ -3226,10 +3420,27 @@ wy_status PasteClipboard(Lookup& lookup) {
   if (pasted.empty()) {
     return WY_OK;
   }
+  const size_t start = static_cast<size_t>(lookup.data->selection_start);
+  const size_t end = static_cast<size_t>(lookup.data->selection_end);
+  if (lookup.data->max_length > 0) {
+    const size_t limit = static_cast<size_t>(lookup.data->max_length);
+    const size_t remaining = lookup.data->text.size() - (end - start);
+    const size_t available = remaining >= limit ? 0 : limit - remaining;
+    if (available == 0) {
+      return WY_OK;
+    }
+    if (pasted.size() > available) {
+      pasted.resize(available);
+      while (!pasted.empty() && (static_cast<unsigned char>(pasted.back()) & 0xC0u) == 0x80u) {
+        pasted.pop_back();
+      }
+      if (pasted.empty()) {
+        return WY_OK;
+      }
+    }
+  }
   PushEditSnapshot(lookup);
   try {
-    const size_t start = static_cast<size_t>(lookup.data->selection_start);
-    const size_t end = static_cast<size_t>(lookup.data->selection_end);
     lookup.data->text.replace(start, end - start, pasted);
     lookup.data->caret = static_cast<int32_t>(start + pasted.size());
     lookup.data->selection_start = lookup.data->caret;
@@ -3400,6 +3611,9 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_ACCEPT_TAB:
       result = MakeBool(data != nullptr && data->accept_tab);
+      break;
+    case WY_PROP_SELECTABLE:
+      result = MakeBool(data != nullptr && data->selectable);
       break;
     case WY_PROP_PRESSED:
       result = MakeBool(data != nullptr && data->pressed);
@@ -3585,6 +3799,9 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_EDITABLE:
       result = MakeBool(data != nullptr && data->editable);
+      break;
+    case WY_PROP_CONTEXT_MENU:
+      result = MakeHandle(data == nullptr ? 0 : data->context_menu);
       break;
     case WY_PROP_GAP:
       result = MakeF64(data == nullptr ? 0.0 : data->gap);
@@ -3802,7 +4019,7 @@ wy_status BuildInfo(Lookup& lookup, wy_component_info* out, std::string_view ope
 }
 
 bool IsCreatableType(uint32_t type) {
-  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || (type >= 0x0200 && type <= 0x03FF);
+  return wenyi::IsLiveComponentType(type) || (type >= 0x0200 && type <= 0x03FF);
 }
 
 double ApplyEasing(uint32_t easing, double t) {
@@ -4308,7 +4525,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "component type id is not creatable", 43,
                 "component.create");
   }
-  if (desc->a11y_role < 0 || desc->a11y_role > 17) {
+  if (desc->a11y_role < 0 || desc->a11y_role > WY_A11Y_ROLE_MENU_ITEM) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "component a11y role is invalid", 27,
                 "component.create");
   }
@@ -4505,6 +4722,10 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         break;
       case WY_TYPE_NOTIFICATION:
         AssignA11yRole(lookup.node, WY_A11Y_ROLE_ALERT);
+        break;
+      case WY_TYPE_CONTEXT_MENU:
+        AssignA11yRole(lookup.node, WY_A11Y_ROLE_MENU);
+        lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
         break;
       case WY_TYPE_DIVIDER:
       case WY_TYPE_SPACER:
@@ -4793,6 +5014,12 @@ wy_status WY_CALL wy_component_destroy(wy_context* ctx, wy_component component) 
     }
   }
   wenyi::InvalidateSubtreeSubscriptions(ctx, subtree);
+  if (wenyi::Runtime(ctx).context_menu == component) {
+    wenyi::ComponentRuntime& active = wenyi::Runtime(ctx);
+    active.context_menu = 0;
+    active.context_menu_pressed_item = -1;
+    active.context_menu_pointer_id = -1;
+  }
   wenyi::DestroyNode(ctx, component);
   return WY_OK;
 }
@@ -5141,6 +5368,13 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_ACTIVATE: {
+      if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+        if (!wenyi::ActivateContextMenuSelection(ctx, component)) {
+          return Fail(ctx, WY_ERR_NOT_FOUND, "context menu has no selected item", 83,
+                      "component.invoke");
+        }
+        return WY_OK;
+      }
       if (lookup.type != WY_TYPE_BUTTON && lookup.type != WY_TYPE_ICON_BUTTON &&
           lookup.type != WY_TYPE_CHECKBOX && lookup.type != WY_TYPE_RADIO) {
         return WY_ERR_UNSUPPORTED;
@@ -5293,6 +5527,24 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       return WY_OK;
     }
+    case WY_ACTION_OPEN_AT: {
+      if (lookup.type != WY_TYPE_CONTEXT_MENU) {
+        return WY_ERR_UNSUPPORTED;
+      }
+      double x = 0.0;
+      double y = 0.0;
+      if (!NumericValue(args[0], &x) || !NumericValue(args[1], &y) || !std::isfinite(x) ||
+          !std::isfinite(y)) {
+        return WY_ERR_INVALID_ARGUMENT;
+      }
+      const wy_node return_focus = ctx != nullptr && ctx->focused != component ? ctx->focused : 0;
+      if (!wenyi::OpenContextMenuAt(ctx, component, static_cast<float>(x), static_cast<float>(y),
+                                    return_focus)) {
+        return Fail(ctx, WY_ERR_INVALID_STATE, "context menu could not open", 24,
+                    "component.invoke");
+      }
+      return WY_OK;
+    }
     case WY_ACTION_SCROLL_TO:
     case WY_ACTION_SCROLL_BY: {
       if (lookup.type != WY_TYPE_SCROLL_AREA && lookup.type != WY_TYPE_LIST) {
@@ -5363,7 +5615,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_SELECT_INDEX: {
-      if (lookup.type != WY_TYPE_LIST) {
+      if (lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) {
         return WY_ERR_UNSUPPORTED;
       }
       int64_t index = 0;
@@ -5373,9 +5625,18 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       if (lookup.data->item_count > 0 && index >= lookup.data->item_count) {
         return WY_ERR_INVALID_ARGUMENT;
       }
-      lookup.data->selected_index = index;
-      ApplyListSelectedRowStyles(lookup);
-      wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+        const MenuItemRecord& item = lookup.data->menu_items[static_cast<size_t>(index)];
+        if ((item.flags & (WY_DATA_ITEM_FLAG_DISABLED | WY_DATA_ITEM_FLAG_SEPARATOR)) != 0) {
+          return WY_ERR_INVALID_ARGUMENT;
+        }
+        lookup.data->selected_index = static_cast<int32_t>(index);
+        wenyi::SyncContextMenuSelectionVisuals(ctx, component);
+      } else {
+        lookup.data->selected_index = index;
+        ApplyListSelectedRowStyles(lookup);
+        wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      }
       wy_value payload = MakeI64(index);
       wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_SELECTION_CHANGED, &payload, nullptr,
                                     nullptr, 0, 0);
@@ -5390,11 +5651,16 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     case WY_ACTION_SET_ITEM_TEXT:
     case WY_ACTION_SET_TEXT_PROVIDER:
     case WY_ACTION_REFRESH: {
-      if (lookup.type != WY_TYPE_LIST) {
+      if (lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) {
         return WY_ERR_UNSUPPORTED;
       }
+      const bool menu = lookup.type == WY_TYPE_CONTEXT_MENU;
       if (action == WY_ACTION_REFRESH) {
-        RefreshList(lookup);
+        if (menu) {
+          wenyi::RefreshContextMenu(ctx, component);
+        } else {
+          RefreshList(lookup);
+        }
         wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr,
                                       nullptr, 0, 0);
         return WY_OK;
@@ -5407,13 +5673,80 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         if (lookup.data->has_provider) {
           lookup.data->provider.text = lookup.data->text_provider;
         }
-        RefreshList(lookup);
+        if (menu) {
+          wenyi::RefreshContextMenu(ctx, component);
+        } else {
+          RefreshList(lookup);
+        }
         wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr,
                                       nullptr, 0, 0);
         return WY_OK;
       }
       if (lookup.data->has_provider) {
-        return Fail(ctx, WY_ERR_INVALID_STATE, "list is provider-backed", 40, "component.invoke");
+        return Fail(ctx, WY_ERR_INVALID_STATE, "component is provider-backed", 40,
+                    "component.invoke");
+      }
+      if (menu) {
+        lookup.data->menu_default_text = false;
+        if (action == WY_ACTION_APPEND_ITEM) {
+          const wy_status validate = ValidateStringValue(ctx, args[0], "component.invoke");
+          if (validate != WY_OK) {
+            return validate;
+          }
+          try {
+            MenuItemRecord record;
+            record.label.assign(args[0].str.data == nullptr ? "" : args[0].str.data,
+                                args[0].str.len);
+            lookup.data->menu_items.push_back(std::move(record));
+          } catch (...) {
+            return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "menu item allocation failed", 1,
+                        "component.invoke");
+          }
+        } else if (action == WY_ACTION_REMOVE_ITEM) {
+          int64_t index = 0;
+          if (!IntegerValue(args[0], &index) || index < 0 ||
+              static_cast<size_t>(index) >= lookup.data->menu_items.size()) {
+            return WY_ERR_INVALID_ARGUMENT;
+          }
+          lookup.data->menu_items.erase(lookup.data->menu_items.begin() + index);
+        } else if (action == WY_ACTION_CLEAR_ITEMS) {
+          lookup.data->menu_items.clear();
+        } else if (action == WY_ACTION_SET_ITEM_COUNT) {
+          int64_t count = 0;
+          if (!IntegerValue(args[0], &count) || count < 0 || count > 1024) {
+            return WY_ERR_INVALID_ARGUMENT;
+          }
+          try {
+            lookup.data->menu_items.resize(static_cast<size_t>(count));
+          } catch (...) {
+            return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "menu item allocation failed", 1,
+                        "component.invoke");
+          }
+        } else {
+          int64_t index = 0;
+          if (!IntegerValue(args[0], &index) || index < 0) {
+            return WY_ERR_INVALID_ARGUMENT;
+          }
+          const wy_status validate = ValidateStringValue(ctx, args[1], "component.invoke");
+          if (validate != WY_OK) {
+            return validate;
+          }
+          try {
+            if (static_cast<size_t>(index) >= lookup.data->menu_items.size()) {
+              lookup.data->menu_items.resize(static_cast<size_t>(index) + 1);
+            }
+            lookup.data->menu_items[static_cast<size_t>(index)].label.assign(
+                args[1].str.data == nullptr ? "" : args[1].str.data, args[1].str.len);
+          } catch (...) {
+            return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "menu item allocation failed", 1,
+                        "component.invoke");
+          }
+        }
+        wenyi::RefreshContextMenu(ctx, component);
+        wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+        wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr,
+                                      nullptr, 0, 0);
+        return WY_OK;
       }
       if (action == WY_ACTION_APPEND_ITEM) {
         const wy_status validate = ValidateStringValue(ctx, args[0], "component.invoke");
@@ -5472,8 +5805,25 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
                                     nullptr, 0, 0);
       return WY_OK;
     }
+    case WY_ACTION_OPEN:
+    case WY_ACTION_CLOSE:
     case WY_ACTION_SHOW:
     case WY_ACTION_HIDE: {
+      if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+        const bool open = action == WY_ACTION_OPEN || action == WY_ACTION_SHOW;
+        if (open) {
+          const wy_node return_focus =
+              ctx != nullptr && ctx->focused != component ? ctx->focused : 0;
+          if (!wenyi::OpenContextMenuAt(ctx, component, lookup.data->menu_x, lookup.data->menu_y,
+                                        return_focus)) {
+            return Fail(ctx, WY_ERR_INVALID_STATE, "context menu could not open", 24,
+                        "component.invoke");
+          }
+        } else {
+          wenyi::CloseContextMenu(ctx, component, true, false);
+        }
+        return WY_OK;
+      }
       if (lookup.type != WY_TYPE_TOOLTIP && lookup.type != WY_TYPE_MODAL &&
           lookup.type != WY_TYPE_NOTIFICATION) {
         return WY_ERR_UNSUPPORTED;
@@ -5494,6 +5844,10 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_DISMISS: {
+      if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+        wenyi::CloseContextMenu(ctx, component, true, true);
+        return WY_OK;
+      }
       if (lookup.type != WY_TYPE_NOTIFICATION && lookup.type != WY_TYPE_MODAL &&
           lookup.type != WY_TYPE_TOOLTIP) {
         return WY_ERR_UNSUPPORTED;
@@ -5666,8 +6020,12 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     }
     case WY_ACTION_SET_SELECTION:
     case WY_ACTION_SET_CARET: {
-      if (lookup.type != WY_TYPE_INPUT && lookup.type != WY_TYPE_TEXT_AREA) {
+      if (lookup.type != WY_TYPE_INPUT && lookup.type != WY_TYPE_TEXT_AREA &&
+          lookup.type != WY_TYPE_TEXT) {
         return WY_ERR_UNSUPPORTED;
+      }
+      if (lookup.type == WY_TYPE_TEXT && !lookup.data->selectable) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "text is not selectable", 65, "component.invoke");
       }
       int64_t first = 0;
       int64_t second = 0;
@@ -5678,10 +6036,11 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       if (action == WY_ACTION_SET_SELECTION && !IntegerValue(args[1], &second)) {
         return WY_ERR_INVALID_ARGUMENT;
       }
+      lookup.data->caret = action == WY_ACTION_SET_CARET
+                               ? ClampOffset(first, lookup.data->text.size())
+                               : ClampOffset(second, lookup.data->text.size());
       lookup.data->selection_start = ClampOffset(first, lookup.data->text.size());
       lookup.data->selection_end = ClampOffset(second, lookup.data->text.size());
-      lookup.data->caret =
-          action == WY_ACTION_SET_CARET ? lookup.data->selection_start : lookup.data->selection_end;
       lookup.data->text_reveal_caret = true;
       ClampInputOffsets(lookup);
       UpdateDisplay(lookup);
@@ -5750,6 +6109,12 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_COPY: {
+      if (lookup.type == WY_TYPE_TEXT) {
+        if (!lookup.data->selectable) {
+          return WY_ERR_UNSUPPORTED;
+        }
+        return CopySelection(lookup, false);
+      }
       if (lookup.type != WY_TYPE_INPUT && lookup.type != WY_TYPE_TEXT_AREA) {
         return WY_ERR_UNSUPPORTED;
       }
@@ -6012,11 +6377,12 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       const wenyi::InputTextBox box =
           lookup.type == WY_TYPE_TEXT ? wenyi::InputTextBox{}
                                       : wenyi::ResolveInputTextBox(ctx, *lookup.node, *lookup.data);
+      const wy_rect text_content =
+          lookup.type == WY_TYPE_TEXT ? wenyi::TextContentViewport(*lookup.node) : wy_rect{};
       const wy_text_style* text_style = box.valid ? &box.style : &lookup.node->text_style;
-      const float origin_x = box.valid ? box.origin.x : lookup.node->layout.x;
-      const float origin_y = box.valid ? box.origin.y : lookup.node->layout.y;
-      const float max_width =
-          box.valid ? box.width : (lookup.node->layout.w > 0.0f ? lookup.node->layout.w : 0.0f);
+      const float origin_x = box.valid ? box.origin.x : text_content.x;
+      const float origin_y = box.valid ? box.origin.y : text_content.y;
+      const float max_width = box.valid ? box.width : text_content.w;
       const int32_t wrap = text_style->wrap;
       const Node* geometry_node =
           box.valid && box.text_node != nullptr ? box.text_node : lookup.node;
@@ -6073,17 +6439,32 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       return invoke(&item);
     }
     case WY_QUERY_SELECTION_RECTS: {
-      if (lookup.type != WY_TYPE_INPUT && lookup.type != WY_TYPE_TEXT_AREA) {
-        return Fail(ctx, WY_ERR_UNSUPPORTED, "selection query needs a text input", 69,
+      const bool text_component = lookup.type == WY_TYPE_TEXT;
+      if (lookup.type != WY_TYPE_INPUT && lookup.type != WY_TYPE_TEXT_AREA && !text_component) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "selection query needs a text component", 69,
                     "component.query");
       }
+      if (text_component && !lookup.data->selectable) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "text is not selectable", 69, "component.query");
+      }
       const std::string& content = lookup.data->text;
-      const wenyi::InputTextBox box = wenyi::ResolveInputTextBox(ctx, *lookup.node, *lookup.data);
+      wy_text_style text_component_style = {};
+      const wenyi::InputTextBox box =
+          text_component ? wenyi::InputTextBox{}
+                         : wenyi::ResolveInputTextBox(ctx, *lookup.node, *lookup.data);
       const wy_text_style* text_style = box.valid ? &box.style : &lookup.node->text_style;
-      const float max_width =
-          box.valid ? box.width : (lookup.node->layout.w > 0.0f ? lookup.node->layout.w : 0.0f);
-      const float origin_x = box.valid ? box.origin.x : lookup.node->layout.x;
-      const float origin_y = box.valid ? box.origin.y : lookup.node->layout.y;
+      if (text_component) {
+        text_component_style = lookup.node->text_style;
+        if (text_component_style.size <= 0.0f) {
+          text_component_style.size = 16.0f;
+        }
+        text_style = &text_component_style;
+      }
+      const wy_rect text_content =
+          text_component ? wenyi::TextContentViewport(*lookup.node) : wy_rect{};
+      const float max_width = box.valid ? box.width : text_content.w;
+      const float origin_x = box.valid ? box.origin.x : text_content.x;
+      const float origin_y = box.valid ? box.origin.y : text_content.y;
       const Node* geometry_node =
           box.valid && box.text_node != nullptr ? box.text_node : lookup.node;
       const wenyi::Affine2D geometry_transform =
@@ -6105,7 +6486,8 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       if (line_height <= 0.0f) {
         return WY_OK;
       }
-      const wy_rect viewport = wenyi::InputContentViewport(*lookup.node);
+      const wy_rect viewport =
+          text_component ? text_content : wenyi::InputContentViewport(*lookup.node);
       const int32_t first_line = std::min(start.line_index, end.line_index);
       const int32_t last_line = std::max(start.line_index, end.line_index);
       const wy_text_caret& head = start.line_index <= end.line_index ? start : end;
@@ -6220,9 +6602,12 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
     case WY_QUERY_ITEM_AT:
     case WY_QUERY_ITEM_TEXT:
     case WY_QUERY_ITEM_RECT: {
-      if (lookup.type != WY_TYPE_LIST || lookup.data == nullptr) {
-        return Fail(ctx, WY_ERR_UNSUPPORTED, "item query needs a list", 69, "component.query");
+      if ((lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) ||
+          lookup.data == nullptr) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "item query needs a List or ContextMenu", 69,
+                    "component.query");
       }
+      const bool menu = lookup.type == WY_TYPE_CONTEXT_MENU;
       int64_t index = 0;
       if (argc == 0 || !IntegerValue(args[0], &index) || index < 0) {
         return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "item query needs a non-negative index", 82,
@@ -6233,10 +6618,28 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       }
       wy_query_item item = make_item(query);
       if (query == WY_QUERY_ITEM_TEXT) {
-        const std::string text = ListItemText(lookup, index);
-        item.text.len = static_cast<uint32_t>(text.size());
-        item.text.flags = WY_STR_BORROWED;
-        item.value = MakeString(lookup.ctx, text);
+        const std::string text = menu ? lookup.data->menu_items[static_cast<size_t>(index)].label
+                                      : ListItemText(lookup, index);
+        const wy_value borrowed = MakeBorrowedString(lookup, text);
+        item.text = borrowed.str;
+        item.value = borrowed;
+        return invoke(&item);
+      }
+      if (menu) {
+        if (static_cast<size_t>(index) >= lookup.data->menu_item_nodes.size()) {
+          return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "item is not materialized", 83,
+                      "component.query");
+        }
+        const wy_node node = lookup.data->menu_item_nodes[static_cast<size_t>(index)];
+        if (query == WY_QUERY_ITEM_AT) {
+          item.value = MakeHandle(node);
+          return invoke(&item);
+        }
+        const Node* item_node = wenyi::FindNode(lookup.ctx, node);
+        if (item_node == nullptr) {
+          return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "item node is stale", 83, "component.query");
+        }
+        item.value = MakeRect(item_node->layout, WY_VALUE_FLAG_READ_ONLY);
         return invoke(&item);
       }
       const int64_t first = lookup.data->first_materialized;
@@ -6313,8 +6716,10 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       return invoke(&item);
     }
     case WY_QUERY_DATA_PROVIDER: {
-      if (lookup.type != WY_TYPE_LIST || lookup.data == nullptr) {
-        return Fail(ctx, WY_ERR_UNSUPPORTED, "data_provider needs a list", 69, "component.query");
+      if ((lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) ||
+          lookup.data == nullptr) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "data_provider needs a List or ContextMenu", 69,
+                    "component.query");
       }
       wy_query_item item = make_item(query);
       item.value = wy_value_zero();
@@ -6594,7 +6999,7 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
     node->a11y_value_max = 0.0f;
     node->a11y_value_now = 0.0f;
   } else {
-    if (info->role < 0 || info->role > 17) {
+    if (info->role < 0 || info->role > WY_A11Y_ROLE_MENU_ITEM) {
       return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "a11y role is invalid", 27, "component.set_a11y");
     }
     node->a11y_role = info->role;
@@ -6706,8 +7111,9 @@ wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component c
   if (status != WY_OK) {
     return status;
   }
-  if (lookup.type != WY_TYPE_LIST) {
-    return Fail(ctx, WY_ERR_UNSUPPORTED, "data providers are only supported by List", 22,
+  if (lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED,
+                "data providers are only supported by List and ContextMenu", 22,
                 "component.set_data_provider");
   }
   if (EnsureData(lookup, "component.set_data_provider") != WY_OK) {
@@ -6729,8 +7135,16 @@ wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component c
       lookup.data->provider.text = lookup.data->text_provider;
     }
     lookup.data->has_provider = true;
+    if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+      lookup.data->menu_default_text = false;
+    }
   }
-  RefreshList(lookup);
+  if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+    wenyi::RefreshContextMenu(ctx, component);
+    wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+  } else {
+    RefreshList(lookup);
+  }
   wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr, nullptr, 0,
                                 0);
   return WY_OK;
@@ -6743,8 +7157,9 @@ wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component c
   if (status != WY_OK) {
     return status;
   }
-  if (lookup.type != WY_TYPE_LIST) {
-    return Fail(ctx, WY_ERR_UNSUPPORTED, "data providers are only supported by List", 22,
+  if (lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED,
+                "data providers are only supported by List and ContextMenu", 22,
                 "component.get_data_provider");
   }
   if (out == nullptr || out->struct_size < WY_DATA_PROVIDER_MIN_SIZE) {
@@ -6770,15 +7185,21 @@ wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component compone
   if (status != WY_OK) {
     return status;
   }
-  if (lookup.type != WY_TYPE_LIST || lookup.data == nullptr || !lookup.data->has_provider) {
-    return Fail(ctx, WY_ERR_INVALID_STATE, "list has no data provider", 40,
+  if ((lookup.type != WY_TYPE_LIST && lookup.type != WY_TYPE_CONTEXT_MENU) ||
+      lookup.data == nullptr || !lookup.data->has_provider) {
+    return Fail(ctx, WY_ERR_INVALID_STATE, "component has no data provider", 40,
                 "component.notify_data");
   }
   if (start > static_cast<uint32_t>(lookup.data->item_count) && count != UINT32_MAX) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "data notification is out of range", 39,
                 "component.notify_data");
   }
-  RefreshList(lookup);
+  if (lookup.type == WY_TYPE_CONTEXT_MENU) {
+    wenyi::RefreshContextMenu(ctx, component);
+    wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+  } else {
+    RefreshList(lookup);
+  }
   wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr, nullptr, 0,
                                 0);
   return WY_OK;
@@ -6825,7 +7246,7 @@ wy_status WY_CALL wy_animation_create(wy_context* ctx, const wy_animation_desc* 
   if (target_status != WY_OK) {
     return target_status;
   }
-  if (target.type == 0 || target.type > 25) {
+  if (target.type == 0 || !wenyi::IsLiveComponentType(target.type)) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "animation target is not a public component", 43,
                 "animation.create");
   }

@@ -7,7 +7,7 @@ This checker is executable evidence, not a prose checklist. It parses the
 public headers, the canonical component schema, the API lock and the acceptance
 registry and fails on a component theme/token ABI, an IR/VDOM/JSON/XML/YAML/QML/
 template/TypeScript/Vue/Qt-signal public surface, a term or future wy3d_ symbol,
-a non-26 current type set, a live View3D type, missing schema metadata, invalid
+a type set other than the current live types, a live View3D type, missing schema metadata, invalid
 style IDs or a stale generated registry.
 
 Negative fixtures are planted under tests/cabi/fixtures and must fail the same
@@ -43,7 +43,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    27: "Term",
+    27: "Term", 28: "ContextMenu",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -130,7 +130,7 @@ def parse_functions(text: str) -> list[str]:
 def check_schema(schema: dict, errors: list[str]) -> None:
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     if type_ids != EXPECTED_TYPES:
-        errors.append("schema type_ids must be exactly the current 26 component types")
+        errors.append("schema type_ids must match the current live component types")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
     if reserved != {26: "View3D"}:
         errors.append("schema reserved_type_ids must contain only View3D type 26")
@@ -242,7 +242,7 @@ def check_schema(schema: dict, errors: list[str]) -> None:
         errors.append("implementation_status must record the honest implemented-partial state")
     implemented = set(schema.get("implemented_types", []))
     if implemented != set(EXPECTED_TYPES):
-        errors.append("implemented_types must list exactly the current 26 runtimes")
+        errors.append("implemented_types must list exactly the current live runtimes")
     features = {entry.get("name"): entry for entry in schema.get("features", [])}
     if features.get("2d_animation", {}).get("supported") is not True:
         errors.append("2d_animation must be marked supported after the animation core lands")
@@ -450,8 +450,8 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("CABI contract static gate ok: one 201 app export line, separate diagnostics tier, "
-          "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, 26 current types, "
-          "type 26 reserved, schema metadata complete")
+          "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, "
+          f"{len(EXPECTED_TYPES)} live types, type 26 reserved, schema metadata complete")
     return 0
 
 

@@ -11,7 +11,7 @@ layer over the same ABI, not a separate runtime.
 | Header | Surface | Intended consumers |
 | --- | --- | --- |
 | `wenyi/wenyi.h` | Core application ABI: context, window, scene, layout, style, input, web-like 2D nodes, canvas, images, animation, registry | Applications and language bindings |
-| `wenyi/wenyi_components.h` | Component runtime ABI: 26 built-in 2D component types (25 original types plus Term type 27), generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
+| `wenyi/wenyi_components.h` | Component runtime ABI: 27 live built-in 2D component types (25 base plus `Term` type 27 and additive `ContextMenu` type 28), generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
 | `wenyi/wenyi_app.h` | Application runtime ABI: state store, selectors, bindings, components, pages, router, window registry, message bus, tasks and timers | Applications and language bindings |
 | `wenyi/wenyi_diagnostics.h` | Optional diagnostics ABI: snapshots, waits, automation, debug control, replay, bundles, crash context | Tools, tests, inspectors and AI tooling |
 | `wenyi/wenyi_platform.h` | Platform adapter tier | Platform/embedder implementations only |
@@ -162,8 +162,9 @@ call as `Context::text_measure` and `wy::text_measure`.
 
 ## 4. Component API
 
-The current component model has 26 built-in component types (25 original 2D
-types plus Term type 27). All are creatable through a small generic surface:
+The current component model has 27 live built-in 2D component types (the
+original 25 plus `Term` type 27 and additive `ContextMenu` type 28). All are
+creatable through a small generic surface:
 
 ```c
 wy_component_create(ctx, &desc, &component);
@@ -184,6 +185,14 @@ Component communication uses four operations:
   phase metadata for raw input events.
 - **Action**: invoke a named semantic operation such as activate, toggle,
   increment, scroll, select, confirm or dismiss.
+Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
+`SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
+state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The
+framework-owned text context menu and the reusable `ContextMenu` component
+(type 28, `WY_PROP_CONTEXT_MENU` attachment, `WY_ACTION_OPEN_AT`,
+`WY_EVENT_ITEM_ACTIVATED`, `WY_QUERY_ITEM_*`) use the same generic component
+operations and add no new exported C functions.
+
 - **Query**: request a structured result from a component, such as layout,
   slots, metrics or accessibility data.
 

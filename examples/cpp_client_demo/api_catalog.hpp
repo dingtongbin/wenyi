@@ -2046,7 +2046,7 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wenyi::client::A11yRole", "C++ Client · Values", "A11yRole",
      "Accessibility role published by components.", "组件发布的无障碍角色。",
      "kNone\nkGeneric\nkButton\nkCheckbox\nkRadio\nkSwitch\nkTextInput\nkSlider\nkList\nkListItem\n"
-     "kDialog\nkTooltip\nkStatus\nkProgress\nkLabel",
+     "kDialog\nkTooltip\nkStatus\nkProgress\nkLabel\nkMenu\nkMenuItem",
      false},
     {"wenyi::client::Style", "C++ Client · Values", "Style",
      "Typed box-model style: display, size, flex, padding, border, background, transform and state "
@@ -2668,7 +2668,9 @@ inline constexpr ApiEntry kApiEntries[] = {
     {"wenyi::ui::Text", "C++ UI · Controls", "Text",
      "Read-only UTF-8 text with TextRole-based defaults. Use for labels, headings and prose.",
      "带 TextRole 默认值的只读 UTF-8 文本。用于标签、标题与说明文字。",
-     "Text(parent, text, TextRole)\ntext()\ncolor()\nsize()\nalign()\nwrap()", true},
+     "Text(parent, text, TextRole)\ntext()\ncolor()\nsize()\nalign()\nwrap()\nselectable(), "
+     "copy()\nselection_start(), selection_end()",
+     true},
     {"wenyi::ui::Button", "C++ UI · Controls", "Button",
      "Native push button with variant, size, disabled state and activation callback.",
      "原生按钮，支持变体、尺寸、禁用状态与激活回调。",
@@ -2837,6 +2839,15 @@ inline constexpr ApiEntry kApiEntries[] = {
      "queue_max()\ndismiss_label()\nopen()\nshow(), hide(), dismiss()\nremaining_ms(), "
      "queue_count()\ntick(seconds)\non_shown(), on_hidden(), on_dismissed()",
      true},
+    {"wenyi::ui::ContextMenu", "C++ UI · Overlays", "ContextMenu",
+     "Plain ContextMenu popup over native type 28 with business menu items, open_at/attach_to "
+     "dispatch and framework-owned pointer/keyboard/a11y behavior.",
+     "基于原生 28 型组件的 ContextMenu 弹出菜单，支持业务菜单项、open_at/attach_to "
+     "分发以及框架自有的指针、键盘与无障碍行为。",
+     "ContextMenu(parent)\nitem(label)\nclear_items(), item_height()\nopen_at(x, y)\nclose(), "
+     "dismiss()\nattach_to(Element&)\nopen(), item_count()\non_item_activated(callback), "
+     "on_dismissed(callback)",
+     false},
     {"wenyi::ui::State", "C++ UI · Reactive", "State<T>",
      "Typed observable wrapper over the core AppStore for scalar and string values, plus opaque "
      "codec-backed custom types via StateCodec<T>, with app/page/window scoped factories; "

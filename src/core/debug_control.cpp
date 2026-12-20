@@ -3599,7 +3599,7 @@ bool ParseCheckpointSceneNode(const JsonValue& entry, CheckpointSceneNodePlan* p
     double value_max = 0.0;
     double value_now = 0.0;
     if (!ReadInt(*a11y, "role", &role) || role < WY_A11Y_ROLE_NONE ||
-        role > WY_A11Y_ROLE_PROGRESS || !ReadUInt(*a11y, "flags", &flags) ||
+        role > WY_A11Y_ROLE_MENU_ITEM || !ReadUInt(*a11y, "flags", &flags) ||
         !ReadInt(*a11y, "input_scope", &input_scope) || input_scope < WY_INPUT_SCOPE_TEXT ||
         input_scope > WY_INPUT_SCOPE_PIN || !ReadDouble(*a11y, "value_min", &value_min) ||
         !ReadDouble(*a11y, "value_max", &value_max) ||

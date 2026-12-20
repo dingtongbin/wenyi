@@ -185,6 +185,18 @@ const char* A11yRoleName(int32_t role) {
       return "dialog";
     case WY_A11Y_ROLE_PROGRESS:
       return "progress";
+    case WY_A11Y_ROLE_GROUP:
+      return "group";
+    case WY_A11Y_ROLE_TOOLTIP:
+      return "tooltip";
+    case WY_A11Y_ROLE_STATUS:
+      return "status";
+    case WY_A11Y_ROLE_ALERT:
+      return "alert";
+    case WY_A11Y_ROLE_MENU:
+      return "menu";
+    case WY_A11Y_ROLE_MENU_ITEM:
+      return "menu_item";
     default:
       return "unknown";
   }

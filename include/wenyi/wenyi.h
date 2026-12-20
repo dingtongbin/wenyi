@@ -399,6 +399,11 @@ typedef enum wy_pointer_type {
   WY_POINTER_TYPE_PEN = 2
 } wy_pointer_type;
 
+/* Pointer button values carried by wy_event.button and
+ * wy_platform_event.button (SDL-compatible numbering). Adapters normalize
+ * native buttons to this convention at the platform boundary. */
+enum { WY_POINTER_BUTTON_LEFT = 1, WY_POINTER_BUTTON_MIDDLE = 2, WY_POINTER_BUTTON_RIGHT = 3 };
+
 /* Gesture kinds carried by WY_EVENT_GESTURE. */
 typedef enum wy_gesture_kind { WY_GESTURE_PINCH = 0, WY_GESTURE_PAN = 1 } wy_gesture_kind;
 

@@ -1056,14 +1056,37 @@ wy_rect ClipToNode(const wy_rect& rect, const wy_rect& node) { return IntersectR
 
 void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& data,
                         CommandBuilder& builder, const PaintState& state) {
-  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+  const bool selectable_text = data.type_id == WY_TYPE_TEXT && data.selectable;
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA && !selectable_text) {
     return;
   }
   if (!node.enabled || data.selection_start == data.selection_end) {
     return;
   }
-  const InputTextBox box = ResolveInputTextBox(ctx, node, data);
-  if (!box.valid || box.width <= 0.0f) {
+  wy_text_style text_style = {};
+  float text_width = 0.0f;
+  wy_rect origin = {};
+  wy_rect viewport = {};
+  if (selectable_text) {
+    text_style = node.text_style;
+    if (text_style.size <= 0.0f) {
+      text_style.size = 16.0f;
+    }
+    const wy_rect content = wenyi::TextContentViewport(node);
+    text_width = content.w;
+    origin = content;
+    viewport = content;
+  } else {
+    const InputTextBox box = ResolveInputTextBox(ctx, node, data);
+    if (!box.valid) {
+      return;
+    }
+    text_style = box.style;
+    text_width = box.width;
+    origin = box.origin;
+    viewport = InputContentViewport(node);
+  }
+  if (text_width <= 0.0f) {
     return;
   }
   const size_t size = data.text.size();
@@ -1074,22 +1097,21 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
   begin.struct_size = sizeof(begin);
   wy_text_caret finish = {};
   finish.struct_size = sizeof(finish);
-  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &box.style, box.width,
-                       box.style.wrap, start, &begin) != WY_OK ||
-      wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &box.style, box.width,
-                       box.style.wrap, end, &finish) != WY_OK) {
+  if (wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &text_style, text_width,
+                       text_style.wrap, start, &begin) != WY_OK ||
+      wy_text_caret_at(ctx, data.text.data(), static_cast<uint32_t>(size), &text_style, text_width,
+                       text_style.wrap, end, &finish) != WY_OK) {
     return;
   }
-  const float line_height = InputLineHeight(box.style);
+  const float line_height = InputLineHeight(text_style);
   if (line_height <= 0.0f) {
     return;
   }
-  const wy_rect viewport = InputContentViewport(node);
   if (begin.line_index == finish.line_index) {
     const float left = std::min(begin.x, finish.x);
     const float width = std::fabs(finish.x - begin.x);
-    const wy_rect highlight = ClipToNode(
-        wy_rect{box.origin.x + left, box.origin.y + begin.y, width, line_height}, viewport);
+    const wy_rect highlight =
+        ClipToNode(wy_rect{origin.x + left, origin.y + begin.y, width, line_height}, viewport);
     EmitRect(builder, highlight, kInputSelectionColor, nullptr, state);
     return;
   }
@@ -1098,12 +1120,12 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
   const wy_text_caret& head = begin.line_index <= finish.line_index ? begin : finish;
   const wy_text_caret& tail = begin.line_index <= finish.line_index ? finish : begin;
   for (int32_t line = first_line; line <= last_line && line - first_line < 512; ++line) {
-    const float top = box.origin.y + static_cast<float>(line) * line_height;
+    const float top = origin.y + static_cast<float>(line) * line_height;
     if (top + line_height <= viewport.y || top >= viewport.y + viewport.h) {
       continue;
     }
     float left = 0.0f;
-    float right = std::min(box.width, std::max(0.0f, viewport.x + viewport.w - box.origin.x));
+    float right = std::min(text_width, std::max(0.0f, viewport.x + viewport.w - origin.x));
     if (line == first_line) {
       left = std::max(0.0f, head.x);
     }
@@ -1111,7 +1133,7 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
       right = std::min(right, std::max(left, tail.x));
     }
     const wy_rect highlight =
-        ClipToNode(wy_rect{box.origin.x + left, top, right - left, line_height}, viewport);
+        ClipToNode(wy_rect{origin.x + left, top, right - left, line_height}, viewport);
     EmitRect(builder, highlight, kInputSelectionColor, nullptr, state);
   }
 }
@@ -1325,6 +1347,11 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
         editor_text_clip = true;
       }
     }
+    const ComponentData* own_component =
+        node.extras != nullptr ? node.extras->component.get() : nullptr;
+    if (own_component != nullptr && own_component->type_id == WY_TYPE_TEXT) {
+      EmitInputSelection(ctx, node, *own_component, builder, state);
+    }
     EmitText(ctx, node, builder, state, single_line_editor_text);
     if (editor_text_clip) {
       (void)builder.Emit(PaintCommandKind::kPopClip);
@@ -1369,7 +1396,7 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   }
 
   const ComponentData* component = node.extras != nullptr ? node.extras->component.get() : nullptr;
-  if (component != nullptr) {
+  if (component != nullptr && component->type_id != WY_TYPE_TEXT) {
     EmitInputSelection(ctx, node, *component, builder, state);
   }
 

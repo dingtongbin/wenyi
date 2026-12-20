@@ -16,6 +16,24 @@ All notable user-visible changes are documented here.
   deterministic cell/row/metrics queries through the generic component C ABI.
   Type 26 remains reserved for future View3D; existing component behavior is
   unchanged.
+- Add framework-owned text selection and context menus: press-drag selection
+  through the real pointer path (including Fluent-like child overlays), fixed
+  Shift+Arrow/Home/End/Up/Down and word navigation, selection collapse after
+  partial cut, Ctrl/Cmd+A/C/X/V, clipboard cut/copy/paste fixes, read-only and
+  secure semantics, and selection painting for Input/TextArea.
+- Add opt-in selectable read-only `Text` via `WY_PROP_SELECTABLE` with pointer
+  and keyboard selection, copy, selection rects and a default Copy/Select All
+  menu while preserving plain Text behavior.
+- Add the reusable `ContextMenu` component type 28 with item actions/provider
+  (disabled/separator flags), `WY_ACTION_OPEN_AT`, `WY_ACTION_OPEN`/close/
+  dismiss, keyboard/pointer navigation, viewport clamping, focus restoration,
+  `menu`/`menu_item` accessibility roles and `WY_PROP_CONTEXT_MENU` automatic
+  right-click dispatch. The default edit context menu (Cut/Copy/Paste/Select
+  All) opens on right-click for editable or selectable text with context-aware
+  disabled states, pointer and keyboard activation, Escape/outside dismissal
+  and focus return. Adds `WY_POINTER_BUTTON_LEFT/MIDDLE/RIGHT` normalization
+  constants and static-inline component invoke helpers; the app C ABI remains
+  201 exported functions.
 - Speed up the software renderer with active clips: axis-aligned rect clips
   intersect scissor bounds, rounded overflow clips keep analytic rounded-rect
   metadata instead of flattening cubics, and path clips use per-row scanline
@@ -69,6 +87,13 @@ All notable user-visible changes are documented here.
 - Align GPU curved fill/stroke antialiasing and flattening with the software
   reference (exact conformal coverage, capsule strokes, shared subdivision).
 
+### C++ client
+
+- Add `wenyi::ui::ContextMenu` and `Text::selectable()`/`copy()`/selection
+  getters; Input/TextArea editing keys now use the framework core instead of a
+  duplicated client-side key handler, keeping read-only selection and menus
+  consistent for C++ applications.
+
 ## [0.1.0] - 2026-12-15
 
 Initial release.
@@ -89,7 +114,7 @@ Initial release.
 
 - Header-only C++17 `wenyi::client` RAII wrappers over the core and component C
   ABI, including optional diagnostics wrappers.
-- Composable `wenyi::ui` element wrappers for all 26 built-in 2D components and
+- Composable `wenyi::ui` element wrappers for all 27 built-in 2D components and
   reusable layout, form, display, scroll, terminal and overlay helpers.
 - Runtime-backed `State<T>` and `bind_*` helpers using AppStore slices and store
   bindings, with app/window/page/component scopes.

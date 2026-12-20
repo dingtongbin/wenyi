@@ -189,6 +189,8 @@ enum class A11yRole : int32_t {
   kTooltip = 15,
   kStatus = 16,
   kAlert = 17,
+  kMenu = 18,
+  kMenuItem = 19,
 };
 
 }  // namespace wenyi::client

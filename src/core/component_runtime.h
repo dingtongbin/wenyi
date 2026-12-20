@@ -124,7 +124,18 @@ struct ComponentRuntime {
   /* Set only while the core routes an input activation through the public
    * invoke path, so the resulting WY_EVENT_ACTIVATED reports the real source. */
   uint32_t activation_source = 0;
+  /* Currently open ContextMenu component and the pointer press tracking an
+   * item inside it. Only one menu is open at a time across a shared runtime. */
+  wy_node context_menu = 0;
+  int32_t context_menu_pressed_item = -1;
+  int32_t context_menu_pointer_id = -1;
 };
+
+// True for the live public component type IDs (the original 25 plus Term type
+// 27 and the additive ContextMenu type 28; reserved IDs are rejected).
+inline bool IsLiveComponentType(uint32_t type) {
+  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || type == WY_TYPE_CONTEXT_MENU;
+}
 
 ComponentRuntime& Runtime(wy_context* ctx);
 const ComponentRuntime& Runtime(const wy_context* ctx);
@@ -255,6 +266,25 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data);
 // state-style selection. Declared here so component_abi.cpp and the generic
 // runtime share one implementation.
 void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data);
+
+// ContextMenu component helpers. The public popup, the framework-owned default
+// text menu and business menus attached through WY_PROP_CONTEXT_MENU share one
+// implementation and one accessibility/paint path.
+bool IsContextMenuNode(wy_context* ctx, wy_node id);
+void RefreshContextMenu(wy_context* ctx, wy_node menu);
+void SyncContextMenuStyle(wy_context* ctx, wy_node menu);
+void SyncContextMenuSelectionVisuals(wy_context* ctx, wy_node menu);
+int32_t ContextMenuItemAtPoint(wy_context* ctx, wy_node menu, float x, float y);
+void SetContextMenuSelection(wy_context* ctx, wy_node menu, int32_t index);
+bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node return_focus);
+void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed);
+bool ActivateContextMenuItem(wy_context* ctx, wy_node menu, uint32_t index);
+bool ActivateContextMenuSelection(wy_context* ctx, wy_node menu);
+void PlaceContextMenu(wy_context* ctx, Node& node, const ComponentData& data,
+                      const wy_rect& viewport);
+wy_node FrameworkTextContextMenu(wy_context* ctx, wy_node scene_root);
+bool OpenDefaultTextContextMenu(wy_context* ctx, wy_node target, float x, float y);
+wy_node ActiveContextMenu(wy_context* ctx);
 
 std::string_view StatusName(wy_status status);
 std::string_view DomainName(int32_t domain);

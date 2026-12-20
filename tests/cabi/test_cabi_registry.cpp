@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 // CABI-003 runtime content registry/introspection conformance target.
-// Verifies ABI identity/feature negotiation, all registry kinds, all 26 live
-// type metadata records (including Term type 27), reserved View3D type-26 metadata, metadata at/get
+// Verifies ABI identity/feature negotiation, all registry kinds, all 27 live
+// type metadata records (including Term type 27 and ContextMenu type 28),
+// reserved View3D type-26 metadata, metadata at/get
 // parity, membership counts, capabilities, 2D animation capability metadata and
 // WY_QUERY_SLOTS introspection through public C ABI calls only.
 #include <cstdint>
@@ -228,27 +229,52 @@ void TestAbiIdentity() {
 }
 
 void TestTypesAndReservedMetadata() {
-  const char* expected_names[27] = {
-      "",       "Component", "Button",      "IconButton",   "Checkbox",   "Radio",
-      "Toggle", "Range",     "Input",       "TextArea",     "ScrollArea", "Scrollbar",
-      "List",   "Text",      "ProgressBar", "Spinner",      "Badge",      "Divider",
-      "Spacer", "Tooltip",   "Modal",       "Notification", "FocusScope", "Row",
-      "Column", "Container", "Term"};
+  const char* expected_names[29] = {"",
+                                    "Component",
+                                    "Button",
+                                    "IconButton",
+                                    "Checkbox",
+                                    "Radio",
+                                    "Toggle",
+                                    "Range",
+                                    "Input",
+                                    "TextArea",
+                                    "ScrollArea",
+                                    "Scrollbar",
+                                    "List",
+                                    "Text",
+                                    "ProgressBar",
+                                    "Spinner",
+                                    "Badge",
+                                    "Divider",
+                                    "Spacer",
+                                    "Tooltip",
+                                    "Modal",
+                                    "Notification",
+                                    "FocusScope",
+                                    "Row",
+                                    "Column",
+                                    "Container",
+                                    "",
+                                    "Term",
+                                    "ContextMenu"};
+  const uint32_t expected_ids[27] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28};
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 26u);
+  WY_TEST_CHECK_EQ(count, 27u);
   CheckCatalogParity(WY_REGISTRY_TYPE, 0);
-  for (uint32_t index = 0; index < 26; ++index) {
-    const uint32_t expected_id = index < 25 ? index + 1 : 27;
-    const char* expected_name = index < 25 ? expected_names[index + 1] : expected_names[26];
+  for (uint32_t index = 0; index < 27; ++index) {
     wy_metadata meta = {};
     WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, index, &meta), WY_OK);
+    const uint32_t expected_id = expected_ids[index];
     WY_TEST_CHECK_EQ(meta.id, expected_id);
-    WY_TEST_CHECK_EQ(meta.name.len, static_cast<uint32_t>(std::strlen(expected_name)));
-    WY_TEST_CHECK(StrText(meta.name) == expected_name);
+    WY_TEST_CHECK_EQ(meta.name.len,
+                     static_cast<uint32_t>(std::strlen(expected_names[expected_id])));
+    WY_TEST_CHECK(StrText(meta.name) == expected_names[expected_id]);
     WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
     WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
-    WY_TEST_CHECK_EQ(meta.base_type, index == 0 ? 0u : 1u);
+    WY_TEST_CHECK_EQ(meta.base_type, expected_id == 1 ? 0u : 1u);
     WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_NONE));
     WY_TEST_CHECK_EQ(meta.event_class, UINT32_MAX);
   }
@@ -268,9 +294,9 @@ void TestTypesAndReservedMetadata() {
   WY_TEST_CHECK_EQ(reserved.base_type, 0u);
   wy_metadata missing = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 0, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 28, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 29, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 1, 1, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 26, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 27, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 1, nullptr), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, nullptr), WY_ERR_INVALID_ARGUMENT);
   wy_metadata too_small = {};
@@ -287,18 +313,20 @@ void TestTypesAndReservedMetadata() {
 }
 
 void TestPropertyEventActionQueryCatalogs() {
+  const uint32_t expected_ids[27] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28};
   const uint32_t common_props[] = {
-      WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,     WY_PROP_FOCUSED,
-      WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,       WY_PROP_CURSOR,
-      WY_PROP_OPACITY,          WY_PROP_STYLE,       WY_PROP_LAYOUT_RECT,   WY_PROP_BOUNDS,
-      WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,    WY_PROP_A11Y_ROLE,     WY_PROP_A11Y_NAME,
-      WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,  WY_PROP_A11Y_VALUE_NOW};
+      WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,      WY_PROP_FOCUSED,
+      WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,        WY_PROP_CURSOR,
+      WY_PROP_OPACITY,          WY_PROP_STYLE,       WY_PROP_LAYOUT_RECT,    WY_PROP_BOUNDS,
+      WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,    WY_PROP_A11Y_ROLE,      WY_PROP_A11Y_NAME,
+      WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,  WY_PROP_A11Y_VALUE_NOW, WY_PROP_CONTEXT_MENU};
   const uint32_t common_events[] = {WY_EVENT_FOCUS_CHANGED, WY_COMPONENT_EVENT_ANIMATION_COMPLETED};
   const uint32_t common_actions[] = {WY_ACTION_FOCUS, WY_ACTION_BLUR};
-  const uint32_t common_queries[] = {
-      WY_QUERY_INFO,  WY_QUERY_LAYOUT,   WY_QUERY_BOUNDS, WY_QUERY_A11Y,  WY_QUERY_COMPUTED_STYLE,
-      WY_QUERY_STYLE, WY_QUERY_CHILDREN, WY_QUERY_PARENT, WY_QUERY_STATE, WY_QUERY_SLOTS,
-      WY_QUERY_STYLE_STATE};
+  const uint32_t common_queries[] = {WY_QUERY_INFO,     WY_QUERY_LAYOUT,         WY_QUERY_BOUNDS,
+                                     WY_QUERY_A11Y,     WY_QUERY_COMPUTED_STYLE, WY_QUERY_STYLE,
+                                     WY_QUERY_CHILDREN, WY_QUERY_PARENT,         WY_QUERY_STATE,
+                                     WY_QUERY_SLOTS,    WY_QUERY_STYLE_STATE};
 
   CheckCatalogParity(WY_REGISTRY_PROPERTY, 0);
   CheckCatalogParity(WY_REGISTRY_EVENT, 0);
@@ -326,10 +354,7 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(opacity.max_i64, 1);
   WY_TEST_CHECK((opacity.flags & WY_META_FLAG_CLAMPED) != 0);
 
-  for (uint32_t type = 1; type <= 27; ++type) {
-    if (type == 26) {
-      continue;
-    }
+  for (uint32_t type : expected_ids) {
     CheckCatalogParity(WY_REGISTRY_PROPERTY, type);
     CheckCatalogParity(WY_REGISTRY_EVENT, type);
     CheckCatalogParity(WY_REGISTRY_ACTION, type);
@@ -405,9 +430,10 @@ void TestStyleA11yCapabilitiesAndDomains() {
                                       "opacity", "cursor",     "typography", "spacing", "layout"};
   const char* style_states[7] = {"normal", "hover",    "pressed", "disabled",
                                  "focus",  "selected", "error"};
-  const char* roles[18] = {"none",   "generic",    "button", "checkbox", "radio",  "switch",
-                           "slider", "text_input", "label",  "image",    "list",   "list_item",
-                           "dialog", "progress",   "group",  "tooltip",  "status", "alert"};
+  const char* roles[20] = {"none",    "generic",   "button",     "checkbox", "radio",
+                           "switch",  "slider",    "text_input", "label",    "image",
+                           "list",    "list_item", "dialog",     "progress", "group",
+                           "tooltip", "status",    "alert",      "menu",     "menu_item"};
   const char* features[11] = {"component_runtime",
                               "content_registry",
                               "style_primitives",
@@ -457,13 +483,13 @@ void TestStyleA11yCapabilitiesAndDomains() {
 
   CheckCatalogParity(WY_REGISTRY_A11Y_ROLE, 0);
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_A11Y_ROLE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 18u);
-  for (uint32_t id = 0; id <= 17; ++id) {
+  WY_TEST_CHECK_EQ(count, 20u);
+  for (uint32_t id = 0; id <= 19; ++id) {
     wy_metadata meta = {};
     WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_A11Y_ROLE, 0, id, &meta), WY_OK);
     WY_TEST_CHECK(StrText(meta.name) == roles[id]);
   }
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_A11Y_ROLE, 0, 18, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_A11Y_ROLE, 0, 20, &missing), WY_ERR_NOT_FOUND);
 
   CheckCatalogParity(WY_REGISTRY_FEATURE, 0);
   CheckCatalogParity(WY_REGISTRY_CAPABILITY, 0);
@@ -664,6 +690,7 @@ int main() {
     return 1;
   }
   std::printf(
-      "cabi registry ok: ABI identity, 26 types (Term 27) + reserved 26, catalogs, slots\n");
+      "cabi registry ok: ABI identity, 27 live types (Term 27, ContextMenu 28) + "
+      "reserved 26, catalogs, slots\n");
   return 0;
 }

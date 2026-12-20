@@ -231,13 +231,13 @@ bool ValidateOwner(uint32_t kind, uint32_t owner) {
       if (owner == 0) {
         return true;
       }
-      return TypeById(owner) != nullptr && ((owner >= 1 && owner <= 25) || owner == 27);
+      return TypeById(owner) != nullptr && wenyi::IsLiveComponentType(owner);
     case WY_REGISTRY_STYLE_PROPERTY:
     case WY_REGISTRY_STYLE_STATE:
       if (owner == 0) {
         return true;
       }
-      return TypeById(owner) != nullptr && ((owner >= 1 && owner <= 25) || owner == 27);
+      return TypeById(owner) != nullptr && wenyi::IsLiveComponentType(owner);
     default:
       return owner == 0;
   }

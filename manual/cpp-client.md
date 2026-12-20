@@ -35,7 +35,7 @@ wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
 wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
 wenyi/ui/term.hpp                Term wrapper over native terminal type 27
 wenyi/ui/data.hpp                List and ListModel adapter
-wenyi/ui/overlays.hpp            Tooltip, Modal, Notification
+wenyi/ui/overlays.hpp            Tooltip, Modal, Notification, ContextMenu
 wenyi/ui/reactive.hpp            State<T> and bind_* helpers
 ```
 
@@ -74,7 +74,7 @@ Badge / ProgressBar / Spinner
 ScrollArea / ScrollBar / ScrollView
 Term
 List / ListModel
-Tooltip / Modal / Notification
+Tooltip / Modal / Notification / ContextMenu
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
 ```
 
@@ -100,7 +100,11 @@ wenyi::ui::Column page(root);
 page.width_percent(100.0f).height_percent(100.0f).padding(24.0f).gap(12.0f);
 
 wenyi::ui::Text title(page, "Hello");
+wenyi::ui::Text details(page, "log line");
+details.selectable(true);
 wenyi::ui::Input name(page, "Your name");
+wenyi::ui::ContextMenu menu(page);
+menu.item("Open").item("Copy path").attach_to(title);
 wenyi::ui::Button button(page, "Say hello");
 
 button.on_activate([&](const wenyi::client::ComponentEvent&) {
@@ -111,8 +115,8 @@ window->commit(WY_COMMIT_FORCE);
 ```
 
 The official capability browser in `examples/cpp_client_demo` shows live
-wrappers for all 26 current component types (25 original 2D types plus Term type
-27). It is a plain API browser, not
+wrappers for all 27 live component types (25 original 2D types plus Term type
+27 and ContextMenu type 28). It is a plain API browser, not
 a theme or product UI.
 
 ## Reactive state and runtime backing

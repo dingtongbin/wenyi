@@ -87,8 +87,12 @@ status and result structure. Use the schemas in `schemas/` for machine parsing.
 
 The diagnostics protocol supports deterministic input/replay, pause/resume and
 step commands, breakpoints/watches on stable IDs, state/message/task controls,
-condition-based waits and explicit timeout handling. Use condition waits rather
-than fixed sleeps when driving UI tests or automation.
+condition-based waits and explicit timeout handling. Pointer injection supports
+mouse, touch and pen pointer types, non-negative multi-pointer IDs and 0..1
+pressure through `wy_context_inject_pointer_ex`; the legacy
+`wy_context_inject_pointer` call remains mouse-only with pointer ID 0 and
+pressure 0. Replay/recording JSON preserves those pointer fields. Use condition
+waits rather than fixed sleeps when driving UI tests or automation.
 
 Stable IDs in snapshots refer to core and runtime objects. A tool should treat
 IDs as scoped to the lifetime of their owning context/app and should not assume

@@ -209,8 +209,8 @@ CATEGORY_INFO = {
     "C++ Client · Diagnostics": (
         "Diagnostics",
         "诊断",
-        "Optional thin C++ wrapper over the separate 53-function diagnostics tier for tools, tests and debugging frontends.",
-        "用于工具、测试与调试前端的独立 53 函数诊断层可选轻量 C++ 封装。",
+        "Optional thin C++ wrapper over the separate 54-function diagnostics tier for tools, tests and debugging frontends.",
+        "用于工具、测试与调试前端的独立 54 函数诊断层可选轻量 C++ 封装。",
     ),
     "C++ UI · App": (
         "App",
@@ -542,6 +542,7 @@ SPECIAL_EN = {
     "wy_image_save_bmp": "Saves an image as a BMP file.",
     "wy_image_release": "Releases an image handle.",
     "wy_context_inject_pointer": "Injects a synthetic pointer event.",
+    "wy_context_inject_pointer_ex": "Injects a pointer event with pointer type, ID and pressure.",
     "wy_context_inject_key": "Injects a synthetic key event.",
     "wy_context_inject_text": "Injects committed text input.",
     "wy_context_inject_text_editing": "Injects an IME editing event.",
@@ -651,6 +652,7 @@ SPECIAL_ZH = {
     "wy_image_save_bmp": "将图像保存为 BMP 文件。",
     "wy_image_release": "释放图像句柄。",
     "wy_context_inject_pointer": "注入合成指针事件。",
+    "wy_context_inject_pointer_ex": "注入带指针类型、ID 和压力的指针事件。",
     "wy_context_inject_key": "注入合成按键事件。",
     "wy_context_inject_text": "注入已提交文本输入。",
     "wy_context_inject_text_editing": "注入输入法编辑事件。",
@@ -1311,6 +1313,10 @@ ABI_SUMMARIES = {
         "Dumps the window scene tree with the same formatting and filter options as the context dump.",
         "使用与上下文转储相同的格式化和过滤选项转储窗口场景树。",
     ),
+    "wy_context_inject_pointer_ex": (
+        "Injects a synthetic pointer event with pointer type, multi-pointer ID and pressure.",
+        "注入带指针类型、多指针 ID 和压力的合成指针事件。",
+    ),
 }
 
 NEW_DIAGNOSTICS_EXPORTS = frozenset(
@@ -1342,6 +1348,7 @@ NEW_DIAGNOSTICS_EXPORTS = frozenset(
         "wy_diagnostics_crash_context_json",
         "wy_context_dump_tree_ex",
         "wy_window_dump_tree_ex",
+        "wy_context_inject_pointer_ex",
     }
 )
 
@@ -2226,11 +2233,12 @@ CLASSES = [
          api=["valid()", "reset()", "width()", "height()", "stride()", "data()",
               "save_bmp()", "native_handle()"]),
     dict(id="wenyi::client::Diagnostics", cat="C++ Client · Diagnostics", display="Diagnostics",
-         en="Optional thin wrapper over the separate 53-function diagnostics tier: dumps, captures, injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction and crash context.",
-         zh="独立 53 函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊断包、脱敏与崩溃上下文。",
+         en="Optional thin wrapper over the separate 54-function diagnostics tier: dumps, captures, injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction and crash context.",
+         zh="独立 54 函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊断包、脱敏与崩溃上下文。",
          api=["schema_version()", "info_json()", "dump_tree()",
               "dump_font_provider()", "dump_display_list()", "dump_a11y()", "dump_events()",
               "capture()", "capture_bmp()", "replay_events()", "inject_pointer()",
+              "inject_pointer_ex()",
               "inject_key()", "inject_text()", "inject_text_editing()",
               "inject_text_candidates()", "inject_file_drop()", "inject_wheel()",
               "clear_events()", "set_debug_flags()", "get_debug_flags()",

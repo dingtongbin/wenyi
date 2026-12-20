@@ -107,9 +107,9 @@ inline constexpr ApiCategory kApiCategories[] = {
      "tasks with deterministic clocks.",
      "运行时窗口注册表、消息总线、请求/回复以及带确定性时钟的所有者线程任务的类型化封装。"},
     {"C++ Client · Diagnostics", "Diagnostics", "诊断",
-     "Optional thin C++ wrapper over the separate 53-function diagnostics tier for tools, tests "
+     "Optional thin C++ wrapper over the separate 54-function diagnostics tier for tools, tests "
      "and debugging frontends.",
-     "用于工具、测试与调试前端的独立 53 函数诊断层可选轻量 C++ 封装。"},
+     "用于工具、测试与调试前端的独立 54 函数诊断层可选轻量 C++ 封装。"},
     {"C++ UI · App", "App", "应用",
      "Application/window creation and the client-owned frame and event loop.",
      "应用/窗口创建以及客户端拥有的帧与事件循环。"},
@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 540 entries
+    // 541 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -1796,6 +1796,12 @@ inline constexpr ApiEntry kApiEntries[] = {
      "WY_API wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, "
      "float y, uint32_t button);",
      false},
+    {"wy_context_inject_pointer_ex", "C ABI · Diagnostics", "wy_context_inject_pointer_ex",
+     "Injects a synthetic pointer event with pointer type, multi-pointer ID and pressure.",
+     "注入带指针类型、多指针 ID 和压力的合成指针事件。",
+     "WY_API wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x, "
+     "float y, uint32_t button, int32_t pointer_type, int32_t pointer_id, float pressure);",
+     false},
     {"wy_context_inject_key", "C ABI · Diagnostics", "wy_context_inject_key",
      "Injects a synthetic key event.", "注入合成按键事件。",
      "WY_API wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, "
@@ -2531,21 +2537,21 @@ inline constexpr ApiEntry kApiEntries[] = {
      "\nCapturedImage()\noperator bool()\noperator=()\n~CapturedImage()",
      false},
     {"wenyi::client::Diagnostics", "C++ Client · Diagnostics", "Diagnostics",
-     "Optional thin wrapper over the separate 53-function diagnostics tier: dumps, captures, "
+     "Optional thin wrapper over the separate 54-function diagnostics tier: dumps, captures, "
      "injection, snapshots, automation, waits, debug commands, replay, diffs, bundles, redaction "
      "and crash context.",
-     "独立 53 "
+     "独立 54 "
      "函数诊断层的可选轻量封装：转储、截图、输入注入、快照、自动化、等待、调试命令、回放、差异、诊"
      "断包、脱敏与崩溃上下文。",
      "schema_version()\ninfo_json()\ndump_tree()\ndump_font_provider()\ndump_display_list()\ndump_"
      "a11y()\ndump_events()\ncapture()\ncapture_bmp()\nreplay_events()\ninject_pointer()\ninject_"
-     "key()\ninject_text()\ninject_text_editing()\ninject_text_candidates()\ninject_file_drop()"
-     "\ninject_wheel()\nclear_events()\nset_debug_flags()\nget_debug_flags()\ncontext_snapshot_"
-     "json()\ncontext_hit_test_json()\napp_snapshot_json()\napp_snapshot_json_ex()\ncontext_"
-     "automation_query_json()\ncontext_automation_invoke_json()\ncontext_wait_for()\napp_wait_for()"
-     "\ncontext_debug_command_json()\napp_debug_command_json()\ncontext_replay_jsonl()"
-     "\ndiagnostics_diff_json()\nimage_diff_json()\ndiagnostics_bmp_diff_json()\nstack_json()"
-     "\nerror_context_json()\nbundle_write()\nset_redaction_mode()\nget_redaction_mode()\nset_"
+     "pointer_ex()\ninject_key()\ninject_text()\ninject_text_editing()\ninject_text_candidates()"
+     "\ninject_file_drop()\ninject_wheel()\nclear_events()\nset_debug_flags()\nget_debug_flags()"
+     "\ncontext_snapshot_json()\ncontext_hit_test_json()\napp_snapshot_json()\napp_snapshot_json_"
+     "ex()\ncontext_automation_query_json()\ncontext_automation_invoke_json()\ncontext_wait_for()"
+     "\napp_wait_for()\ncontext_debug_command_json()\napp_debug_command_json()\ncontext_replay_"
+     "jsonl()\ndiagnostics_diff_json()\nimage_diff_json()\ndiagnostics_bmp_diff_json()\nstack_json("
+     ")\nerror_context_json()\nbundle_write()\nset_redaction_mode()\nget_redaction_mode()\nset_"
      "value_sensitivity()\ninstall_crash_handler()\nuninstall_crash_handler()\ncrash_context_json()"
      "\ndump_tree_ex()",
      false},
@@ -2879,6 +2885,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 540;
+inline constexpr unsigned kApiEntryCount = 541;
 
 }  // namespace wenyi_demo

@@ -6,6 +6,16 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Add additive `wy_context_inject_pointer_ex` diagnostics entry point carrying
+  `pointer_type` (mouse/touch/pen/unknown), non-negative multi-pointer
+  `pointer_id` and normalized 0..1 `pressure`; legacy
+  `wy_context_inject_pointer` remains the mouse/ID 0/pressure 0 shorthand.
+  Recording and JSON/JSONL replay preserve the fields, and C++ wrappers expose
+  `inject_pointer_ex`.
+- Include `WY_QUERY_STYLE_STATE` (0x0503) in the generated common component
+  query contract so `wy_component_query` returns the applied style state
+  (`normal`/`hover`/`pressed`/`disabled`/`focus`/`selected`/`error`) instead of
+  `WY_ERR_NOT_FOUND`.
 - Blink the focused Input/TextArea caret (~0.53s phase), resetting visible on
   focus and edit/caret refreshes, with frame-loop motion and headless tests.
 - Respect an explicit `Container` style `display` (for example row) instead of

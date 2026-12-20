@@ -104,6 +104,13 @@ WY_API void wy_image_release(wy_image* image);
 WY_API wy_status wy_context_replay_events(wy_context* ctx, const char* path);
 WY_API wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y,
                                            uint32_t button);
+/* Full pointer injection: pointer_type is a wy_pointer_type value (UNKNOWN, MOUSE,
+ * TOUCH or PEN), pointer_id must be non-negative for multi-pointer tests, and
+ * pressure is normalized 0..1. The legacy wy_context_inject_pointer call is
+ * equivalent to mouse pointer_type, pointer_id 0, pressure 0. */
+WY_API wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x,
+                                              float y, uint32_t button, int32_t pointer_type,
+                                              int32_t pointer_id, float pressure);
 WY_API wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key,
                                        uint32_t modifiers);
 WY_API wy_status wy_context_inject_text(wy_context* ctx, const char* utf8, uint32_t len);

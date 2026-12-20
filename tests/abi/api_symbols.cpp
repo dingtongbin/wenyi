@@ -708,6 +708,8 @@ int main() {
   (void)wy_context_inject_key_fn;
   auto* wy_context_inject_pointer_fn = &wy_context_inject_pointer;
   (void)wy_context_inject_pointer_fn;
+  auto* wy_context_inject_pointer_ex_fn = &wy_context_inject_pointer_ex;
+  (void)wy_context_inject_pointer_ex_fn;
   auto* wy_context_inject_text_fn = &wy_context_inject_text;
   (void)wy_context_inject_text_fn;
   auto* wy_context_inject_text_candidates_fn = &wy_context_inject_text_candidates;

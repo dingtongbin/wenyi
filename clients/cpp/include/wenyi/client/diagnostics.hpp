@@ -250,6 +250,14 @@ class Diagnostics {
     return status == WY_OK ? success() : failure(Status(status));
   }
 
+  static Result<void> inject_pointer_ex(Context& context, int32_t event_type, float x, float y,
+                                        uint32_t button, int32_t pointer_type, int32_t pointer_id,
+                                        float pressure = 0.0f) {
+    const wy_status status = wy_context_inject_pointer_ex(
+        context.native_handle(), event_type, x, y, button, pointer_type, pointer_id, pressure);
+    return status == WY_OK ? success() : failure(Status(status));
+  }
+
   static Result<void> inject_key(Context& context, int32_t event_type, int32_t key,
                                  uint32_t modifiers = 0) {
     const wy_status status =

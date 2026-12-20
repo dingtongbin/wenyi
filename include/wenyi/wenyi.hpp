@@ -1131,6 +1131,12 @@ class Document {
   wy_status inject_pointer(int32_t type, float x, float y, uint32_t button = 0) const {
     return wy_context_inject_pointer(ctx_, type, x, y, button);
   }
+  wy_status inject_pointer_ex(int32_t type, float x, float y, uint32_t button,
+                              int32_t pointer_type, int32_t pointer_id,
+                              float pressure = 0.0f) const {
+    return wy_context_inject_pointer_ex(ctx_, type, x, y, button, pointer_type, pointer_id,
+                                        pressure);
+  }
   wy_status inject_key(int32_t type, int32_t key, uint32_t modifiers = 0) const {
     return wy_context_inject_key(ctx_, type, key, modifiers);
   }

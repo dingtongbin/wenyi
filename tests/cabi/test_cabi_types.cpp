@@ -1527,14 +1527,28 @@ void TestFocusVisibleStateFlag() {
     WY_TEST_CHECK_EQ(info.state, queried);
     return info.state;
   };
+  auto style_state_of = [&](wy_component component) {
+    int64_t queried = 0;
+    WY_TEST_CHECK_EQ(wy_component_query(
+                         ctx, component, WY_QUERY_STYLE_STATE, nullptr, 0,
+                         [](void* user, const wy_query_item* item) -> wy_status {
+                           *static_cast<int64_t*>(user) = item->value.i64;
+                           return WY_QUERY_STOP;
+                         },
+                         &queried),
+                     WY_OK);
+    return queried;
+  };
 
   WY_TEST_CHECK((state_of(button) & WY_COMPONENT_STATE_FOCUSED) == 0);
+  WY_TEST_CHECK_EQ(style_state_of(button), static_cast<int64_t>(WY_STYLE_STATE_NORMAL));
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 40.0f, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 80.0f, 40.0f, 1), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 40.0f, 1), WY_OK);
   uint32_t state = state_of(button);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+  WY_TEST_CHECK_EQ(style_state_of(button), static_cast<int64_t>(WY_STYLE_STATE_HOVER));
 
   /* Programmatic focus on an already pointer-focused button makes focus
    * visible without changing the logical focus flag. */
@@ -1542,6 +1556,7 @@ void TestFocusVisibleStateFlag() {
   state = state_of(button);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK_EQ(style_state_of(button), static_cast<int64_t>(WY_STYLE_STATE_FOCUS));
 
   /* A pointer press switches back to pointer modality and hides the ring. */
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 40.0f, 0), WY_OK);
@@ -1549,7 +1564,9 @@ void TestFocusVisibleStateFlag() {
   state = state_of(button);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUSED) != 0);
   WY_TEST_CHECK((state & WY_COMPONENT_STATE_FOCUS_VISIBLE) == 0);
+  WY_TEST_CHECK_EQ(style_state_of(button), static_cast<int64_t>(WY_STYLE_STATE_PRESSED));
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 40.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(style_state_of(button), static_cast<int64_t>(WY_STYLE_STATE_HOVER));
 
   /* Text inputs keep their focus treatment visible for pointer focus too. */
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 100.0f, 100.0f, 0), WY_OK);

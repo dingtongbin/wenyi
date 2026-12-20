@@ -13,7 +13,7 @@ the final 201-export application surface (153 core +
   request/reply, components, pages, routes, loaders, boundaries and router).
   Typed pointer/key/wheel/text/IME/focus/drag/gesture subscriptions use
   `wy_component_subscribe`. `diagnostics.hpp` is an optional thin wrapper over
-  the separate 53-function diagnostics tier for tools/tests.
+  the separate 54-function diagnostics tier for tools/tests.
 - `include/wenyi/ui/` — App/Window/Element/Fragment composition, native wrappers
   for all 25 current 2D types (layout, form, display, scroll, data and overlays),
   client-owned Overlay/ScrollView, and a reactive `State<T>`/`bind_*` API backed

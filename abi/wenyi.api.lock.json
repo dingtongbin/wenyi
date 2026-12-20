@@ -562,6 +562,7 @@
       "wy_status wy_context_inject_file_drop(wy_context* ctx, const char* const* paths, uint32_t path_count, const char* utf8, uint32_t utf8_len, float x, float y)",
       "wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key, uint32_t modifiers)",
       "wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y, uint32_t button)",
+      "wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x, float y, uint32_t button, int32_t pointer_type, int32_t pointer_id, float pressure)",
       "wy_status wy_context_inject_text(wy_context* ctx, const char* utf8, uint32_t len)",
       "wy_status wy_context_inject_text_candidates(wy_context* ctx, const char* const* candidates, uint32_t candidate_count, int32_t selected_candidate)",
       "wy_status wy_context_inject_text_editing(wy_context* ctx, const char* utf8, uint32_t len, int32_t selection_start, int32_t selection_end, int32_t composition_start, int32_t composition_end)",
@@ -598,11 +599,11 @@
   "format": 2,
   "headers": {
     "include/wenyi/wenyi.h": "10911a4424f02b49a953b47f85df3347159b4bb681c29f7103fb77b614db54d1",
-    "include/wenyi/wenyi.hpp": "ffcc69fa4f15af6b1ed47e4cc3dd9e7a39ff0102e1df5a2478275ef8d2dca063",
+    "include/wenyi/wenyi.hpp": "9f64144978419b8df18b8e78c34854dd719675f3a36acc6c707d2c7f93124bcd",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
     "include/wenyi/wenyi_components.h": "b16695b4f97a734285bf9d1ca3f3e1201bd84d44700fe64f08407ad0001373d9",
-    "include/wenyi/wenyi_diagnostics.h": "1d97d0171c8782b113bfa0284b0390291901a12329a2ed122338c9aab07c3ec2",
+    "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
   },
   "layout": [

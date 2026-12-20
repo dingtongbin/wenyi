@@ -1117,7 +1117,11 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.x = input.x;
         event.y = input.y;
         event.button = static_cast<int32_t>(input.button);
-        event.pointer_type = WY_POINTER_TYPE_MOUSE;
+        event.pointer_type = input.pointer_type;
+        event.pointer_id = input.pointer_id;
+        event.pressure = input.pressure;
+        ctx->pointer_id = event.pointer_id;
+        ctx->pointer_type = event.pointer_type;
         const wy_node hit = HitTest(ctx, wenyi::SceneRoot(ctx), input.x, input.y);
         if (input.event_type == WY_EVENT_POINTER_ENTER) {
           ctx->hover_node = hit;
@@ -1267,13 +1271,22 @@ wy_status wy_node_on_event(wy_context* ctx, wy_node node_id, uint32_t event_mask
   return WY_OK;
 }
 
-wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y,
-                                    uint32_t button) {
-  const bool pointer_type =
+wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x, float y,
+                                       uint32_t button, int32_t pointer_type, int32_t pointer_id,
+                                       float pressure) {
+  const bool pointer_event =
       event_type == WY_EVENT_POINTER_DOWN || event_type == WY_EVENT_POINTER_UP ||
       event_type == WY_EVENT_POINTER_MOVE || event_type == WY_EVENT_POINTER_ENTER ||
       event_type == WY_EVENT_POINTER_LEAVE || event_type == WY_EVENT_POINTER_CANCEL;
-  if (ctx == nullptr || !pointer_type || !wenyi::Finite(x) || !wenyi::Finite(y)) {
+  const bool valid_pointer_type =
+      pointer_type == WY_POINTER_TYPE_UNKNOWN || pointer_type == WY_POINTER_TYPE_MOUSE ||
+      pointer_type == WY_POINTER_TYPE_TOUCH || pointer_type == WY_POINTER_TYPE_PEN;
+  if (ctx == nullptr || !pointer_event || !wenyi::Finite(x) || !wenyi::Finite(y) ||
+      !wenyi::Finite(pressure) || pressure < 0.0f || pressure > 1.0f || pointer_id < 0 ||
+      !valid_pointer_type) {
+    if (ctx != nullptr) {
+      wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "pointer injection parameters are invalid");
+    }
     return WY_ERR_INVALID_ARGUMENT;
   }
   wenyi::DebugInput input;
@@ -1282,7 +1295,16 @@ wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x
   input.x = x;
   input.y = y;
   input.button = button;
+  input.pointer_type = pointer_type;
+  input.pointer_id = pointer_id;
+  input.pressure = pressure;
   return wenyi::DebugSubmitInput(ctx, std::move(input));
+}
+
+wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, float x, float y,
+                                    uint32_t button) {
+  return wy_context_inject_pointer_ex(ctx, event_type, x, y, button, WY_POINTER_TYPE_MOUSE, 0,
+                                      0.0f);
 }
 
 wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key,
@@ -1536,12 +1558,28 @@ wy_status wy_context_replay_events(wy_context* ctx, const char* path) {
       double x = 0.0;
       double y = 0.0;
       double button = 0.0;
+      double pointer_type = WY_POINTER_TYPE_MOUSE;
+      double pointer_id = 0.0;
+      double pressure = 0.0;
       wenyi::ParseNumber(line, "x", &x);
       wenyi::ParseNumber(line, "y", &y);
       wenyi::ParseNumber(line, "button", &button);
-      const wy_status status =
-          wy_context_inject_pointer(ctx, type, static_cast<float>(x), static_cast<float>(y),
-                                    static_cast<uint32_t>(button < 0.0 ? 0.0 : button));
+      wenyi::ParseNumber(line, "pointer_type", &pointer_type);
+      wenyi::ParseNumber(line, "pointer_id", &pointer_id);
+      wenyi::ParseNumber(line, "pressure", &pressure);
+      if (!std::isfinite(pointer_type) || pointer_type < -1.0 || pointer_type > 2.0 ||
+          !std::isfinite(pointer_id) || pointer_id < 0.0 || pointer_id > 2147483647.0 ||
+          !std::isfinite(pressure) || pressure < 0.0 || pressure > 1.0 || !std::isfinite(x) ||
+          !std::isfinite(y)) {
+        wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT,
+                        "event replay line " + std::to_string(line_number) +
+                            " has invalid pointer parameters");
+        return WY_ERR_INVALID_ARGUMENT;
+      }
+      const wy_status status = wy_context_inject_pointer_ex(
+          ctx, type, static_cast<float>(x), static_cast<float>(y),
+          static_cast<uint32_t>(button < 0.0 ? 0.0 : button), static_cast<int32_t>(pointer_type),
+          static_cast<int32_t>(pointer_id), static_cast<float>(pressure));
       if (status != WY_OK) {
         return status;
       }

@@ -182,7 +182,7 @@ bool DispatchChain(wy_context* ctx, DebugEvent& debug_event, wy_node stop_before
       // Native scrollables own wheel gestures before ancestor/root
       // subscriptions run, so an inner TextArea/List/ScrollArea never leaks
       // the wheel to an enclosing page ScrollView.
-      if (wenyi::HandleWheelDefault(ctx, debug_event.target, debug_event.dx, debug_event.dy)) {
+      if (wenyi::HandleWheelDefault(ctx, debug_event.target, debug_event)) {
         return true;
       }
     }
@@ -299,6 +299,19 @@ void DispatchHoverTransition(wy_context* ctx, wy_node next, float x, float y) {
 void ApplyDefaultKeyAction(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (stopped || event.type != WY_EVENT_KEY_DOWN || event.repeat || event.key != WY_KEY_TAB) {
     return;
+  }
+  // Term consumes Tab itself so terminal key encoding can emit the byte or
+  // modified CSI sequence instead of moving focus.
+  for (wy_node node = ctx == nullptr ? 0 : ctx->focused; node != 0;) {
+    const ComponentData* data = DataFor(ctx, node);
+    if (data != nullptr && data->type_id == WY_TYPE_TERM) {
+      return;
+    }
+    const Node* current = FindNode(ctx, node);
+    if (current == nullptr) {
+      break;
+    }
+    node = current->parent;
   }
   wy_context_focus_next(ctx, (event.modifiers & WY_MOD_SHIFT) != 0 ? -1 : 1);
 }
@@ -587,7 +600,8 @@ bool IsFocusedComponentTextEditor(wy_context* ctx, wy_node id, const ComponentDa
   if (ctx == nullptr || id == 0 || ctx->focused != id) {
     return false;
   }
-  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA) {
+  if (data.type_id != WY_TYPE_INPUT && data.type_id != WY_TYPE_TEXT_AREA &&
+      data.type_id != WY_TYPE_TERM) {
     return false;
   }
   const Node* node = FindNode(ctx, id);

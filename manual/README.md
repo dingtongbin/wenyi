@@ -14,7 +14,7 @@ Release version: **0.1.0**. The current implemented platform is **Windows x64**.
    callbacks, values, component access and binding rules.
 4. [C++ client](cpp-client.md) — `wenyi::client`, `wenyi::ui`, reactive state
    and runtime wrappers.
-5. [Components](components.md) — the 25 built-in 2D types and the generic
+5. [Components](components.md) — the 26 built-in component types and the generic
    component contract.
 6. [Application runtime](runtime.md) — store, selectors, bindings, components,
    pages, router, windows, messages and tasks.

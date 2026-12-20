@@ -246,14 +246,18 @@ void TestComponentRaiiAndErrors() {
         "owning Component destroys its handle");
   Check(wy_component_is_valid(context->native_handle(), 0) == 0, "zero handle invalid");
 
-  // The current core creates all 25 public 2D types. Keep this test tied to
-  // the live library rather than an old slice-1 DLL.
-  for (uint32_t type = 1; type <= 25; ++type) {
+  // The current core creates all 26 public types (25 original 2D types plus
+  // Term type 27). Keep this test tied to the live library rather than an old
+  // slice-1 DLL.
+  for (uint32_t type = 1; type <= 27; ++type) {
+    if (type == 26) {
+      continue;
+    }
     wy_component_desc create = wy_component_desc_zero();
     create.type_id = type;
     create.parent = root.handle();
     auto component = wenyi::client::Component::create(*context, create);
-    CheckOk(component, "creatable type 1..25");
+    CheckOk(component, "creatable type 1..25,27");
     if (!component.ok()) {
       std::fprintf(stderr, "  type id %u failed\n", type);
       continue;
@@ -265,6 +269,9 @@ void TestComponentRaiiAndErrors() {
     }
     if (type == WY_TYPE_LIST) {
       Check(component->valid(), "List is live in the current core");
+    }
+    if (type == WY_TYPE_TERM) {
+      Check(component->valid(), "Term is live in the current core");
     }
     component->destroy();
   }
@@ -1028,6 +1035,28 @@ void TestNativeWrappers() {
   input_field.clear();
   Check(input_field.caret() >= 0 && input_field.selection_start() >= 0,
         "input caret/selection getters");
+
+  wenyi::ui::Term term(card, wenyi::client::Style{}.width(240.0f).height(64.0f));
+  check_type(term, WY_TYPE_TERM, "term native type");
+  term.cell_size(8.0, 16.0);
+  term.write("hello\r\nworld");
+  const auto term_row = term.row_text(0);
+  Check(term_row.ok() && term_row.value() == "hello", "term row text query");
+  Check(term.columns() > 0 && term.rows() > 0, "term grid dimensions");
+  term.set_selection(0, 0, 0, 5);
+  const auto term_selection = term.selected_text();
+  Check(term_selection.ok() && term_selection.value() == "hello", "term selected text query");
+  term.clear_selection();
+  int64_t term_matches = 0;
+  term.search("world", 0, &term_matches);
+  Check(term_matches == 1, "term search count");
+  term.write("\x1b]2;Client Term\x07");
+  const auto term_title = term.title();
+  Check(term_title.ok() && term_title.value() == "Client Term", "term title property");
+  term.set_palette_color(1, wenyi::client::Color{1, 2, 3, 255});
+  term.clear_scrollback();
+  term.reset();
+  Check(term.title().ok() && term.title().value().empty(), "term reset clears title");
 
   wenyi::ui::Slot slot(card, "test-slot");
   check_type(slot, WY_TYPE_CONTAINER, "slot wraps native Container");

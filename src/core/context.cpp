@@ -135,6 +135,7 @@ uint32_t RunLayoutPass(wy_context* ctx) {
   ++ctx->layout_passes;
   wenyi::SyncScrollViewports(ctx);
   wenyi::SyncTextEditorViewports(ctx);
+  wenyi::SyncComponentExtensions(ctx);
   wenyi::SyncInputCaretMetrics(ctx);
   wenyi::SyncScrollIndicators(ctx);
   wenyi::SyncOverlayPlacements(ctx);

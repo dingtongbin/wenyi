@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// CABI-001 27-card / 222-interaction C ABI conformance matrix.
+// CABI-001 28-card / 236-interaction C ABI conformance matrix.
 // Executes every historical card interaction through the current public
 // component C ABI, generic runtime, typed static-inline wrappers and reserved
 // type-26 extension slot. Card 25 (legacy Theme demo) is mapped to the generic
 // style/state-style/system-theme/reduced-motion routes because Theme is not an
-// ABI type. A deterministic JSONL trace is written when an output path is given.
+// ABI type. Card 28 exercises Term type 27. A deterministic JSONL trace is
+// written when an output path is given.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -2639,6 +2640,412 @@ void TestCard27() {
   wy_context_destroy(ctx);
 }
 
+struct TermQueryCapture {
+  wy_component_term_cell cell = {};
+  wy_component_term_row row = {};
+  wy_component_term_metrics metrics = {};
+  wy_component_term_selection selection = {};
+  wy_component_term_link link = {};
+  std::vector<wy_component_term_search_match> matches;
+  std::vector<std::string> uris;
+  wy_color color = {};
+  wy_value value = {};
+  std::string text;
+};
+
+wy_status WY_CALL CaptureTermQuery(void* user, const wy_query_item* item) {
+  auto* capture = static_cast<TermQueryCapture*>(user);
+  if (capture == nullptr || item == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->text.data != nullptr && item->text.len != 0) {
+    capture->text.assign(item->text.data, item->text.len);
+  } else {
+    capture->text.clear();
+  }
+  capture->value = item->value;
+  switch (item->query_id) {
+    case WY_QUERY_TERM_CELL_AT:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_cell)) {
+        capture->cell = *static_cast<const wy_component_term_cell*>(item->data);
+      }
+      break;
+    case WY_QUERY_TERM_ROW_TEXT:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_row)) {
+        capture->row = *static_cast<const wy_component_term_row*>(item->data);
+      }
+      break;
+    case WY_QUERY_TERM_METRICS:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_metrics)) {
+        capture->metrics = *static_cast<const wy_component_term_metrics*>(item->data);
+      }
+      break;
+    case WY_QUERY_TERM_SELECTION:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_selection)) {
+        capture->selection = *static_cast<const wy_component_term_selection*>(item->data);
+      }
+      break;
+    case WY_QUERY_TERM_SEARCH_MATCHES:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_search_match)) {
+        capture->matches.push_back(
+            *static_cast<const wy_component_term_search_match*>(item->data));
+      }
+      break;
+    case WY_QUERY_TERM_LINKS:
+      if (item->data != nullptr && item->data_size >= sizeof(wy_component_term_link)) {
+        capture->link = *static_cast<const wy_component_term_link*>(item->data);
+        if (item->text.data != nullptr) {
+          capture->uris.emplace_back(item->text.data, item->text.len);
+        }
+      }
+      break;
+    case WY_QUERY_TERM_PALETTE_COLOR:
+      if (item->value.kind == WY_VALUE_COLOR) {
+        capture->color = item->value.color;
+      }
+      break;
+    default:
+      break;
+  }
+  if (item->query_id == WY_QUERY_TERM_ACCESSIBILITY_LINES ||
+      item->query_id == WY_QUERY_TERM_ACCESSIBILITY_CELLS) {
+    return WY_QUERY_STOP;
+  }
+  return WY_OK;
+}
+
+void TestCard28() {
+  const int card = 28;
+  wy_context* ctx = MakeContext(640, 400);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component term = Create(ctx, WY_TYPE_TERM, root, StylePtr(20, 20, 160, 64));
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, term, WY_PROP_TERM_CELL_WIDTH, 8.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, term, WY_PROP_TERM_CELL_HEIGHT, 16.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, term, WY_PROP_TERM_FONT_SIZE, 14.0), WY_OK);
+  Commit(ctx);
+  Counter events;
+  wy_subscription subscription = 0;
+  const uint64_t mask = WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM) |
+                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION) |
+                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SCROLL) |
+                        WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS);
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, term, mask, 0, OnEvent, &events, &subscription),
+                   WY_OK);
+  auto query = [&](uint32_t id, const wy_value* args, uint32_t argc) {
+    TermQueryCapture capture;
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, term, id, args, argc, CaptureTermQuery, &capture),
+                     WY_OK);
+    return capture;
+  };
+  auto query_text = [&](uint32_t id, int64_t row) {
+    const wy_value arg = wy_value_i64(row);
+    return query(id, &arg, 1).text;
+  };
+  auto write = [&](const char* bytes, uint32_t len) {
+    (void)len;
+    const uint32_t actual = static_cast<uint32_t>(std::strlen(bytes));
+    WY_TEST_CHECK_EQ(wy_component_term_write(ctx, term, bytes, actual), WY_OK);
+  };
+  auto clear_events = [&]() { events = Counter{}; };
+
+  Interaction(card, "construction", "WY_TYPE_TERM create/info/registry/defaults", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, term, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_TERM));
+    wy_metadata meta = {};
+    meta.struct_size = WY_METADATA_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, WY_TYPE_TERM, &meta), WY_OK);
+    WY_TEST_CHECK(std::string(meta.name.data, meta.name.len) == "Term");
+    WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_COLS), 20);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ROWS), 4);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_FOCUSABLE), 1u);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, term, WY_PROP_OPACITY) - 1.0) < 1e-6);
+  });
+  Interaction(card, "parser and attributes", "write/SGR 16/256/truecolor/cell query", [&]() {
+    write("\x1b[2J\x1b[H\x1b[1;31;48;5;236mX\x1b[0m\x1b[38;2;1;2;3mT", 48);
+    WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 0) == "XT");
+    const wy_value cell_arg[2] = {wy_value_i64(0), wy_value_i64(0)};
+    const TermQueryCapture x = query(WY_QUERY_TERM_CELL_AT, cell_arg, 2);
+    WY_TEST_CHECK(x.text == "X");
+    WY_TEST_CHECK((x.cell.flags & WY_COMPONENT_TERM_CELL_BOLD) != 0);
+    WY_TEST_CHECK_EQ(x.cell.fg.r, 205);
+    WY_TEST_CHECK_EQ(x.cell.bg.r, 48);
+    const wy_value cell2_arg[2] = {wy_value_i64(0), wy_value_i64(1)};
+    const TermQueryCapture t = query(WY_QUERY_TERM_CELL_AT, cell2_arg, 2);
+    WY_TEST_CHECK(t.text == "T");
+    WY_TEST_CHECK_EQ(t.cell.fg.r, 1);
+    WY_TEST_CHECK_EQ(t.cell.fg.g, 2);
+    WY_TEST_CHECK_EQ(t.cell.fg.b, 3);
+  });
+  Interaction(card, "wide combining emoji", "UTF-8 cell widths and continuation flags", [&]() {
+    write("\x1b[2J\x1b[H\xe4\xbd\xa0" "e\xcc\x81\xf0\x9f\x98\x80", 17);
+    const wy_value arg0[2] = {wy_value_i64(0), wy_value_i64(0)};
+    const TermQueryCapture wide = query(WY_QUERY_TERM_CELL_AT, arg0, 2);
+    WY_TEST_CHECK(wide.text == "\xe4\xbd\xa0");
+    WY_TEST_CHECK_EQ(wide.cell.width, 2);
+    WY_TEST_CHECK((wide.cell.flags & WY_COMPONENT_TERM_CELL_WIDE) != 0);
+    const wy_value arg1[2] = {wy_value_i64(0), wy_value_i64(1)};
+    const TermQueryCapture continuation = query(WY_QUERY_TERM_CELL_AT, arg1, 2);
+    WY_TEST_CHECK_EQ(continuation.cell.width, 0);
+    WY_TEST_CHECK((continuation.cell.flags & WY_COMPONENT_TERM_CELL_CONTINUATION) != 0);
+    const wy_value arg2[2] = {wy_value_i64(0), wy_value_i64(2)};
+    WY_TEST_CHECK(query(WY_QUERY_TERM_CELL_AT, arg2, 2).text == "e\xcc\x81");
+    const wy_value arg3[2] = {wy_value_i64(0), wy_value_i64(3)};
+    const TermQueryCapture emoji = query(WY_QUERY_TERM_CELL_AT, arg3, 2);
+    WY_TEST_CHECK(emoji.text == "\xf0\x9f\x98\x80");
+    WY_TEST_CHECK_EQ(emoji.cell.width, 2);
+  });
+  Interaction(card, "scrollback and alternate", "scroll actions, scrollback rows, alt screen", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    write("\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour\r\nfive", 34);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLLBACK_ROWS), 1);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 5);
+    WY_TEST_CHECK_EQ(wy_component_term_scroll_to(ctx, term, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLL_OFFSET), 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SCROLL_TO_BOTTOM, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    write("\x1b[?1049h", 8);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 1u);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BUFFER_ROWS), 4);
+    write("\x1b[2J\x1b[HALT", 11);
+    WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 0) == "ALT");
+    write("\x1b[?1049l", 8);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ALTERNATE_SCREEN), 0u);
+    WY_TEST_CHECK(query_text(WY_QUERY_TERM_ROW_TEXT, 4) == "five");
+  });
+  Interaction(card, "resize and reflow", "resize/fit actions and metrics query", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_term_resize(ctx, term, 24, 5), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_COLS), 24);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ROWS), 5);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_FIT, nullptr, 0, nullptr),
+                     WY_OK);
+    Commit(ctx);
+    const TermQueryCapture metrics = query(WY_QUERY_TERM_METRICS, nullptr, 0);
+    WY_TEST_CHECK_EQ(metrics.metrics.cols, 20);
+    WY_TEST_CHECK_EQ(metrics.metrics.rows, 4);
+    WY_TEST_CHECK_EQ(metrics.metrics.cell_width, 8.0f);
+    WY_TEST_CHECK_EQ(metrics.metrics.cell_height, 16.0f);
+  });
+  Interaction(card, "selection", "set/clear selection and selected text query", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    write("\x1b[2J\x1b[Halpha beta\r\nsecond line", 25);
+    WY_TEST_CHECK_EQ(wy_component_term_set_selection(ctx, term, 0, 0, 0, 5), WY_OK);
+    const TermQueryCapture selection = query(WY_QUERY_TERM_SELECTION, nullptr, 0);
+    WY_TEST_CHECK((selection.selection.flags & WY_COMPONENT_TERM_SELECTION_ACTIVE) != 0);
+    WY_TEST_CHECK_EQ(selection.selection.start_col, 0);
+    WY_TEST_CHECK_EQ(selection.selection.end_col, 5);
+    const TermQueryCapture text = query(WY_QUERY_TERM_SELECTED_TEXT, nullptr, 0);
+    WY_TEST_CHECK(text.text == "alpha");
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_CLEAR_SELECTION, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(query(WY_QUERY_TERM_SELECTED_TEXT, nullptr, 0).text.empty());
+  });
+  Interaction(card, "search", "search/next/previous/clear and match query", [&]() {
+    write("\x1b[2J\x1b[Hneedle hay\r\nstack needle", 27);
+    int64_t count = 0;
+    WY_TEST_CHECK_EQ(wy_component_term_search(ctx, term, "needle", 6, 0, &count), WY_OK);
+    WY_TEST_CHECK_EQ(count, 2);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ACTIVE_SEARCH_MATCH), 0);
+    const TermQueryCapture matches = query(WY_QUERY_TERM_SEARCH_MATCHES, nullptr, 0);
+    WY_TEST_CHECK_EQ(matches.matches.size(), static_cast<size_t>(2));
+    WY_TEST_CHECK_EQ(matches.matches[0].row, 0);
+    WY_TEST_CHECK_EQ(matches.matches[0].col, 0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_NEXT, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ACTIVE_SEARCH_MATCH), 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH_PREVIOUS, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ACTIVE_SEARCH_MATCH), 0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SEARCH, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SEARCH_MATCH_COUNT), 0);
+  });
+  Interaction(card, "DEC modes and cursor", "DECSET/DECRST properties", [&]() {
+    write("\x1b[?25l", 6);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_CURSOR_VISIBLE), 0u);
+    write("\x1b[?25h", 6);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_CURSOR_VISIBLE), 1u);
+    write("\x1b[?1004h", 8);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_FOCUS_REPORTING), 1u);
+    write("\x1b[?2004h", 8);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_BRACKETED_PASTE), 1u);
+    write("\x1b[?1h", 5);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_APPLICATION_CURSOR), 1u);
+    write("\x1b[?7l", 5);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_AUTO_WRAP), 0u);
+    write("\x1b[?5h", 5);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_REVERSE_VIDEO), 1u);
+    write("\x1b[?6h", 5);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ORIGIN_MODE), 1u);
+    write("\x1b[?6l\x1b[?5l\x1b[?7h\x1b[?1l\x1b[?2004l\x1b[?1004l", 42);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_ORIGIN_MODE), 0u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_APPLICATION_CURSOR), 0u);
+  });
+  Interaction(card, "keyboard input and IME", "text/key/Tab/IME composition and output", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "hi", 2), WY_OK);
+    WY_TEST_CHECK(events.text == "hi");
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK(events.text == "\r");
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_UP, 0), WY_OK);
+    WY_TEST_CHECK(events.text == "\x1b[A");
+    clear_events();
+    write("\x1b[?1h", 5);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_UP, 0), WY_OK);
+    WY_TEST_CHECK(events.text == "\x1bOA");
+    write("\x1b[?1l", 5);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+    WY_TEST_CHECK(events.text == "\t");
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_FOCUSED), 1u);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "ni", 2, 2, 2, 0, 2), WY_OK);
+    WY_TEST_CHECK(GetString(ctx, term, WY_PROP_TERM_COMPOSITION_TEXT) == "ni");
+    WY_TEST_CHECK_EQ(GetBool(ctx, term, WY_PROP_TERM_IME_ACTIVE), 1u);
+    WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "\xe4\xbd\xa0", 3), WY_OK);
+    WY_TEST_CHECK(events.text.find("\xe4\xbd\xa0") != std::string::npos);
+    WY_TEST_CHECK(GetString(ctx, term, WY_PROP_TERM_COMPOSITION_TEXT).empty());
+  });
+  Interaction(card, "mouse reporting", "X10/SGR pointer down/up and wheel", [&]() {
+    write("\x1b[?1000h\x1b[?1006h", 16);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_MOUSE_MODE), 1);
+    const wy_rect layout = wy_node_get_layout(ctx, term);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                               layout.x + 8.0f * 2.5f, layout.y + 16.0f * 1.5f, 1),
+                     WY_OK);
+    WY_TEST_CHECK(events.text.find("\x1b[<0;3;2M") != std::string::npos);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP,
+                                               layout.x + 8.0f * 2.5f, layout.y + 16.0f * 1.5f, 1),
+                     WY_OK);
+    WY_TEST_CHECK(events.text.find("\x1b[<0;3;2m") != std::string::npos);
+    clear_events();
+    WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, layout.x + 8.0f, layout.y + 16.0f, 0.0f, -24.0f,
+                                             0),
+                     WY_OK);
+    WY_TEST_CHECK(events.text.find("\x1b[<64;") != std::string::npos);
+    write("\x1b[?1000l\x1b[?1006l", 16);
+  });
+  Interaction(card, "OSC title bell links colors", "OSC 2/8/11, bell and link events", [&]() {
+    write("\x1b]2;My Title\x07", 13);
+    WY_TEST_CHECK(GetString(ctx, term, WY_PROP_TERM_TITLE) == "My Title");
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_COMPONENT_EVENT_TERM_TITLE_CHANGED));
+    WY_TEST_CHECK(events.text == "My Title");
+    clear_events();
+    write("\x07", 1);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_BELL_COUNT), 1);
+    WY_TEST_CHECK_EQ(events.event_id, static_cast<uint32_t>(WY_COMPONENT_EVENT_TERM_BELL));
+    write("\x1b[2J\x1b[H\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\", 44);
+    const TermQueryCapture links = query(WY_QUERY_TERM_LINKS, nullptr, 0);
+    WY_TEST_CHECK_EQ(links.uris.size(), static_cast<size_t>(1));
+    WY_TEST_CHECK(links.uris[0] == "https://example.com");
+    WY_TEST_CHECK_EQ(links.link.start_row, 0);
+    WY_TEST_CHECK_EQ(links.link.start_col, 0);
+    WY_TEST_CHECK_EQ(links.link.end_col, 4);
+    clear_events();
+    wy_value link_arg[2] = {wy_value_i64(0), wy_value_i64(0)};
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, term, WY_ACTION_TERM_ACTIVATE_LINK, link_arg, 2, nullptr),
+        WY_OK);
+    WY_TEST_CHECK_EQ(events.event_id,
+                     static_cast<uint32_t>(WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED));
+    WY_TEST_CHECK(events.text == "https://example.com");
+    write("\x1b]11;rgb:10/20/30\x07", 19);
+    const wy_value background = Get(ctx, term, WY_PROP_TERM_BACKGROUND);
+    WY_TEST_CHECK_EQ(background.color.r, 0x10);
+    WY_TEST_CHECK_EQ(background.color.g, 0x20);
+    WY_TEST_CHECK_EQ(background.color.b, 0x30);
+  });
+  Interaction(card, "accessibility", "a11y metadata and lines/cells queries", [&]() {
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, term, &a11y), WY_OK);
+    WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_TEXT_INPUT);
+    WY_TEST_CHECK((a11y.flags & WY_A11Y_FOCUSABLE) != 0);
+    const std::string description = a11y.description != nullptr ? a11y.description : "";
+    WY_TEST_CHECK(description.find("Terminal 20x4") != std::string::npos);
+    WY_TEST_CHECK(description.find("text:") != std::string::npos);
+    const TermQueryCapture lines = query(WY_QUERY_TERM_ACCESSIBILITY_LINES, nullptr, 0);
+    WY_TEST_CHECK_EQ(lines.row.buffer_row, 0);
+    WY_TEST_CHECK(lines.text == "link");
+    const TermQueryCapture cells = query(WY_QUERY_TERM_ACCESSIBILITY_CELLS, nullptr, 0);
+    WY_TEST_CHECK_EQ(cells.cell.col, 0);
+    WY_TEST_CHECK_EQ(cells.text.size(), static_cast<size_t>(1));
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, term, WY_PROP_A11Y_NAME, "Terminal", 8), WY_OK);
+  });
+  Interaction(card, "palette and actions", "palette query/action, take output, reset", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_term_set_palette_color(ctx, term, 1, wy_color{1, 2, 3, 255}),
+                     WY_OK);
+    wy_value palette_arg = wy_value_i64(1);
+    TermQueryCapture palette;
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, term, WY_QUERY_TERM_PALETTE_COLOR, &palette_arg, 1,
+                                        CaptureTermQuery, &palette),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(palette.color.r, 1);
+    WY_TEST_CHECK_EQ(palette.color.g, 2);
+    WY_TEST_CHECK_EQ(palette.color.b, 3);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_RESET_PALETTE, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_query(ctx, term, WY_QUERY_TERM_PALETTE_COLOR, &palette_arg, 1,
+                                        CaptureTermQuery, &palette),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(palette.color.r, 205);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_CLEAR_SCROLLBACK, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_SCROLLBACK_ROWS), 0);
+    wy_value output = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_TAKE_OUTPUT, nullptr, 0,
+                                         &output),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_REFRESH_A11Y, nullptr, 0,
+                                         nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_RESET, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(GetString(ctx, term, WY_PROP_TERM_TITLE).empty());
+  });
+  Interaction(card, "malformed bounded input", "flooded CSI/invalid UTF-8/oversized OSC", [&]() {
+    std::string flood = "\x1b[";
+    for (int index = 0; index < 100; ++index) {
+      flood += "1;";
+    }
+    flood += "H";
+    write(flood.data(), static_cast<uint32_t>(flood.size()));
+    write("\xff\xfe\xc3", 3);
+    write("\xa9", 1);
+    std::string long_osc = "\x1b]2;";
+    long_osc.append(2u * 1024u * 1024u, 'A');
+    long_osc += "\x07";
+    write(long_osc.data(), static_cast<uint32_t>(long_osc.size()));
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_COLS), 20);
+    WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ROWS), 4);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, term), WY_OK);
+  });
+  wy_context_destroy(ctx);
+}
+
 void TestCoreDefectRegressions() {
   wy_context* ctx = MakeContext(640, 480);
   WY_TEST_CHECK(ctx != nullptr);
@@ -3047,24 +3454,25 @@ int main(int argc, char** argv) {
   TestCard25();
   TestCard26();
   TestCard27();
+  TestCard28();
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
 
-  const int expected[27] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8, 9,
-                            8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14};
-  std::vector<int> counts(27, 0);
+  const int expected[28] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8, 9,
+                            8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14, 14};
+  std::vector<int> counts(28, 0);
   for (const MatrixEntry& entry : g_matrix) {
-    if (entry.card >= 1 && entry.card <= 27) {
+    if (entry.card >= 1 && entry.card <= 28) {
       ++counts[static_cast<size_t>(entry.card - 1)];
     }
   }
   int total = 0;
-  for (int card = 0; card < 27; ++card) {
+  for (int card = 0; card < 28; ++card) {
     WY_TEST_CHECK_EQ(counts[static_cast<size_t>(card)], expected[card]);
     total += counts[static_cast<size_t>(card)];
   }
-  WY_TEST_CHECK_EQ(total, 222);
-  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(222));
+  WY_TEST_CHECK_EQ(total, 236);
+  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(236));
 
   if (argc > 1 && argv[1] != nullptr) {
     FILE* trace = std::fopen(argv[1], "wb");
@@ -3075,7 +3483,7 @@ int main(int argc, char** argv) {
         std::fprintf(trace,
                      "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
                      "\"name\":\"%s\",\"route\":\"%s\"}\n",
-                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 222)),
+                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 236)),
                      entry.name.c_str(), entry.route.c_str());
       }
       std::fclose(trace);
@@ -3085,6 +3493,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cabi conformance failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi conformance ok: 27 cards, 203 required / 222 interactions executed\n");
+  std::printf("cabi conformance ok: 28 cards, 215 required / 236 interactions executed\n");
   return 0;
 }

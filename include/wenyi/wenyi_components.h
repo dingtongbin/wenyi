@@ -10,8 +10,9 @@
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
  * layer or Qt signal/slot semantics.
  *
- * The current public component set has 25 2D types and all 25 have a live
- * generic runtime. The List data-provider and 2D property animation APIs are
+ * The current public component set has the 25 original 2D types plus the
+ * Term terminal component as type 27 (26 live types); all have a live generic
+ * runtime. The List data-provider, 2D property animation and Term APIs are
  * additive sub-slices. View3D type 26 is reserved metadata only and is never
  * creatable.
  *
@@ -247,7 +248,8 @@ enum {
   WY_EVENT_CLASS_DATA = 14,
   WY_EVENT_CLASS_DIAGNOSTIC = 15,
   WY_EVENT_CLASS_3D = 16,
-  WY_EVENT_CLASS_CUSTOM = 17
+  WY_EVENT_CLASS_CUSTOM = 17,
+  WY_EVENT_CLASS_TERM = 18
 };
 
 #define WY_EVENT_CLASS_MASK(class_index) (UINT64_C(1) << (class_index))
@@ -275,7 +277,14 @@ enum {
   WY_COMPONENT_EVENT_FILE_DROP = 0x0040,
   WY_COMPONENT_EVENT_DRAG_ENTER = 0x0041,
   WY_COMPONENT_EVENT_DRAG_OVER = 0x0042,
-  WY_COMPONENT_EVENT_DRAG_LEAVE = 0x0043
+  WY_COMPONENT_EVENT_DRAG_LEAVE = 0x0043,
+  WY_COMPONENT_EVENT_TERM_OUTPUT = 0x0701,
+  WY_COMPONENT_EVENT_TERM_TITLE_CHANGED = 0x0702,
+  WY_COMPONENT_EVENT_TERM_BELL = 0x0703,
+  WY_COMPONENT_EVENT_TERM_CLIPBOARD = 0x0704,
+  WY_COMPONENT_EVENT_TERM_RESIZE = 0x0705,
+  WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED = 0x0706,
+  WY_COMPONENT_EVENT_TERM_SEARCH_CHANGED = 0x0707
 };
 
 enum {
@@ -341,7 +350,9 @@ enum {
   WY_TYPE_FOCUS_SCOPE = 22,
   WY_TYPE_ROW = 23,
   WY_TYPE_COLUMN = 24,
-  WY_TYPE_CONTAINER = 25
+  WY_TYPE_CONTAINER = 25,
+  /* Type 26 is reserved for the deferred future View3D extension. */
+  WY_TYPE_TERM = 27
 };
 
 enum {
@@ -491,7 +502,54 @@ enum {
   WY_PROP_A11Y_NAME = 0x0B02,
   WY_PROP_A11Y_DESCRIPTION = 0x0B03,
   WY_PROP_A11Y_FLAGS = 0x0B04,
-  WY_PROP_A11Y_VALUE_NOW = 0x0B05
+  WY_PROP_A11Y_VALUE_NOW = 0x0B05,
+  WY_PROP_TERM_COLS = 0x0D01,
+  WY_PROP_TERM_ROWS = 0x0D02,
+  WY_PROP_TERM_FONT = 0x0D03,
+  WY_PROP_TERM_FONT_SIZE = 0x0D04,
+  WY_PROP_TERM_CELL_WIDTH = 0x0D05,
+  WY_PROP_TERM_CELL_HEIGHT = 0x0D06,
+  WY_PROP_TERM_SCROLLBACK_LIMIT = 0x0D07,
+  WY_PROP_TERM_SCROLL_OFFSET = 0x0D08,
+  WY_PROP_TERM_SCROLLBACK_ROWS = 0x0D09,
+  WY_PROP_TERM_BUFFER_ROWS = 0x0D0A,
+  WY_PROP_TERM_ALTERNATE_SCREEN = 0x0D0B,
+  WY_PROP_TERM_CURSOR_VISIBLE = 0x0D0C,
+  WY_PROP_TERM_CURSOR_ROW = 0x0D0D,
+  WY_PROP_TERM_CURSOR_COL = 0x0D0E,
+  WY_PROP_TERM_CURSOR_STYLE = 0x0D0F,
+  WY_PROP_TERM_CURSOR_BLINK = 0x0D10,
+  WY_PROP_TERM_TITLE = 0x0D11,
+  WY_PROP_TERM_BELL_COUNT = 0x0D12,
+  WY_PROP_TERM_MOUSE_MODE = 0x0D13,
+  WY_PROP_TERM_FOCUS_REPORTING = 0x0D14,
+  WY_PROP_TERM_BRACKETED_PASTE = 0x0D15,
+  WY_PROP_TERM_APPLICATION_CURSOR = 0x0D16,
+  WY_PROP_TERM_APPLICATION_KEYPAD = 0x0D17,
+  WY_PROP_TERM_AUTO_WRAP = 0x0D18,
+  WY_PROP_TERM_REVERSE_VIDEO = 0x0D19,
+  WY_PROP_TERM_ORIGIN_MODE = 0x0D1A,
+  WY_PROP_TERM_AUTO_FIT = 0x0D1B,
+  WY_PROP_TERM_REFLOW = 0x0D1C,
+  WY_PROP_TERM_BACKGROUND = 0x0D1D,
+  WY_PROP_TERM_FOREGROUND = 0x0D1E,
+  WY_PROP_TERM_CURSOR_COLOR = 0x0D1F,
+  WY_PROP_TERM_CURSOR_TEXT_COLOR = 0x0D20,
+  WY_PROP_TERM_SELECTION_COLOR = 0x0D21,
+  WY_PROP_TERM_SEARCH_COLOR = 0x0D22,
+  WY_PROP_TERM_LINK_COLOR = 0x0D23,
+  WY_PROP_TERM_LINK_HOVER_COLOR = 0x0D24,
+  WY_PROP_TERM_LINK_HOVER_BACKGROUND = 0x0D25,
+  WY_PROP_TERM_SCROLLBAR_THUMB_COLOR = 0x0D26,
+  WY_PROP_TERM_COMPOSITION_TEXT = 0x0D27,
+  WY_PROP_TERM_SEARCH_ERROR = 0x0D28,
+  WY_PROP_TERM_ACTIVE_SEARCH_MATCH = 0x0D29,
+  WY_PROP_TERM_SEARCH_MATCH_COUNT = 0x0D2A,
+  WY_PROP_TERM_HOVERED_LINK = 0x0D2B,
+  WY_PROP_TERM_OSC52_CLIPBOARD = 0x0D2C,
+  WY_PROP_TERM_SHOW_SCROLLBAR = 0x0D2D,
+  WY_PROP_TERM_SELECTION_MODE = 0x0D2E,
+  WY_PROP_TERM_IME_ACTIVE = 0x0D2F
 };
 
 enum {
@@ -509,6 +567,7 @@ enum {
   WY_ACTION_CANCEL = 0x000C,
   WY_ACTION_CONFIRM = 0x000D,
   WY_ACTION_SELECT = 0x000E,
+  WY_ACTION_CLEAR_SELECTION = 0x000F,
   WY_ACTION_SCROLL_TO = 0x0010,
   WY_ACTION_SCROLL_BY = 0x0011,
   WY_ACTION_ENSURE_VISIBLE = 0x0012,
@@ -543,7 +602,33 @@ enum {
   WY_ACTION_SET_ITEM_COUNT = 0x0030,
   WY_ACTION_SET_ITEM_TEXT = 0x0031,
   WY_ACTION_SET_TEXT_PROVIDER = 0x0032,
-  WY_ACTION_ADVANCE = 0x0037
+  WY_ACTION_ADVANCE = 0x0037,
+  WY_ACTION_TERM_WRITE = 0x0401,
+  WY_ACTION_TERM_RESIZE = 0x0402,
+  WY_ACTION_TERM_FIT = 0x0403,
+  WY_ACTION_TERM_SET_CELL_SIZE = 0x0404,
+  WY_ACTION_TERM_SCROLL_LINES = 0x0405,
+  WY_ACTION_TERM_SCROLL_TO = 0x0406,
+  WY_ACTION_TERM_SCROLL_TO_BOTTOM = 0x0407,
+  WY_ACTION_TERM_SET_SELECTION = 0x0408,
+  WY_ACTION_TERM_SET_SELECTION_MODE = 0x0409,
+  WY_ACTION_TERM_COPY_SELECTION = 0x040A,
+  WY_ACTION_TERM_PASTE_CLIPBOARD = 0x040B,
+  WY_ACTION_TERM_PASTE = 0x040C,
+  WY_ACTION_TERM_SEND_KEY = 0x040D,
+  WY_ACTION_TERM_SEND_TEXT = 0x040E,
+  WY_ACTION_TERM_SEARCH = 0x040F,
+  WY_ACTION_TERM_SEARCH_NEXT = 0x0410,
+  WY_ACTION_TERM_SEARCH_PREVIOUS = 0x0411,
+  WY_ACTION_TERM_CLEAR_SEARCH = 0x0412,
+  WY_ACTION_TERM_SCROLL_TO_MATCH = 0x0413,
+  WY_ACTION_TERM_ACTIVATE_LINK = 0x0414,
+  WY_ACTION_TERM_SET_PALETTE_COLOR = 0x0415,
+  WY_ACTION_TERM_RESET_PALETTE = 0x0416,
+  WY_ACTION_TERM_CLEAR_SCROLLBACK = 0x0417,
+  WY_ACTION_TERM_RESET = 0x0418,
+  WY_ACTION_TERM_REFRESH_A11Y = 0x0419,
+  WY_ACTION_TERM_TAKE_OUTPUT = 0x041A
 };
 
 enum {
@@ -575,7 +660,18 @@ enum {
   WY_QUERY_CANDIDATES = 0x0302,
   WY_QUERY_IME_AREA = 0x0303,
   WY_QUERY_TEXT_INPUT_STATE = 0x0304,
-  WY_QUERY_STYLE_STATE = 0x0503
+  WY_QUERY_STYLE_STATE = 0x0503,
+  WY_QUERY_TERM_CELL_AT = 0x0801,
+  WY_QUERY_TERM_ROW_TEXT = 0x0802,
+  WY_QUERY_TERM_METRICS = 0x0803,
+  WY_QUERY_TERM_SELECTION = 0x0804,
+  WY_QUERY_TERM_SELECTED_TEXT = 0x0805,
+  WY_QUERY_TERM_SEARCH_MATCHES = 0x0806,
+  WY_QUERY_TERM_LINKS = 0x0807,
+  WY_QUERY_TERM_LINK_AT = 0x0808,
+  WY_QUERY_TERM_ACCESSIBILITY_LINES = 0x0809,
+  WY_QUERY_TERM_ACCESSIBILITY_CELLS = 0x080A,
+  WY_QUERY_TERM_PALETTE_COLOR = 0x080B
 };
 
 enum {
@@ -721,6 +817,162 @@ typedef struct wy_line_metrics {
 } wy_line_metrics;
 
 #define WY_LINE_METRICS_MIN_SIZE ((uint32_t)sizeof(wy_line_metrics))
+
+/* Terminal cell/row/selection query records. Text is delivered separately
+ * through wy_query_item.text and is borrowed for the callback only. */
+enum {
+  WY_COMPONENT_TERM_CELL_CONTINUATION = 1u << 0,
+  WY_COMPONENT_TERM_CELL_DEFAULT_FG = 1u << 1,
+  WY_COMPONENT_TERM_CELL_DEFAULT_BG = 1u << 2,
+  WY_COMPONENT_TERM_CELL_BOLD = 1u << 3,
+  WY_COMPONENT_TERM_CELL_ITALIC = 1u << 4,
+  WY_COMPONENT_TERM_CELL_BLINK = 1u << 5,
+  WY_COMPONENT_TERM_CELL_REVERSE = 1u << 6,
+  WY_COMPONENT_TERM_CELL_CONCEAL = 1u << 7,
+  WY_COMPONENT_TERM_CELL_STRIKE = 1u << 8,
+  WY_COMPONENT_TERM_CELL_SMALL = 1u << 9,
+  WY_COMPONENT_TERM_CELL_WIDE = 1u << 10,
+  WY_COMPONENT_TERM_CELL_SELECTED = 1u << 11,
+  WY_COMPONENT_TERM_CELL_CURSOR = 1u << 12,
+  WY_COMPONENT_TERM_CELL_SEARCH_MATCH = 1u << 13,
+  WY_COMPONENT_TERM_CELL_DOUBLE_WIDTH_LINE = 1u << 14,
+  WY_COMPONENT_TERM_CELL_DOUBLE_HEIGHT_TOP = 1u << 15,
+  WY_COMPONENT_TERM_CELL_DOUBLE_HEIGHT_BOTTOM = 1u << 16
+};
+
+enum {
+  WY_COMPONENT_TERM_ROW_CONTINUATION = 1u << 0,
+  WY_COMPONENT_TERM_ROW_CURSOR_ROW = 1u << 1,
+  WY_COMPONENT_TERM_ROW_ALTERNATE_SCREEN = 1u << 2
+};
+
+enum {
+  WY_COMPONENT_TERM_METRICS_ALTERNATE_SCREEN = 1u << 0,
+  WY_COMPONENT_TERM_METRICS_CURSOR_VISIBLE = 1u << 1,
+  WY_COMPONENT_TERM_METRICS_CURSOR_BLINK = 1u << 2,
+  WY_COMPONENT_TERM_METRICS_MOUSE_TRACKING = 1u << 3,
+  WY_COMPONENT_TERM_METRICS_FOCUS_REPORTING = 1u << 4,
+  WY_COMPONENT_TERM_METRICS_BRACKETED_PASTE = 1u << 5,
+  WY_COMPONENT_TERM_METRICS_APPLICATION_CURSOR = 1u << 6,
+  WY_COMPONENT_TERM_METRICS_APPLICATION_KEYPAD = 1u << 7,
+  WY_COMPONENT_TERM_METRICS_AUTO_WRAP = 1u << 8,
+  WY_COMPONENT_TERM_METRICS_REVERSE_VIDEO = 1u << 9,
+  WY_COMPONENT_TERM_METRICS_ORIGIN_MODE = 1u << 10,
+  WY_COMPONENT_TERM_METRICS_SCROLLBAR_VISIBLE = 1u << 11,
+  WY_COMPONENT_TERM_METRICS_IME_ACTIVE = 1u << 12
+};
+
+enum {
+  WY_COMPONENT_TERM_SELECTION_ACTIVE = 1u << 0,
+  WY_COMPONENT_TERM_SELECTION_BLOCK = 1u << 1
+};
+
+enum {
+  WY_COMPONENT_TERM_LINK_EXPLICIT = 1u << 0
+};
+
+typedef struct wy_component_term_cell {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_TERM_CELL_* */
+  int32_t buffer_row;
+  int32_t col;
+  int32_t width; /* 0 continuation, 1 narrow, 2 wide */
+  int32_t font;  /* SGR font slot 0..9 */
+  int32_t underline; /* 0 off, 1 single, 2 double, 3 curly */
+  int32_t baseline;  /* 0 normal, 1 raised, 2 lowered */
+  uint32_t double_height; /* 0, 1 top, 2 bottom */
+  uint32_t double_width;
+  uint32_t reserved0;
+  wy_color fg;
+  wy_color bg;
+  wy_color resolved_fg;
+  wy_color resolved_bg;
+  uint64_t reserved[2];
+} wy_component_term_cell;
+
+#define WY_COMPONENT_TERM_CELL_MIN_SIZE ((uint32_t)sizeof(wy_component_term_cell))
+
+typedef struct wy_component_term_row {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_TERM_ROW_* */
+  int32_t buffer_row;
+  int32_t cols;
+  int32_t cursor_col;
+  uint32_t reserved0;
+  uint64_t reserved[2];
+} wy_component_term_row;
+
+#define WY_COMPONENT_TERM_ROW_MIN_SIZE ((uint32_t)sizeof(wy_component_term_row))
+
+typedef struct wy_component_term_metrics {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_TERM_METRICS_* */
+  int32_t cols;
+  int32_t rows;
+  int32_t scrollback_rows;
+  int32_t scrollback_limit;
+  int32_t buffer_rows;
+  int32_t scroll_offset;
+  int32_t cursor_row;
+  int32_t cursor_col;
+  int32_t cursor_style; /* 0 block, 1 underline, 2 bar */
+  int32_t mouse_mode;   /* 0 none, 1 click, 2 drag, 3 move */
+  int32_t selection_mode;
+  int32_t search_match_count;
+  int32_t active_search_match;
+  float cell_width;
+  float cell_height;
+  float font_size;
+  float baseline;
+  float scrollbar_thumb_top;
+  float scrollbar_thumb_height;
+  float scrollbar_width;
+  uint32_t reserved0;
+  uint64_t reserved[4];
+} wy_component_term_metrics;
+
+#define WY_COMPONENT_TERM_METRICS_MIN_SIZE ((uint32_t)sizeof(wy_component_term_metrics))
+
+typedef struct wy_component_term_selection {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_TERM_SELECTION_* */
+  int32_t start_row;
+  int32_t start_col;
+  int32_t end_row;
+  int32_t end_col;
+  uint32_t reserved0;
+  uint64_t reserved[2];
+} wy_component_term_selection;
+
+#define WY_COMPONENT_TERM_SELECTION_MIN_SIZE ((uint32_t)sizeof(wy_component_term_selection))
+
+typedef struct wy_component_term_search_match {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t row;
+  int32_t col;
+  int32_t end_row;
+  int32_t end_col;
+  int32_t length; /* display columns spanned */
+  uint32_t reserved0;
+  uint64_t reserved[2];
+} wy_component_term_search_match;
+
+#define WY_COMPONENT_TERM_SEARCH_MATCH_MIN_SIZE \
+  ((uint32_t)sizeof(wy_component_term_search_match))
+
+typedef struct wy_component_term_link {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_TERM_LINK_* */
+  int32_t start_row;
+  int32_t start_col;
+  int32_t end_row;
+  int32_t end_col;
+  uint32_t reserved0;
+  uint64_t reserved[2];
+} wy_component_term_link;
+
+#define WY_COMPONENT_TERM_LINK_MIN_SIZE ((uint32_t)sizeof(wy_component_term_link))
 
 typedef struct wy_slot {
   uint32_t struct_size;
@@ -1478,6 +1730,119 @@ static inline wy_animation_key wy_animation_key_zero(void) {
   key.easing = WY_EASING_LINEAR;
   key.value = wy_value_none();
   return key;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Term component (type 27) static-inline convenience wrappers.              */
+/* ------------------------------------------------------------------------- */
+
+static inline wy_status wy_component_term_create(wy_context* ctx, wy_component parent,
+                                                 wy_component* out) {
+  return wy_component_create_type(ctx, parent, WY_TYPE_TERM, out);
+}
+
+static inline wy_status wy_component_term_write(wy_context* ctx, wy_component term,
+                                                const char* bytes, uint32_t len) {
+  wy_value argument = wy_value_str(bytes, len);
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_WRITE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_term_send_text(wy_context* ctx, wy_component term,
+                                                    const char* utf8, uint32_t len) {
+  wy_value argument = wy_value_str(utf8, len);
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SEND_TEXT, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_term_paste(wy_context* ctx, wy_component term,
+                                                const char* utf8, uint32_t len) {
+  wy_value argument = wy_value_str(utf8, len);
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_PASTE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_term_set_cell_size(wy_context* ctx, wy_component term,
+                                                        double width, double height) {
+  wy_value arguments[2] = {wy_value_f64(width), wy_value_f64(height)};
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SET_CELL_SIZE, arguments, 2, NULL);
+}
+
+static inline wy_status wy_component_term_resize(wy_context* ctx, wy_component term, int64_t cols,
+                                                 int64_t rows) {
+  wy_value arguments[2] = {wy_value_i64(cols), wy_value_i64(rows)};
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_RESIZE, arguments, 2, NULL);
+}
+
+static inline wy_status wy_component_term_set_selection(wy_context* ctx, wy_component term,
+                                                        int64_t start_row, int64_t start_col,
+                                                        int64_t end_row, int64_t end_col) {
+  wy_value arguments[4] = {wy_value_i64(start_row), wy_value_i64(start_col),
+                           wy_value_i64(end_row), wy_value_i64(end_col)};
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SET_SELECTION, arguments, 4, NULL);
+}
+
+static inline wy_status wy_component_term_scroll_lines(wy_context* ctx, wy_component term,
+                                                       int64_t delta) {
+  wy_value argument = wy_value_i64(delta);
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SCROLL_LINES, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_term_scroll_to(wy_context* ctx, wy_component term,
+                                                    int64_t offset) {
+  wy_value argument = wy_value_i64(offset);
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SCROLL_TO, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_term_search(wy_context* ctx, wy_component term,
+                                                 const char* utf8, uint32_t len, int64_t flags,
+                                                 int64_t* out_count) {
+  wy_value arguments[2] = {wy_value_str(utf8, len), wy_value_i64(flags)};
+  wy_value result = wy_value_none();
+  wy_status status = wy_component_invoke(ctx, term, WY_ACTION_TERM_SEARCH, arguments, 2,
+                                         out_count != NULL ? &result : NULL);
+  if (status == WY_OK && out_count != NULL && result.kind == WY_VALUE_I64) {
+    *out_count = result.i64;
+  }
+  return status;
+}
+
+static inline wy_status wy_component_term_set_palette_color(wy_context* ctx, wy_component term,
+                                                            int64_t index, wy_color color) {
+  wy_value arguments[2] = {wy_value_i64(index), wy_value_color(color)};
+  return wy_component_invoke(ctx, term, WY_ACTION_TERM_SET_PALETTE_COLOR, arguments, 2, NULL);
+}
+
+static inline wy_status wy_component_term_on_output(wy_context* ctx, wy_component term,
+                                                    wy_component_event_fn fn, void* user,
+                                                    wy_subscription* out) {
+  return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
+                                WY_COMPONENT_EVENT_TERM_OUTPUT, fn, user, out);
+}
+
+static inline wy_status wy_component_term_on_title_changed(wy_context* ctx, wy_component term,
+                                                           wy_component_event_fn fn, void* user,
+                                                           wy_subscription* out) {
+  return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
+                                WY_COMPONENT_EVENT_TERM_TITLE_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_term_on_bell(wy_context* ctx, wy_component term,
+                                                  wy_component_event_fn fn, void* user,
+                                                  wy_subscription* out) {
+  return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
+                                WY_COMPONENT_EVENT_TERM_BELL, fn, user, out);
+}
+
+static inline wy_status wy_component_term_on_clipboard(wy_context* ctx, wy_component term,
+                                                       wy_component_event_fn fn, void* user,
+                                                       wy_subscription* out) {
+  return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
+                                WY_COMPONENT_EVENT_TERM_CLIPBOARD, fn, user, out);
+}
+
+static inline wy_status wy_component_term_on_link_activated(wy_context* ctx, wy_component term,
+                                                            wy_component_event_fn fn, void* user,
+                                                            wy_subscription* out) {
+  return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
+                                WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED, fn, user, out);
 }
 
 #ifdef __cplusplus

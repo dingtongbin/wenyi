@@ -7,7 +7,7 @@ This checker is executable evidence, not a prose checklist. It parses the
 public headers, the canonical component schema, the API lock and the acceptance
 registry and fails on a component theme/token ABI, an IR/VDOM/JSON/XML/YAML/QML/
 template/TypeScript/Vue/Qt-signal public surface, a term or future wy3d_ symbol,
-a non-25 current type set, a live View3D type, missing schema metadata, invalid
+a non-26 current type set, a live View3D type, missing schema metadata, invalid
 style IDs or a stale generated registry.
 
 Negative fixtures are planted under tests/cabi/fixtures and must fail the same
@@ -43,6 +43,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
+    27: "Term",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -129,7 +130,7 @@ def parse_functions(text: str) -> list[str]:
 def check_schema(schema: dict, errors: list[str]) -> None:
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     if type_ids != EXPECTED_TYPES:
-        errors.append("schema type_ids must be exactly the current 25 component types")
+        errors.append("schema type_ids must be exactly the current 26 component types")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
     if reserved != {26: "View3D"}:
         errors.append("schema reserved_type_ids must contain only View3D type 26")
@@ -144,6 +145,13 @@ def check_schema(schema: dict, errors: list[str]) -> None:
         errors.append("future 3D namespace must be wy3d_")
 
     ranges = schema.get("ranges", {})
+    for key, name, expected in (
+            ("property", "property", "0x0D00..0x0DFF"),
+            ("event_id", "event", "0x0700..0x07FF"),
+            ("action", "action", "0x0400..0x04FF"),
+            ("query", "query", "0x0800..0x08FF")):
+        if ranges.get(key, {}).get("term") != expected:
+            errors.append(f"ranges.{name}.term must be {expected}")
     for key, name in (("property", "property"), ("event_id", "event"),
                       ("action", "action"), ("query", "query")):
         start_end = ranges.get(key, {}).get("3d", "")
@@ -158,8 +166,9 @@ def check_schema(schema: dict, errors: list[str]) -> None:
             errors.append(f"value_kinds is missing {kind}")
 
     classes = schema.get("event_class_indices", {})
-    if len(classes) < 18 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17:
-        errors.append("event_class_indices must define the 18 current class indices")
+    if (len(classes) < 19 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17 or
+            classes.get("TERM") != 18):
+        errors.append("event_class_indices must define the 19 current class indices")
 
     properties = set(schema.get("properties", {}))
     property_contract = set(schema.get("property_contract", {}))
@@ -233,7 +242,7 @@ def check_schema(schema: dict, errors: list[str]) -> None:
         errors.append("implementation_status must record the honest implemented-partial state")
     implemented = set(schema.get("implemented_types", []))
     if implemented != set(EXPECTED_TYPES):
-        errors.append("implemented_types must list exactly the current 25 runtimes")
+        errors.append("implemented_types must list exactly the current 26 runtimes")
     features = {entry.get("name"): entry for entry in schema.get("features", [])}
     if features.get("2d_animation", {}).get("supported") is not True:
         errors.append("2d_animation must be marked supported after the animation core lands")
@@ -441,7 +450,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("CABI contract static gate ok: one 201 app export line, separate diagnostics tier, "
-          "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, 25 current types, "
+          "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, 26 current types, "
           "type 26 reserved, schema metadata complete")
     return 0
 

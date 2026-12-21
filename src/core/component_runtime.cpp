@@ -352,7 +352,7 @@ const char* EventNameFor(uint32_t event_id) {
 void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
-                            uint64_t modifiers) {
+                            uint64_t modifiers, uint32_t flags) {
   if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx)) {
     return;
   }
@@ -370,6 +370,7 @@ void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
   event.event_id = event_id;
   event.event_class = event_class;
   event.phase = 1;
+  event.flags = flags;
   event.target = target;
   event.current_target = target;
   event.timestamp_us = TimestampMicros();

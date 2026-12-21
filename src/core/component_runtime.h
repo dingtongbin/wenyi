@@ -168,7 +168,7 @@ const char* EventNameFor(uint32_t event_id);
 void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
-                            uint64_t modifiers);
+                            uint64_t modifiers, uint32_t flags = 0);
 
 // Maps a raw wy_event_type index (WY_EVENT_POINTER_DOWN, ...) to the matching
 // component contract event ID (WY_COMPONENT_EVENT_POINTER_DOWN, ...). Returns

@@ -862,12 +862,23 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       break;
     case WY_TYPE_DIVIDER:
       style.display = WY_DISPLAY_BLOCK;
+      // Full-axis fill and thickness defaults apply only when the caller left
+      // that axis auto; explicit width/height and flex behavior stay
+      // authoritative.
       if (data.vertical) {
-        SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.thickness));
-        SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+        if (style.width.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.width, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        }
+        if (style.height.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.height, WY_LENGTH_PERCENT, 100.0f);
+        }
       } else {
-        SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
-        SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        if (style.width.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.width, WY_LENGTH_PERCENT, 100.0f);
+        }
+        if (style.height.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.height, WY_LENGTH_PX, static_cast<float>(data.thickness));
+        }
       }
       if (data.background_set) {
         style.background = data.background;

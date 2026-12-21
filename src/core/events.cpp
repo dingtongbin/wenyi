@@ -659,6 +659,10 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
       if (upcoming_data != nullptr && upcoming_data->focus_visible != next_visible) {
         upcoming_data->focus_visible = next_visible;
         ApplyStateStyle(ctx, next, *upcoming_data);
+        wy_value payload = wy_value_bool(1);
+        wenyi::DispatchComponentEvent(
+            ctx, next, WY_EVENT_FOCUS_CHANGED, &payload, nullptr, nullptr, 0, 0,
+            next_visible ? static_cast<uint32_t>(WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE) : 0u);
       }
     }
     return;
@@ -695,7 +699,7 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
     Dispatch(ctx, out);
     wy_value payload = wy_value_bool(0);
     wenyi::DispatchComponentEvent(ctx, previous_focus, WY_EVENT_FOCUS_CHANGED, &payload, nullptr,
-                                  nullptr, 0, 0);
+                                  nullptr, 0, 0, 0u);
   }
   ctx->focused = next;
   if (next != 0) {
@@ -719,8 +723,9 @@ void SetFocusWithVisibility(wy_context* ctx, wy_node next, bool pointer_origin) 
     in.target = next;
     Dispatch(ctx, in);
     wy_value payload = wy_value_bool(1);
-    wenyi::DispatchComponentEvent(ctx, next, WY_EVENT_FOCUS_CHANGED, &payload, nullptr, nullptr, 0,
-                                  0);
+    wenyi::DispatchComponentEvent(
+        ctx, next, WY_EVENT_FOCUS_CHANGED, &payload, nullptr, nullptr, 0, 0,
+        next_visible ? static_cast<uint32_t>(WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE) : 0u);
   }
 }
 

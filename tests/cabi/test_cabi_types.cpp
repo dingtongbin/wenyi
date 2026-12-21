@@ -43,6 +43,7 @@ struct EventCounter {
   int total = 0;
   uint32_t last_event = 0;
   uint32_t last_class = 0;
+  uint32_t last_flags = 0;
   int32_t last_index = 0;
   int64_t last_i64 = 0;
   uint64_t last_u64 = 0;
@@ -127,6 +128,7 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   ++counter->total;
   counter->last_event = event->event_id;
   counter->last_class = event->event_class;
+  counter->last_flags = event->flags;
   counter->last_index = event->index;
   counter->last_i64 = event->payload.i64;
   counter->last_u64 = event->payload.u64;
@@ -2026,6 +2028,104 @@ void TestFocusVisibleStateFlag() {
   wy_context_destroy(ctx);
 }
 
+void TestFocusChangedCarriesFocusVisibleFlag() {
+  wy_context* ctx = MakeContext(260, 140);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style button_style = {};
+  wy_style_init(&button_style);
+  button_style.position = WY_POSITION_ABSOLUTE;
+  button_style.left.kind = WY_LENGTH_PX;
+  button_style.left.value = 10.0f;
+  button_style.top.kind = WY_LENGTH_PX;
+  button_style.top.value = 10.0f;
+  button_style.width.kind = WY_LENGTH_PX;
+  button_style.width.value = 80.0f;
+  button_style.height.kind = WY_LENGTH_PX;
+  button_style.height.value = 30.0f;
+  const wy_component first = CreateType(ctx, WY_TYPE_BUTTON, root, &button_style);
+  wy_style second_style = button_style;
+  second_style.left.value = 120.0f;
+  const wy_component second = CreateType(ctx, WY_TYPE_BUTTON, root, &second_style);
+  WY_TEST_CHECK(first != 0 && second != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  EventCounter first_focus;
+  EventCounter second_focus;
+  wy_subscription first_sub = 0;
+  wy_subscription second_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, first, CountEvent, &first_focus, &first_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, second, CountEvent, &second_focus, &second_sub),
+                   WY_OK);
+  const uint32_t focus_visible_flag = WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE;
+
+  /* Programmatic focus reports focus-visible and keeps the boolean payload. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(first_focus.total, 1);
+  WY_TEST_CHECK_EQ(first_focus.last_event, static_cast<uint32_t>(WY_EVENT_FOCUS_CHANGED));
+  WY_TEST_CHECK_EQ(first_focus.last_u64, 1u);
+  WY_TEST_CHECK((first_focus.last_flags & focus_visible_flag) != 0);
+
+  /* Pointer focus on a non-text control reports no focus-visible flag. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 160.0f, 25.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 160.0f, 25.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 160.0f, 25.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(first_focus.total, 2);
+  WY_TEST_CHECK_EQ(first_focus.last_u64, 0u);
+  WY_TEST_CHECK((first_focus.last_flags & focus_visible_flag) == 0);
+  WY_TEST_CHECK_EQ(second_focus.total, 1);
+  WY_TEST_CHECK_EQ(second_focus.last_u64, 1u);
+  WY_TEST_CHECK((second_focus.last_flags & focus_visible_flag) == 0);
+
+  /* Programmatic focus on the already pointer-focused node reports the
+   * modality change with both the true payload and the focus-visible flag. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, second, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(second_focus.total, 2);
+  WY_TEST_CHECK_EQ(second_focus.last_u64, 1u);
+  WY_TEST_CHECK((second_focus.last_flags & focus_visible_flag) != 0);
+
+  /* Keyboard Tab traversal moves focus with focus-visible set. */
+  const int before_tab = first_focus.total;
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(second_focus.total, 3);
+  WY_TEST_CHECK_EQ(second_focus.last_u64, 0u);
+  WY_TEST_CHECK((second_focus.last_flags & focus_visible_flag) == 0);
+  WY_TEST_CHECK(first_focus.total > before_tab);
+  WY_TEST_CHECK_EQ(first_focus.last_u64, 1u);
+  WY_TEST_CHECK((first_focus.last_flags & focus_visible_flag) != 0);
+
+  /* Explicit blur preserves the false boolean payload with no visible flag. */
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, first, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(first_focus.total, before_tab + 2);
+  WY_TEST_CHECK_EQ(first_focus.last_u64, 0u);
+  WY_TEST_CHECK((first_focus.last_flags & focus_visible_flag) == 0);
+
+  /* Text inputs always report focus-visible, including pointer focus. */
+  wy_style input_style = button_style;
+  input_style.left.value = 10.0f;
+  input_style.top.value = 70.0f;
+  input_style.width.value = 160.0f;
+  const wy_component input = CreateType(ctx, WY_TYPE_INPUT, root, &input_style);
+  EventCounter input_focus;
+  wy_subscription input_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_on_focus(ctx, input, CountEvent, &input_focus, &input_sub), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 85.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 80.0f, 85.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 85.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(input_focus.total, 1);
+  WY_TEST_CHECK_EQ(input_focus.last_u64, 1u);
+  WY_TEST_CHECK((input_focus.last_flags & focus_visible_flag) != 0);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, first_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, second_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, input_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestRegistryMetadata() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_PROPERTY, 2, &count), WY_OK);
@@ -2080,6 +2180,7 @@ int main() {
   TestTypedComponentEvents();
   TestPointerFocusStateStyles();
   TestFocusVisibleStateFlag();
+  TestFocusChangedCarriesFocusVisibleFlag();
   TestRegistryMetadata();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi family failures: %d\n", wenyi_test::Failures());

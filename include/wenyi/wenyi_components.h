@@ -361,7 +361,11 @@ enum {
   WY_COMPONENT_EVENT_FLAG_SECURE = 1u << 1,
   /* Set on the raw input record that caused a semantic value/text event. The
    * derived semantic event follows with this flag clear. */
-  WY_COMPONENT_EVENT_FLAG_RAW_INPUT = 1u << 2
+  WY_COMPONENT_EVENT_FLAG_RAW_INPUT = 1u << 2,
+  /* Set on WY_EVENT_FOCUS_CHANGED when the focus payload describes a
+   * focus-visible target (keyboard, Tab traversal, programmatic or text-input
+   * focus). Pointer focus on non-text controls keeps this bit clear. */
+  WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE = 1u << 3
 };
 
 enum {

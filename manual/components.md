@@ -325,6 +325,14 @@ Widgets with an internal action model should expose semantic activation where
 possible. Pointer handling remains available for applications that need custom
 behavior.
 
+`WY_EVENT_FOCUS_CHANGED` keeps its boolean `payload` (true on focus gain, false
+on focus loss) and carries `WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE` in
+`event.flags` when the target has focus-visible state (keyboard, Tab traversal,
+programmatic or text-input focus). Pointer focus on non-text controls leaves
+that flag clear. When pointer focus on an already focused control is replaced
+by programmatic focus, a focus-changed event with the true payload and updated
+focus-visible flag is emitted so subscribers never need a separate state query.
+
 `WY_PROP_INDETERMINATE` changes on `Checkbox` and `ProgressBar` emit
 `WY_EVENT_INDETERMINATE_CHANGED` (class `VALUE`) with a boolean `payload`
 holding the new state and `event.index` holding the previous state (0 or 1);

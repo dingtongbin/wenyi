@@ -477,6 +477,15 @@ void AppendStyle(JsonWriter& out, const wy_style& style) {
   out.EndArray();
   out.Key("shadow_blur");
   out.Double(style.shadow_blur);
+  out.Key("shadow_ambient_color");
+  AppendColorJson(out, style.shadow_ambient_color);
+  out.Key("shadow_ambient_offset");
+  out.BeginArray();
+  out.Double(style.shadow_ambient_offset_x);
+  out.Double(style.shadow_ambient_offset_y);
+  out.EndArray();
+  out.Key("shadow_ambient_blur");
+  out.Double(style.shadow_ambient_blur);
   out.EndObject();
 }
 

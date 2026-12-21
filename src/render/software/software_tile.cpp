@@ -72,6 +72,8 @@ int ComputeEffectMargin(const FrameSnapshot& frame) {
   auto include_state = [&](const PaintState& state) {
     effect = std::max(effect, std::fabs(state.shadow_offset_x) + state.shadow_blur);
     effect = std::max(effect, std::fabs(state.shadow_offset_y) + state.shadow_blur);
+    effect = std::max(effect, std::fabs(state.shadow_ambient_offset_x) + state.shadow_ambient_blur);
+    effect = std::max(effect, std::fabs(state.shadow_ambient_offset_y) + state.shadow_ambient_blur);
     effect = std::max(effect, state.blur);
   };
   for (const PaintCommand& command : frame.commands) {
@@ -96,6 +98,10 @@ int ComputeEffectMargin(const FrameSnapshot& frame) {
                                       command.layer.shadow_blur + command.layer.blur);
         effect = std::max(effect, std::fabs(command.layer.shadow_offset_y) +
                                       command.layer.shadow_blur + command.layer.blur);
+        effect = std::max(effect, std::fabs(command.layer.shadow_ambient_offset_x) +
+                                      command.layer.shadow_ambient_blur + command.layer.blur);
+        effect = std::max(effect, std::fabs(command.layer.shadow_ambient_offset_y) +
+                                      command.layer.shadow_ambient_blur + command.layer.blur);
         break;
       default:
         break;
@@ -159,8 +165,9 @@ bool FrameStartsWithOpaqueCover(const FrameSnapshot& frame) {
   }
   const PaintRect& rect = command.rect;
   if (rect.color.a != 255 || rect.state.opacity < 1.0f || rect.state.blend != WY_BLEND_SRC_OVER ||
-      rect.state.blur > 0.0f || rect.state.shadow_color.a != 0 || rect.radius[0] > 0.0f ||
-      rect.radius[1] > 0.0f || rect.radius[2] > 0.0f || rect.radius[3] > 0.0f) {
+      rect.state.blur > 0.0f || rect.state.shadow_color.a != 0 ||
+      rect.state.shadow_ambient_color.a != 0 || rect.radius[0] > 0.0f || rect.radius[1] > 0.0f ||
+      rect.radius[2] > 0.0f || rect.radius[3] > 0.0f) {
     return false;
   }
   const Affine2D& transform = rect.state.transform;

@@ -2331,7 +2331,7 @@ void UpdateActionVisuals(Lookup& lookup) {
   const uint64_t texture = has_texture ? data->icon_handle : 0;
   if (icon->texture != texture) {
     icon->texture = texture;
-    icon->image_src = wy_rect{};
+    icon->Extras().image_src = wy_rect{};
     icon->image_fit = WY_FIT_CONTAIN;
     paint_changed = true;
   }

@@ -124,7 +124,11 @@ void AppendStyle(std::ostringstream& out, const wy_style& style) {
       << ",\"blur_radius\":" << style.blur_radius << ",\"shadow_color\":";
   AppendColor(out, style.shadow_color);
   out << ",\"shadow_offset\":[" << style.shadow_offset_x << "," << style.shadow_offset_y
-      << "],\"shadow_blur\":" << style.shadow_blur << "}";
+      << "],\"shadow_blur\":" << style.shadow_blur << ",\"ambient_shadow_color\":";
+  AppendColor(out, style.shadow_ambient_color);
+  out << ",\"ambient_shadow_offset\":[" << style.shadow_ambient_offset_x << ","
+      << style.shadow_ambient_offset_y << "],\"ambient_shadow_blur\":" << style.shadow_ambient_blur
+      << "}";
 }
 
 void AppendTextStyle(std::ostringstream& out, const wy_text_style& style) {
@@ -165,9 +169,9 @@ void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
   out << ",\"text_style\":";
   AppendTextStyle(out, ToPublicTextStyle(*node));
   out << ",\"paint\":{\"canvas_commands\":" << node->Extras().canvas.size()
-      << ",\"image_texture\":" << node->texture << ",\"image_src\":[" << node->image_src.x << ","
-      << node->image_src.y << "," << node->image_src.w << "," << node->image_src.h
-      << "],\"image_fit\":" << static_cast<int>(node->image_fit)
+      << ",\"image_texture\":" << node->texture << ",\"image_src\":[" << node->Extras().image_src.x
+      << "," << node->Extras().image_src.y << "," << node->Extras().image_src.w << ","
+      << node->Extras().image_src.h << "],\"image_fit\":" << static_cast<int>(node->image_fit)
       << ",\"view3d_instances\":" << node->Extras().view3d_instances.size() << "}";
   out << ",\"text\":\"" << EscapeJson(node->text) << "\"";
   out << ",\"children\":[";

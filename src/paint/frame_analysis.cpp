@@ -252,6 +252,10 @@ uint64_t HashCommand(const PaintCommand& command, float translate_dx, float tran
       hash.Pod(command.layer.shadow_offset_x);
       hash.Pod(command.layer.shadow_offset_y);
       hash.Pod(command.layer.shadow_blur);
+      hash.Pod(command.layer.shadow_ambient_color);
+      hash.Pod(command.layer.shadow_ambient_offset_x);
+      hash.Pod(command.layer.shadow_ambient_offset_y);
+      hash.Pod(command.layer.shadow_ambient_blur);
       break;
   }
   return hash.result();
@@ -538,6 +542,10 @@ int FrameEffectMargin(const FrameSnapshot& frame) {
   auto include_state = [&](const PaintState& state) {
     margin = std::max(margin, std::fabs(state.shadow_offset_x) + state.shadow_blur + 2.0f);
     margin = std::max(margin, std::fabs(state.shadow_offset_y) + state.shadow_blur + 2.0f);
+    margin = std::max(margin,
+                      std::fabs(state.shadow_ambient_offset_x) + state.shadow_ambient_blur + 2.0f);
+    margin = std::max(margin,
+                      std::fabs(state.shadow_ambient_offset_y) + state.shadow_ambient_blur + 2.0f);
     margin = std::max(margin, state.blur + 2.0f);
   };
   for (const PaintCommand& command : frame.commands) {
@@ -562,6 +570,12 @@ int FrameEffectMargin(const FrameSnapshot& frame) {
                                       command.layer.shadow_blur + command.layer.blur + 2.0f);
         margin = std::max(margin, std::fabs(command.layer.shadow_offset_y) +
                                       command.layer.shadow_blur + command.layer.blur + 2.0f);
+        margin =
+            std::max(margin, std::fabs(command.layer.shadow_ambient_offset_x) +
+                                 command.layer.shadow_ambient_blur + command.layer.blur + 2.0f);
+        margin =
+            std::max(margin, std::fabs(command.layer.shadow_ambient_offset_y) +
+                                 command.layer.shadow_ambient_blur + command.layer.blur + 2.0f);
         break;
       default:
         break;

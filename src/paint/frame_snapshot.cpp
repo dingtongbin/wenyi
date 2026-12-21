@@ -949,7 +949,10 @@ bool ZeroShadowState(const PaintState& state) {
   return state.blur == 0.0f && state.shadow_color.r == 0 && state.shadow_color.g == 0 &&
          state.shadow_color.b == 0 && state.shadow_color.a == 0 && state.shadow_offset_x == 0.0f &&
          state.shadow_offset_y == 0.0f && state.shadow_blur == 0.0f &&
-         state.blend == WY_BLEND_SRC_OVER;
+         state.shadow_ambient_color.r == 0 && state.shadow_ambient_color.g == 0 &&
+         state.shadow_ambient_color.b == 0 && state.shadow_ambient_color.a == 0 &&
+         state.shadow_ambient_offset_x == 0.0f && state.shadow_ambient_offset_y == 0.0f &&
+         state.shadow_ambient_blur == 0.0f && state.blend == WY_BLEND_SRC_OVER;
 }
 
 bool VisibleNodeHasNoOwnPaint(const Node& node) {
@@ -1010,7 +1013,7 @@ void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
   if (texture == nullptr || texture->width == 0 || texture->height == 0) {
     return;
   }
-  wy_rect src = node.image_src;
+  wy_rect src = node.Extras().image_src;
   if (src.w <= 0.0f || src.h <= 0.0f) {
     src = wy_rect{0.0f, 0.0f, static_cast<float>(texture->width),
                   static_cast<float>(texture->height)};
@@ -1403,6 +1406,10 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     derived.shadow_offset_x = needs_layer ? 0.0f : style.shadow_offset_x;
     derived.shadow_offset_y = needs_layer ? 0.0f : style.shadow_offset_y;
     derived.shadow_blur = needs_layer ? 0.0f : style.shadow_blur;
+    derived.shadow_ambient_color = needs_layer ? wy_color{} : style.shadow_ambient_color;
+    derived.shadow_ambient_offset_x = needs_layer ? 0.0f : style.shadow_ambient_offset_x;
+    derived.shadow_ambient_offset_y = needs_layer ? 0.0f : style.shadow_ambient_offset_y;
+    derived.shadow_ambient_blur = needs_layer ? 0.0f : style.shadow_ambient_blur;
     state_ptr = &derived;
   }
   const PaintState& state = *state_ptr;
@@ -1421,6 +1428,10 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     layer.layer.shadow_offset_x = node.style.shadow_offset_x;
     layer.layer.shadow_offset_y = node.style.shadow_offset_y;
     layer.layer.shadow_blur = node.style.shadow_blur;
+    layer.layer.shadow_ambient_color = node.style.shadow_ambient_color;
+    layer.layer.shadow_ambient_offset_x = node.style.shadow_ambient_offset_x;
+    layer.layer.shadow_ambient_offset_y = node.style.shadow_ambient_offset_y;
+    layer.layer.shadow_ambient_blur = node.style.shadow_ambient_blur;
   }
 
   if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {

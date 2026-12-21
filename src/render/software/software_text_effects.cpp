@@ -108,7 +108,9 @@ bool ComputeTextInkBounds(wy_context* ctx, const PaintText& text, const PaintSta
 
 void DrawText(wy_context* ctx, Surface& surface, const PaintText& text, const PaintState& state,
               const std::vector<Clip>& clips) {
-  const bool has_shadow = state.shadow_color.a != 0;
+  const bool has_primary = state.shadow_color.a != 0;
+  const bool has_ambient = state.shadow_ambient_color.a != 0;
+  const bool has_shadow = has_primary || has_ambient;
   if (state.blur <= 0.0f && !has_shadow) {
     DrawTextDirect(ctx, surface, text, state, clips);
     return;
@@ -125,9 +127,7 @@ void DrawText(wy_context* ctx, Surface& surface, const PaintText& text, const Pa
     if (!ComputeTextInkBounds(ctx, text, state, &ink)) {
       return;
     }
-    const float padding =
-        std::ceil(std::max(state.blur, state.shadow_blur)) +
-        std::max(std::fabs(state.shadow_offset_x), std::fabs(state.shadow_offset_y)) + 2.0f;
+    const float padding = PaintShadowPadding(state);
     x0 = std::max(0, static_cast<int>(std::floor(ink.min_x - padding)));
     y0 = std::max(0, static_cast<int>(std::floor(ink.min_y - padding)));
     x1 = std::min(surface.width, static_cast<int>(std::ceil(ink.max_x + padding)));
@@ -148,22 +148,19 @@ void DrawText(wy_context* ctx, Surface& surface, const PaintText& text, const Pa
   clean_state.blend = WY_BLEND_SRC_OVER;
   clean_state.blur = 0.0f;
   clean_state.shadow_color.a = 0;
+  clean_state.shadow_ambient_color.a = 0;
   clean_state.transform = AffineMultiply(
       AffineTranslate(-static_cast<float>(x0), -static_cast<float>(y0)), state.transform);
   DrawTextDirect(ctx, layer_surface, text, clean_state, {});
-  if (has_shadow) {
-    Image shadow = layer;
-    for (size_t index = 0; index + 3 < shadow.rgba.size(); index += 4) {
-      shadow.rgba[index] = state.shadow_color.r;
-      shadow.rgba[index + 1] = state.shadow_color.g;
-      shadow.rgba[index + 2] = state.shadow_color.b;
-      shadow.rgba[index + 3] = static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[index + 3]) *
-                                                    state.shadow_color.a / 255u);
-    }
-    BlurImage(&shadow, state.shadow_blur);
-    CompositeImage(surface, shadow, x0 + static_cast<int>(std::lround(state.shadow_offset_x)),
-                   y0 + static_cast<int>(std::lround(state.shadow_offset_y)), state.opacity,
-                   state.blend, clips);
+  if (has_ambient) {
+    CompositeShadowLayer(surface, layer, state.shadow_ambient_color, state.shadow_ambient_offset_x,
+                         state.shadow_ambient_offset_y, state.shadow_ambient_blur, state.opacity,
+                         state.blend, clips, x0, y0);
+  }
+  if (has_primary) {
+    CompositeShadowLayer(surface, layer, state.shadow_color, state.shadow_offset_x,
+                         state.shadow_offset_y, state.shadow_blur, state.opacity, state.blend,
+                         clips, x0, y0);
   }
   BlurImage(&layer, state.blur);
   CompositeImage(surface, layer, x0, y0, state.opacity, state.blend, clips);

@@ -169,7 +169,11 @@ bool SameStyle(const wy_style& a, const wy_style& b) {
       !SameStyleColor(a.shadow_color, b.shadow_color) || a.opacity != b.opacity ||
       a.z_index != b.z_index || a.cursor != b.cursor || a.blend_mode != b.blend_mode ||
       a.blur_radius != b.blur_radius || a.shadow_offset_x != b.shadow_offset_x ||
-      a.shadow_offset_y != b.shadow_offset_y || a.shadow_blur != b.shadow_blur) {
+      a.shadow_offset_y != b.shadow_offset_y || a.shadow_blur != b.shadow_blur ||
+      !SameStyleColor(a.shadow_ambient_color, b.shadow_ambient_color) ||
+      a.shadow_ambient_offset_x != b.shadow_ambient_offset_x ||
+      a.shadow_ambient_offset_y != b.shadow_ambient_offset_y ||
+      a.shadow_ambient_blur != b.shadow_ambient_blur) {
     return false;
   }
   for (int index = 0; index < 4; ++index) {

@@ -1505,7 +1505,7 @@ CLASSES = [
               "align_items(), align_self(), justify_content()", "background(), border_color(), opacity()",
               "border_color_top(), border_color_right(), border_color_bottom(), border_color_left()",
               "translate(), transform(), absolute(), relative()", "left(), top(), right(), bottom()",
-              "z_index(), cursor(), wy()"]),
+              "z_index(), cursor(), wy()", "ambient_shadow()"]),
     dict(id="wenyi::client::TextStyle", cat="C++ Client · Values", display="TextStyle",
          en="Text style: size, line height, color, alignment, wrapping and family/weight face selection.",
          zh="文本样式：字号、行高、颜色、对齐、换行以及字体家族/字重选择。",

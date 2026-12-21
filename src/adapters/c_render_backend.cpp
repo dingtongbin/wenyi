@@ -157,6 +157,10 @@ void CopyState(const PaintState& source, wy_backend_paint_state* out) {
   out->shadow_offset_x = source.shadow_offset_x;
   out->shadow_offset_y = source.shadow_offset_y;
   out->shadow_blur = source.shadow_blur;
+  out->shadow_ambient_color = source.shadow_ambient_color;
+  out->shadow_ambient_offset_x = source.shadow_ambient_offset_x;
+  out->shadow_ambient_offset_y = source.shadow_ambient_offset_y;
+  out->shadow_ambient_blur = source.shadow_ambient_blur;
 }
 
 void CopyGradient(const PaintGradient& source, wy_backend_gradient* out) {
@@ -178,6 +182,10 @@ void CopyLayer(const PaintLayer& source, wy_backend_layer* out) {
   out->shadow_offset_x = source.shadow_offset_x;
   out->shadow_offset_y = source.shadow_offset_y;
   out->shadow_blur = source.shadow_blur;
+  out->shadow_ambient_color = source.shadow_ambient_color;
+  out->shadow_ambient_offset_x = source.shadow_ambient_offset_x;
+  out->shadow_ambient_offset_y = source.shadow_ambient_offset_y;
+  out->shadow_ambient_blur = source.shadow_ambient_blur;
 }
 
 // Converts one immutable FrameSnapshot into the frame-scoped C display list.

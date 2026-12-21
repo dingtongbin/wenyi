@@ -76,6 +76,10 @@ void wy_style_init(wy_style* style) {
   style->shadow_offset_x = 0.0f;
   style->shadow_offset_y = 0.0f;
   style->shadow_blur = 0.0f;
+  style->shadow_ambient_color = wy_color{0, 0, 0, 0};
+  style->shadow_ambient_offset_x = 0.0f;
+  style->shadow_ambient_offset_y = 0.0f;
+  style->shadow_ambient_blur = 0.0f;
 }
 
 void wy_text_style_init(wy_text_style* style) {

@@ -78,7 +78,11 @@ bool SamePaintStyle(const wy_style& a, const wy_style& b) {
          SameFloats(a.transform, b.transform, 6) && a.cursor == b.cursor &&
          a.blend_mode == b.blend_mode && a.blur_radius == b.blur_radius &&
          SameColor(a.shadow_color, b.shadow_color) && a.shadow_offset_x == b.shadow_offset_x &&
-         a.shadow_offset_y == b.shadow_offset_y && a.shadow_blur == b.shadow_blur;
+         a.shadow_offset_y == b.shadow_offset_y && a.shadow_blur == b.shadow_blur &&
+         SameColor(a.shadow_ambient_color, b.shadow_ambient_color) &&
+         a.shadow_ambient_offset_x == b.shadow_ambient_offset_x &&
+         a.shadow_ambient_offset_y == b.shadow_ambient_offset_y &&
+         a.shadow_ambient_blur == b.shadow_ambient_blur;
 }
 
 bool SameTextMetricsStyle(const wy_text_style& a, const wy_text_style& b) {
@@ -137,8 +141,10 @@ bool ValidateStyle(const wy_style& style) {
   }
   if (style.gap < 0.0f || style.flex_grow < 0.0f || style.flex_shrink < 0.0f ||
       style.opacity < 0.0f || style.opacity > 1.0f || style.blur_radius < 0.0f ||
-      style.shadow_blur < 0.0f || !Finite(style.blur_radius) || !Finite(style.shadow_offset_x) ||
-      !Finite(style.shadow_offset_y) || !Finite(style.shadow_blur)) {
+      style.shadow_blur < 0.0f || style.shadow_ambient_blur < 0.0f || !Finite(style.blur_radius) ||
+      !Finite(style.shadow_offset_x) || !Finite(style.shadow_offset_y) ||
+      !Finite(style.shadow_blur) || !Finite(style.shadow_ambient_offset_x) ||
+      !Finite(style.shadow_ambient_offset_y) || !Finite(style.shadow_ambient_blur)) {
     return false;
   }
   if (style.blend_mode < WY_BLEND_SRC_OVER || style.blend_mode > WY_BLEND_OVERLAY) {
@@ -430,7 +436,7 @@ wy_node wy_image_node_create(wy_context* ctx, wy_node parent, wy_texture texture
   wenyi::Node* node = wenyi::FindNode(ctx, id);
   if (node != nullptr) {
     node->texture = texture;
-    node->image_src = src;
+    node->Extras().image_src = src;
     node->image_fit = fit;
   }
   return id;

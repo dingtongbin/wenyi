@@ -668,6 +668,10 @@ uint64_t ComputeLayerCacheKey(const GpuState& state, const FrameSnapshot& frame,
   mix_value(layer.layer.shadow_offset_x);
   mix_value(layer.layer.shadow_offset_y);
   mix_value(layer.layer.shadow_blur);
+  mix_value(layer.layer.shadow_ambient_color);
+  mix_value(layer.layer.shadow_ambient_offset_x);
+  mix_value(layer.layer.shadow_ambient_offset_y);
+  mix_value(layer.layer.shadow_ambient_blur);
   mix_value(frame.render_scale);
   mix_value(frame.scale_epoch);
   mix_value(frame_width);
@@ -712,7 +716,12 @@ bool LayerKeyMemoMatches(const LayerKeyMemoEntry& memo, const FrameSnapshot& fra
       std::memcmp(&memo.shadow_color, &layer.layer.shadow_color, sizeof(wy_color)) != 0 ||
       memo.shadow_offset_x != layer.layer.shadow_offset_x ||
       memo.shadow_offset_y != layer.layer.shadow_offset_y ||
-      memo.shadow_blur != layer.layer.shadow_blur) {
+      memo.shadow_blur != layer.layer.shadow_blur ||
+      std::memcmp(&memo.shadow_ambient_color, &layer.layer.shadow_ambient_color,
+                  sizeof(wy_color)) != 0 ||
+      memo.shadow_ambient_offset_x != layer.layer.shadow_ambient_offset_x ||
+      memo.shadow_ambient_offset_y != layer.layer.shadow_ambient_offset_y ||
+      memo.shadow_ambient_blur != layer.layer.shadow_ambient_blur) {
     return false;
   }
   for (size_t index = begin; index <= end; ++index) {
@@ -762,6 +771,10 @@ uint64_t LayerCacheKeyFor(GpuState& state, const FrameSnapshot& frame,
     entry.shadow_offset_x = layer.layer.shadow_offset_x;
     entry.shadow_offset_y = layer.layer.shadow_offset_y;
     entry.shadow_blur = layer.layer.shadow_blur;
+    entry.shadow_ambient_color = layer.layer.shadow_ambient_color;
+    entry.shadow_ambient_offset_x = layer.layer.shadow_ambient_offset_x;
+    entry.shadow_ambient_offset_y = layer.layer.shadow_ambient_offset_y;
+    entry.shadow_ambient_blur = layer.layer.shadow_ambient_blur;
     entry.render_scale = frame.render_scale;
     entry.scale_epoch = frame.scale_epoch;
     entry.frame_width = frame_width;

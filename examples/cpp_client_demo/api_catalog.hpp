@@ -2066,8 +2066,8 @@ inline constexpr ApiEntry kApiEntries[] = {
      "opacity()\nborder_color_top(), border_color_right(), border_color_bottom(), "
      "border_color_left()\ntranslate(), transform(), absolute(), relative()\nleft(), top(), "
      "right(), bottom()\nz_index(), cursor(), "
-     "wy()\nStyle()\nblend_mode()\nblur()\nborder_width()\nbox_sizing()\nclip()\nfill_height()"
-     "\nfrom_wy()\nmin_height()\nmin_width()\nshadow()\nwy_mutable()",
+     "wy()\nambient_shadow()\nStyle()\nblend_mode()\nblur()\nborder_width()\nbox_sizing()\nclip()"
+     "\nfill_height()\nfrom_wy()\nmin_height()\nmin_width()\nshadow()\nwy_mutable()",
      false},
     {"wenyi::client::TextStyle", "C++ Client · Values", "TextStyle",
      "Text style: size, line height, color, alignment, wrapping and family/weight face selection.",

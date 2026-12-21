@@ -483,9 +483,9 @@ bool DrawList::FirstPaintCoversDamage(const FrameSnapshot& frame,
   }
   const PaintState& state = command.rect.state;
   if (command.rect.color.a != 255 || state.opacity < 1.0f || state.blend != WY_BLEND_SRC_OVER ||
-      state.blur > 0.0f || state.shadow_color.a != 0 || std::fabs(state.transform.m[1]) > 1.0e-6f ||
-      std::fabs(state.transform.m[2]) > 1.0e-6f || state.transform.m[0] <= 0.0f ||
-      state.transform.m[3] <= 0.0f) {
+      state.blur > 0.0f || state.shadow_color.a != 0 || state.shadow_ambient_color.a != 0 ||
+      std::fabs(state.transform.m[1]) > 1.0e-6f || std::fabs(state.transform.m[2]) > 1.0e-6f ||
+      state.transform.m[0] <= 0.0f || state.transform.m[3] <= 0.0f) {
     return false;
   }
   for (float radius : command.rect.radius) {

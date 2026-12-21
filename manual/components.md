@@ -423,8 +423,13 @@ Style fields include colors, typography, spacing, border, radius, shadow,
 opacity, cursor and transforms. `wy_style.border_colors[4]` sets top, right,
 bottom and left border colors independently; a side whose alpha is 0 falls back
 to `border_color`, so single-color callers keep their existing behavior.
-Rounded per-side borders preserve the snapped outer/inner contour. Style
-values are explicit data, not a global theme singleton. `TextStyle` / `wy_text_style`
+Rounded per-side borders preserve the snapped outer/inner contour. `wy_style`
+keeps the original single outer shadow and adds an optional secondary ambient
+shadow (`shadow_ambient_color`, `shadow_ambient_offset_x`,
+`shadow_ambient_offset_y`, `shadow_ambient_blur`). When the ambient layer has
+alpha 0 the original single-shadow path is unchanged; when active it is
+composited beneath the primary shadow and expands the effect/damage margin.
+Style values are explicit data, not a global theme singleton. `TextStyle` / `wy_text_style`
 can request a face without a hard-coded font file: `font_family` (UTF-8,
 NUL-terminated, up to `WY_FONT_FAMILY_MAX` bytes), `font_weight` (OS/2
 `usWeightClass` 1..1000, with 0/400 default) and `font_style` (`normal`,

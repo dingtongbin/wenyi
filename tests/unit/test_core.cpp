@@ -972,6 +972,12 @@ void TestStyleValidation() {
   wy_style_init(&style);
   style.padding[0] = std::numeric_limits<float>::quiet_NaN();
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
+  wy_style_init(&style);
+  style.shadow_ambient_blur = -1.0f;
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
+  wy_style_init(&style);
+  style.shadow_ambient_offset_x = std::numeric_limits<float>::quiet_NaN();
+  WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
 
   WY_TEST_CHECK(wy_node_set_estimated_size(ctx, root, std::numeric_limits<float>::quiet_NaN(),
                                            10.0f) == WY_ERR_INVALID_ARGUMENT);
@@ -3516,6 +3522,112 @@ void TestTileSparseCoverage() {
   WY_TEST_CHECK(stats.tile_rasterized > 0);
   WY_TEST_CHECK(stats.tile_rasterized < stats.tile_count);
   WY_TEST_CHECK_EQ(stats.tile_cache_misses, stats.tile_count);
+  wy_context_destroy(ctx);
+}
+
+void TestAmbientShadowDamage() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 256;
+  config.height = 256;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.allow_software_fallback = 0;
+  config.raster_threads = 0;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
+
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 100.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 100.0f;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 40.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 40.0f;
+  style.background = wy_color{255, 255, 255, 255};
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &style);
+  WY_TEST_CHECK(box != 0);
+
+  auto capture_pixels = [&](std::vector<uint8_t>* out) {
+    wy_image* image = nullptr;
+    if (wy_context_capture(ctx, &image) != WY_OK || image == nullptr) {
+      return false;
+    }
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    bool ok = pixels != nullptr && width == 256 && height == 256;
+    if (ok) {
+      out->resize(static_cast<size_t>(stride) * height);
+      for (uint32_t y = 0; y < height; ++y) {
+        std::memcpy(out->data() + static_cast<size_t>(y) * stride,
+                    pixels + static_cast<size_t>(y) * stride, stride);
+      }
+    }
+    wy_image_release(image);
+    return ok;
+  };
+  auto pixel = [](const std::vector<uint8_t>& pixels, uint32_t stride, int x, int y) {
+    return pixels.data() + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+  };
+  std::vector<uint8_t> first;
+  WY_TEST_CHECK(capture_pixels(&first));
+  WY_TEST_CHECK(!first.empty());
+  if (first.empty()) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const uint32_t stride = 256u * 4u;
+  WY_TEST_CHECK(pixel(first, stride, 85, 120)[1] <= 3);
+  WY_TEST_CHECK(pixel(first, stride, 150, 120)[0] <= 3);
+
+  style.shadow_color = wy_color{255, 0, 0, 255};
+  style.shadow_offset_x = 20.0f;
+  style.shadow_offset_y = 0.0f;
+  style.shadow_blur = 0.0f;
+  style.shadow_ambient_color = wy_color{0, 255, 0, 255};
+  style.shadow_ambient_offset_x = -20.0f;
+  style.shadow_ambient_offset_y = 0.0f;
+  style.shadow_ambient_blur = 0.0f;
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, box, &style), WY_OK);
+  std::vector<uint8_t> second;
+  WY_TEST_CHECK(capture_pixels(&second));
+  WY_TEST_CHECK_EQ(second.size(), first.size());
+  if (second.size() == first.size()) {
+    const uint8_t* ambient = pixel(second, stride, 85, 120);
+    const uint8_t* primary = pixel(second, stride, 150, 120);
+    WY_TEST_CHECK(ambient[1] >= 250 && ambient[0] <= 3 && ambient[2] <= 3);
+    WY_TEST_CHECK(primary[0] >= 250 && primary[1] <= 3 && primary[2] <= 3);
+    const uint8_t* untouched = pixel(second, stride, 10, 10);
+    WY_TEST_CHECK(untouched[0] <= 3 && untouched[1] <= 3 && untouched[2] <= 3);
+  }
+  wy_rect damage[16] = {};
+  const uint32_t damage_count =
+      wy_context_get_damage_rects(ctx, damage, static_cast<uint32_t>(std::size(damage)));
+  WY_TEST_CHECK(damage_count > 0);
+  auto covered = [&](float x, float y) {
+    for (uint32_t index = 0; index < damage_count && index < std::size(damage); ++index) {
+      if (x >= damage[index].x && x < damage[index].x + damage[index].w && y >= damage[index].y &&
+          y < damage[index].y + damage[index].h) {
+        return true;
+      }
+    }
+    return false;
+  };
+  WY_TEST_CHECK(covered(85.5f, 120.5f));
+  WY_TEST_CHECK(covered(150.5f, 120.5f));
   wy_context_destroy(ctx);
 }
 
@@ -6901,6 +7013,7 @@ int main() {
   RunTextLayoutTests();
   TestAccessibilityDump();
   TestTileSparseCoverage();
+  TestAmbientShadowDamage();
   TestTileDamageAndCache();
   TestSoftwareCommandDamage();
   TestCppWrapper();

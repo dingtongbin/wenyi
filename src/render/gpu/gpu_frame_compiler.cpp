@@ -549,7 +549,9 @@ class FrameCompilerImpl {
           wy_rect layer_bounds;
           const bool bounded = CommandLayerBounds(
               index, command.layer.blur, command.layer.shadow_blur, command.layer.shadow_offset_x,
-              command.layer.shadow_offset_y, &layer_bounds);
+              command.layer.shadow_offset_y, command.layer.shadow_ambient_blur,
+              command.layer.shadow_ambient_offset_x, command.layer.shadow_ambient_offset_y,
+              &layer_bounds);
           work.assign(1, bounded ? layer_bounds
                                  : wy_rect{0.0f, 0.0f, static_cast<float>(width_),
                                            static_cast<float>(height_)});
@@ -677,14 +679,6 @@ class FrameCompilerImpl {
     return true;
   }
 
-  // Blur/shadow margin around a layer or paint command: the effect rectangle
-  // grows by this amount on every side.
-  static float EffectMargin(float blur, float shadow_blur, float shadow_offset_x,
-                            float shadow_offset_y) {
-    return std::max(std::fabs(shadow_offset_x), std::fabs(shadow_offset_y)) +
-           std::max(0.0f, shadow_blur) + std::max(0.0f, blur) + 2.0f;
-  }
-
   // Full (damage-independent) effect rectangle a layer must cover. A layer that
   // is rebuilt for a partial update uses this same rectangle (see the note
   // below) so its raster geometry and content match a clean render byte for
@@ -692,12 +686,14 @@ class FrameCompilerImpl {
   // translation is the only difference between a cached layer and its later
   // placement.
   bool CommandLayerBounds(size_t index, float blur, float shadow_blur, float shadow_offset_x,
-                          float shadow_offset_y, wy_rect* out) const {
+                          float shadow_offset_y, float ambient_blur, float ambient_offset_x,
+                          float ambient_offset_y, wy_rect* out) const {
     if (out == nullptr || analysis_ == nullptr || index >= analysis_->size() ||
         !(*analysis_)[index].has_bounds) {
       return false;
     }
-    const float margin = EffectMargin(blur, shadow_blur, shadow_offset_x, shadow_offset_y);
+    const float margin = ShadowEffectMargin(blur, shadow_blur, shadow_offset_x, shadow_offset_y,
+                                            ambient_blur, ambient_offset_x, ambient_offset_y);
     *out = ExpandRect((*analysis_)[index].bounds, margin);
     return out->w > 0.0f && out->h > 0.0f;
   }
@@ -726,7 +722,10 @@ class FrameCompilerImpl {
     const PaintCommand& command = frame_.commands[begin];
     if (!ApplyEffects(&cached, command.layer.opacity, command.layer.blur, command.layer.blend,
                       command.layer.shadow_color, command.layer.shadow_offset_x,
-                      command.layer.shadow_offset_y, command.layer.shadow_blur, target)) {
+                      command.layer.shadow_offset_y, command.layer.shadow_blur,
+                      command.layer.shadow_ambient_color, command.layer.shadow_ambient_offset_x,
+                      command.layer.shadow_ambient_offset_y, command.layer.shadow_ambient_blur,
+                      target)) {
       return false;
     }
     it->second.last_used_frame = state_.layer_serial;
@@ -806,7 +805,9 @@ class FrameCompilerImpl {
           wy_rect full_bounds;
           const bool bounded = CommandLayerBounds(
               index, command.layer.blur, command.layer.shadow_blur, command.layer.shadow_offset_x,
-              command.layer.shadow_offset_y, &full_bounds);
+              command.layer.shadow_offset_y, command.layer.shadow_ambient_blur,
+              command.layer.shadow_ambient_offset_x, command.layer.shadow_ambient_offset_y,
+              &full_bounds);
           // A cache texture is only reusable for opacity/shadow/blend layers:
           // blur is applied in place to the layer texture, which would mutate a
           // retained image. Clipped layers are excluded because their pixels
@@ -879,7 +880,11 @@ class FrameCompilerImpl {
           }
           if (!ApplyEffects(layer, command.layer.opacity, command.layer.blur, command.layer.blend,
                             command.layer.shadow_color, command.layer.shadow_offset_x,
-                            command.layer.shadow_offset_y, command.layer.shadow_blur, target)) {
+                            command.layer.shadow_offset_y, command.layer.shadow_blur,
+                            command.layer.shadow_ambient_color,
+                            command.layer.shadow_ambient_offset_x,
+                            command.layer.shadow_ambient_offset_y,
+                            command.layer.shadow_ambient_blur, target)) {
             return false;
           }
           index = match;
@@ -955,6 +960,10 @@ class FrameCompilerImpl {
         margin += std::max(std::fabs(command.layer.shadow_offset_x),
                            std::fabs(command.layer.shadow_offset_y)) +
                   command.layer.shadow_blur + command.layer.blur;
+        margin = std::max(margin, 2.0f +
+                                      std::max(std::fabs(command.layer.shadow_ambient_offset_x),
+                                               std::fabs(command.layer.shadow_ambient_offset_y)) +
+                                      command.layer.shadow_ambient_blur + command.layer.blur);
         break;
       default:
         break;
@@ -962,6 +971,10 @@ class FrameCompilerImpl {
     if (state != nullptr) {
       margin += std::max(std::fabs(state->shadow_offset_x), std::fabs(state->shadow_offset_y)) +
                 state->shadow_blur + state->blur;
+      margin = std::max(margin, 2.0f +
+                                    std::max(std::fabs(state->shadow_ambient_offset_x),
+                                             std::fabs(state->shadow_ambient_offset_y)) +
+                                    state->shadow_ambient_blur + state->blur);
     }
     const wy_rect bounds{info.bounds.x - margin, info.bounds.y - margin,
                          info.bounds.w + margin * 2.0f, info.bounds.h + margin * 2.0f};
@@ -1002,15 +1015,16 @@ class FrameCompilerImpl {
 
   bool CompilePaint(const PaintCommand& command, Target* target, const Target* clip,
                     const PaintState& state, size_t index) {
-    const bool needs_layer =
-        state.blur > 0.0f || state.shadow_color.a != 0 || state.blend != WY_BLEND_SRC_OVER;
+    const bool needs_layer = state.blur > 0.0f || state.shadow_color.a != 0 ||
+                             state.shadow_ambient_color.a != 0 || state.blend != WY_BLEND_SRC_OVER;
     if (!needs_layer) {
       return CompileBase(command, target, clip, state, state.opacity, index);
     }
     wy_rect layer_bounds;
-    const bool bounded =
-        CommandLayerBounds(index, state.blur, state.shadow_blur, state.shadow_offset_x,
-                           state.shadow_offset_y, &layer_bounds);
+    const bool bounded = CommandLayerBounds(
+        index, state.blur, state.shadow_blur, state.shadow_offset_x, state.shadow_offset_y,
+        state.shadow_ambient_blur, state.shadow_ambient_offset_x, state.shadow_ambient_offset_y,
+        &layer_bounds);
     Target* layer =
         NewTarget(false, SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f}, bounded ? &layer_bounds : nullptr);
     if (layer == nullptr) {
@@ -1029,13 +1043,17 @@ class FrameCompilerImpl {
     clean.blur = 0.0f;
     clean.shadow_color = wy_color{0, 0, 0, 0};
     clean.shadow_blur = 0.0f;
+    clean.shadow_ambient_color = wy_color{0, 0, 0, 0};
+    clean.shadow_ambient_blur = 0.0f;
     clean.blend = WY_BLEND_SRC_OVER;
     if (!CompileBase(command, layer, clip, clean, 1.0f, index)) {
       return false;
     }
     LeaveTarget();
     return ApplyEffects(layer, state.opacity, state.blur, state.blend, state.shadow_color,
-                        state.shadow_offset_x, state.shadow_offset_y, state.shadow_blur, target);
+                        state.shadow_offset_x, state.shadow_offset_y, state.shadow_blur,
+                        state.shadow_ambient_color, state.shadow_ambient_offset_x,
+                        state.shadow_ambient_offset_y, state.shadow_ambient_blur, target);
   }
 
   bool CompileBase(const PaintCommand& command, Target* target, const Target* clip,
@@ -1215,43 +1233,51 @@ class FrameCompilerImpl {
     return wy_rect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
   }
 
+  bool ApplyShadow(Target* layer, float opacity, int32_t blend, wy_color shadow_color,
+                   float shadow_offset_x, float shadow_offset_y, float shadow_blur,
+                   Target* target) {
+    // The shadow target samples at p - offset, so its blur reaches one radius
+    // further; keep that full margin inside the bounded work region.
+    const float blur_margin = std::ceil(std::max(0.0f, shadow_blur)) + 2.0f;
+    const float offset_margin = std::max(std::fabs(shadow_offset_x), std::fabs(shadow_offset_y));
+    wy_rect shadow_bounds = ExpandRect(TargetRect(layer), blur_margin);
+    bool have_shadow = shadow_bounds.w > 0.0f && shadow_bounds.h > 0.0f;
+    if (have_shadow && has_damage_) {
+      // Bounding each work-region rectangle separately keeps disjoint damage
+      // rectangles from inflating the target across the gap between them.
+      const float source_margin = blur_margin + offset_margin;
+      have_shadow = IntersectRegionUnion(region_, shadow_bounds, source_margin, &shadow_bounds);
+    }
+    if (!have_shadow) {
+      return true;
+    }
+    Target* shadow = NewTarget(false, SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f}, &shadow_bounds);
+    if (shadow == nullptr) {
+      return false;
+    }
+    ClearRegion(shadow, wy_color{0, 0, 0, 0});
+    EmitRecolor(layer, shadow, shadow_color);
+    if (shadow_blur > 0.0f && !BlurTarget(shadow, shadow_blur)) {
+      return false;
+    }
+    return Composite(layer, target, opacity, blend, shadow_offset_x, shadow_offset_y, shadow);
+  }
+
   bool ApplyEffects(Target* layer, float opacity, float blur, int32_t blend, wy_color shadow_color,
                     float shadow_offset_x, float shadow_offset_y, float shadow_blur,
-                    Target* target) {
+                    wy_color shadow_ambient_color, float shadow_ambient_offset_x,
+                    float shadow_ambient_offset_y, float shadow_ambient_blur, Target* target) {
     if (layer == nullptr || target == nullptr) {
       return false;
     }
-    if (shadow_color.a != 0) {
-      // One blur radius of layer content is needed for the shadow of every
-      // pixel the destination needs, plus the shadow offset: the shadow target
-      // is sampled at `p - offset` and its blur kernel reaches one radius
-      // further. Omitting the offset truncated the source for pixels inside
-      // the work region and left a one-channel-step difference at the bounded
-      // effect-target margin.
-      const float blur_margin = std::ceil(std::max(0.0f, shadow_blur)) + 2.0f;
-      const float offset_margin = std::max(std::fabs(shadow_offset_x), std::fabs(shadow_offset_y));
-      wy_rect shadow_bounds = ExpandRect(TargetRect(layer), blur_margin);
-      bool have_shadow = shadow_bounds.w > 0.0f && shadow_bounds.h > 0.0f;
-      if (have_shadow && has_damage_) {
-        // Bounding each work-region rectangle separately keeps disjoint damage
-        // rectangles from inflating the target across the gap between them.
-        const float source_margin = blur_margin + offset_margin;
-        have_shadow = IntersectRegionUnion(region_, shadow_bounds, source_margin, &shadow_bounds);
-      }
-      if (have_shadow) {
-        Target* shadow = NewTarget(false, SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f}, &shadow_bounds);
-        if (shadow == nullptr) {
-          return false;
-        }
-        ClearRegion(shadow, wy_color{0, 0, 0, 0});
-        EmitRecolor(layer, shadow, shadow_color);
-        if (shadow_blur > 0.0f && !BlurTarget(shadow, shadow_blur)) {
-          return false;
-        }
-        if (!Composite(layer, target, opacity, blend, shadow_offset_x, shadow_offset_y, shadow)) {
-          return false;
-        }
-      }
+    if (shadow_ambient_color.a != 0 &&
+        !ApplyShadow(layer, opacity, blend, shadow_ambient_color, shadow_ambient_offset_x,
+                     shadow_ambient_offset_y, shadow_ambient_blur, target)) {
+      return false;
+    }
+    if (shadow_color.a != 0 && !ApplyShadow(layer, opacity, blend, shadow_color, shadow_offset_x,
+                                            shadow_offset_y, shadow_blur, target)) {
+      return false;
     }
     if (blur > 0.0f && !BlurTarget(layer, blur)) {
       return false;

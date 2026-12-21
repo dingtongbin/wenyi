@@ -1331,6 +1331,78 @@ bool TestSnappedCanvasRectFill() {
   return ok;
 }
 
+bool TestAmbientShadowLayers() {
+  constexpr wy_color kBackground = {0, 0, 0, 255};
+  constexpr wy_color kFill = {255, 255, 255, 255};
+  constexpr wy_color kPrimary = {255, 0, 0, 255};
+  constexpr wy_color kAmbient = {0, 255, 0, 255};
+  auto render_case = [&](bool primary, bool ambient, bool ambient_disabled_metadata, Raster* out) {
+    wy_context* ctx = CreateContext(96, 64, kBackground);
+    if (ctx == nullptr) {
+      return false;
+    }
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, 32.0f, 20.0f, 24.0f, 20.0f);
+    style.background = kFill;
+    if (primary) {
+      style.shadow_color = kPrimary;
+      style.shadow_offset_x = 12.0f;
+      style.shadow_offset_y = 0.0f;
+      style.shadow_blur = 0.0f;
+    }
+    if (ambient) {
+      style.shadow_ambient_color = kAmbient;
+      style.shadow_ambient_offset_x = -12.0f;
+      style.shadow_ambient_offset_y = 0.0f;
+      style.shadow_ambient_blur = 0.0f;
+    } else if (ambient_disabled_metadata) {
+      style.shadow_ambient_color = wy_color{0, 255, 0, 0};
+      style.shadow_ambient_offset_x = -12.0f;
+      style.shadow_ambient_offset_y = 3.0f;
+      style.shadow_ambient_blur = 4.0f;
+    }
+    const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &style);
+    const bool ok = box != 0 && Capture(ctx, out);
+    wy_context_destroy(ctx);
+    return ok;
+  };
+  Raster primary_only;
+  Raster disabled_metadata;
+  Raster ambient_only;
+  Raster both;
+  bool ok = render_case(true, false, false, &primary_only);
+  ok = render_case(true, false, true, &disabled_metadata) && ok;
+  ok = render_case(false, true, false, &ambient_only) && ok;
+  ok = render_case(true, true, false, &both) && ok;
+  if (!ok) {
+    return false;
+  }
+  // Disabled ambient metadata (alpha 0) must be byte-for-byte identical to
+  // the original single-shadow path.
+  ok = Check(primary_only.pixels.size() == disabled_metadata.pixels.size() &&
+                 std::memcmp(primary_only.pixels.data(), disabled_metadata.pixels.data(),
+                             primary_only.pixels.size()) == 0,
+             "disabled ambient shadow preserves single-shadow pixels") &&
+       ok;
+  ok = Check(NearColor(Pixel(primary_only, 60, 30), kPrimary),
+             "single primary shadow remains rendered") &&
+       ok;
+  ok = Check(NearColor(Pixel(primary_only, 25, 30), kBackground),
+             "primary-only has no ambient shadow") &&
+       ok;
+  ok = Check(NearColor(Pixel(ambient_only, 25, 30), kAmbient),
+             "ambient shadow renders at its offset") &&
+       ok;
+  ok = Check(NearColor(Pixel(ambient_only, 60, 30), kBackground),
+             "ambient-only has no primary shadow") &&
+       ok;
+  ok = Check(NearColor(Pixel(both, 40, 30), kFill), "two-layer box fill remains visible") && ok;
+  ok = Check(NearColor(Pixel(both, 25, 30), kAmbient), "two-layer ambient shadow renders") && ok;
+  ok = Check(NearColor(Pixel(both, 60, 30), kPrimary), "two-layer primary shadow renders") && ok;
+  return ok;
+}
+
 bool TestChoiceIndicatorThemingColors() {
   constexpr wy_color kBackground = {8, 12, 24, 255};
   constexpr wy_color kPale = {230, 220, 210, 255};
@@ -1766,6 +1838,7 @@ int main() {
   ok = Check(TestSnappedCanvasRectFill(), "device-pixel snapped canvas rect fills") && ok;
   ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
+  ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "

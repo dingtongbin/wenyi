@@ -678,6 +678,12 @@ typedef struct wy_style {
   /* Optional per-side border colors in top/right/bottom/left order. A side
    * with alpha 0 falls back to border_color, preserving single-color callers. */
   wy_color border_colors[4];
+  /* Optional secondary ambient outer shadow rendered beneath the primary
+   * shadow. Alpha 0 disables it and preserves single-shadow rendering. */
+  wy_color shadow_ambient_color;
+  float shadow_ambient_offset_x;
+  float shadow_ambient_offset_y;
+  float shadow_ambient_blur;
 } wy_style;
 
 /* Maximum UTF-8 bytes including the terminating NUL for wy_text_style.font_family. */

@@ -88,6 +88,10 @@ struct PaintState {
   float shadow_offset_x = 0.0f;
   float shadow_offset_y = 0.0f;
   float shadow_blur = 0.0f;
+  wy_color shadow_ambient_color = {};
+  float shadow_ambient_offset_x = 0.0f;
+  float shadow_ambient_offset_y = 0.0f;
+  float shadow_ambient_blur = 0.0f;
   bool antialias = true;
   // Explicit tail padding keeps the full state fingerprint deterministic when
   // hashed as one contiguous block.
@@ -225,6 +229,10 @@ struct PaintLayer {
   float shadow_offset_x = 0.0f;
   float shadow_offset_y = 0.0f;
   float shadow_blur = 0.0f;
+  wy_color shadow_ambient_color = {};
+  float shadow_ambient_offset_x = 0.0f;
+  float shadow_ambient_offset_y = 0.0f;
+  float shadow_ambient_blur = 0.0f;
 };
 
 struct PaintInstance {

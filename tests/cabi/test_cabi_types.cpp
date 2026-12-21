@@ -744,6 +744,157 @@ void TestFeedbackAndUtility() {
   wy_context_destroy(ctx);
 }
 
+void TestDividerExplicitSizing() {
+  wy_context* ctx = MakeContext(240, 480);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style parent_style = {};
+  wy_style_init(&parent_style);
+  parent_style.position = WY_POSITION_ABSOLUTE;
+  parent_style.left.kind = WY_LENGTH_PX;
+  parent_style.left.value = 0.0f;
+  parent_style.top.kind = WY_LENGTH_PX;
+  parent_style.top.value = 0.0f;
+  parent_style.width.kind = WY_LENGTH_PX;
+  parent_style.width.value = 120.0f;
+  parent_style.height.kind = WY_LENGTH_PX;
+  parent_style.height.value = 400.0f;
+  const wy_component parent = CreateType(ctx, WY_TYPE_COLUMN, root, &parent_style);
+
+  /* Default horizontal and vertical dividers keep the intrinsic fill axis and
+   * thickness axis. */
+  const wy_component default_row = CreateType(ctx, WY_TYPE_COLUMN, parent);
+  const wy_component default_vertical_parent = CreateType(ctx, WY_TYPE_COLUMN, parent);
+  wy_style row_parent_style = {};
+  wy_style_init(&row_parent_style);
+  row_parent_style.width.kind = WY_LENGTH_PX;
+  row_parent_style.width.value = 120.0f;
+  row_parent_style.height.kind = WY_LENGTH_PX;
+  row_parent_style.height.value = 40.0f;
+  row_parent_style.display = WY_DISPLAY_ROW;
+  const wy_component vertical_row =
+      CreateType(ctx, WY_TYPE_ROW, default_vertical_parent, &row_parent_style);
+  const wy_component default_horizontal = CreateType(ctx, WY_TYPE_DIVIDER, default_row, nullptr);
+  const wy_component default_vertical = CreateType(ctx, WY_TYPE_DIVIDER, vertical_row, nullptr);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, default_vertical, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_rect rect = wy_node_get_layout(ctx, default_horizontal);
+  WY_TEST_CHECK(std::fabs(rect.w - 120.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 1.0f) < 0.01f);
+  rect = wy_node_get_layout(ctx, default_vertical);
+  WY_TEST_CHECK(std::fabs(rect.w - 1.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 40.0f) < 0.01f);
+
+  /* Explicit width/height are authoritative on both orientations; auto axes
+   * still receive the intrinsic defaults. */
+  wy_style explicit_horizontal_style = {};
+  wy_style_init(&explicit_horizontal_style);
+  explicit_horizontal_style.width.kind = WY_LENGTH_PX;
+  explicit_horizontal_style.width.value = 60.0f;
+  explicit_horizontal_style.height.kind = WY_LENGTH_PX;
+  explicit_horizontal_style.height.value = 18.0f;
+  const wy_component explicit_horizontal =
+      CreateType(ctx, WY_TYPE_DIVIDER, parent, &explicit_horizontal_style);
+  wy_style auto_height_style = {};
+  wy_style_init(&auto_height_style);
+  auto_height_style.width.kind = WY_LENGTH_PX;
+  auto_height_style.width.value = 50.0f;
+  const wy_component auto_height = CreateType(ctx, WY_TYPE_DIVIDER, parent, &auto_height_style);
+  wy_style explicit_vertical_style = {};
+  wy_style_init(&explicit_vertical_style);
+  explicit_vertical_style.width.kind = WY_LENGTH_PX;
+  explicit_vertical_style.width.value = 6.0f;
+  explicit_vertical_style.height.kind = WY_LENGTH_PX;
+  explicit_vertical_style.height.value = 30.0f;
+  const wy_component explicit_vertical =
+      CreateType(ctx, WY_TYPE_DIVIDER, parent, &explicit_vertical_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_vertical, WY_PROP_VERTICAL, 1), WY_OK);
+  wy_style auto_height_vertical_style = {};
+  wy_style_init(&auto_height_vertical_style);
+  auto_height_vertical_style.width.kind = WY_LENGTH_PX;
+  auto_height_vertical_style.width.value = 4.0f;
+  auto_height_vertical_style.height.kind = WY_LENGTH_PX;
+  auto_height_vertical_style.height.value = 25.0f;
+  const wy_component sized_vertical =
+      CreateType(ctx, WY_TYPE_DIVIDER, parent, &auto_height_vertical_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, sized_vertical, WY_PROP_VERTICAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, auto_height, WY_PROP_THICKNESS, 4.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, explicit_horizontal, WY_PROP_THICKNESS, 9.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, explicit_horizontal);
+  WY_TEST_CHECK(std::fabs(rect.w - 60.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 18.0f) < 0.01f);
+  rect = wy_node_get_layout(ctx, auto_height);
+  WY_TEST_CHECK(std::fabs(rect.w - 50.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 4.0f) < 0.01f);
+  rect = wy_node_get_layout(ctx, explicit_vertical);
+  WY_TEST_CHECK(std::fabs(rect.w - 6.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 30.0f) < 0.01f);
+  rect = wy_node_get_layout(ctx, sized_vertical);
+  WY_TEST_CHECK(std::fabs(rect.w - 4.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 25.0f) < 0.01f);
+
+  /* An inline divider in a Row honors explicit flex shrink/grow instead of
+   * the old forced 100% width. */
+  wy_style row_style = {};
+  wy_style_init(&row_style);
+  row_style.position = WY_POSITION_ABSOLUTE;
+  row_style.left.kind = WY_LENGTH_PX;
+  row_style.left.value = 0.0f;
+  row_style.top.kind = WY_LENGTH_PX;
+  row_style.top.value = 90.0f;
+  row_style.width.kind = WY_LENGTH_PX;
+  row_style.width.value = 100.0f;
+  row_style.height.kind = WY_LENGTH_PX;
+  row_style.height.value = 20.0f;
+  row_style.display = WY_DISPLAY_ROW;
+  const wy_component row = CreateType(ctx, WY_TYPE_ROW, root, &row_style);
+  wy_style fixed_style = {};
+  wy_style_init(&fixed_style);
+  fixed_style.width.kind = WY_LENGTH_PX;
+  fixed_style.width.value = 90.0f;
+  fixed_style.height.kind = WY_LENGTH_PX;
+  fixed_style.height.value = 10.0f;
+  fixed_style.flex_shrink = 0.0f;
+  const wy_component fixed_child = CreateType(ctx, WY_TYPE_CONTAINER, row, &fixed_style);
+  wy_style shrink_style = {};
+  wy_style_init(&shrink_style);
+  shrink_style.width.kind = WY_LENGTH_PX;
+  shrink_style.width.value = 20.0f;
+  shrink_style.flex_shrink = 1.0f;
+  const wy_component shrink_divider = CreateType(ctx, WY_TYPE_DIVIDER, row, &shrink_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect fixed_rect = wy_node_get_layout(ctx, fixed_child);
+  rect = wy_node_get_layout(ctx, shrink_divider);
+  WY_TEST_CHECK(std::fabs(fixed_rect.w - 90.0f) < 0.01f);
+  WY_TEST_CHECK(rect.w > 0.0f && rect.w < 20.0f);
+  WY_TEST_CHECK(std::fabs(rect.w - 10.0f) < 0.01f);
+
+  wy_style grow_row_style = row_style;
+  grow_row_style.top.value = 120.0f;
+  const wy_component grow_row = CreateType(ctx, WY_TYPE_ROW, root, &grow_row_style);
+  fixed_style.width.value = 40.0f;
+  const wy_component grow_fixed = CreateType(ctx, WY_TYPE_CONTAINER, grow_row, &fixed_style);
+  wy_style grow_style = {};
+  wy_style_init(&grow_style);
+  grow_style.width.kind = WY_LENGTH_PX;
+  grow_style.width.value = 10.0f;
+  grow_style.flex_grow = 1.0f;
+  const wy_component grow_divider = CreateType(ctx, WY_TYPE_DIVIDER, grow_row, &grow_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect grow_fixed_rect = wy_node_get_layout(ctx, grow_fixed);
+  rect = wy_node_get_layout(ctx, grow_divider);
+  WY_TEST_CHECK(std::fabs(grow_fixed_rect.w - 40.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.w - 60.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 1.0f) < 0.01f);
+
+  wy_context_destroy(ctx);
+}
+
 void TestIconButtonNativeIcon() {
   wy_context* ctx = MakeContext(200, 120);
   WY_TEST_CHECK(ctx != nullptr);
@@ -1725,6 +1876,7 @@ int main() {
   TestScrollAndList();
   TestListProvider();
   TestFeedbackAndUtility();
+  TestDividerExplicitSizing();
   TestIconButtonNativeIcon();
   TestOverlaysAndFocus();
   TestAnimation();

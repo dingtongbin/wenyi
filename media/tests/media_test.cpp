@@ -579,6 +579,35 @@ void TestPlaybackAndRendering() {
   WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_DOWN, 0), WY_OK);
   WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_MEDIA_VOLUME) - 0.5) < 1e-9);
 
+  // Mobile touch/pen primary events (button 0) drive the transport controls.
+  WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PAUSED);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 18.0f, 182.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 2, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 18.0f, 182.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 2, 0.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PLAYING);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 18.0f, 182.0f, 0,
+                                                WY_POINTER_TYPE_PEN, 3, 0.5f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 18.0f, 182.0f, 0,
+                                                WY_POINTER_TYPE_PEN, 3, 0.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PAUSED);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 105.5f, 182.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 4, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK(std::llabs(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS) - 1000) <= 2);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_MOVE, 184.5f, 182.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 4, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK(std::llabs(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS) - 3000) <= 2);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 184.5f, 182.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 4, 0.0f),
+                   WY_OK);
+  WY_TEST_CHECK(std::llabs(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS) - 3000) <= 2);
+
   // Error and buffering state transitions and events.
   const int errors_before = events.error;
   WY_TEST_CHECK_EQ(wy_component_media_set_source(ctx, view, "test:error", 10), WY_OK);

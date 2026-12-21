@@ -6,6 +6,34 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Fix primary touch/pen pointer handling for View3D type 26 and MediaView type
+  29: real Android touch/pen pointer-down events carry button 0, so both
+  components rejected them as non-left-button input; they now accept touch/pen
+  primary pointers in addition to the mouse left button. Unit regressions cover
+  touch/pen pick, transport play/pause and progress drag.
+- Fix external media-core default discovery on Android and non-Windows loaders:
+  the loader tries the executable-directory library first and falls back to the
+  bare soname (`libwenyi_media_core.so` / `.dylib`), so a core packaged in the
+  APK native library directory is found even though `/proc/self/exe` points at
+  the zygote `app_process`. Added the `wenyi_media_loader` default-discovery
+  test.
+- Add a local public-API E2E probe (`wenyi_e2e_probe`, plus headless ctest
+  `wenyi_e2e_probe_headless`) covering context/window creation, commits,
+  presents, captures, tree/stats dumps, View3D cube mesh/material/instance,
+  camera, ray pick, touch pointer input and MediaView fixture external-core
+  playback/seek/frame colors/transport controls/keyboard/stop plus unavailable
+  core fallback. The Android probe APK packages the test-only fixture core as
+  `libwenyi_media_core.so` (never linked into libwenyi) and runs the shared
+  scene with real touch/back input. Local 2026-12-21 evidence (ignored
+  `build/e2e_evidence/`): Windows real window SDL3 GPU Vulkan/SPIR-V and
+  D3D12/DXIL plus software and headless; WSL Ubuntu 24.04 weston headless
+  Wayland real window Vulkan/SPIR-V (lavapipe) plus software and targeted tests;
+  Android 15 x86_64 emulator with `-no-audio` Vulkan/SPIR-V 125/125 checks,
+  touch pick/play/pause/mute and back clean shutdown. This is local
+  Windows/WSL/emulator evidence only; no system sound/audio device is used and
+  no real-device, physical-Linux, cross-platform or real-codec/audio playback
+  pass is claimed (`D3-001`, `MEDIA-001` and platform rows keep their partial/
+  non-pass scope in `acceptance/enterprise.json`).
 - Add live high-level MediaView component type 29 (`WY_TYPE_MEDIA_VIEW`,
   event class `WY_EVENT_CLASS_MEDIA`): a self-drawn unified audio/video view
   with video surface, progress/accent transport bar, play/pause/mute controls,

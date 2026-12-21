@@ -720,6 +720,55 @@ if(WY_BUILD_TESTS)
   set_tests_properties(wenyi_media_golden PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+  if(WIN32)
+    set(WY_MEDIA_CORE_DEFAULT_FILENAME "wenyi_media_core.dll")
+  elseif(APPLE)
+    set(WY_MEDIA_CORE_DEFAULT_FILENAME "libwenyi_media_core.dylib")
+  else()
+    set(WY_MEDIA_CORE_DEFAULT_FILENAME "libwenyi_media_core.so")
+  endif()
+  function(wenyi_probe_copy_media_core target)
+    add_dependencies(${target} wenyi_media_core_fixture)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:wenyi_media_core_fixture>"
+        "$<TARGET_FILE_DIR:${target}>/${WY_MEDIA_CORE_DEFAULT_FILENAME}")
+  endfunction()
+
+  # Default discovery test: runs in its own process with no WENYI_MEDIA_CORE
+  # override and the fixture copied next to the executable under the platform
+  # default library name (bare-soname dlopen path on Android/macOS/Linux).
+  add_executable(wenyi_media_loader_tests media/tests/media_loader_test.cpp)
+  target_link_libraries(wenyi_media_loader_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_media_loader_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_media_loader_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_media_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  wenyi_probe_copy_media_core(wenyi_media_loader_tests)
+  add_test(NAME wenyi_media_loader COMMAND wenyi_media_loader_tests)
+
+  # Public-API local E2E probe for View3D type 26 and MediaView type 29. The
+  # headless software run is deterministic and CI/no-display safe; real-window
+  # GPU/software runs are executed manually per platform and documented.
+  add_executable(wenyi_e2e_probe
+    tests/e2e/e2e_probe.cpp
+    tests/e2e/e2e_scene.cpp)
+  target_link_libraries(wenyi_e2e_probe PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_e2e_probe PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e)
+  target_compile_features(wenyi_e2e_probe PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(wenyi_e2e_probe PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_e2e_probe PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  wenyi_probe_copy_media_core(wenyi_e2e_probe)
+  add_test(NAME wenyi_e2e_probe_headless
+    COMMAND wenyi_e2e_probe --headless --renderer=software)
+
   add_executable(wenyi_backend_tests tests/unit/test_backend.cpp)
   target_link_libraries(wenyi_backend_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_backend_tests PRIVATE

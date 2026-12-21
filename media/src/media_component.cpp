@@ -1454,7 +1454,11 @@ bool PointerEvent(wy_context* ctx, wy_node host, ComponentData& data, const Debu
   };
   switch (event.type) {
     case WY_EVENT_POINTER_DOWN: {
-      if (!host_node->enabled || !host_node->visible || event.button != WY_POINTER_BUTTON_LEFT) {
+      const bool primary_pointer =
+          event.button == WY_POINTER_BUTTON_LEFT ||
+          event.pointer_type == WY_POINTER_TYPE_TOUCH ||
+          event.pointer_type == WY_POINTER_TYPE_PEN;
+      if (!host_node->enabled || !host_node->visible || !primary_pointer) {
         return false;
       }
       float local_x = 0.0f;

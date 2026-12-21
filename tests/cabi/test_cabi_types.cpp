@@ -1132,8 +1132,19 @@ void TestIconButtonNativeIcon() {
     texture = wy_texture_create(ctx, &texture_desc);
   }
   WY_TEST_CHECK(texture != 0 && texture != font);
-  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, texture), WY_OK);
   wy_value value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, 0u);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, ~uint64_t{0}),
+                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, 0u);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, texture), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
+  WY_TEST_CHECK_EQ(value.handle, texture);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, texture), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
   WY_TEST_CHECK_EQ(value.handle, texture);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
@@ -1181,9 +1192,9 @@ void TestIconButtonNativeIcon() {
     WY_TEST_CHECK_EQ(image->texture, 0u);
   }
 
-  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
-  WY_TEST_CHECK_EQ(value.handle, font);
+  WY_TEST_CHECK_EQ(value.handle, 0u);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   image = wenyi::FindNode(ctx, icon_node);
   WY_TEST_CHECK(image != nullptr);

@@ -1900,8 +1900,9 @@ void UpdateChoiceVisuals(Lookup& lookup) {
 }
 
 // Synchronizes the internal texture image of IconButton with WY_PROP_ICON.
-// Font handles remain accepted by the property contract but have no glyph
-// payload on IconButton, so only texture resources produce native paint.
+// WY_PROP_ICON accepts only texture resource handles; font handles are
+// rejected explicitly by the property setter because IconButton has no glyph
+// payload to paint.
 void UpdateActionVisuals(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (data == nullptr || data->type_id != WY_TYPE_ICON_BUTTON || data->icon_node == 0) {
@@ -2113,8 +2114,12 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       return WY_OK;
     }
     case WY_PROP_ICON: {
-      if (value.handle != 0 && lookup.ctx->textures.Get(value.handle) == nullptr &&
-          lookup.ctx->fonts.Get(value.handle) == nullptr) {
+      if (value.handle != 0 && lookup.ctx->textures.Get(value.handle) == nullptr) {
+        if (lookup.ctx->fonts.Get(value.handle) != nullptr) {
+          return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT,
+                      "icon expects a texture handle; font handles are not supported", 35,
+                      operation);
+        }
         return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "icon handle is invalid", 34, operation);
       }
       data->icon_handle = value.handle;

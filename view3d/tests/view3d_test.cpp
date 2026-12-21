@@ -673,14 +673,32 @@ void TestInstancesEventsAndPick() {
   WY_TEST_CHECK_EQ(capture.picked, 2);
   WY_TEST_CHECK_EQ(capture.last_instance, scene.instance);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 160.0f, 120.0f, 1), WY_OK);
+  // Mobile touch (button 0) and pen primary events also pick and focus.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 160.0f, 120.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 2, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_FOCUSED), true);
+  WY_TEST_CHECK_EQ(capture.picked, 3);
+  WY_TEST_CHECK_EQ(capture.last_instance, scene.instance);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 160.0f, 120.0f, 0,
+                                                WY_POINTER_TYPE_TOUCH, 2, 0.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 160.0f, 120.0f, 0,
+                                                WY_POINTER_TYPE_PEN, 3, 0.5f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.picked, 4);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 160.0f, 120.0f, 0,
+                                                WY_POINTER_TYPE_PEN, 3, 0.0f),
+                   WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_PICKING, 0), WY_OK);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 160.0f, 120.0f, 1), WY_OK);
-  WY_TEST_CHECK_EQ(capture.picked, 2);
+  WY_TEST_CHECK_EQ(capture.picked, 4);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_PICKING, 1), WY_OK);
 
   // A11y activate picks the center.
   wy_context_a11y_action(ctx, view, WY_A11Y_ACTION_ACTIVATE, 0.0f);
-  WY_TEST_CHECK_EQ(capture.picked, 3);
+  WY_TEST_CHECK_EQ(capture.picked, 5);
 
   // Continuous repaint requests frames until disabled.
   WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);

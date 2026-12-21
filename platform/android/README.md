@@ -8,8 +8,10 @@ This directory contains the Android host integration for wenyi:
   resolves the NDK (pinned to `28.2.13676358` when discovered under
   `ANDROID_HOME`).
 - `platform/android/` is a minimal Gradle application shell around SDL3's
-  `SDLActivity` Java bridge and a plain capability-probe native entry point
-  (`libmain.so` -> `SDL_main`).
+  `SDLActivity` Java bridge and a public-API capability/local E2E probe native
+  entry point (`libmain.so` -> `SDL_main`) that runs the shared View3D type 26 +
+  MediaView type 29 probe scene (`tests/e2e/e2e_scene.*`) and packages the
+  test-only external media-core fixture as `libwenyi_media_core.so`.
 - The native platform adapter is the existing SDL3 adapter in
   `src/adapters/sdl3/`, compiled for `__ANDROID__` with the Android profile in
   `src/adapters/android/android_platform_support.*`: platform id `android`,
@@ -103,15 +105,22 @@ cd platform/android
 `<sdl3.source.dir>/android-project/app/src/main/java`; the native CMake build
 is `platform/android/app/src/main/cpp/CMakeLists.txt`.
 
-Measured output:
+Measured output (2026-12-21 x86_64-only E2E probe build with SDL3
+release-3.4.14 cloned into the ignored `build/android-deps/SDL`):
 
 ```text
 platform/android/app/build/outputs/apk/debug/app-debug.apk
-8,624,351 bytes
-SHA-256 BD3407FE03FBCC6A59647AB7254F3E11FAC93ECB7C94D124EBC65EAF5501AF85
-lib/arm64-v8a/{libSDL3.so,libmain.so,libwenyi.so}
-lib/x86_64/{libSDL3.so,libmain.so,libwenyi.so}
+8,390,650 bytes
+SHA-256 79F7787951852FB69B33128CB61B0156A4219EDAB5CBF724E2B31D2F1F0B3CB2
+lib/x86_64/{libSDL3.so,libwenyi_media_core.so,libmain.so,libwenyi.so}
 ```
+
+`libwenyi_media_core.so` is the test-only deterministic media-core fixture
+packaged only in this probe APK; it is never linked into `libwenyi` or any
+product target. The earlier 2026-12-19 full-ABI debug APK (arm64-v8a +
+x86_64, 8,624,351 bytes,
+`BD3407FE03FBCC6A59647AB7254F3E11FAC93ECB7C94D124EBC65EAF5501AF85`) contained
+`{libSDL3.so,libmain.so,libwenyi.so}` per ABI.
 
 This is a debuggable verification APK. Release signing, an AAB, and release
 consumer packaging are not implemented.
@@ -121,6 +130,73 @@ consumer packaging are not implemented.
 The AVD `wenyi_api35` is Android 15 x86_64 (`1080x2400` at density `420`,
 content scale `2.62`). Emulator evidence is explicitly emulator-only and does
 not satisfy the real-device gate.
+
+### Local E2E probe extension (2026-12-21, emulator only)
+
+The probe native entry point now runs the shared public-API E2E scene
+(`tests/e2e/e2e_scene.cpp`): a View3D type 26 cube with mesh/material/instance,
+camera, ray pick and touch pick plus a MediaView type 29 using the packaged
+test-only fixture core (`wenyi-media-test-core`) for playback, seeking, frame
+pixel checks, transport controls, keyboard controls and stopped background,
+followed by a missing-core fallback check. The probe APK was built x86_64-only
+with the commands above, and `cmake --preset android-x86_64` with
+`WY_SDL3_SOURCE_DIR=<worktree>/build/android-deps/SDL` also built the x86_64
+`libwenyi.so` preset artifacts.
+
+Emulator launch command (process command line observed with `-no-audio`, and
+no audio output device is opened; the fixture core's shared-library NEEDED
+entries are only `libm.so`, `libdl.so`, `libc.so`; app logcat contains no
+AudioTrack/AAudio/OpenSL/AudioFlinger usage):
+
+```text
+D:\tools\android-sdk\emulator\emulator.exe -avd wenyi_api35 -no-window -no-audio -no-boot-anim -no-snapshot -gpu host
+adb install -r platform/android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -W -n org.wenyi.android/.WenyiActivity
+```
+
+Logcat evidence (`build/e2e_evidence/android/launch_logcat_full.txt`, ignored):
+
+```text
+wenyi-probe: scene_media_backend_available=PASS (available=1 name=wenyi-media-test-core)
+wenyi-probe: layout viewport=411.00x914.00 view3d=[12.00,12.00,387.00,546.60] media=[12.00,570.60,387.00,239.40]
+wenyi-probe: stats platform=android backend=gpu driver=SDL3 GPU (Vulkan/SPIR-V) renderer=1 pixel=1080x2400 logical=411x914 scale=2.62 presents=7 requested=7 software_presents=0 readbacks=0 passed=122 failed=0
+wenyi-probe: first_frame platform=android backend=gpu driver=SDL3 GPU (Vulkan/SPIR-V) renderer=1 input=0x3f services=0x3d fonts=0x1 pixel=1080x2400 logical=411x914 layout=411x914 scale=2.62 presents=7 software=0
+wenyi-probe: e2e result=PASS unavailable=1 scene_built=1 scene_checked=1 checks=125 failed=0
+```
+
+The unavailable-core fallback checks (missing override -> explicit
+`WY_ERR_UNSUPPORTED` backend-unavailable event, ERROR state, play rejected)
+passed before default discovery loaded the APK's `libwenyi_media_core.so`.
+Default discovery was fixed for Android/non-Windows loaders: `/proc/self/exe`
+points at zygote `app_process`, so the loader now falls back to the bare soname
+after the executable-directory candidate. View3D and MediaView also now accept
+touch/pen primary pointer-down (button 0) in addition to the mouse left button;
+previously real Android touch events were rejected by both components. Unit
+regressions cover touch/pen pick, transport play/pause and track drag.
+
+Real touch/back evidence:
+
+- `adb shell input tap 540 877` (View3D center) -> `pointer_down id=2 type=1
+  x=205.5 y=334.2 pressure=1.00` and `pick_event count=2
+  instance=4294967297`, then `pointer_up`.
+- `adb shell input tap 79 2208` (MediaView play control) -> `media_state
+  state=2 position=100` (playing, frames advance); a second tap ->
+  `media_state state=3 position=1236` (paused). `adb shell input tap 152 2208`
+  (mute) produced a screenshot with the mute-slash transport icon.
+- `adb shell input keyevent 4` (back) -> `key_down key=27` ->
+  `back/escape requested quit` -> `shutdown ... presents=84 software=0` and the
+  Activity finished (launcher resumed).
+- Screenshots/logs under ignored `build/e2e_evidence/android/`:
+  `launch.png`, `tap_view3d.png`, `playing.png`, `paused.png`, `muted.png`,
+  `tap_view3d_logcat.txt`, `tap_play_logcat.txt`, `tap_pause_logcat.txt`,
+  `back_logcat.txt`, `emulator_cmdline_observed.txt`; capture hash/color lines
+  are in `launch_logcat_full.txt` (e.g. final 1080x2400 capture hash
+  `0xd97739797fe739f3`, View3D center `(40,190,120,255)`, MediaView center
+  `(60,170,200,255)`).
+
+This is **emulator-only** evidence for the local x86_64 API 35 run; it does
+not replace or extend the earlier single real-device evidence below, and the
+Android row remains `partial`.
 
 ### GPU / Vulkan path
 

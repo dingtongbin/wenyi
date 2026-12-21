@@ -896,7 +896,10 @@ bool View3DPointerEvent(wy_context* ctx, wy_node host, ComponentData& data, cons
   if (state == nullptr || !state->picking) {
     return false;
   }
-  if (event.type != WY_EVENT_POINTER_DOWN || event.button != WY_POINTER_BUTTON_LEFT) {
+  const bool primary_pointer =
+      event.button == WY_POINTER_BUTTON_LEFT || event.pointer_type == WY_POINTER_TYPE_TOUCH ||
+      event.pointer_type == WY_POINTER_TYPE_PEN;
+  if (event.type != WY_EVENT_POINTER_DOWN || !primary_pointer) {
     return false;
   }
   const Node* host_node = FindNode(ctx, host);

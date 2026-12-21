@@ -72,12 +72,21 @@ std::vector<std::string> DefaultCandidates() {
 #else
   const char* bases[] = {"libwenyi_media_core.so"};
 #endif
-  if (directory.empty()) {
-    return names;
-  }
   for (const char* base : bases) {
-    names.push_back(directory + base);
+    if (!directory.empty()) {
+      names.push_back(directory + base);
+    }
   }
+#if !defined(_WIN32)
+  // Non-Windows loaders provide a platform library search path. Android app
+  // processes expose /proc/self/exe as the zygote app_process path, so a bare
+  // soname is the only way dlopen finds a core packaged in the APK native
+  // library directory. Unix/macOS loaders use the same fallback after the
+  // executable directory.
+  for (const char* base : bases) {
+    names.push_back(base);
+  }
+#endif
   return names;
 }
 

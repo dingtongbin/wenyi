@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// Minimal Android capability probe hosted by SDLActivity. It consumes only the
-// public wenyi C ABI and uses plain Box/Text nodes to show platform selection,
-// renderer/backend selection, lifecycle transitions and touch/text input.
+// Android capability and local E2E probe hosted by SDLActivity. It consumes
+// only the public wenyi C ABI and runs the shared View3D (type 26) + MediaView
+// (type 29) probe scene with the packaged test-only external media-core fixture
+// (no audio device). Real touch/back input is handled by the interactive loop.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
 #include <cstdio>
 #include <cstring>
 
+#include "e2e_scene.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
 
 namespace {
@@ -27,7 +30,37 @@ struct ProbeState {
   uint32_t key_events = 0;
   uint32_t text_events = 0;
   char status_text[160] = "pointer 0  key 0  text 0";
+  wenyi_e2e::ProbeState e2e;
+  int last_media_state = -1;
+  int last_picked_events = 0;
+  bool loop_present_failed = false;
 };
+
+void AndroidE2ELog(void* user, const char* line) {
+  (void)user;
+  if (line != nullptr) {
+    SDL_Log("wenyi-probe: %s", line);
+  }
+}
+
+bool ReadMediaI64(wy_context* ctx, wy_component media, uint32_t prop, int64_t* out) {
+  if (ctx == nullptr || media == 0 || out == nullptr) {
+    return false;
+  }
+  wy_value value = wy_value_zero();
+  if (wy_component_get(ctx, media, prop, &value) != WY_OK) {
+    return false;
+  }
+  if (value.kind == WY_VALUE_I64) {
+    *out = value.i64;
+    return true;
+  }
+  if (value.kind == WY_VALUE_U64) {
+    *out = static_cast<int64_t>(value.u64);
+    return true;
+  }
+  return false;
+}
 
 void UpdateStatusText(ProbeState* state) {
   if (state == nullptr || state->ctx == nullptr || state->status_node == 0) {
@@ -127,23 +160,6 @@ int OnWindowEvent(void* user, const wy_window_event* event) {
   }
 }
 
-void LogTree(ProbeState* state) {
-  if (state == nullptr || state->ctx == nullptr) {
-    return;
-  }
-  wy_buffer* buffer = nullptr;
-  if (wy_context_dump_tree(state->ctx, &buffer) != WY_OK || buffer == nullptr) {
-    return;
-  }
-  uint32_t size = 0;
-  const char* data = wy_buffer_data(buffer, &size);
-  if (data != nullptr && size > 0) {
-    const int capped = static_cast<int>(size > 4096u ? 4096u : size);
-    SDL_Log("wenyi-probe: tree=%.*s", capped, data);
-  }
-  wy_buffer_release(buffer);
-}
-
 void LogProbeState(ProbeState* state, const char* stage) {
   if (state == nullptr || state->ctx == nullptr) {
     return;
@@ -188,7 +204,7 @@ int RunProbe() {
 
   wy_window_desc desc = {};
   wy_window_desc_init(&desc);
-  desc.title = "wenyi";
+  desc.title = "wenyi-e2e";
   desc.width = 800;
   desc.height = 600;
   desc.resizable = 1;
@@ -206,55 +222,39 @@ int RunProbe() {
   ProbeState state;
   state.ctx = ctx;
   state.window = window;
+  state.e2e.ctx = ctx;
+  state.e2e.window = window;
+  wenyi_e2e::ProbeSetLog(&state.e2e, &AndroidE2ELog, &state);
 
-  wy_style root_style = {};
-  wy_style_init(&root_style);
-  root_style.width.kind = WY_LENGTH_PERCENT;
-  root_style.width.value = 100.0f;
-  root_style.height.kind = WY_LENGTH_PERCENT;
-  root_style.height.value = 100.0f;
-  root_style.background = wy_color{255, 255, 255, 255};
-  (void)wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  // Pump once so the Android surface size/density resize reaches the context
+  // before the probe computes its absolute layout rectangles.
+  (void)wy_window_pump_events(window, &OnWindowEvent, &state);
 
-  wy_text_style title_style = {};
-  wy_text_style_init(&title_style);
-  title_style.size = 28.0f;
-  title_style.color = wy_color{0, 0, 0, 255};
-  const char title_text[] = "wenyi Android";
-  const wy_node title_node =
-      wy_text_create(ctx, wy_context_root(ctx), title_text,
-                     static_cast<uint32_t>(sizeof(title_text) - 1), &title_style);
-  if (title_node == 0) {
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "wenyi-probe: title create failed (%s)",
-                 wy_context_last_error(ctx));
-    wy_window_destroy(window);
-    wy_context_destroy(ctx);
-    return 1;
+  const bool unavailable_ok = wenyi_e2e::ProbeRunUnavailableCoreChecks(&state.e2e);
+  const bool scene_built = state.running && wenyi_e2e::ProbeBuildScene(&state.e2e, true);
+  bool scene_checked = false;
+  if (scene_built) {
+    state.status_node = state.e2e.status_text;
+    const uint32_t event_mask =
+        WY_EVENT_MASK(WY_EVENT_POINTER_DOWN) | WY_EVENT_MASK(WY_EVENT_POINTER_UP) |
+        WY_EVENT_MASK(WY_EVENT_POINTER_CANCEL) | WY_EVENT_MASK(WY_EVENT_KEY_DOWN) |
+        WY_EVENT_MASK(WY_EVENT_TEXT_INPUT) | WY_EVENT_MASK(WY_EVENT_GESTURE);
+    (void)wy_node_on_event(ctx, wy_context_root(ctx), event_mask, &OnNodeEvent, &state);
+    (void)wy_node_set_focus(ctx, wy_context_root(ctx), 1);
+    scene_checked = wenyi_e2e::ProbeRunSceneChecks(&state.e2e, true, nullptr, true);
+    LogProbeState(&state, "first_frame");
+    state.last_media_state = static_cast<int>(state.e2e.media_last_state);
+    state.last_picked_events = state.e2e.picked_events;
+    state.presented_once = true;
+    SDL_Log("wenyi-probe: e2e result=%s unavailable=%d scene_built=%d scene_checked=%d "
+            "checks=%d failed=%d",
+            (unavailable_ok && scene_built && scene_checked && state.e2e.failed == 0) ? "PASS"
+                                                                                     : "FAIL",
+            unavailable_ok ? 1 : 0, scene_built ? 1 : 0, scene_checked ? 1 : 0,
+            state.e2e.passed, state.e2e.failed);
   }
 
-  wy_text_style status_style = {};
-  wy_text_style_init(&status_style);
-  status_style.size = 18.0f;
-  status_style.color = wy_color{0, 0, 0, 255};
-  state.status_node =
-      wy_text_create(ctx, wy_context_root(ctx), state.status_text,
-                     static_cast<uint32_t>(std::strlen(state.status_text)), &status_style);
-  if (state.status_node == 0) {
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "wenyi-probe: status create failed (%s)",
-                 wy_context_last_error(ctx));
-    wy_window_destroy(window);
-    wy_context_destroy(ctx);
-    return 1;
-  }
-
-  const uint32_t event_mask =
-      WY_EVENT_MASK(WY_EVENT_POINTER_DOWN) | WY_EVENT_MASK(WY_EVENT_POINTER_UP) |
-      WY_EVENT_MASK(WY_EVENT_POINTER_CANCEL) | WY_EVENT_MASK(WY_EVENT_KEY_DOWN) |
-      WY_EVENT_MASK(WY_EVENT_TEXT_INPUT) | WY_EVENT_MASK(WY_EVENT_GESTURE);
-  (void)wy_node_on_event(ctx, wy_context_root(ctx), event_mask, &OnNodeEvent, &state);
-  (void)wy_node_set_focus(ctx, wy_context_root(ctx), 1);
-
-  state.repaint = true;
+  state.repaint = false;
   while (state.running && wy_context_should_quit(ctx) == 0) {
     state.repaint = false;
     if (wy_window_pump_events(window, &OnWindowEvent, &state) != WY_OK || !state.running) {
@@ -268,19 +268,49 @@ int RunProbe() {
       (void)wy_context_wait_idle(ctx, 32);
       continue;
     }
-    if (state.repaint) {
+    int64_t media_state = -1;
+    if (state.e2e.media != 0 &&
+        ReadMediaI64(ctx, state.e2e.media, WY_PROP_MEDIA_STATE, &media_state)) {
+      if (static_cast<int>(media_state) != state.last_media_state) {
+        state.last_media_state = static_cast<int>(media_state);
+        int64_t position = -1;
+        (void)ReadMediaI64(ctx, state.e2e.media, WY_PROP_MEDIA_POSITION_MS, &position);
+        SDL_Log("wenyi-probe: media_state state=%d position=%lld", static_cast<int>(media_state),
+                static_cast<long long>(position));
+        state.repaint = true;
+      }
+    }
+    if (state.e2e.picked_events != state.last_picked_events) {
+      state.last_picked_events = state.e2e.picked_events;
+      SDL_Log("wenyi-probe: pick_event count=%d instance=%llu", state.e2e.picked_events,
+              static_cast<unsigned long long>(state.e2e.last_picked_instance));
+      state.repaint = true;
+    }
+    const bool playing = media_state == WY_MEDIA_STATE_PLAYING;
+    if (playing) {
+      const wy_status frame_status = wy_context_frame(ctx, 0.016);
+      if (frame_status != WY_OK) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "wenyi-probe: frame failed status=%d (%s)",
+                     static_cast<int>(frame_status), wy_context_last_error(ctx));
+        state.loop_present_failed = true;
+        break;
+      }
+      const wy_status present_status = wy_context_present(ctx);
+      if (present_status != WY_OK) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "wenyi-probe: present failed status=%d (%s)",
+                     static_cast<int>(present_status), wy_context_last_error(ctx));
+        state.loop_present_failed = true;
+        break;
+      }
+    } else if (state.repaint) {
       wy_context_request_frame(ctx);
       if (wy_context_commit(ctx, WY_COMMIT_NONE) != 0) {
         const wy_status present_status = wy_context_present(ctx);
         if (present_status != WY_OK) {
           SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "wenyi-probe: present failed status=%d (%s)",
                        static_cast<int>(present_status), wy_context_last_error(ctx));
+          state.loop_present_failed = true;
           break;
-        }
-        if (!state.presented_once) {
-          state.presented_once = true;
-          LogProbeState(&state, "first_frame");
-          LogTree(&state);
         }
       }
     }
@@ -288,9 +318,12 @@ int RunProbe() {
   }
 
   LogProbeState(&state, "shutdown");
+  wenyi_e2e::ProbeDestroyScene(&state.e2e);
   wy_window_destroy(window);
   wy_context_destroy(ctx);
-  return 0;
+  const bool passed = unavailable_ok && scene_built && scene_checked && state.e2e.failed == 0 &&
+                      !state.loop_present_failed;
+  return passed ? 0 : 1;
 }
 
 }  // namespace

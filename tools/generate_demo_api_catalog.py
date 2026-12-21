@@ -1499,6 +1499,7 @@ CLASSES = [
               "width_percent(), height_percent(), fill_width()", "padding(), margin(), border(), radius()",
               "gap(), flex_grow(), flex_shrink(), flex_basis(), flex()",
               "align_items(), align_self(), justify_content()", "background(), border_color(), opacity()",
+              "border_color_top(), border_color_right(), border_color_bottom(), border_color_left()",
               "translate(), transform(), absolute(), relative()", "left(), top(), right(), bottom()",
               "z_index(), cursor(), wy()"]),
     dict(id="wenyi::client::TextStyle", cat="C++ Client · Values", display="TextStyle",

@@ -141,6 +141,7 @@ static_assert(offsetof(wy_style, margin) < offsetof(wy_style, padding));
 static_assert(offsetof(wy_style, cursor) < offsetof(wy_style, blend_mode));
 static_assert(offsetof(wy_style, blend_mode) < offsetof(wy_style, blur_radius));
 static_assert(offsetof(wy_style, shadow_color) < offsetof(wy_style, shadow_blur));
+static_assert(offsetof(wy_style, shadow_blur) < offsetof(wy_style, border_colors));
 static_assert(offsetof(wy_gradient, struct_size) == 0);
 static_assert(offsetof(wy_gradient, stops) < offsetof(wy_gradient, stop_count));
 static_assert(offsetof(wy_config, width) < offsetof(wy_config, height));

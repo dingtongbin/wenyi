@@ -621,8 +621,8 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "4fb5aa52722d6e78ab4cb0b24f5684c56d4556e77d776dbac4d99acaf5bbe3a4",
-    "include/wenyi/wenyi.hpp": "9f64144978419b8df18b8e78c34854dd719675f3a36acc6c707d2c7f93124bcd",
+    "include/wenyi/wenyi.h": "d23883eaa7566dfbb54d19357e3d2598870028f11f4cbfd10005f5cc0d083fac",
+    "include/wenyi/wenyi.hpp": "260354ad8ad1e2a549dda1acf7e6e1ece1d6fcb205707962cef9ad0cfbed45cd",
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
@@ -785,6 +785,7 @@
         "blend_mode": 244,
         "blur_radius": 248,
         "border_color": 148,
+        "border_colors": 268,
         "border_radius": 152,
         "border_width": 128,
         "bottom": 56,
@@ -819,7 +820,7 @@
         "width": 16,
         "z_index": 212
       },
-      "size": 268
+      "size": 284
     },
     {
       "align": 8,
@@ -1194,11 +1195,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 272,
+        "antialias": 288,
         "struct_size": 0,
         "style": 4
       },
-      "size": 276
+      "size": 292
     },
     {
       "align": 4,
@@ -1278,16 +1279,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 272,
-        "clear_color": 332,
-        "continuous": 338,
-        "depth": 337,
-        "msaa": 336,
-        "render_scale": 340,
+        "camera": 288,
+        "clear_color": 348,
+        "continuous": 354,
+        "depth": 353,
+        "msaa": 352,
+        "render_scale": 356,
         "struct_size": 0,
         "style": 4
       },
-      "size": 344
+      "size": 360
     },
     {
       "align": 8,
@@ -1643,6 +1644,30 @@
         "struct_size": 0
       },
       "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_component_media_backend",
+      "offsets": {
+        "available": 4,
+        "backend_name": 72,
+        "buffering": 12,
+        "duration_ms": 24,
+        "error": 88,
+        "has_audio": 40,
+        "has_video": 44,
+        "loop": 52,
+        "muted": 48,
+        "playback_rate": 64,
+        "position_ms": 16,
+        "reserved": 104,
+        "state": 8,
+        "struct_size": 0,
+        "video_height": 36,
+        "video_width": 32,
+        "volume": 56
+      },
+      "size": 136
     },
     {
       "align": 8,
@@ -3024,6 +3049,7 @@
         "blend_mode": 244,
         "blur_radius": 248,
         "border_color": 148,
+        "border_colors": 268,
         "border_radius": 152,
         "border_width": 128,
         "bottom": 56,
@@ -3058,7 +3084,7 @@
         "width": 16,
         "z_index": 212
       },
-      "size": 268
+      "size": 284
     },
     {
       "align": 8,
@@ -3433,11 +3459,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 272,
+        "antialias": 288,
         "struct_size": 0,
         "style": 4
       },
-      "size": 276
+      "size": 292
     },
     {
       "align": 4,
@@ -3517,16 +3543,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 272,
-        "clear_color": 332,
-        "continuous": 338,
-        "depth": 337,
-        "msaa": 336,
-        "render_scale": 340,
+        "camera": 288,
+        "clear_color": 348,
+        "continuous": 354,
+        "depth": 353,
+        "msaa": 352,
+        "render_scale": 356,
         "struct_size": 0,
         "style": 4
       },
-      "size": 344
+      "size": 360
     },
     {
       "align": 4,
@@ -3882,6 +3908,30 @@
         "struct_size": 0
       },
       "size": 72
+    },
+    {
+      "align": 8,
+      "name": "wy_component_media_backend",
+      "offsets": {
+        "available": 4,
+        "backend_name": 72,
+        "buffering": 12,
+        "duration_ms": 24,
+        "error": 84,
+        "has_audio": 40,
+        "has_video": 44,
+        "loop": 52,
+        "muted": 48,
+        "playback_rate": 64,
+        "position_ms": 16,
+        "reserved": 96,
+        "state": 8,
+        "struct_size": 0,
+        "video_height": 36,
+        "video_width": 32,
+        "volume": 56
+      },
+      "size": 128
     },
     {
       "align": 8,

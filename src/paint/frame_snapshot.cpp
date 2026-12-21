@@ -444,12 +444,30 @@ void EmitClipRoundedRect(CommandBuilder& builder, const wy_rect& rect, const flo
   AppendRoundedRectContour(clip.clip.verbs, rect, rx, ry);
 }
 
+wy_color EffectiveBorderColor(const wy_style& style, int side) {
+  const wy_color side_color = style.border_colors[side];
+  return side_color.a != 0 ? side_color : style.border_color;
+}
+
+bool SamePaintColor(const wy_color& a, const wy_color& b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
-  const wy_color color = style.border_color;
-  if (color.a == 0) {
+  wy_color side_colors[4];
+  bool any_color = false;
+  for (int side = 0; side < 4; ++side) {
+    side_colors[side] = EffectiveBorderColor(style, side);
+    any_color = any_color || side_colors[side].a != 0;
+  }
+  if (!any_color) {
     return;
   }
+  const wy_color color = side_colors[0];
+  const bool uniform_color = SamePaintColor(side_colors[0], side_colors[1]) &&
+                             SamePaintColor(side_colors[0], side_colors[2]) &&
+                             SamePaintColor(side_colors[0], side_colors[3]);
   const wy_rect rect = node.layout;
   const float top = style.border_width[0];
   const float right = style.border_width[1];
@@ -497,20 +515,20 @@ void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& sta
       return;
     }
     if (top > 0.0f) {
-      EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, color, nullptr, state);
+      EmitRect(builder, wy_rect{rect.x, rect.y, rect.w, top}, side_colors[0], nullptr, state);
     }
     if (bottom > 0.0f) {
-      EmitRect(builder, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, color, nullptr,
-               state);
+      EmitRect(builder, wy_rect{rect.x, rect.y + rect.h - bottom, rect.w, bottom}, side_colors[2],
+               nullptr, state);
     }
     if (left > 0.0f) {
-      EmitRect(builder, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, color, nullptr,
-               state);
+      EmitRect(builder, wy_rect{rect.x, rect.y + top, left, rect.h - top - bottom}, side_colors[3],
+               nullptr, state);
     }
     if (right > 0.0f) {
       EmitRect(builder,
-               wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom}, color,
-               nullptr, state);
+               wy_rect{rect.x + rect.w - right, rect.y + top, right, rect.h - top - bottom},
+               side_colors[1], nullptr, state);
     }
     return;
   }
@@ -543,37 +561,118 @@ void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& sta
       inner_rx[index] = std::max(0.0f, outer_radius - horizontal);
       inner_ry[index] = std::max(0.0f, outer_radius - vertical);
     }
-    PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
-    paint.path.state = state;
-    paint.path.color = color;
-    paint.path.fill_rule = WY_FILL_EVENODD;
-    paint.path.shape = PaintShapeKind::kNone;
-    AppendRoundedRectContour(paint.path.verbs, outer_local, outer_rx, outer_ry);
-    AppendRoundedRectContour(paint.path.verbs, inner_local, inner_rx, inner_ry);
+    auto emit_ring = [&](const wy_color& ring_color) {
+      PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+      paint.path.state = state;
+      paint.path.color = ring_color;
+      paint.path.fill_rule = WY_FILL_EVENODD;
+      paint.path.shape = PaintShapeKind::kNone;
+      AppendRoundedRectContour(paint.path.verbs, outer_local, outer_rx, outer_ry);
+      AppendRoundedRectContour(paint.path.verbs, inner_local, inner_rx, inner_ry);
+    };
+    if (uniform_color) {
+      emit_ring(color);
+      return;
+    }
+    // Mixed per-side colors on a rounded ring: clip the exact outer/inner
+    // contour ring to four corner-diagonal wedges, one per side, so each side
+    // keeps its color while the rounded contour and inner arc stay intact.
+    const float x0 = outer_local.x;
+    const float y0 = outer_local.y;
+    const float x1 = outer_local.x + outer_local.w;
+    const float y1 = outer_local.y + outer_local.h;
+    const float fx0 = std::max(left, 1.0e-3f);
+    const float fy0 = std::max(top, 1.0e-3f);
+    const float fx1 = std::max(right, 1.0e-3f);
+    const float fy1 = std::max(bottom, 1.0e-3f);
+    const float dx_tl = outer_rx[0] > 0.0f && outer_ry[0] > 0.0f ? outer_rx[0] : fx0;
+    const float dy_tl = outer_rx[0] > 0.0f && outer_ry[0] > 0.0f ? outer_ry[0] : fy0;
+    const float dx_tr = outer_rx[1] > 0.0f && outer_ry[1] > 0.0f ? outer_rx[1] : fx1;
+    const float dy_tr = outer_rx[1] > 0.0f && outer_ry[1] > 0.0f ? outer_ry[1] : fy0;
+    const float dx_br = outer_rx[2] > 0.0f && outer_ry[2] > 0.0f ? outer_rx[2] : fx1;
+    const float dy_br = outer_rx[2] > 0.0f && outer_ry[2] > 0.0f ? outer_ry[2] : fy1;
+    const float dx_bl = outer_rx[3] > 0.0f && outer_ry[3] > 0.0f ? outer_rx[3] : fx0;
+    const float dy_bl = outer_rx[3] > 0.0f && outer_ry[3] > 0.0f ? outer_ry[3] : fy1;
+    auto intersect_lines = [](float ax, float ay, float adx, float ady, float bx, float by,
+                              float bdx, float bdy, float* out_x, float* out_y) {
+      const float denom = adx * bdy - ady * bdx;
+      if (std::fabs(denom) < 1.0e-6f) {
+        *out_x = (ax + bx) * 0.5f;
+        *out_y = (ay + by) * 0.5f;
+        return;
+      }
+      const float t = ((bx - ax) * bdy - (by - ay) * bdx) / denom;
+      *out_x = ax + t * adx;
+      *out_y = ay + t * ady;
+    };
+    float top_x = 0.0f;
+    float top_y = 0.0f;
+    intersect_lines(x0, y0, dx_tl, dy_tl, x1, y0, -dx_tr, dy_tr, &top_x, &top_y);
+    float right_x = 0.0f;
+    float right_y = 0.0f;
+    intersect_lines(x1, y0, -dx_tr, dy_tr, x1, y1, -dx_br, -dy_br, &right_x, &right_y);
+    float bottom_x = 0.0f;
+    float bottom_y = 0.0f;
+    intersect_lines(x0, y1, dx_bl, -dy_bl, x1, y1, -dx_br, -dy_br, &bottom_x, &bottom_y);
+    float left_x = 0.0f;
+    float left_y = 0.0f;
+    intersect_lines(x0, y0, dx_tl, dy_tl, x0, y1, dx_bl, -dy_bl, &left_x, &left_y);
+    auto emit_side = [&](const wy_color& side_color, float ax, float ay, float bx, float by,
+                         float cx, float cy) {
+      if (side_color.a == 0) {
+        return;
+      }
+      PaintCommand& clip = builder.Emit(PaintCommandKind::kPushClipPath);
+      clip.clip.rect = false;
+      clip.clip.fill_rule = WY_FILL_NONZERO;
+      clip.clip.transform = state.transform;
+      clip.clip.rounded = false;
+      auto push_vertex = [&](float x, float y, PathVerbKind kind) {
+        PathVerb verb;
+        verb.kind = kind;
+        verb.values[0] = x;
+        verb.values[1] = y;
+        clip.clip.verbs.push_back(verb);
+      };
+      push_vertex(ax, ay, PathVerbKind::kMoveTo);
+      push_vertex(bx, by, PathVerbKind::kLineTo);
+      push_vertex(cx, cy, PathVerbKind::kLineTo);
+      PathVerb close;
+      close.kind = PathVerbKind::kClose;
+      clip.clip.verbs.push_back(close);
+      emit_ring(side_color);
+      (void)builder.Emit(PaintCommandKind::kPopClip);
+    };
+    emit_side(side_colors[0], x0, y0, x1, y0, top_x, top_y);
+    emit_side(side_colors[1], x1, y0, x1, y1, right_x, right_y);
+    emit_side(side_colors[2], x0, y1, x1, y1, bottom_x, bottom_y);
+    emit_side(side_colors[3], x0, y0, x0, y1, left_x, left_y);
     return;
   }
 
-  auto emit_device_rect = [&](int x0, int y0, int x1, int y1) {
+  auto emit_device_rect = [&](int x0, int y0, int x1, int y1, const wy_color& rect_color) {
     if (x1 <= x0 || y1 <= y0) {
       return;
     }
     const DevicePixelRect device{x0, y0, x1, y1};
-    EmitRectCommand(builder, LocalRectFromDevice(device, state.transform), color, nullptr, state);
+    EmitRectCommand(builder, LocalRectFromDevice(device, state.transform), rect_color, nullptr,
+                    state);
   };
   if (top_px > 0) {
-    emit_device_rect(outer_device.x0, outer_device.y0, outer_device.x1, outer_device.y0 + top_px);
+    emit_device_rect(outer_device.x0, outer_device.y0, outer_device.x1, outer_device.y0 + top_px,
+                     side_colors[0]);
   }
   if (bottom_px > 0) {
-    emit_device_rect(outer_device.x0, outer_device.y1 - bottom_px, outer_device.x1,
-                     outer_device.y1);
+    emit_device_rect(outer_device.x0, outer_device.y1 - bottom_px, outer_device.x1, outer_device.y1,
+                     side_colors[2]);
   }
   if (left_px > 0) {
     emit_device_rect(outer_device.x0, outer_device.y0 + top_px, outer_device.x0 + left_px,
-                     outer_device.y1 - bottom_px);
+                     outer_device.y1 - bottom_px, side_colors[3]);
   }
   if (right_px > 0) {
     emit_device_rect(outer_device.x1 - right_px, outer_device.y0 + top_px, outer_device.x1,
-                     outer_device.y1 - bottom_px);
+                     outer_device.y1 - bottom_px, side_colors[1]);
   }
 }
 

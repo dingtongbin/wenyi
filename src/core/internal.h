@@ -610,7 +610,11 @@ inline void RefreshPaintFlags(Node& node) {
   if (style.background.a != 0) {
     flags |= kNodePaintBackground;
   }
-  if (style.border_color.a != 0) {
+  bool has_border_color = style.border_color.a != 0;
+  for (const wy_color& side : style.border_colors) {
+    has_border_color = has_border_color || side.a != 0;
+  }
+  if (has_border_color) {
     flags |= kNodePaintBorder;
   }
   if (style.opacity == 1.0f && style.blur_radius == 0.0f && style.shadow_color.r == 0 &&

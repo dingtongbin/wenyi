@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HEADERS = [
     ROOT / "include" / "wenyi" / "wenyi.h",
+    ROOT / "include" / "wenyi" / "wenyi_3d.h",
     ROOT / "include" / "wenyi" / "wenyi_components.h",
     ROOT / "include" / "wenyi" / "wenyi_diagnostics.h",
     ROOT / "include" / "wenyi" / "wenyi_backend.h",
@@ -43,7 +44,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    27: "Term", 28: "ContextMenu",
+    26: "View3D", 27: "Term", 28: "ContextMenu",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -79,7 +80,10 @@ FORBIDDEN_SURFACE = re.compile(
 )
 
 FORBIDDEN_TERM = re.compile(r"(?<![A-Za-z0-9_])(wy_term[A-Za-z0-9_]*|wenyi_term[A-Za-z0-9_]*)")
-FORBIDDEN_3D = re.compile(r"(?<![A-Za-z0-9_])(wy3d_[A-Za-z0-9_]*|WY_TYPE_VIEW3D)")
+FORBIDDEN_WY3D = re.compile(r"(?<![A-Za-z0-9_])(wy3d_[A-Za-z0-9_]*)")
+FORBIDDEN_LEGACY_3D = re.compile(
+    r"(?<![A-Za-z0-9_])wy_(?:view3d|mesh|material|instance|camera)_"
+    r"(?:create|release|destroy|init|desc_init|set_|add_|clear_)[A-Za-z0-9_]*")
 
 IDENTIFIER = re.compile(r"\b(?:wy|WY)_[A-Za-z0-9_]+\b")
 
@@ -101,7 +105,7 @@ def load_json(path: Path, errors: list[str]) -> dict:
         return {}
 
 
-def scan_text(text: str, errors: list[str], label: str) -> None:
+def scan_text(text: str, errors: list[str], label: str, allow_wy3d: bool = False) -> None:
     """Scan identifiers only; prose/comments and OS-theme allowlist are safe."""
     for match in FORBIDDEN_THEME.finditer(text):
         value = match.group(0)
@@ -112,8 +116,11 @@ def scan_text(text: str, errors: list[str], label: str) -> None:
         errors.append(f"{label}: forbidden IR/QML/TS/Qt-signal surface {match.group(0)}")
     for match in FORBIDDEN_TERM.finditer(text):
         errors.append(f"{label}: forbidden term symbol {match.group(0)}")
-    for match in FORBIDDEN_3D.finditer(text):
-        errors.append(f"{label}: forbidden live 3D symbol {match.group(0)}")
+    for match in FORBIDDEN_LEGACY_3D.finditer(text):
+        errors.append(f"{label}: forbidden legacy 3D symbol {match.group(0)}")
+    if not allow_wy3d:
+        for match in FORBIDDEN_WY3D.finditer(text):
+            errors.append(f"{label}: forbidden wy3d_ symbol outside the 3D tier {match.group(0)}")
 
 
 def parse_functions(text: str) -> list[str]:
@@ -121,7 +128,7 @@ def parse_functions(text: str) -> list[str]:
     names: list[str] = []
     for match in re.finditer(r"\bWY_API\s+(.*?);", text, flags=re.DOTALL):
         declaration = re.sub(r"\s+", " ", match.group(1))
-        name = re.search(r"\b(wy_[A-Za-z0-9_]+)\s*\(", declaration)
+        name = re.search(r"\b((?:wy|wy3d)_[A-Za-z0-9_]+)\s*\(", declaration)
         if name:
             names.append(name.group(1))
     return sorted(names)
@@ -132,17 +139,17 @@ def check_schema(schema: dict, errors: list[str]) -> None:
     if type_ids != EXPECTED_TYPES:
         errors.append("schema type_ids must match the current live component types")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
-    if reserved != {26: "View3D"}:
-        errors.append("schema reserved_type_ids must contain only View3D type 26")
-    if 26 in type_ids or "26" in schema.get("type_contract", {}):
-        errors.append("type 26 must not be generated as a current type")
+    if reserved:
+        errors.append("schema reserved_type_ids must be empty after View3D activation")
+    if 26 not in type_ids or "26" not in schema.get("type_contract", {}):
+        errors.append("View3D type 26 must be a live generated component type")
     future = schema.get("future_3d", {})
-    if future.get("status") != "deferred_future_enterprise_target":
-        errors.append("future_3d must remain deferred")
-    if future.get("header_installed") is not False:
-        errors.append("wenyi_3d.h must not be installed")
+    if future.get("status") != "activated_view3d_tier_software_partial":
+        errors.append("future_3d must record the activated software/headless partial tier")
+    if future.get("header_installed") is not True:
+        errors.append("wenyi_3d.h must be installed as a separate tier")
     if future.get("symbol_prefix") != "wy3d_":
-        errors.append("future 3D namespace must be wy3d_")
+        errors.append("3D tier namespace must be wy3d_")
 
     ranges = schema.get("ranges", {})
     for key, name, expected in (
@@ -246,17 +253,20 @@ def check_schema(schema: dict, errors: list[str]) -> None:
     features = {entry.get("name"): entry for entry in schema.get("features", [])}
     if features.get("2d_animation", {}).get("supported") is not True:
         errors.append("2d_animation must be marked supported after the animation core lands")
+    if features.get("3d", {}).get("supported") is not True:
+        errors.append("3d must be marked supported after View3D type 26 activation")
 
 
 def check_headers(errors: list[str]) -> None:
-    app_header = HEADERS[0]
-    components_header = HEADERS[1]
-    if not app_header.is_file() or not components_header.is_file():
-        errors.append("public component headers are missing")
+    app_header = ROOT / "include" / "wenyi" / "wenyi.h"
+    tier_3d_header = ROOT / "include" / "wenyi" / "wenyi_3d.h"
+    components_header = ROOT / "include" / "wenyi" / "wenyi_components.h"
+    if not app_header.is_file() or not components_header.is_file() or not tier_3d_header.is_file():
+        errors.append("public component or 3D headers are missing")
         return
     installed = {path.name for path in HEADERS}
-    if "wenyi_3d.h" in installed:
-        errors.append("wenyi_3d.h must not be installed")
+    if "wenyi_3d.h" not in installed:
+        errors.append("wenyi_3d.h must be installed as the separate 3D tier")
     if "term.h" in installed:
         errors.append("term must not be installed in the app C ABI")
 
@@ -265,7 +275,8 @@ def check_headers(errors: list[str]) -> None:
             errors.append(f"missing public header {header.relative_to(ROOT)}")
             continue
         text = strip_comments(header.read_text(encoding="utf-8"))
-        scan_text(text, errors, f"header {header.name}")
+        allow_wy3d = header.name == "wenyi_3d.h"
+        scan_text(text, errors, f"header {header.name}", allow_wy3d=allow_wy3d)
         for identifier in IDENTIFIER.findall(text):
             if identifier in THEME_ALLOWLIST or identifier.startswith(OS_THEME_PREFIX):
                 continue
@@ -274,18 +285,27 @@ def check_headers(errors: list[str]) -> None:
             if identifier.lower().startswith("wy_term") or identifier.lower().startswith(
                     "wenyi_term"):
                 errors.append(f"header {header.name}: unallowlisted term identifier {identifier}")
-            if "wy3d_" in identifier.lower():
+            if "wy3d_" in identifier.lower() and not allow_wy3d:
                 errors.append(f"header {header.name}: unallowlisted 3D identifier {identifier}")
 
     app_text = app_header.read_text(encoding="utf-8")
     if "WY_TYPE_VIEW3D" in app_text:
         errors.append("wenyi.h must not expose a live WY_TYPE_VIEW3D")
     if "WY_NODE_VIEW3D" not in app_text:
-        errors.append("wenyi.h must retain the WY_NODE_VIEW3D reserved hook")
+        errors.append("wenyi.h must retain the WY_NODE_VIEW3D hook")
     if "WY_RENDER_CAP_VIEW3D" not in app_text:
-        errors.append("wenyi.h must retain the WY_RENDER_CAP_VIEW3D reserved hook")
+        errors.append("wenyi.h must retain the WY_RENDER_CAP_VIEW3D hook")
     if "wy_component_set_theme" in app_text or "wy_component_get_theme" in app_text:
         errors.append("component theme functions must not exist")
+
+    tier_3d_text = tier_3d_header.read_text(encoding="utf-8")
+    tier_3d_functions = parse_functions(tier_3d_text)
+    if not tier_3d_functions:
+        errors.append("wenyi_3d.h must export wy3d_ resource functions")
+    if any(not name.startswith("wy3d_") for name in tier_3d_functions):
+        errors.append("wenyi_3d.h functions must all use the wy3d_ namespace")
+    if "wy_mesh" not in tier_3d_text and "wy_mesh" not in app_text:
+        errors.append("3D tier must expose the public wy_mesh/wy_material/wy_instance handles")
 
     components_text = components_header.read_text(encoding="utf-8")
     for required in ("wy_component_create", "wy_component_set", "wy_component_get",
@@ -294,8 +314,8 @@ def check_headers(errors: list[str]) -> None:
                      "wy_abi_query", "wy_registry_count"):
         if required not in components_text:
             errors.append(f"component header is missing {required}")
-    if "WY_TYPE_VIEW3D" in components_text:
-        errors.append("component header must not expose a live WY_TYPE_VIEW3D")
+    if "WY_TYPE_VIEW3D = 26" not in components_text:
+        errors.append("component header must expose live WY_TYPE_VIEW3D = 26")
     if "wy_component_set_theme" in components_text:
         errors.append("component theme setter must not exist")
 
@@ -306,6 +326,7 @@ def check_lock(lock: dict, errors: list[str]) -> None:
     app_core = c_api.get("app_core", [])
     components = c_api.get("components", [])
     diagnostics = c_api.get("diagnostics", [])
+    tier_3d = c_api.get("3d", [])
     if len(app) != 201:
         errors.append(f"app ABI lock must remain exactly 201 exports, got {len(app)}")
     if not components:
@@ -319,10 +340,12 @@ def check_lock(lock: dict, errors: list[str]) -> None:
     all_symbols = "\n".join(app + diagnostics)
     scan_text(all_symbols, errors, "api lock")
     if "wy3d_" in all_symbols:
-        errors.append("app/diagnostics lock must not contain future wy3d_ symbols")
-    if any("wy_term" in symbol for symbol in app + diagnostics):
-        errors.append("app/diagnostics lock must not contain term symbols")
-    if any(re.search(r"\bwy_(?:view3d|mesh|material|instance|camera)_", symbol) for symbol in app):
+        errors.append("app/diagnostics lock must not contain wy3d_ symbols")
+    if not tier_3d:
+        errors.append("separate 3D lock tier is missing")
+    if any("wy3d_" not in symbol for symbol in tier_3d):
+        errors.append("3D lock tier must contain only wy3d_ symbols")
+    if any(FORBIDDEN_LEGACY_3D.search(symbol) for symbol in app):
         errors.append("legacy 3D exports must remain outside the app 201")
     if len(components) != len(set(components)):
         errors.append("components lock contains duplicate declarations")
@@ -332,6 +355,8 @@ def check_lock(lock: dict, errors: list[str]) -> None:
                                      .read_text(encoding="utf-8"))
     diagnostic_functions = parse_functions((ROOT / "include" / "wenyi" / "wenyi_diagnostics.h")
                                            .read_text(encoding="utf-8"))
+    tier_3d_functions = parse_functions((ROOT / "include" / "wenyi" / "wenyi_3d.h")
+                                        .read_text(encoding="utf-8"))
     locked_functions = sorted(
         match.group(1) for symbol in components
         if (match := re.search(r"\b(wy_[A-Za-z0-9_]+)\s*\(", symbol))
@@ -344,12 +369,21 @@ def check_lock(lock: dict, errors: list[str]) -> None:
         match.group(1) for symbol in diagnostics
         if (match := re.search(r"\b(wy_[A-Za-z0-9_]+)\s*\(", symbol))
     )
+    locked_3d = sorted(
+        match.group(1) for symbol in tier_3d
+        if (match := re.search(r"\b(wy3d_[A-Za-z0-9_]+)\s*\(", symbol))
+    )
     if header_functions != locked_functions:
         errors.append("components header and lock function sets do not match")
     if core_functions != locked_core:
         errors.append("app core header and lock function sets do not match")
     if diagnostic_functions != locked_diagnostics:
         errors.append("diagnostics header and lock function sets do not match")
+    if tier_3d_functions != locked_3d:
+        errors.append("3D header and lock function sets do not match")
+    headers = lock.get("headers", {})
+    if "include/wenyi/wenyi_3d.h" not in headers:
+        errors.append("3D lock must include include/wenyi/wenyi_3d.h")
 
 
 def check_acceptance(acceptance: dict, errors: list[str]) -> None:
@@ -413,12 +447,12 @@ def check_cmake(errors: list[str]) -> None:
         errors.append("wenyi_components.h must be installed")
     if "include/wenyi/wenyi_diagnostics.h" not in text:
         errors.append("wenyi_diagnostics.h must be installed as a separate tier")
+    if "include/wenyi/wenyi_3d.h" not in text:
+        errors.append("wenyi_3d.h must be installed as the separate 3D tier")
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped.startswith("include/wenyi/"):
             continue
-        if "wenyi_3d.h" in stripped:
-            errors.append("wenyi_3d.h must not be installed")
         if "term.h" in stripped:
             errors.append("term header must not be installed in the app ABI")
 
@@ -449,9 +483,9 @@ def main() -> int:
         for error in errors:
             print(f"  {error}")
         return 1
-    print("CABI contract static gate ok: one 201 app export line, separate diagnostics tier, "
-          "no theme/IR/QML/TS/Qt-signal/term/live-3D surface, "
-          f"{len(EXPECTED_TYPES)} live types, type 26 reserved, schema metadata complete")
+    print("CABI contract static gate ok: one 201 app export line, separate 3D/diagnostics tiers, "
+          "no theme/IR/QML/TS/Qt-signal/term/legacy-3D surface, "
+          f"{len(EXPECTED_TYPES)} live types including View3D type 26, schema metadata complete")
     return 0
 
 

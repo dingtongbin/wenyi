@@ -246,18 +246,15 @@ void TestComponentRaiiAndErrors() {
         "owning Component destroys its handle");
   Check(wy_component_is_valid(context->native_handle(), 0) == 0, "zero handle invalid");
 
-  // The current core creates all 27 public types (25 original 2D types plus
-  // Term type 27 and ContextMenu type 28). Keep this test tied to the live
-  // library rather than an old slice-1 DLL.
-  for (uint32_t type = 1; type <= 27; ++type) {
-    if (type == 26) {
-      continue;
-    }
+  // The current core creates all 28 public types (25 original 2D types plus
+  // View3D type 26, Term type 27 and ContextMenu type 28). Keep this test tied
+  // to the live library rather than an old slice-1 DLL.
+  for (uint32_t type = 1; type <= 28; ++type) {
     wy_component_desc create = wy_component_desc_zero();
     create.type_id = type;
     create.parent = root.handle();
     auto component = wenyi::client::Component::create(*context, create);
-    CheckOk(component, "creatable type 1..25,27");
+    CheckOk(component, "creatable type 1..28");
     if (!component.ok()) {
       std::fprintf(stderr, "  type id %u failed\n", type);
       continue;
@@ -270,6 +267,9 @@ void TestComponentRaiiAndErrors() {
     if (type == WY_TYPE_LIST) {
       Check(component->valid(), "List is live in the current core");
     }
+    if (type == WY_TYPE_VIEW3D) {
+      Check(component->valid(), "View3D is live in the current core");
+    }
     if (type == WY_TYPE_TERM) {
       Check(component->valid(), "Term is live in the current core");
     }
@@ -277,13 +277,13 @@ void TestComponentRaiiAndErrors() {
   }
 
   wy_component_desc reserved = wy_component_desc_zero();
-  reserved.type_id = 26;  // View3D is reserved and not creatable.
+  reserved.type_id = 29;  // Unknown/future types are not creatable yet.
   reserved.parent = root.handle();
   auto view3d = wenyi::client::Component::create(*context, reserved);
-  Check(!view3d.ok(), "View3D type 26 is not creatable");
-  Check(view3d.status().is(WY_ERR_INVALID_ARGUMENT), "View3D returns invalid argument");
+  Check(!view3d.ok(), "Unknown type 29 is not creatable");
+  Check(view3d.status().is(WY_ERR_INVALID_ARGUMENT), "Unknown type returns invalid argument");
   Check(view3d.error().message.find("not creatable") != std::string::npos,
-        "View3D error is explicit");
+        "Unknown type error is explicit");
 
   auto missing = wenyi::client::Component::view(*context, 123456789);
   Check(!missing.valid(), "stale handle invalid");

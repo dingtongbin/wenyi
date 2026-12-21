@@ -27,7 +27,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    27: "Term", 28: "ContextMenu",
+    26: "View3D", 27: "Term", 28: "ContextMenu",
 }
 
 FLAG_BITS = {
@@ -90,11 +90,11 @@ def render(schema_path: Path = SCHEMA_PATH) -> str:
     type_ids = {int(key): value for key, value in schema["type_ids"].items()}
     if type_ids != EXPECTED_TYPES:
         raise SchemaError(
-            "type_ids must be exactly the 25 original types plus Term type 27 and ContextMenu type 28"
+            "type_ids must be exactly the 28 live component types (original 25 plus View3D type 26, Term type 27 and ContextMenu type 28)"
         )
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
-    if reserved != {26: "View3D"}:
-        raise SchemaError("reserved_type_ids must contain only View3D type 26")
+    if reserved:
+        raise SchemaError("reserved_type_ids must be empty after View3D type 26 activation")
 
     implemented = {int(value) for value in schema.get("implemented_types", [])}
     if not implemented <= set(type_ids):
@@ -222,10 +222,18 @@ def render(schema_path: Path = SCHEMA_PATH) -> str:
         )
     lines.append("};")
     lines.append("")
-    lines.append(f"inline constexpr TypeDef kReservedTypes[{len(reserved)}] = {{")
-    for type_id in sorted(reserved):
-        lines.append(f"    {{{type_id}u, 0u, {FLAG_BITS['reserved']}u, {c_string(reserved[type_id])}}},")
-    lines.append("};")
+    if reserved:
+        lines.append(f"inline constexpr TypeDef kReservedTypes[{len(reserved)}] = {{")
+        for type_id in sorted(reserved):
+            lines.append(
+                f"    {{{type_id}u, 0u, {FLAG_BITS['reserved']}u, {c_string(reserved[type_id])}}},"
+            )
+    else:
+        # A zero-sized array is not standard C++; keep one inert sentinel entry
+        # so the generated table remains portable and no reserved type exists.
+        lines.append("inline constexpr TypeDef kReservedTypes[1] = {")
+        lines.append('    {0u, 0u, 0u, ""},')
+        lines.append("};")
     lines.append("")
 
     def scalar_default(entry: dict, kind: str) -> tuple[int, float, str]:
@@ -388,9 +396,13 @@ def render(schema_path: Path = SCHEMA_PATH) -> str:
     lines.append("")
 
     resources = schema["3d_resources"]
+    implemented_resources = {
+        int(item) for item in schema.get("3d_resources_implemented", [])
+    }
     lines.append(f"inline constexpr NameDef kResources3D[{len(resources)}] = {{")
     for key in sorted(resources, key=lambda item: int(item)):
-        lines.append(f"    {{{int(key)}u, {FLAG_BITS['reserved']}u, {c_string(resources[key])}}},")
+        resource_flags = 0 if int(key) in implemented_resources else FLAG_BITS["reserved"]
+        lines.append(f"    {{{int(key)}u, {resource_flags}u, {c_string(resources[key])}}},")
     lines.append("};")
     lines.append("")
 

@@ -34,7 +34,7 @@ def main() -> int:
         lines.append(f'#include "wenyi/{header.name}"')
     lines.extend(["", "int main() {"])
     for declaration in functions:
-        match = re.search(r"\b(wy_[A-Za-z0-9_]+)\s*\(", declaration)
+        match = re.search(r"\b(wy(?:3d)?_[A-Za-z0-9_]+)\s*\(", declaration)
         if not match:
             continue
         lines.append(f"  auto* {match.group(1)}_fn = &{match.group(1)};")

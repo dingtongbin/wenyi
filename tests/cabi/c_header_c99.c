@@ -4,12 +4,14 @@
 #include <stdint.h>
 
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_3d.h"
 #include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
 
 static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   wy_component_desc desc = wy_component_desc_zero();
+  wy_component view3d = 0;
   wy_component button = 0;
   wy_component input = 0;
   wy_component text = 0;
@@ -41,6 +43,10 @@ static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   (void)wy_input_create(ctx, parent, "hint", &input);
   (void)wy_text_component_create(ctx, parent, "text", &text);
   (void)wy_component_invoke_activate(ctx, button);
+  (void)wy_component_view3d_create(ctx, parent, &view3d);
+  (void)wy_component_view3d_clear_instances(ctx, view3d);
+  (void)wy_component_view3d_repaint(ctx, view3d);
+  (void)wy_component_view3d_get_caps(ctx, view3d, NULL);
 
   (void)wy_component_create_type(ctx, parent, WY_TYPE_ROW, &scope);
   (void)wy_component_set_insets(ctx, scope, WY_PROP_PADDING, padding);
@@ -72,6 +78,7 @@ static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   (void)wy_component_destroy(ctx, text);
   (void)wy_component_destroy(ctx, scope);
   (void)wy_component_destroy(ctx, list);
+  (void)wy_component_destroy(ctx, view3d);
   (void)color;
   return WY_OK;
 }
@@ -115,6 +122,27 @@ int main(void) {
   }
   if (wy_version() != WY_VERSION_PACKED) {
     return 1;
+  }
+  if (wy3d_version() != WY3D_VERSION_PACKED) {
+    return 1;
+  }
+  {
+    wy_camera camera = {0};
+    wy_mesh_desc mesh = {0};
+    wy_material_desc material = {0};
+    wy_instance_desc instance = {0};
+    wy_view3d_desc view3d = {0};
+    wy3d_camera_init(&camera);
+    wy3d_mesh_desc_init(&mesh);
+    wy3d_material_desc_init(&material);
+    wy3d_instance_desc_init(&instance);
+    wy3d_view3d_desc_init(&view3d);
+    if (camera.struct_size != sizeof(camera) || mesh.struct_size != sizeof(mesh) ||
+        material.struct_size != sizeof(material) ||
+        instance.struct_size != sizeof(instance) ||
+        view3d.struct_size != sizeof(view3d)) {
+      return 1;
+    }
   }
   if (wy_diagnostics_schema_version() != WY_DIAGNOSTICS_SCHEMA_VERSION) {
     return 1;

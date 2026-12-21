@@ -15,8 +15,8 @@ the final 201-export application surface (153 core +
   `wy_component_subscribe`. `diagnostics.hpp` is an optional thin wrapper over
   the separate 54-function diagnostics tier for tools/tests.
 - `include/wenyi/ui/` — App/Window/Element/Fragment composition, native wrappers
-  for all 27 live component types (25 original 2D types plus Term type 27 and
-  ContextMenu type 28),
+  for 27 component types (25 original 2D types plus Term type 27 and
+  ContextMenu type 28; View3D type 26 uses the C component/`wenyi_3d.h` tier),
   client-owned Overlay/ScrollView, and a reactive `State<T>`/`bind_*` API backed
   by core AppStore slices, store subscriptions and `wy_store_bind`.
   `Application::runtime()` and `UiContext::runtime()` expose the shared runtime.

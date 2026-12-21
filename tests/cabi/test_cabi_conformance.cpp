@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// CABI-001 28-card / 236-interaction C ABI conformance matrix.
+// CABI-001 29-card / 250-interaction C ABI conformance matrix.
 // Executes every historical card interaction through the current public
-// component C ABI, generic runtime, typed static-inline wrappers and reserved
-// type-26 extension slot. Card 25 (legacy Theme demo) is mapped to the generic
+// component C ABI, generic runtime and typed static-inline wrappers. Card 25
+// (legacy Theme demo) is mapped to the generic
 // style/state-style/system-theme/reduced-motion routes because Theme is not an
-// ABI type. Card 28 exercises Term type 27. A deterministic JSONL trace is
+// ABI type. Card 28 exercises Term type 27; card 29 exercises View3D type 26
+// and the separate wenyi_3d.h resource tier. A deterministic JSONL trace is
 // written when an output path is given.
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include "core/internal.h"
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_3d.h"
 #include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
 
@@ -3039,6 +3041,334 @@ void TestCard28() {
   wy_context_destroy(ctx);
 }
 
+void TestCard29() {
+  const int card = 29;
+  wy_context* ctx = MakeContext(400, 300);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component view = Create(ctx, WY_TYPE_VIEW3D, root, StylePtr(20, 20, 200, 150));
+  WY_TEST_CHECK(view != 0);
+
+  wy_vertex vertices[3] = {};
+  vertices[0].position[0] = -1.0f;
+  vertices[0].position[1] = -1.0f;
+  vertices[1].position[0] = 1.0f;
+  vertices[1].position[1] = -1.0f;
+  vertices[2].position[1] = 1.0f;
+  vertices[0].normal[2] = 1.0f;
+  vertices[1].normal[2] = 1.0f;
+  vertices[2].normal[2] = 1.0f;
+  const uint32_t indices[3] = {0, 1, 2};
+  wy_mesh_desc mesh_desc = {};
+  wy3d_mesh_desc_init(&mesh_desc);
+  mesh_desc.vertices = vertices;
+  mesh_desc.vertex_count = 3;
+  mesh_desc.indices = indices;
+  mesh_desc.index_count = 3;
+  wy_mesh mesh = 0;
+  wy_material material = 0;
+  wy_instance instance = 0;
+
+  struct PickedCapture {
+    int camera = 0;
+    int transform = 0;
+    int picked = 0;
+    wy_instance last = 0;
+    int32_t index = -100;
+  } events;
+  auto on_event = [](void* user, const wy_component_event* event) -> int32_t {
+    auto* capture = static_cast<PickedCapture*>(user);
+    if (event->event_id == WY_COMPONENT_EVENT_CAMERA_CHANGED) {
+      ++capture->camera;
+    } else if (event->event_id == WY_COMPONENT_EVENT_TRANSFORM_CHANGED) {
+      ++capture->transform;
+      capture->last = event->payload.handle;
+    } else if (event->event_id == WY_COMPONENT_EVENT_PICKED) {
+      ++capture->picked;
+      capture->last = event->payload.handle;
+      capture->index = event->index;
+    }
+    return WY_EVENT_CONTINUE;
+  };
+  wy_subscription camera_sub = 0;
+  wy_subscription transform_sub = 0;
+  wy_subscription picked_sub = 0;
+
+  Interaction(card, "construction", "WY_TYPE_VIEW3D create/info/registry/type 26", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, view, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_VIEW3D));
+    WY_TEST_CHECK_EQ(info.type_id, 26u);
+    wy_metadata meta = {};
+    meta.struct_size = WY_METADATA_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, WY_TYPE_VIEW3D, &meta), WY_OK);
+    WY_TEST_CHECK(std::string(meta.name.data, meta.name.len) == "View3D");
+    WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+    WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
+    WY_TEST_CHECK_EQ(wy_abi_supports(WY_FEATURE_3D), 1);
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, view, StylePtr(20, 20, 200, 150)), WY_OK);
+    Commit(ctx);
+  });
+  Interaction(card, "defaults", "default camera/clear/MSAA/depth/scale/continuous/picking", [&]() {
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MSAA), 4);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_DEPTH), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_CONTINUOUS), 0u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_PICKING), 1u);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_RENDER_SCALE) - 1.0) < 1e-9);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_INSTANCE_COUNT), 0);
+    wy_camera camera = {};
+    WY_TEST_CHECK_EQ(wy_component_view3d_get_camera(ctx, view, &camera), WY_OK);
+    WY_TEST_CHECK_EQ(camera.projection, WY_PROJECTION_PERSPECTIVE);
+    WY_TEST_CHECK(std::fabs(camera.position[2] - 3.0f) < 1e-6f);
+  });
+  Interaction(card, "camera property and action", "camera opaque property/action/reset", [&]() {
+    WY_TEST_CHECK_EQ(
+        wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                               WY_COMPONENT_EVENT_CAMERA_CHANGED, on_event, &events, &camera_sub),
+        WY_OK);
+    wy_camera camera = {};
+    wy3d_camera_init(&camera);
+    camera.position[2] = 4.0f;
+    WY_TEST_CHECK_EQ(wy_component_view3d_set_camera(ctx, view, &camera), WY_OK);
+    wy_camera read = {};
+    WY_TEST_CHECK_EQ(wy_component_view3d_get_camera(ctx, view, &read), WY_OK);
+    WY_TEST_CHECK(std::fabs(read.position[2] - 4.0f) < 1e-6f);
+    WY_TEST_CHECK_EQ(events.camera, 1);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, view, WY_PROP_CAMERA), WY_OK);
+    WY_TEST_CHECK_EQ(events.camera, 2);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_CAMERA_SET, nullptr, 1, nullptr),
+                     WY_ERR_INVALID_ARGUMENT);
+    wy_camera bad = camera;
+    bad.near_z = 0.0f;
+    const wy_value bad_value = wy_value_opaque(WY_VIEW3D_VALUE_TYPE_CAMERA, &bad, sizeof(bad));
+    WY_TEST_CHECK_EQ(wy_component_set(ctx, view, WY_PROP_CAMERA, &bad_value),
+                     WY_ERR_INVALID_ARGUMENT);
+  });
+  Interaction(card, "render properties", "clear color/MSAA/depth/render scale/continuous", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, view, WY_PROP_CLEAR_COLOR, wy_color{7, 8, 9, 255}),
+                     WY_OK);
+    const wy_value clear = Get(ctx, view, WY_PROP_CLEAR_COLOR);
+    WY_TEST_CHECK_EQ(clear.kind, static_cast<uint32_t>(WY_VALUE_COLOR));
+    WY_TEST_CHECK_EQ(clear.color.r, 7u);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, view, WY_PROP_MSAA, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MSAA), 1);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, view, WY_PROP_MSAA, 4), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_DEPTH, 0), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_DEPTH), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_DEPTH, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_RENDER_SCALE, 1.25), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_RENDER_SCALE) - 1.25) < 1e-9);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_CONTINUOUS, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_CONTINUOUS), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_CONTINUOUS, 0), WY_OK);
+  });
+  Interaction(card, "resources", "wy3d mesh/material/instance create and validate", [&]() {
+    WY_TEST_CHECK_EQ(wy3d_mesh_create(ctx, &mesh_desc, &mesh), WY_OK);
+    WY_TEST_CHECK(mesh != 0);
+    WY_TEST_CHECK_EQ(wy3d_mesh_validate(ctx, mesh), WY_OK);
+    wy_material_desc material_desc = {};
+    wy3d_material_desc_init(&material_desc);
+    material_desc.model = WY_MATERIAL_LAMBERT;
+    material_desc.base_color = wy_color{220, 120, 40, 255};
+    material_desc.cull_backfaces = 0;
+    WY_TEST_CHECK_EQ(wy3d_material_create(ctx, &material_desc, &material), WY_OK);
+    WY_TEST_CHECK_EQ(wy3d_material_validate(ctx, material), WY_OK);
+    wy_instance_desc instance_desc = {};
+    wy3d_instance_desc_init(&instance_desc);
+    instance_desc.mesh = mesh;
+    instance_desc.material = material;
+    WY_TEST_CHECK_EQ(wy3d_instance_create(ctx, &instance_desc, &instance), WY_OK);
+    WY_TEST_CHECK_EQ(wy3d_instance_validate(ctx, instance), WY_OK);
+  });
+  Interaction(card, "instances", "instance add/remove/clear/count and property handle", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_view3d_add_instance(ctx, view, instance), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_INSTANCE_COUNT), 1);
+    const wy_value handle_value = Get(ctx, view, WY_PROP_INSTANCE);
+    WY_TEST_CHECK_EQ(handle_value.kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+    WY_TEST_CHECK_EQ(handle_value.handle, instance);
+    WY_TEST_CHECK_EQ(wy_component_view3d_remove_instance(ctx, view, instance), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_INSTANCE_COUNT), 0);
+    wy_value instance_arg = wy_value_handle(instance);
+    WY_TEST_CHECK_EQ(
+        wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_ADD, &instance_arg, 1, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_INSTANCE_COUNT), 1);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_CLEAR, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_INSTANCE_COUNT), 0);
+    WY_TEST_CHECK_EQ(wy_component_view3d_add_instance(ctx, view, instance), WY_OK);
+  });
+  Interaction(card, "transform", "transform_set action and wrapper", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                                            WY_COMPONENT_EVENT_TRANSFORM_CHANGED, on_event, &events,
+                                            &transform_sub),
+                     WY_OK);
+    float transform[16] = {};
+    transform[0] = 1.5f;
+    transform[5] = 1.5f;
+    transform[10] = 1.5f;
+    transform[15] = 1.0f;
+    WY_TEST_CHECK_EQ(wy_component_view3d_set_transform(ctx, view, instance, transform), WY_OK);
+    float readback[16] = {};
+    WY_TEST_CHECK_EQ(wy3d_instance_get_transform(ctx, instance, readback), WY_OK);
+    WY_TEST_CHECK(std::fabs(readback[0] - 1.5f) < 1e-6f);
+    WY_TEST_CHECK_EQ(events.transform, 1);
+    WY_TEST_CHECK_EQ(events.last, instance);
+    transform[0] = NAN;
+    WY_TEST_CHECK_EQ(wy_component_view3d_set_transform(ctx, view, instance, transform),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(wy_component_view3d_set_transform(ctx, view, 0xDEADBEEFULL, transform),
+                     WY_ERR_INVALID_HANDLE);
+  });
+  Interaction(card, "pick query", "ray_pick query and helper at center/miss", [&]() {
+    wy_component_view3d_pick pick = {};
+    WY_TEST_CHECK_EQ(wy_component_view3d_pick_at(ctx, view, 100.0f, 75.0f, &pick), WY_OK);
+    WY_TEST_CHECK((pick.flags & WY_COMPONENT_VIEW3D_PICK_HIT) != 0);
+    WY_TEST_CHECK_EQ(pick.instance, instance);
+    WY_TEST_CHECK_EQ(pick.instance_index, 0u);
+    WY_TEST_CHECK_EQ(pick.instance_id, 1u);
+    WY_TEST_CHECK(pick.depth >= 0.0f && pick.depth <= 1.0f);
+    WY_TEST_CHECK(pick.distance > 1.0f && pick.distance < 10.0f);
+    WY_TEST_CHECK_EQ(pick.struct_size, WY_COMPONENT_VIEW3D_PICK_MIN_SIZE);
+    wy_component_view3d_pick miss = {};
+    WY_TEST_CHECK_EQ(wy_component_view3d_pick_at(ctx, view, 1.0f, 1.0f, &miss), WY_OK);
+    WY_TEST_CHECK((miss.flags & WY_COMPONENT_VIEW3D_PICK_HIT) == 0);
+    WY_TEST_CHECK_EQ(miss.instance, 0u);
+    uint64_t caps = 0;
+    WY_TEST_CHECK_EQ(wy_component_view3d_get_caps(ctx, view, &caps), WY_OK);
+    WY_TEST_CHECK((caps & WY_VIEW3D_CAP_VIEW3D_COMPONENT) != 0);
+    WY_TEST_CHECK((caps & WY_VIEW3D_CAP_RAY_PICK) != 0);
+    WY_TEST_CHECK((caps & WY_VIEW3D_CAP_TRANSFORM_ANIMATION) == 0);
+  });
+  Interaction(
+      card, "pick action and pointer", "pick_at action result/event and pointer pick", [&]() {
+        WY_TEST_CHECK_EQ(
+            wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                                   WY_COMPONENT_EVENT_PICKED, on_event, &events, &picked_sub),
+            WY_OK);
+        wy_value result = wy_value_none();
+        const wy_value args[2] = {wy_value_f64(100.0), wy_value_f64(75.0)};
+        WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_PICK_AT, args, 2, &result),
+                         WY_OK);
+        WY_TEST_CHECK_EQ(result.kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+        WY_TEST_CHECK_EQ(result.handle, instance);
+        WY_TEST_CHECK_EQ(events.picked, 1);
+        WY_TEST_CHECK_EQ(events.last, instance);
+        WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                         WY_OK);
+        WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 120.0f, 95.0f, 1),
+                         WY_OK);
+        WY_TEST_CHECK_EQ(events.picked, 2);
+        WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 120.0f, 95.0f, 1),
+                         WY_OK);
+      });
+  Interaction(card, "events", "camera/transform/picked event classes and payloads", [&]() {
+    WY_TEST_CHECK_EQ(events.camera, 2);
+    WY_TEST_CHECK_EQ(events.transform, 1);
+    WY_TEST_CHECK_EQ(events.picked, 2);
+    WY_TEST_CHECK_EQ(events.last, instance);
+    WY_TEST_CHECK_EQ(events.index, 0);
+    const wy_metadata meta = [&]() {
+      wy_metadata value = {};
+      value.struct_size = WY_METADATA_MIN_SIZE;
+      WY_TEST_CHECK_EQ(
+          wy_registry_get(WY_REGISTRY_EVENT, WY_TYPE_VIEW3D, WY_COMPONENT_EVENT_PICKED, &value),
+          WY_OK);
+      return value;
+    }();
+    WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_3D));
+  });
+  Interaction(card, "layout focus hit test", "layout bounds, focus, hit-test and dispatch", [&]() {
+    Commit(ctx);
+    const wy_rect layout = wy_node_get_layout(ctx, view);
+    WY_TEST_CHECK(std::fabs(layout.x - 20.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(layout.y - 20.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(layout.w - 200.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(layout.h - 150.0f) < 0.01f);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_FOCUSED), 1u);
+    WY_TEST_CHECK(wy_context_hit_test(ctx, layout.x + 10.0f, layout.y + 10.0f) != 0);
+    const wy_rect bounds = [&]() {
+      wy_rect value = {};
+      WY_TEST_CHECK_EQ(wy_component_view3d_get_view_bounds(ctx, view, &value), WY_OK);
+      return value;
+    }();
+    WY_TEST_CHECK(std::fabs(bounds.w - layout.w) < 0.01f);
+  });
+  Interaction(
+      card, "a11y and diagnostics", "a11y role/name/description, tree dump and snapshot", [&]() {
+        wy_a11y_info a11y = {};
+        a11y.struct_size = sizeof(a11y);
+        WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, view, &a11y), WY_OK);
+        WY_TEST_CHECK_EQ(a11y.role, WY_A11Y_ROLE_GENERIC);
+        WY_TEST_CHECK((a11y.flags & WY_A11Y_FOCUSABLE) != 0);
+        WY_TEST_CHECK(a11y.name != nullptr && std::string(a11y.name) == "View3D");
+        WY_TEST_CHECK(a11y.description != nullptr &&
+                      std::string(a11y.description).find("3D viewport") != std::string::npos);
+        wy_buffer* tree = nullptr;
+        WY_TEST_CHECK_EQ(wy_context_dump_tree(ctx, &tree), WY_OK);
+        if (tree != nullptr) {
+          uint32_t size = 0;
+          const char* data = wy_buffer_data(tree, &size);
+          const std::string dump = data == nullptr ? std::string() : std::string(data, size);
+          WY_TEST_CHECK(dump.find("\"kind\":\"view3d\"") != std::string::npos);
+          WY_TEST_CHECK(dump.find("\"view3d_instances\":1") != std::string::npos);
+          wy_buffer_release(tree);
+        }
+        wy_buffer* snapshot = nullptr;
+        WY_TEST_CHECK_EQ(wy_context_snapshot_json(ctx, WY_DIAG_CORE_SCENE, 0, &snapshot), WY_OK);
+        if (snapshot != nullptr) {
+          uint32_t size = 0;
+          const char* data = wy_buffer_data(snapshot, &size);
+          const std::string json = data == nullptr ? std::string() : std::string(data, size);
+          WY_TEST_CHECK(json.find("\"type_id\":26") != std::string::npos ||
+                        json.find("\"type_id\": 26") != std::string::npos);
+          wy_buffer_release(snapshot);
+        }
+      });
+  Interaction(
+      card, "invalid input and metadata", "invalid properties/stale handles/reserved metadata",
+      [&]() {
+        WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, view, WY_PROP_MSAA, 2), WY_ERR_INVALID_ARGUMENT);
+        WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_RENDER_SCALE, 0.0),
+                         WY_ERR_INVALID_ARGUMENT);
+        WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_RENDER_SCALE, NAN),
+                         WY_ERR_INVALID_ARGUMENT);
+        WY_TEST_CHECK_EQ(wy_component_view3d_add_instance(ctx, view, 0xDEADBEEFULL),
+                         WY_ERR_INVALID_HANDLE);
+        WY_TEST_CHECK_EQ(
+            wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_ADD, nullptr, 0, nullptr),
+            WY_ERR_INVALID_ARGUMENT);
+        auto query_stop = [](void*, const wy_query_item*) -> wy_status { return WY_QUERY_STOP; };
+        WY_TEST_CHECK_EQ(
+            wy_component_query(ctx, view, WY_QUERY_RAY_PICK, nullptr, 0, query_stop, &events),
+            WY_ERR_INVALID_ARGUMENT);
+        wy_metadata meta = {};
+        meta.struct_size = WY_METADATA_MIN_SIZE;
+        WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_PROPERTY, WY_TYPE_VIEW3D, 0x0C02, &meta),
+                         WY_ERR_NOT_FOUND);
+        WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_PROPERTY, 0, 0x0C02, &meta), WY_OK);
+        WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
+      });
+  Interaction(card, "destroy", "unsubscribe, destroy component/resources and stale handles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, camera_sub), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, transform_sub), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, picked_sub), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, view), 0);
+    WY_TEST_CHECK_EQ(wy3d_instance_destroy(ctx, instance), WY_OK);
+    WY_TEST_CHECK_EQ(wy3d_instance_validate(ctx, instance), WY_ERR_INVALID_HANDLE);
+    WY_TEST_CHECK_EQ(wy3d_instance_destroy(ctx, instance), WY_ERR_INVALID_HANDLE);
+    WY_TEST_CHECK_EQ(wy3d_material_destroy(ctx, material), WY_OK);
+    WY_TEST_CHECK_EQ(wy3d_material_validate(ctx, material), WY_ERR_INVALID_HANDLE);
+    WY_TEST_CHECK_EQ(wy3d_mesh_destroy(ctx, mesh), WY_OK);
+    WY_TEST_CHECK_EQ(wy3d_mesh_validate(ctx, mesh), WY_ERR_INVALID_HANDLE);
+  });
+  wy_context_destroy(ctx);
+}
+
 void TestCoreDefectRegressions() {
   wy_context* ctx = MakeContext(640, 480);
   WY_TEST_CHECK(ctx != nullptr);
@@ -3448,24 +3778,25 @@ int main(int argc, char** argv) {
   TestCard26();
   TestCard27();
   TestCard28();
+  TestCard29();
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
 
-  const int expected[28] = {9, 5, 5, 6, 5,  4,  5,  5,  6, 6,  8,  10, 8,  9,
-                            8, 7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8,  14, 14};
-  std::vector<int> counts(28, 0);
+  const int expected[29] = {9, 5, 5, 6,  5,  4,  5,  5, 6,  6,  8, 10, 8,  9, 8,
+                            7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8, 14, 14, 14};
+  std::vector<int> counts(29, 0);
   for (const MatrixEntry& entry : g_matrix) {
-    if (entry.card >= 1 && entry.card <= 28) {
+    if (entry.card >= 1 && entry.card <= 29) {
       ++counts[static_cast<size_t>(entry.card - 1)];
     }
   }
   int total = 0;
-  for (int card = 0; card < 28; ++card) {
+  for (int card = 0; card < 29; ++card) {
     WY_TEST_CHECK_EQ(counts[static_cast<size_t>(card)], expected[card]);
     total += counts[static_cast<size_t>(card)];
   }
-  WY_TEST_CHECK_EQ(total, 236);
-  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(236));
+  WY_TEST_CHECK_EQ(total, 250);
+  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(250));
 
   if (argc > 1 && argv[1] != nullptr) {
     FILE* trace = std::fopen(argv[1], "wb");
@@ -3476,7 +3807,7 @@ int main(int argc, char** argv) {
         std::fprintf(trace,
                      "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
                      "\"name\":\"%s\",\"route\":\"%s\"}\n",
-                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 236)),
+                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 250)),
                      entry.name.c_str(), entry.route.c_str());
       }
       std::fclose(trace);
@@ -3486,6 +3817,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cabi conformance failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi conformance ok: 28 cards, 215 required / 236 interactions executed\n");
+  std::printf("cabi conformance ok: 29 cards, 229 required / 250 interactions executed\n");
   return 0;
 }

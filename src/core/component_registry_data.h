@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "9077fdc7ff20ee72f93670c88c9fd9bea8583edb2824b33277ec9261735d38ed";
+inline constexpr char kSchemaSha256[] = "1947e54e1c920152e51ed1145eae9edcf648d8e6a04c3fc48d9e79f5fe1e2f38";
 
 struct TypeDef {
   uint32_t id;
@@ -87,7 +87,7 @@ struct DomainDef {
   const char* name;
 };
 
-inline constexpr TypeDef kTypes[27] = {
+inline constexpr TypeDef kTypes[28] = {
     {1u, 0u, 64u, "Component"},
     {2u, 1u, 64u, "Button"},
     {3u, 1u, 64u, "IconButton"},
@@ -113,15 +113,16 @@ inline constexpr TypeDef kTypes[27] = {
     {23u, 1u, 64u, "Row"},
     {24u, 1u, 64u, "Column"},
     {25u, 1u, 64u, "Container"},
+    {26u, 1u, 64u, "View3D"},
     {27u, 1u, 64u, "Term"},
     {28u, 1u, 64u, "ContextMenu"},
 };
 
 inline constexpr TypeDef kReservedTypes[1] = {
-    {26u, 0u, 1u, "View3D"},
+    {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[229] = {
+inline constexpr PropertyDef kProperties[235] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -294,16 +295,22 @@ inline constexpr PropertyDef kProperties[229] = {
     {2819u, 5u, 0u, 0u, 0u, 0u, 0u, 0u, "a11y_description", 0, 0.0, "", 0.0, 0.0},
     {2820u, 2u, 0u, 0u, 0u, 0u, 0u, 0u, "a11y_flags", 0, 0.0, "", 0.0, 0.0},
     {2821u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, "a11y_value_now", 0, 0.0, "", 0.0, 0.0},
-    {3073u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "camera", 0, 0.0, "", 0.0, 0.0},
+    {3073u, 16u, 0u, 0u, 0u, 0u, 0u, 0u, "camera", 0, 0.0, "", 0.0, 0.0},
     {3074u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "mesh", 0, 0.0, "", 0.0, 0.0},
     {3075u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "material", 0, 0.0, "", 0.0, 0.0},
     {3076u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "texture", 0, 0.0, "", 0.0, 0.0},
-    {3077u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "instance", 0, 0.0, "", 0.0, 0.0},
+    {3077u, 11u, 0u, 0u, 0u, 0u, 0u, 0u, "instance", 0, 0.0, "", 0.0, 0.0},
     {3078u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "lighting", 0, 0.0, "", 0.0, 0.0},
     {3079u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "transform", 0, 0.0, "", 0.0, 0.0},
-    {3080u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "picking", 0, 0.0, "", 0.0, 0.0},
+    {3080u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "picking", 1, 0.0, "", 0.0, 0.0},
     {3081u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "render_target", 0, 0.0, "", 0.0, 0.0},
     {3082u, 15u, 1u, 0u, 0u, 0u, 0u, 0u, "animation", 0, 0.0, "", 0.0, 0.0},
+    {3083u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "clear_color", 0, 0.0, "", 0.0, 0.0},
+    {3084u, 1u, 0u, 0u, 0u, 1u, 1u, 0u, "msaa", 4, 0.0, "", 1.0, 4.0},
+    {3085u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "depth", 1, 0.0, "", 0.0, 0.0},
+    {3086u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "render_scale", 0, 1.0, "", 0.1, 4.0},
+    {3087u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "continuous", 0, 0.0, "", 0.0, 0.0},
+    {3088u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "instance_count", 0, 0.0, "", 0.0, 0.0},
     {3329u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "term_cols", 0, 0.0, "", 0.0, 0.0},
     {3330u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "term_rows", 0, 0.0, "", 0.0, 0.0},
     {3331u, 11u, 0u, 0u, 0u, 0u, 0u, 0u, "term_font", 0, 0.0, "", 0.0, 0.0},
@@ -353,7 +360,7 @@ inline constexpr PropertyDef kProperties[229] = {
     {3375u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "term_ime_active", 0, 0.0, "", 0.0, 0.0},
 };
 
-inline constexpr MemberDef kTypeProps[754] = {
+inline constexpr MemberDef kTypeProps[783] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -1016,6 +1023,35 @@ inline constexpr MemberDef kTypeProps[754] = {
     {25u, 2819u, 0u},
     {25u, 2820u, 0u},
     {25u, 2821u, 0u},
+    {26u, 1u, 0u},
+    {26u, 2u, 0u},
+    {26u, 3u, 0u},
+    {26u, 4u, 0u},
+    {26u, 5u, 0u},
+    {26u, 6u, 0u},
+    {26u, 11u, 0u},
+    {26u, 12u, 0u},
+    {26u, 13u, 16u},
+    {26u, 15u, 2u},
+    {26u, 16u, 2u},
+    {26u, 17u, 2u},
+    {26u, 18u, 2u},
+    {26u, 774u, 0u},
+    {26u, 786u, 0u},
+    {26u, 2817u, 0u},
+    {26u, 2818u, 0u},
+    {26u, 2819u, 0u},
+    {26u, 2820u, 0u},
+    {26u, 2821u, 0u},
+    {26u, 3073u, 32u},
+    {26u, 3077u, 32u},
+    {26u, 3080u, 32u},
+    {26u, 3083u, 32u},
+    {26u, 3084u, 32u},
+    {26u, 3085u, 32u},
+    {26u, 3086u, 32u},
+    {26u, 3087u, 32u},
+    {26u, 3088u, 34u},
     {27u, 1u, 0u},
     {27u, 2u, 0u},
     {27u, 3u, 0u},
@@ -1110,7 +1146,7 @@ inline constexpr MemberDef kTypeProps[754] = {
     {28u, 2821u, 0u},
 };
 
-inline constexpr MemberDef kTypeEvents[706] = {
+inline constexpr MemberDef kTypeEvents[733] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1750,6 +1786,33 @@ inline constexpr MemberDef kTypeEvents[706] = {
     {25u, 274u, 0u},
     {25u, 280u, 0u},
     {25u, 281u, 0u},
+    {26u, 32u, 0u},
+    {26u, 33u, 0u},
+    {26u, 34u, 0u},
+    {26u, 35u, 0u},
+    {26u, 36u, 0u},
+    {26u, 37u, 0u},
+    {26u, 38u, 0u},
+    {26u, 39u, 0u},
+    {26u, 48u, 0u},
+    {26u, 49u, 0u},
+    {26u, 50u, 0u},
+    {26u, 51u, 0u},
+    {26u, 52u, 0u},
+    {26u, 64u, 0u},
+    {26u, 65u, 0u},
+    {26u, 66u, 0u},
+    {26u, 67u, 0u},
+    {26u, 266u, 0u},
+    {26u, 267u, 0u},
+    {26u, 268u, 0u},
+    {26u, 273u, 0u},
+    {26u, 274u, 0u},
+    {26u, 280u, 0u},
+    {26u, 281u, 0u},
+    {26u, 1537u, 32u},
+    {26u, 1538u, 32u},
+    {26u, 1539u, 32u},
     {27u, 32u, 0u},
     {27u, 33u, 0u},
     {27u, 34u, 0u},
@@ -1819,7 +1882,7 @@ inline constexpr MemberDef kTypeEvents[706] = {
     {28u, 281u, 0u},
 };
 
-inline constexpr MemberDef kTypeActions[204] = {
+inline constexpr MemberDef kTypeActions[213] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {2u, 1u, 0u},
@@ -1975,6 +2038,15 @@ inline constexpr MemberDef kTypeActions[204] = {
     {25u, 42u, 32u},
     {25u, 43u, 32u},
     {25u, 44u, 32u},
+    {26u, 1u, 0u},
+    {26u, 2u, 0u},
+    {26u, 769u, 32u},
+    {26u, 770u, 32u},
+    {26u, 773u, 32u},
+    {26u, 774u, 32u},
+    {26u, 775u, 32u},
+    {26u, 776u, 32u},
+    {26u, 777u, 32u},
     {27u, 1u, 0u},
     {27u, 2u, 0u},
     {27u, 15u, 32u},
@@ -2026,7 +2098,7 @@ inline constexpr MemberDef kTypeActions[204] = {
     {28u, 56u, 32u},
 };
 
-inline constexpr MemberDef kTypeQueries[345] = {
+inline constexpr MemberDef kTypeQueries[360] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -2334,6 +2406,21 @@ inline constexpr MemberDef kTypeQueries[345] = {
     {25u, 10u, 0u},
     {25u, 16u, 0u},
     {25u, 1283u, 0u},
+    {26u, 1u, 0u},
+    {26u, 2u, 0u},
+    {26u, 3u, 0u},
+    {26u, 4u, 0u},
+    {26u, 5u, 0u},
+    {26u, 6u, 0u},
+    {26u, 8u, 0u},
+    {26u, 9u, 0u},
+    {26u, 10u, 0u},
+    {26u, 16u, 0u},
+    {26u, 1283u, 0u},
+    {26u, 1793u, 32u},
+    {26u, 1794u, 32u},
+    {26u, 1795u, 32u},
+    {26u, 1797u, 32u},
     {27u, 1u, 0u},
     {27u, 2u, 0u},
     {27u, 3u, 0u},
@@ -2433,9 +2520,9 @@ inline constexpr EventDef kEvents[70] = {
     {279u, 13u, 0u, "hidden"},
     {280u, 13u, 0u, "animation_completed"},
     {281u, 6u, 0u, "expanded_changed"},
-    {1537u, 16u, 1u, "camera_changed"},
-    {1538u, 16u, 1u, "transform_changed"},
-    {1539u, 16u, 1u, "picked"},
+    {1537u, 16u, 0u, "camera_changed"},
+    {1538u, 16u, 0u, "transform_changed"},
+    {1539u, 16u, 0u, "picked"},
     {1540u, 16u, 1u, "asset_ready"},
     {1541u, 16u, 1u, "animation_completed"},
     {1793u, 18u, 0u, "term_output"},
@@ -2447,7 +2534,7 @@ inline constexpr EventDef kEvents[70] = {
     {1799u, 18u, 0u, "term_search_changed"},
 };
 
-inline constexpr ActionDef kActions[103] = {
+inline constexpr ActionDef kActions[107] = {
     {1u, 0u, 0u, 0u, 0u, "focus"},
     {2u, 0u, 0u, 0u, 0u, "blur"},
     {3u, 0u, 0u, 0u, 0u, "activate"},
@@ -2520,11 +2607,15 @@ inline constexpr ActionDef kActions[103] = {
     {517u, 0u, 1u, 0u, 0u, "app_recover_device"},
     {518u, 0u, 0u, 0u, 0u, "app_suspend"},
     {519u, 0u, 0u, 0u, 0u, "app_resume"},
-    {769u, 0u, 0u, 0u, 1u, "camera_set"},
-    {770u, 0u, 0u, 0u, 1u, "transform_set"},
+    {769u, 1u, 1u, 0u, 0u, "camera_set"},
+    {770u, 2u, 2u, 0u, 0u, "transform_set"},
     {771u, 0u, 0u, 0u, 1u, "animation_play"},
     {772u, 0u, 0u, 0u, 1u, "animation_stop"},
-    {773u, 2u, 2u, 0u, 1u, "pick_at"},
+    {773u, 2u, 2u, 11u, 0u, "pick_at"},
+    {774u, 1u, 1u, 0u, 0u, "instance_add"},
+    {775u, 1u, 1u, 0u, 0u, "instance_remove"},
+    {776u, 0u, 0u, 0u, 0u, "instance_clear"},
+    {777u, 0u, 0u, 0u, 0u, "repaint"},
     {1025u, 1u, 1u, 0u, 0u, "term_write"},
     {1026u, 2u, 2u, 0u, 0u, "term_resize"},
     {1027u, 0u, 0u, 0u, 0u, "term_fit"},
@@ -2612,11 +2703,11 @@ inline constexpr QueryDef kQueries[74] = {
     {1544u, 11u, 0u, "window_at"},
     {1545u, 11u, 0u, "focused_component"},
     {1546u, 11u, 0u, "root"},
-    {1793u, 15u, 1u, "ray_pick"},
-    {1794u, 15u, 1u, "camera"},
-    {1795u, 15u, 1u, "view_bounds"},
+    {1793u, 15u, 0u, "ray_pick"},
+    {1794u, 15u, 0u, "camera"},
+    {1795u, 7u, 0u, "view_bounds"},
     {1796u, 15u, 1u, "animation_state"},
-    {1797u, 15u, 1u, "3d_caps"},
+    {1797u, 2u, 0u, "3d_caps"},
     {2049u, 15u, 0u, "term_cell_at"},
     {2050u, 5u, 0u, "term_row_text"},
     {2051u, 15u, 0u, "term_metrics"},
@@ -2684,7 +2775,7 @@ inline constexpr FeatureDef kFeatures[11] = {
     {4u, 1u, "component_subscriptions"},
     {5u, 1u, "2d_animation"},
     {6u, 0u, "diagnostics"},
-    {7u, 0u, "3d"},
+    {7u, 1u, "3d"},
     {8u, 0u, "context_post"},
     {9u, 0u, "app_subscriptions"},
     {10u, 0u, "app_defined_types"},
@@ -2700,11 +2791,11 @@ inline constexpr NameDef kAnimationCapabilities[6] = {
 };
 
 inline constexpr NameDef kResources3D[7] = {
-    {1u, 1u, "mesh"},
-    {2u, 1u, "material"},
-    {3u, 1u, "texture"},
-    {4u, 1u, "camera"},
-    {5u, 1u, "instance"},
+    {1u, 0u, "mesh"},
+    {2u, 0u, "material"},
+    {3u, 0u, "texture"},
+    {4u, 0u, "camera"},
+    {5u, 0u, "instance"},
     {6u, 1u, "light"},
     {7u, 1u, "render_target"},
 };

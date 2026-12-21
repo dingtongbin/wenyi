@@ -395,3 +395,23 @@ C ABI functions (platform: include/wenyi/wenyi_platform.h):
 C ABI functions (backend: include/wenyi/wenyi_backend.h):
   wy_status wy_register_render_backend_adapter(const wy_render_backend_adapter* adapter)
 
+C ABI functions (3d: include/wenyi/wenyi_3d.h):
+  uint32_t WY_CALL wy3d_version(void)
+  uint64_t WY_CALL wy3d_capabilities(void)
+  void WY_CALL wy3d_camera_init(wy_camera* camera)
+  void WY_CALL wy3d_instance_desc_init(wy_instance_desc* desc)
+  void WY_CALL wy3d_material_desc_init(wy_material_desc* desc)
+  void WY_CALL wy3d_mesh_desc_init(wy_mesh_desc* desc)
+  void WY_CALL wy3d_view3d_desc_init(wy_view3d_desc* desc)
+  wy_status WY_CALL wy3d_instance_create(wy_context* ctx, const wy_instance_desc* desc, wy_instance* out)
+  wy_status WY_CALL wy3d_instance_destroy(wy_context* ctx, wy_instance instance)
+  wy_status WY_CALL wy3d_instance_get_transform(wy_context* ctx, wy_instance instance, float out_transform[16])
+  wy_status WY_CALL wy3d_instance_set_transform(wy_context* ctx, wy_instance instance, const float transform[16])
+  wy_status WY_CALL wy3d_instance_validate(wy_context* ctx, wy_instance instance)
+  wy_status WY_CALL wy3d_material_create(wy_context* ctx, const wy_material_desc* desc, wy_material* out)
+  wy_status WY_CALL wy3d_material_destroy(wy_context* ctx, wy_material material)
+  wy_status WY_CALL wy3d_material_validate(wy_context* ctx, wy_material material)
+  wy_status WY_CALL wy3d_mesh_create(wy_context* ctx, const wy_mesh_desc* desc, wy_mesh* out)
+  wy_status WY_CALL wy3d_mesh_destroy(wy_context* ctx, wy_mesh mesh)
+  wy_status WY_CALL wy3d_mesh_validate(wy_context* ctx, wy_mesh mesh)
+

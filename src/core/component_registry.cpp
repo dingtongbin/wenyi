@@ -114,7 +114,7 @@ const TypeDef* TypeById(uint32_t id) {
     }
   }
   for (const auto& entry : wenyi::component_registry::kReservedTypes) {
-    if (entry.id == id) {
+    if (entry.id != 0 && entry.id == id) {
       return &entry;
     }
   }

@@ -14,8 +14,8 @@ struct ComponentData;
 struct DebugEvent;
 
 // Private extension hook table for built-in component types whose
-// implementation lives outside src/core (currently only Term type 27). Core
-// calls these hooks only for components whose ComponentData carries the
+// implementation lives outside src/core (View3D type 26 and Term type 27).
+// Core calls these hooks only for components whose ComponentData carries the
 // matching table, so existing component paths are unchanged.
 struct ComponentExtensionOps {
   wy_status (*create)(wy_context* ctx, wy_node host, ComponentData& data,
@@ -54,7 +54,14 @@ struct ComponentExtensionOps {
 // use without static-initialization ordering.
 const ComponentExtensionOps* TermComponentExtensionOps();
 
+// Defined in view3d/src/view3d_component.cpp. Core references this symbol so
+// the View3D object files are retained by static archives.
+const ComponentExtensionOps* View3DComponentExtensionOps();
+
 inline const ComponentExtensionOps* ComponentExtensionFor(uint32_t type_id) {
+  if (type_id == WY_TYPE_VIEW3D) {
+    return View3DComponentExtensionOps();
+  }
   return type_id == WY_TYPE_TERM ? TermComponentExtensionOps() : nullptr;
 }
 

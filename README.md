@@ -9,7 +9,7 @@ Other platforms are planned but are not supported yet.
 ## Features
 
 - Retained scene tree, box layout, styling, paint and typed display list.
-- 27 built-in 2D component types (25 original types plus Term type 27 and
+- 28 built-in component types (25 original types plus View3D type 26, Term type 27 and
   ContextMenu type 28), with generic Property / Event / Action / Query access
   through the C ABI.
 - C++17 convenience client: `wenyi::client` for RAII C ABI wrappers and

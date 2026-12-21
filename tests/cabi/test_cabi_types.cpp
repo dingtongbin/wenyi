@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// Component C ABI family conformance: all 27 live types (25 original 2D
-// types plus Term type 27), slots, data-provider List, focus/overlay actions,
-// style metadata, 2D animation.
+// Component C ABI family conformance: all 28 live types (25 original 2D
+// types plus View3D type 26, Term type 27 and ContextMenu type 28), slots,
+// data-provider List, focus/overlay actions, style metadata, 2D animation.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -141,10 +141,7 @@ void TestAllTypesCreate() {
     return;
   }
   const wy_component root = wy_context_root(ctx);
-  for (uint32_t type = 1; type <= 27; ++type) {
-    if (type == 26) {
-      continue;
-    }
+  for (uint32_t type = 1; type <= 28; ++type) {
     const wy_component component = CreateType(ctx, type, root);
     WY_TEST_CHECK(component != 0);
     wy_component_info info = {};
@@ -153,18 +150,9 @@ void TestAllTypesCreate() {
     WY_TEST_CHECK_EQ(info.type_id, type);
     WY_TEST_CHECK_EQ(wy_component_destroy(ctx, component), WY_OK);
   }
-  {
-    const wy_component menu = CreateType(ctx, WY_TYPE_CONTEXT_MENU, root);
-    WY_TEST_CHECK(menu != 0);
-    wy_component_info info = {};
-    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
-    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, menu, &info), WY_OK);
-    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_CONTEXT_MENU));
-    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, menu), WY_OK);
-  }
   wy_component reserved = 0;
   wy_component_desc desc = wy_component_desc_zero();
-  desc.type_id = 26;
+  desc.type_id = 29;
   desc.parent = root;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
   wy_component app_type = 0;
@@ -1618,8 +1606,9 @@ void TestRegistryMetadata() {
   meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 26, &meta), WY_OK);
-  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
-  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) == 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
+  WY_TEST_CHECK(meta.name.len == 6 && std::memcmp(meta.name.data, "View3D", 6) == 0);
   meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 27, &meta), WY_OK);

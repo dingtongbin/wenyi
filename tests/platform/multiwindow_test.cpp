@@ -18,7 +18,9 @@
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi.hpp"
+#include "wenyi/wenyi_3d.h"
 #include "wenyi/wenyi_components.h"
+#include "wenyi/wenyi_diagnostics.h"
 #include "wenyi/wenyi_platform.h"
 
 namespace {
@@ -751,6 +753,54 @@ void TestAppMultiwindow() {
   CreateTextInput(main_scene, &main_input);
   WY_TEST_CHECK(wy_node_set_focus(main_scene, main_input, 1) == WY_OK);
 
+  // Shared 3D resources support View3D components in independent window
+  // scenes, including the custom-titlebar client-area scene.
+  wy_vertex view3d_vertices[3] = {};
+  view3d_vertices[0].position[0] = -1.0f;
+  view3d_vertices[0].position[1] = -1.0f;
+  view3d_vertices[1].position[0] = 1.0f;
+  view3d_vertices[1].position[1] = -1.0f;
+  view3d_vertices[2].position[1] = 1.0f;
+  view3d_vertices[0].normal[2] = 1.0f;
+  view3d_vertices[1].normal[2] = 1.0f;
+  view3d_vertices[2].normal[2] = 1.0f;
+  const uint32_t view3d_indices[3] = {0, 1, 2};
+  wy_mesh_desc view3d_mesh_desc = {};
+  wy3d_mesh_desc_init(&view3d_mesh_desc);
+  view3d_mesh_desc.vertices = view3d_vertices;
+  view3d_mesh_desc.vertex_count = 3;
+  view3d_mesh_desc.indices = view3d_indices;
+  view3d_mesh_desc.index_count = 3;
+  wy_mesh view3d_mesh = 0;
+  WY_TEST_CHECK_EQ(wy3d_mesh_create(main_scene, &view3d_mesh_desc, &view3d_mesh), WY_OK);
+  wy_material_desc view3d_material_desc = {};
+  wy3d_material_desc_init(&view3d_material_desc);
+  view3d_material_desc.cull_backfaces = 0;
+  wy_material view3d_material = 0;
+  WY_TEST_CHECK_EQ(wy3d_material_create(main_scene, &view3d_material_desc, &view3d_material),
+                   WY_OK);
+  wy_instance_desc view3d_instance_desc = {};
+  wy3d_instance_desc_init(&view3d_instance_desc);
+  view3d_instance_desc.mesh = view3d_mesh;
+  view3d_instance_desc.material = view3d_material;
+  wy_instance view3d_instance = 0;
+  WY_TEST_CHECK_EQ(wy3d_instance_create(main_scene, &view3d_instance_desc, &view3d_instance),
+                   WY_OK);
+  auto make_window_view3d = [&](wy_context* scene, float x, float y, float w, float h) {
+    wy_style style = AbsoluteComponent(x, y, w, h);
+    wy_component_desc component_desc = wy_component_desc_zero();
+    component_desc.type_id = WY_TYPE_VIEW3D;
+    component_desc.parent = wy_context_root(scene);
+    component_desc.style = &style;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(scene, &component_desc, &component), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_view3d_add_instance(scene, component, view3d_instance), WY_OK);
+    return component;
+  };
+  const wy_component secondary_view =
+      make_window_view3d(secondary_scene, 0.0f, 0.0f, 240.0f, 160.0f);
+  const wy_component chrome_view = make_window_view3d(chrome_scene, 10.0f, 10.0f, 180.0f, 100.0f);
+
   WY_TEST_CHECK(wy_window_commit(main, WY_COMMIT_FORCE) != 0);
   WY_TEST_CHECK(wy_window_commit(secondary, WY_COMMIT_FORCE) != 0);
   WY_TEST_CHECK(wy_window_commit(chrome, WY_COMMIT_FORCE) != 0);
@@ -762,6 +812,38 @@ void TestAppMultiwindow() {
   WY_TEST_CHECK(g_windows[1].first_pixel == secondary_color.r);
   WY_TEST_CHECK(g_windows[2].first_pixel == chrome_color.r);
   WY_TEST_CHECK(g_windows[1].last_width == 240 && g_windows[2].last_width == 200);
+
+  {
+    const wy_rect secondary_layout = wy_node_get_layout(secondary_scene, secondary_view);
+    const wy_rect chrome_layout = wy_node_get_layout(chrome_scene, chrome_view);
+    WY_TEST_CHECK(std::fabs(secondary_layout.w - 240.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(secondary_layout.h - 160.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(chrome_layout.x - 10.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(chrome_layout.y - 10.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(chrome_layout.w - 180.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(chrome_layout.h - 100.0f) < 0.01f);
+    wy_component_view3d_pick secondary_pick = {};
+    WY_TEST_CHECK_EQ(wy_component_view3d_pick_at(secondary_scene, secondary_view, 120.0f, 80.0f,
+                                                 &secondary_pick),
+                     WY_OK);
+    WY_TEST_CHECK((secondary_pick.flags & WY_COMPONENT_VIEW3D_PICK_HIT) != 0);
+    WY_TEST_CHECK_EQ(secondary_pick.instance, view3d_instance);
+    wy_component_view3d_pick chrome_pick = {};
+    WY_TEST_CHECK_EQ(
+        wy_component_view3d_pick_at(chrome_scene, chrome_view, 90.0f, 50.0f, &chrome_pick), WY_OK);
+    WY_TEST_CHECK((chrome_pick.flags & WY_COMPONENT_VIEW3D_PICK_HIT) != 0);
+    WY_TEST_CHECK_EQ(chrome_pick.instance, view3d_instance);
+    wy_buffer* tree = nullptr;
+    WY_TEST_CHECK_EQ(wy_window_dump_tree(chrome, &tree), WY_OK);
+    if (tree != nullptr) {
+      uint32_t size = 0;
+      const char* data = wy_buffer_data(tree, &size);
+      const std::string dump = data == nullptr ? std::string() : std::string(data, size);
+      WY_TEST_CHECK(dump.find("\"kind\":\"view3d\"") != std::string::npos);
+      wy_buffer_release(tree);
+    }
+    WY_TEST_CHECK_EQ(wy_component_destroy(chrome_scene, chrome_view), WY_OK);
+  }
 
   // Captures prove the three scene roots render independent content/targets.
   for (wy_window* window : {main, secondary, chrome}) {
@@ -915,6 +997,10 @@ void TestAppMultiwindow() {
   WY_TEST_CHECK(wy_window_poll_event(chrome, &window_event) == WY_OK &&
                 window_event.type == WY_WINDOW_EVENT_CLOSE_REQUESTED);
 
+  WY_TEST_CHECK_EQ(wy_component_destroy(secondary_scene, secondary_view), WY_OK);
+  WY_TEST_CHECK_EQ(wy3d_instance_destroy(ctx, view3d_instance), WY_OK);
+  WY_TEST_CHECK_EQ(wy3d_material_destroy(ctx, view3d_material), WY_OK);
+  WY_TEST_CHECK_EQ(wy3d_mesh_destroy(ctx, view3d_mesh), WY_OK);
   wy_window_destroy(secondary);
   WY_TEST_CHECK(wy_context_get_window_count(ctx) == 3);
   WY_TEST_CHECK(wy_window_restore(main) == WY_OK);

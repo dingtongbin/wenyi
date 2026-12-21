@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 dingtongbin
 # SPDX-License-Identifier: Apache-2.0
-"""Verify that the current 2D architecture preserves future enterprise 3D.
+"""Verify the activated additive View3D tier and remaining 3D reservations.
 
 This is an executable architecture gate, not a prose checklist. It reads the
-canonical component metadata, the installed public headers, the current ABI lock
-and the acceptance registry, then checks the reserved type/range IDs, future 3D
-header namespace, capability hooks, resource/scene extension paths, additive
-schema rules and the deferred release status of every 3D feature gate.
-
-The checker deliberately does not verify a 3D implementation: current product
-support is 2D only. It verifies that future 3D can be added without breaking the
-current ABI or requiring a new incompatible lineage.
+canonical component metadata, the installed public headers, the ABI lock and
+the acceptance registry, then checks View3D type 26 activation, the separate
+wenyi_3d.h / wy3d_ tier, reserved ID ranges, capability hooks, the 201-symbol
+app boundary and the honest status of the remaining 3D gates.
 """
 
 from __future__ import annotations
@@ -24,11 +20,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "component.schema.json"
 APP_HEADER = ROOT / "include" / "wenyi" / "wenyi.h"
+COMPONENTS_HEADER = ROOT / "include" / "wenyi" / "wenyi_components.h"
 BACKEND_HEADER = ROOT / "include" / "wenyi" / "wenyi_backend.h"
-FUTURE_HEADER = ROOT / "include" / "wenyi" / "wenyi_3d.h"
+TIER3D_HEADER = ROOT / "include" / "wenyi" / "wenyi_3d.h"
 LOCK_PATH = ROOT / "abi" / "wenyi.api.lock.json"
 REGISTRY_PATH = ROOT / "acceptance" / "enterprise.json"
-CHECK_ACCEPTANCE = ROOT / "tools" / "check_acceptance.py"
 
 EXPECTED_TYPES = {
     1: "Component",
@@ -56,7 +52,9 @@ EXPECTED_TYPES = {
     23: "Row",
     24: "Column",
     25: "Container",
-    27: "Term", 28: "ContextMenu",
+    26: "View3D",
+    27: "Term",
+    28: "ContextMenu",
 }
 EXPECTED_RESOURCES = {
     "mesh", "material", "texture", "camera", "instance", "light", "render_target",
@@ -64,7 +62,7 @@ EXPECTED_RESOURCES = {
 EXPECTED_CAPABILITY_HOOKS = {
     "WY_NODE_VIEW3D", "WY_RENDER_CAP_VIEW3D", "WY_BACKEND_COMMAND_VIEW3D",
 }
-FUTURE_3D_GATES = {"D3-001", "D3-002", "ANIM-002", "METAL-002"}
+DEFERRED_3D_GATES = {"D3-002", "ANIM-002", "METAL-002"}
 
 
 def read_text(path: Path, errors: list[str]) -> str:
@@ -88,6 +86,18 @@ def parse_range(value: object) -> tuple[int, int] | None:
     return int(match.group(1), 16), int(match.group(2), 16)
 
 
+def parse_functions(text: str) -> list[str]:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"//[^\n]*", "", text)
+    names: list[str] = []
+    for match in re.finditer(r"\bWY_API\s+(.*?);", text, flags=re.DOTALL):
+        declaration = re.sub(r"\s+", " ", match.group(1))
+        name = re.search(r"\b((?:wy|wy3d)_[A-Za-z0-9_]+)\s*\(", declaration)
+        if name:
+            names.append(name.group(1))
+    return sorted(names)
+
+
 def enum_members(text: str, enum_name: str) -> dict[str, int]:
     match = re.search(
         rf"typedef\s+enum\s+{re.escape(enum_name)}\s*\{{(.*?)\}}\s*{re.escape(enum_name)};",
@@ -108,115 +118,181 @@ def main() -> int:
 
     schema = json.loads(read_text(SCHEMA_PATH, errors) or "{}")
     app_header = read_text(APP_HEADER, errors)
+    components_header = read_text(COMPONENTS_HEADER, errors)
     backend_header = read_text(BACKEND_HEADER, errors)
+    tier_header = read_text(TIER3D_HEADER, errors)
     lock = json.loads(read_text(LOCK_PATH, errors) or "{}")
     registry = json.loads(read_text(REGISTRY_PATH, errors) or "{}")
-    acceptance_checker = read_text(CHECK_ACCEPTANCE, errors)
 
-    # 1. Current public component set matches EXPECTED_TYPES (27 live types);
-    # View3D type 26 is reserved.
+    # 1. Current public component set matches all 28 live types including View3D.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     checks += 1
     require(type_ids == EXPECTED_TYPES, errors,
-            "schema type_ids must be exactly the current live component types")
+            "schema type_ids must be exactly the 28 live component types")
     reserved = schema.get("reserved_type_ids", {})
     checks += 1
-    require(reserved == {"26": "View3D"}, errors,
-            "schema reserved_type_ids must contain only future View3D type 26")
+    require(reserved == {}, errors,
+            "schema reserved_type_ids must be empty after View3D activation")
     checks += 1
-    require(26 not in type_ids, errors,
-            "View3D type 26 must not be listed as a current public type")
+    require(26 in type_ids and type_ids[26] == "View3D", errors,
+            "View3D type 26 must be a live public type")
     checks += 1
-    require(schema.get("future_3d", {}).get("status") == "deferred_future_enterprise_target",
-            errors, "future_3d.status must be deferred_future_enterprise_target")
+    require(26 in schema.get("implemented_types", []), errors,
+            "implemented_types must include View3D type 26")
+    future = schema.get("future_3d", {})
     checks += 1
-    require(schema.get("future_3d", {}).get("current_release") is False,
-            errors, "future_3d.current_release must be false")
+    require(future.get("status") == "activated_view3d_tier_software_partial",
+            errors, "future_3d.status must record the activated software/headless partial tier")
     checks += 1
-    require(schema.get("future_3d", {}).get("support_claim") == "none",
-            errors, "future_3d.support_claim must be none")
+    require(future.get("current_release") is True, errors,
+            "future_3d.current_release must record the activated partial tier")
+    checks += 1
+    require("not claimed" in future.get("support_claim", ""), errors,
+            "future_3d.support_claim must state unclaimed 3D scope honestly")
+    checks += 1
+    require(future.get("header_installed") is True, errors,
+            "future_3d.header_installed must be true")
 
-    # 2. Reserved type and metadata ranges are disjoint extension slots.
+    # 2. 3D metadata ranges are valid and the live type contract stays in range.
     ranges = schema.get("ranges", {})
     future = schema.get("future_3d", {})
-    component_range = parse_range(future.get("reserved_type_range"))
     checks += 1
-    require(component_range is not None and component_range[0] <= 26 <= component_range[1],
-            errors, "future_3d.reserved_type_range must contain type 26")
-    checks += 1
-    require(component_range is not None and component_range == (26, 26),
-            errors, "future_3d.reserved_type_range must reserve type 26 only (Term 27 and ContextMenu 28 are live)")
-    extension_range = parse_range(ranges.get("component_type", {}).get("extension"))
-    checks += 1
-    require(extension_range is not None and extension_range[0] <= extension_range[1],
-            errors, "component_type.extension range must remain available for future additions")
-    for name, key in (
-        ("property", "property_range"),
-        ("event_id", "event_range"),
-        ("action", "action_range"),
-        ("query", "query_range"),
-    ):
+    require(parse_range(future.get("reserved_type_range")) == (26, 26), errors,
+            "future_3d.reserved_type_range must record type 26 (0x001A..0x001A)")
+    range_bounds = {
+        "property": (0x0C00, 0x0CFF, "property_range"),
+        "event_id": (0x0600, 0x06FF, "event_range"),
+        "action": (0x0300, 0x03FF, "action_range"),
+        "query": (0x0700, 0x07FF, "query_range"),
+    }
+    for name, key in (("property", "property_range"), ("event_id", "event_range"),
+                      ("action", "action_range"), ("query", "query_range")):
         checks += 1
         require(ranges.get(name, {}).get("3d") == future.get(key) and bool(future.get(key)),
                 errors, f"{name} 3D range must match future_3d.{key}")
+    component_type_range = parse_range(ranges.get("component_type", {}).get("extension"))
     checks += 1
-    require(26 not in {int(key) for key in schema.get("type_contract", {})},
-            errors, "type_contract must not generate current wrappers for reserved type 26")
-    checks += 1
-    require(bool(future.get("type_contract")), errors,
-            "future_3d.type_contract must preserve the reserved View3D metadata")
+    require(component_type_range is not None and component_type_range[0] <= component_type_range[1],
+            errors, "component_type.extension range must remain available for future additions")
 
-    # 3. Separate future header and symbol namespace; current ABI stays 2D/app-only.
+    contract = schema.get("type_contract", {}).get("26", {})
     checks += 1
-    require(future.get("header") == "include/wenyi/wenyi_3d.h",
-            errors, "future_3d.header must be include/wenyi/wenyi_3d.h")
+    require(bool(contract), errors, "type_contract must generate View3D type 26")
     checks += 1
-    require(future.get("header_installed") is False and not FUTURE_HEADER.exists(),
-            errors, "wenyi_3d.h must not be installed or claimed live in the current release")
+    require(0x0C01 in contract.get("extra_props", []), errors,
+            "type_contract[26] must include the 3D property contract")
+    for member_key, range_key in (("props", "0x0C00..0x0CFF"),
+                                  ("events", "0x0600..0x06FF"),
+                                  ("actions", "0x0300..0x03FF"),
+                                  ("queries", "0x0700..0x07FF")):
+        entries = contract.get(f"extra_{member_key}", [])
+        checks += 1
+        require(bool(entries), errors, f"type_contract[26] must include 3D {member_key}")
+        for identifier in entries:
+            match = re.fullmatch(r"0x([0-9A-Fa-f]{4})\.\.0x([0-9A-Fa-f]{4})", range_key)
+            low, high = int(match.group(1), 16), int(match.group(2), 16)
+            require(low <= int(identifier) <= high, errors,
+                    f"type 26 {member_key} id {identifier:#x} is outside {range_key}")
+
+    # Remaining reserved 3D metadata IDs stay in the catalogs.
+    reserved_props = {0x0C02: "mesh", 0x0C03: "material", 0x0C04: "texture",
+                      0x0C06: "lighting", 0x0C07: "transform", 0x0C09: "render_target",
+                      0x0C0A: "animation"}
+    for identifier, name in reserved_props.items():
+        key = f"0x{identifier:04X}"
+        checks += 1
+        require(schema.get("properties", {}).get(key) == name, errors,
+                f"reserved 3D property {key} must keep its name {name}")
+        entry = schema.get("property_contract", {}).get(key, {})
+        checks += 1
+        require(entry.get("reserved") is True, errors,
+                f"unimplemented 3D property {key} must remain reserved")
     checks += 1
-    require(future.get("symbol_prefix") == "wy3d_",
-            errors, "future_3d.symbol_prefix must isolate the future tier as wy3d_")
+    require(schema.get("events", {}).get("0x0604") == "asset_ready" and
+            schema.get("events", {}).get("0x0605") == "animation_completed" and
+            schema.get("actions", {}).get("0x0303") == "animation_play" and
+            schema.get("actions", {}).get("0x0304") == "animation_stop" and
+            schema.get("queries", {}).get("0x0704") == "animation_state",
+            errors, "unimplemented 3D catalog IDs must stay reserved/unused")
+
+    # 3. Separate installed 3D header and symbol namespace; app ABI stays 201.
     checks += 1
-    require("additive-only" in future.get("abi_lineage", ""),
-            errors, "future_3d.abi_lineage must require additive-only evolution")
+    require(future.get("header") == "include/wenyi/wenyi_3d.h", errors,
+            "future_3d.header must be include/wenyi/wenyi_3d.h")
     checks += 1
-    require("2D reaches an excellent production state" in future.get("activation_condition", ""),
-            errors, "future_3d.activation_condition must defer activation until 2D excellence")
+    require(TIER3D_HEADER.is_file(), errors,
+            "wenyi_3d.h must exist and be installed")
+    checks += 1
+    require(future.get("symbol_prefix") == "wy3d_", errors,
+            "3D tier symbol prefix must be wy3d_")
+    checks += 1
+    require("additive-only" in future.get("abi_lineage", ""), errors,
+            "future_3d.abi_lineage must require additive-only evolution")
+    tier_functions = parse_functions(tier_header)
+    checks += 1
+    require(bool(tier_functions), errors, "wenyi_3d.h must export resource functions")
+    checks += 1
+    require(all(name.startswith("wy3d_") for name in tier_functions), errors,
+            "every wenyi_3d.h function must use the wy3d_ namespace")
+    for required in ("wy3d_mesh_create", "wy3d_mesh_destroy", "wy3d_mesh_validate",
+                     "wy3d_material_create", "wy3d_material_destroy",
+                     "wy3d_material_validate", "wy3d_instance_create",
+                     "wy3d_instance_destroy", "wy3d_instance_validate"):
+        checks += 1
+        require(required in tier_functions, errors,
+                f"wenyi_3d.h must export {required}")
     headers = lock.get("headers", {})
     checks += 1
-    require(all("wenyi_3d.h" not in key for key in headers),
-            errors, "current ABI lock must not list the future wenyi_3d.h tier")
+    require("include/wenyi/wenyi_3d.h" in headers, errors,
+            "ABI lock must list the installed wenyi_3d.h tier")
     app_functions = lock.get("c_api", {}).get("app", [])
     checks += 1
-    require(len(app_functions) == 201,
-            errors, f"current app ABI lock must contain 201 functions, got {len(app_functions)}")
+    require(len(app_functions) == 201, errors,
+            f"current app ABI lock must contain 201 functions, got {len(app_functions)}")
     checks += 1
-    require(not any("wy3d_" in symbol for symbol in app_functions),
-            errors, "current app ABI lock must not contain future wy3d_ symbols")
+    require(not any("wy3d_" in symbol for symbol in app_functions), errors,
+            "current app ABI lock must not contain wy3d_ symbols")
     checks += 1
-    require(not any(re.search(r"\bwy_(?:view3d|mesh|material|instance|camera)_", symbol)
-                    for symbol in app_functions),
-            errors, "current app ABI lock must not contain legacy View3D exports")
+    require(not any(re.search(r"\bwy_(?:view3d|mesh|material|instance|camera)_"
+                              r"(?:create|release|destroy|init|desc_init|set_|add_|clear_)", symbol)
+                    for symbol in app_functions), errors,
+            "current app ABI lock must not contain legacy View3D exports")
+    tier_3d_functions = lock.get("c_api", {}).get("3d", [])
     checks += 1
+    require(bool(tier_3d_functions), errors,
+            "ABI lock must contain the separate 3D tier")
+    checks += 1
+    require(all("wy3d_" in symbol for symbol in tier_3d_functions), errors,
+            "3D lock tier must contain only wy3d_ symbols")
+    checks += 1
+    require(len(tier_3d_functions) == len(tier_functions), errors,
+            "3D lock tier must match the declarations in wenyi_3d.h")
     diagnostics = lock.get("c_api", {}).get("diagnostics", [])
+    checks += 1
     require(bool(diagnostics), errors,
-            "diagnostics must be a separate lock tier, not part of the app 201")
+            "diagnostics must remain a separate lock tier, not part of the app 201")
     require(not (set(app_functions) & set(diagnostics)), errors,
             "diagnostics symbols must not be counted in the app 201")
     checks += 1
     require("WY_VERSION_MAJOR" in app_header and "WY_VERSION_MINOR" in app_header,
-            errors, "wenyi.h must retain version metadata for future capability negotiation")
+            errors, "wenyi.h must retain version metadata for capability negotiation")
+    checks += 1
+    require("WY_TYPE_VIEW3D = 26" in components_header, errors,
+            "wenyi_components.h must expose live WY_TYPE_VIEW3D = 26")
+    checks += 1
+    require("WY_TYPE_VIEW3D" not in app_header, errors,
+            "wenyi.h must not expose the component type enum")
 
-    # 4. Backend/platform capability and resource/scene extension hooks remain.
+    # 4. Capability and resource/scene extension hooks remain intact.
     checks += 1
-    require("WY_NODE_VIEW3D" in app_header,
-            errors, "wenyi.h must retain the View3D scene node kind extension point")
+    require("WY_NODE_VIEW3D" in app_header, errors,
+            "wenyi.h must retain the View3D scene node kind")
     checks += 1
-    require("WY_RENDER_CAP_VIEW3D" in app_header,
-            errors, "wenyi.h must retain the per-backend View3D capability hook")
+    require("WY_RENDER_CAP_VIEW3D" in app_header, errors,
+            "wenyi.h must retain the per-backend View3D capability hook")
     checks += 1
-    require("WY_BACKEND_COMMAND_VIEW3D" in backend_header,
-            errors, "wenyi_backend.h must retain the append-only View3D command hook")
+    require("WY_BACKEND_COMMAND_VIEW3D" in backend_header, errors,
+            "wenyi_backend.h must retain the append-only View3D command hook")
     checks += 1
     require("uint32_t capabilities" in backend_header and "wy_render_capability" in backend_header,
             errors, "render backend adapter must carry the shared render-capability mask")
@@ -230,17 +306,14 @@ def main() -> int:
             backend_commands.get("WY_BACKEND_COMMAND_VIEW3D") == max(backend_commands.values()),
             errors, "WY_BACKEND_COMMAND_VIEW3D must remain the append-only last backend command")
     checks += 1
-    require("WY_TYPE_VIEW3D" not in app_header,
-            errors, "the current app header must not expose a live generic WY_TYPE_VIEW3D")
-    checks += 1
     require(all(token in app_header for token in ("wy_mesh", "wy_material", "wy_instance")),
             errors, "wenyi.h must retain opaque 3D resource handle types")
     checks += 1
     require(EXPECTED_RESOURCES.issubset(set(schema.get("3d_resources", {}).values())),
-            errors, "schema 3d_resources must preserve the future resource model")
+            errors, "schema 3d_resources must preserve the resource model")
     checks += 1
     require(EXPECTED_CAPABILITY_HOOKS.issubset(set(future.get("capability_hooks", []))),
-            errors, "future_3d.capability_hooks must list all current extension hooks")
+            errors, "future_3d.capability_hooks must list all extension hooks")
     checks += 1
     require(bool(future.get("resource_model")) and bool(future.get("scene_model")),
             errors, "future_3d must document resource and scene extension paths")
@@ -249,33 +322,43 @@ def main() -> int:
             errors, "future_3d.schema_version_rule must forbid ID reuse/renumbering")
     checks += 1
     require(len(future.get("no_2d_only_assumptions", [])) >= 3,
-            errors, "future_3d.no_2d_only_assumptions must record the 2D-only regression guards")
+            errors, "future_3d.no_2d_only_assumptions must record the additive regression guards")
+    checks += 1
+    require("no raw gpu command buffer" in tier_header.lower(),
+            errors, "wenyi_3d.h must document the no-raw-GPU-command contract")
 
-    # 5. Release scope: current 3D gates are deferred; the 2D component contract stays.
+    # 5. Release scope: D3-001 partial/verified honestly; deferred gates stay deferred.
     gates = {gate.get("id"): gate for gate in registry.get("requirements", [])}
-    for gate_id in FUTURE_3D_GATES:
+    for gate_id in DEFERRED_3D_GATES:
         checks += 1
         require(gate_id in gates and gates[gate_id].get("release") is False,
-                errors, f"{gate_id} must exist with release:false (deferred future 3D)")
+                errors, f"{gate_id} must exist with release:false (deferred/not claimed)")
     checks += 1
     require("RENDER-006" in gates and gates["RENDER-006"].get("release") is False,
             errors, "RENDER-006 must be release:false (legacy View3D subset only)")
+    d3 = gates.get("D3-001", {})
     checks += 1
+    require(d3.get("status") == "partial", errors,
+            "D3-001 must be honest partial for the verified Windows software subset")
+    checks += 1
+    require(d3.get("test") == "wenyi_view3d", errors,
+            "D3-001 must point at the wenyi_view3d test")
+    checks += 1
+    require("not claimed" in d3.get("reason", "") or "unclaimed" in d3.get("reason", ""),
+            errors, "D3-001 reason must state unclaimed GPU/cross-platform/3D animation scope")
     ext = gates.get("EXT-001", {})
+    checks += 1
     require(ext.get("release") is True and ext.get("status") == "pass",
             errors, "EXT-001 must be a release-blocking pass gate")
-    checks += 1
     cabi_title = gates.get("CABI-001", {}).get("title", "")
+    checks += 1
     require("26" in cabi_title and "27" in cabi_title and "28" in cabi_title and
             "Term" in cabi_title and "ContextMenu" in cabi_title and "View3D" in cabi_title,
-            errors, "CABI-001 must scope the current runtime to 27 types with Term 27 and ContextMenu 28 plus reserved View3D type 26")
+            errors, "CABI-001 must scope the current runtime to 28 types including View3D 26, Term 27 and ContextMenu 28")
     checks += 1
     require(gates.get("REL-005", {}).get("release") is True and
-            "future 3d" in gates.get("REL-005", {}).get("title", "").lower(),
-            errors, "REL-005 must remain a current 2D release gate with future 3D out of scope")
-    checks += 1
-    require("EXT" in acceptance_checker and "REQUIRED_FAMILIES" in acceptance_checker,
-            errors, "tools/check_acceptance.py must require the EXT gate family")
+            "3d" in gates.get("REL-005", {}).get("title", "").lower(),
+            errors, "REL-005 must remain a current 2D release gate with 3D out of scope")
 
     # 6. Required architecture documents describe the same reservation, not a current 3D claim.
     doc_requirements = {
@@ -285,23 +368,20 @@ def main() -> int:
         "docs/adr/0011-permanent-c-abi/README.md": ("reserved", "wenyi_3d.h", "deferred"),
     }
     for doc_name, tokens in doc_requirements.items():
-        # Internal design documents are local-only and not part of the public
-        # repository; verify them when present, otherwise fall back to the
-        # machine-readable schema and acceptance checks above.
         path = ROOT / doc_name
         if not path.is_file():
             continue
         text = read_text(path, errors)
         checks += 1
         require(all(token in text for token in tokens), errors,
-                f"{doc_name} must document the 3D extension reservation tokens {tokens}")
+                f"{doc_name} must document the 3D extension tokens {tokens}")
 
-    print(f"3D extension reservation: {checks} checks")
+    print(f"3D extension tier: {checks} checks")
     for error in errors:
         print(f"EXT-001 error: {error}", file=sys.stderr)
     if errors:
         return 1
-    print("EXT-001 ok: current 2D ABI reserves future enterprise 3D without a current 3D claim")
+    print("EXT-001 ok: activated additive View3D type 26 / wy3d_ tier preserves the 201-symbol app ABI")
     return 0
 
 

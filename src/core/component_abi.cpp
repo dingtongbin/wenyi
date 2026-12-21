@@ -597,6 +597,13 @@ wy_status ValidateInputValue(wy_context* ctx, uint32_t type, uint32_t prop, cons
         return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "property expects a pointer", 19, operation);
       }
       break;
+    case WY_VALUE_OPAQUE:
+      if (value.kind != WY_VALUE_OPAQUE || value.handle == 0 ||
+          value.u64 > WY_VALUE_OPAQUE_MAX_BYTES || (value.u64 != 0 && value.ptr == nullptr)) {
+        return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "property expects an opaque value", 19,
+                    operation);
+      }
+      break;
     default:
       return Fail(ctx, WY_ERR_READ_ONLY, "property value kind is not settable", 20, operation);
   }
@@ -4700,6 +4707,10 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       case WY_TYPE_TEXT_AREA:
       case WY_TYPE_TERM:
         lookup.node->a11y_role = WY_A11Y_ROLE_TEXT_INPUT;
+        lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
+        break;
+      case WY_TYPE_VIEW3D:
+        lookup.node->a11y_role = WY_A11Y_ROLE_GENERIC;
         lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
         break;
       case WY_TYPE_LIST:

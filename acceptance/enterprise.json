@@ -1074,26 +1074,34 @@
     },
     {
       "id": "D3-001",
-      "title": "Future enterprise 3D: first-class wenyi_3d.h, View3D type 26, 3D resources, picking, animation and integration (deferred, not current release)",
+      "title": "View3D type 26 and wenyi_3d.h resource tier: live resources, software rendering, picking, component integration; 3D animation deferred",
       "tier": "G2",
       "owner": "api/3d",
-      "status": "not-wired",
-      "release": false,
-      "test": null,
-      "command": null,
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_view3d",
+      "command": "ctest --preset dev -R \"wenyi_view3d|wenyi_view3d_golden|wenyi_cabi_conformance|wenyi_api_freeze\" --output-on-failure",
       "evidence": [
+        "include/wenyi/wenyi_3d.h",
+        "include/wenyi/wenyi_components.h",
+        "src/core/component_extension.h",
+        "view3d/src/view3d_component.cpp",
+        "view3d/src/view3d_resources.cpp",
+        "view3d/src/view3d_pick.cpp",
+        "view3d/tests/view3d_test.cpp",
+        "view3d/tests/view3d_golden.cpp",
+        "view3d/tests/baseline/view3d_320x240.rgba",
+        "tests/cabi/test_cabi_conformance.cpp",
+        "tests/platform/multiwindow_test.cpp",
         "docs/ABI.md",
-        "docs/adr/0011-permanent-c-abi/README.md",
-        "docs/STATUS.md",
         "docs/ACCEPTANCE.md",
-        "include/wenyi/wenyi.h",
         "acceptance/enterprise.json"
       ],
-      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not current 3D support and not a current release blocker. The current release is 2D only. This gate reactivates only after 2D reaches an excellent production state across the release matrix. It tracks the future wenyi_3d.h tier, reserved View3D type 26, app-owned 3D resources, picking, animation and layout/focus/input/a11y/multi-window integration. The required 2D-side extension reservations are gated now by EXT-001. The existing Windows Vulkan/D3D12 View3D subset is not evidence for this future gate, and no current release may claim 3D support."
+      "reason": "PARTIAL. View3D type 26 is live through the generic component runtime and the additive separately versioned wenyi_3d.h tier (wy_mesh/wy_material/wy_instance create/destroy/validate with stale-handle rejection and instance transform updates). Windows headless software verification covers resource lifecycle, deterministic mesh/material/instance rendering with the committed 320x240 golden and pixel assertions, camera/clear color/MSAA/depth/render scale/continuous properties, repaint, pick query/action and picked/camera/transform events, layout/focus/hit-testing/a11y/resize/DPI, shared-resource per-window scenes (including the custom-titlebar client scene) and diagnostics tree/snapshot support. Existing PaintView3D software/GPU renderer source is reused; real-device GPU 3D, cross-platform adapters, 3D animation (ANIM-002), Metal 3D (METAL-002) and the full D3-002 matrix remain unclaimed/deferred."
     },
     {
       "id": "D3-002",
-      "title": "Future enterprise 3D backend/platform matrix across Vulkan, D3D12 and Metal on all release platforms (deferred, not current release)",
+      "title": "3D backend/platform matrix across Vulkan, D3D12 and Metal on all release platforms (cross-platform and real-device GPU 3D deferred)",
       "tier": "G3",
       "owner": "renderer/3d",
       "status": "not-wired",
@@ -1104,9 +1112,11 @@
         "docs/ACCEPTANCE.md",
         "docs/STATUS.md",
         "docs/ABI.md",
+        "src/render/software/software_3d.cpp",
+        "src/render/gpu/gpu_view3d_impl.inc",
         "acceptance/enterprise.json"
       ],
-      "reason": "DEFERRED FUTURE ENTERPRISE TARGET; not a current release blocker. The current release is 2D only. Cross-backend/cross-platform 3D resources, resize/DPI, device-loss, picking and animation are future work after 2D excellence. Only a legacy Windows Vulkan/D3D12 View3D subset exists; it is not current product 3D support. EXT-001 preserves the 2D-side type/range, header, capability, resource and schema extension points needed to add this tier without breaking the current ABI."
+      "reason": "DEFERRED/NOT CLAIMED. Windows headless software View3D rendering is verified by D3-001; the real-device Vulkan/D3D12/Metal 3D matrix, device-loss, multi-window GPU present, picking on device and cross-platform 3D adapter evidence have not been executed and remain not-wired. The existing GPU View3D implementation is reused source only and is not a real-device 3D proof."
     },
     {
       "id": "ANIM-001",
@@ -1150,7 +1160,7 @@
     },
     {
       "id": "CABI-001",
-      "title": "Generic component C runtime creates, destroys and controls the current 27 live 2D component types (original 25 plus Term type 27 and ContextMenu type 28), with a reserved extension slot for future View3D type 26",
+      "title": "Generic component C runtime creates, destroys and controls the current 28 live component types (original 25 plus View3D type 26, Term type 27 and ContextMenu type 28)",
       "tier": "G2",
       "owner": "api/components",
       "status": "pass",
@@ -1159,8 +1169,14 @@
       "command": "ctest -R wenyi_cabi_conformance --output-on-failure",
       "evidence": [
         "include/wenyi/wenyi_components.h",
+        "include/wenyi/wenyi_3d.h",
         "src/core/component_abi.cpp",
         "src/core/component_registry_data.h",
+        "view3d/src/view3d_component.cpp",
+        "view3d/src/view3d_resources.cpp",
+        "view3d/src/view3d_pick.cpp",
+        "view3d/tests/view3d_test.cpp",
+        "view3d/tests/view3d_golden.cpp",
         "tests/cabi/test_cabi_slice1.cpp",
         "tests/cabi/test_cabi_types.cpp",
         "tests/cabi/test_cabi_selection.cpp",
@@ -1176,7 +1192,7 @@
         "docs/adr/0011-permanent-c-abi/component.schema.json",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_conformance executes the complete 28-card / 236-interaction matrix (215 required plus 21 additional observed interactions) and writes a deterministic JSONL trace, covering all 27 live 2D types (25 original plus Term type 27 and ContextMenu type 28), generic runtime operations, typed static-inline wrappers, reduced-motion animation routes, and reserved type-26 rejection; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports. wenyi_cabi_selection covers framework text drag/selection, clipboard shortcuts, selectable read-only Text, default text context menus and the reusable ContextMenu component (type 28) through the public C ABI. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs, and wenyi_term exercises the Term runtime. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_conformance executes the complete 29-card / 250-interaction matrix (229 required plus 21 additional observed interactions) and writes a deterministic JSONL trace, covering all 28 live types (25 original plus View3D type 26, Term type 27 and ContextMenu type 28), generic runtime operations, typed static-inline wrappers including View3D helpers, reduced-motion animation routes and View3D type-26 behavior; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports while the wy3d_ resource functions live in the separate wenyi_3d.h lock tier. wenyi_cabi_selection covers framework text drag/selection, clipboard shortcuts, selectable read-only Text, default text context menus and the reusable ContextMenu component (type 28) through the public C ABI. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs; wenyi_view3d and wenyi_view3d_golden exercise the View3D/3D resource tier and wenyi_term exercises the Term runtime. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-002",
@@ -1205,7 +1221,7 @@
     },
     {
       "id": "CABI-003",
-      "title": "Versioned content registry and introspection API for ABI identity, the current 27 live 2D types (original 25 plus Term type 27 and ContextMenu type 28), reserved future View3D type 26 metadata, properties/events/actions/queries, capabilities and schema",
+      "title": "Versioned content registry and introspection API for ABI identity, the current 28 live types (original 25 plus View3D type 26, Term type 27 and ContextMenu type 28), 3D resource metadata, properties/events/actions/queries, capabilities and schema",
       "tier": "G2",
       "owner": "api/registry",
       "status": "pass",
@@ -1214,6 +1230,7 @@
       "command": "ctest -R \"wenyi_cabi_registry|wenyi_cabi_registry_drift\" --output-on-failure",
       "evidence": [
         "include/wenyi/wenyi_components.h",
+        "include/wenyi/wenyi_3d.h",
         "src/core/component_registry.cpp",
         "src/core/component_registry_data.h",
         "tests/cabi/test_cabi_slice1.cpp",
@@ -1227,7 +1244,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/ABI.md"
       ],
-      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation, all registry kinds, all 27 live type metadata records (including Term type 27 and ContextMenu type 28), reserved View3D type-26 metadata, metadata at/get parity, membership counts, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants, the 28-card / 215-required / 236-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation (including the 3d feature bit), all registry kinds, all 28 live type metadata records (including View3D type 26, Term type 27 and ContextMenu type 28), metadata at/get parity, membership counts, 3D resource metadata, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants including View3D type 26, the 29-card / 229-required / 250-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics / 18 3D lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-004",
@@ -1249,7 +1266,7 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "acceptance/enterprise.json"
       ],
-      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols outside the approved component-term namespace, live wy3d_/WY_TYPE_VIEW3D, a non-live type set, invalid style IDs and stale generated registry metadata. It now also enforces one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, and no legacy wy_view3d_/mesh/material/instance/camera export in app. Negative fixtures for theme/QML/signal/3D and a positive allowlist fixture are wired as wenyi_cabi_contract."
+      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols outside the approved component-term namespace, wy3d_ symbols outside the separate wenyi_3d.h tier, legacy wy_view3d_/mesh/material/instance/camera exports, a non-live type set, invalid style IDs and stale generated registry metadata. It enforces View3D type 26 as live, WY_TYPE_VIEW3D only in wenyi_components.h, one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, and a separate 18-function wy3d_ 3D tier that cannot leak into app/runtime/diagnostics locks. Negative fixtures for theme/QML/signal/3D outside its tier and a positive allowlist fixture are wired as wenyi_cabi_contract."
     },
     {
       "id": "WIN-003",
@@ -1358,7 +1375,7 @@
     },
     {
       "id": "EXT-001",
-      "title": "3D extension preservation: current 2D ABI, type/range, header namespace, capability, resource/scene and schema rules reserve future enterprise 3D without breaking 2D",
+      "title": "3D extension activation and preservation: View3D type 26 and the separate wenyi_3d.h wy3d_ tier stay additive without breaking the 201-symbol 2D app ABI",
       "tier": "G2",
       "owner": "architecture/release",
       "status": "pass",
@@ -1368,15 +1385,18 @@
       "evidence": [
         "tools/check_3d_extension_reservation.py",
         "acceptance/enterprise.json",
-        "docs/adr/0011-permanent-c-abi/component.schema.json",
+        "schemas/component.schema.json",
+        "include/wenyi/wenyi_3d.h",
+        "include/wenyi/wenyi_components.h",
         "include/wenyi/wenyi.h",
         "include/wenyi/wenyi_backend.h",
+        "abi/wenyi.api.lock.json",
         "docs/ABI.md",
         "docs/ARCHITECTURE.md",
         "docs/ACCEPTANCE.md",
         "docs/adr/0011-permanent-c-abi/README.md"
       ],
-      "reason": "Executable static gate (tools/check_3d_extension_reservation.py) verifies that the current 2D architecture reserves future 3D without changing the current ABI: current public types are exactly 25 with View3D type 26 reserved; component/property/event/action/query ranges include future 3D slots; the future wenyi_3d.h header and wy3d_ symbol namespace are separate and not installed; WY_NODE_VIEW3D/WY_RENDER_CAP_VIEW3D/WY_BACKEND_COMMAND_VIEW3D capability hooks exist; the app ABI lock remains 201 symbols with no future 3D symbols; opaque mesh/material/instance resource and per-window View3D scene extension paths remain; schema/version rules are additive; and deferred 3D gates/backends are release:false while current 2D gates remain release-blocking. The checker does not pass on prose alone."
+      "reason": "Executable static gate (tools/check_3d_extension_reservation.py) verifies the activated additive architecture: current public types are exactly the 28 live types including View3D type 26 with no reserved type IDs; 3D property/event/action/query IDs stay inside the reserved 0x0C00/0x0600/0x0300/0x0700 ranges; include/wenyi/wenyi_3d.h is installed as a separately versioned standard-C tier whose symbols all use the wy3d_ namespace in the lock; the app ABI lock remains exactly 201 symbols with no wy3d_ or legacy 3D exports; WY_NODE_VIEW3D/WY_RENDER_CAP_VIEW3D/WY_BACKEND_COMMAND_VIEW3D hooks, opaque resource handles and per-window View3D scene paths remain; schema/version rules stay additive; D3-001 is honestly partial for the verified Windows software subset while deferred 3D animation/Metal/cross-platform matrix gates remain release:false/not-wired. The checker does not pass on prose alone."
     }
   ]
 }

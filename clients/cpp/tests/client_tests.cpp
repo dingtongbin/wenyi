@@ -199,6 +199,14 @@ void TestContextAndResult() {
   }
   auto bad_metrics = context->text_measure("Hello", text_style, -1.0f, 0);
   Check(!bad_metrics.ok(), "text measure rejects negative max_width");
+
+  wenyi::client::TextStyle client_style;
+  client_style.family("Segoe UI").weight(600).style(wenyi::client::FontStyle::kItalic).size(20.0f);
+  Check(std::strcmp(client_style.wy().font_family, "Segoe UI") == 0, "client text style family");
+  Check(client_style.wy().font_weight == 600, "client text style weight");
+  Check(client_style.wy().font_style == WY_FONT_STYLE_ITALIC, "client text style slant");
+  auto styled_metrics = context->text_measure("Hello", client_style.wy(), 0.0f, 0);
+  CheckOk(styled_metrics, "styled text measure");
 }
 
 void TestComponentRaiiAndErrors() {

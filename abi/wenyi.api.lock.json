@@ -621,8 +621,8 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "d23883eaa7566dfbb54d19357e3d2598870028f11f4cbfd10005f5cc0d083fac",
-    "include/wenyi/wenyi.hpp": "260354ad8ad1e2a549dda1acf7e6e1ece1d6fcb205707962cef9ad0cfbed45cd",
+    "include/wenyi/wenyi.h": "777aead62a10f98a855506a1e8b104b0b69f0829fd7e841ea4ac4eed56abb55e",
+    "include/wenyi/wenyi.hpp": "866def9d44c4ec1eba3809159341129bc7b745e3cb97cfa730d217f56bcd5f96",
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
@@ -829,13 +829,16 @@
         "align": 28,
         "color": 24,
         "font": 8,
+        "font_family": 40,
+        "font_style": 108,
+        "font_weight": 104,
         "letter_spacing": 36,
         "line_height": 20,
         "size": 16,
         "struct_size": 0,
         "wrap": 32
       },
-      "size": 40
+      "size": 112
     },
     {
       "align": 4,
@@ -2460,16 +2463,16 @@
       "align": 8,
       "name": "wy_backend_text",
       "offsets": {
-        "box_width": 64,
-        "position": 56,
+        "box_width": 136,
+        "position": 128,
         "reserved": 12,
-        "state": 72,
+        "state": 144,
         "style": 16,
         "text": 0,
         "text_len": 8,
-        "wrap_width": 68
+        "wrap_width": 140
       },
-      "size": 128
+      "size": 200
     },
     {
       "align": 8,
@@ -2531,17 +2534,17 @@
       "align": 8,
       "name": "wy_backend_command",
       "offsets": {
-        "clip": 584,
+        "clip": 656,
         "image": 344,
         "kind": 0,
-        "layer": 648,
+        "layer": 720,
         "path": 104,
         "rect": 8,
         "reserved": 4,
         "text": 456,
-        "view3d": 680
+        "view3d": 752
       },
-      "size": 840
+      "size": 912
     },
     {
       "align": 8,
@@ -3093,13 +3096,16 @@
         "align": 28,
         "color": 24,
         "font": 8,
+        "font_family": 40,
+        "font_style": 108,
+        "font_weight": 104,
         "letter_spacing": 36,
         "line_height": 20,
         "size": 16,
         "struct_size": 0,
         "wrap": 32
       },
-      "size": 40
+      "size": 112
     },
     {
       "align": 4,
@@ -4724,16 +4730,16 @@
       "align": 8,
       "name": "wy_backend_text",
       "offsets": {
-        "box_width": 64,
-        "position": 56,
+        "box_width": 136,
+        "position": 128,
         "reserved": 8,
-        "state": 72,
+        "state": 144,
         "style": 16,
         "text": 0,
         "text_len": 4,
-        "wrap_width": 68
+        "wrap_width": 140
       },
-      "size": 128
+      "size": 200
     },
     {
       "align": 4,
@@ -4795,17 +4801,17 @@
       "align": 8,
       "name": "wy_backend_command",
       "offsets": {
-        "clip": 560,
+        "clip": 632,
         "image": 320,
         "kind": 0,
-        "layer": 620,
+        "layer": 692,
         "path": 100,
         "rect": 8,
         "reserved": 4,
         "text": 432,
-        "view3d": 648
+        "view3d": 720
       },
-      "size": 808
+      "size": 880
     },
     {
       "align": 4,

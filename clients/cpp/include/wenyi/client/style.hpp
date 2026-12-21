@@ -325,6 +325,25 @@ class TextStyle {
     text_style_.letter_spacing = value;
     return *this;
   }
+  TextStyle& family(std::string_view value) {
+    const size_t length =
+        value.size() < WY_FONT_FAMILY_MAX - 1 ? value.size() : WY_FONT_FAMILY_MAX - 1;
+    for (char& slot : text_style_.font_family) {
+      slot = '\0';
+    }
+    if (length != 0) {
+      std::memcpy(text_style_.font_family, value.data(), length);
+    }
+    return *this;
+  }
+  TextStyle& weight(int32_t value) {
+    text_style_.font_weight = value;
+    return *this;
+  }
+  TextStyle& style(FontStyle value) {
+    text_style_.font_style = static_cast<int32_t>(value);
+    return *this;
+  }
 
  private:
   wy_text_style text_style_{};

@@ -11,6 +11,15 @@
 
 namespace wenyi {
 
+struct FontStyleInfo;
+
+// Reads an SFNT/OTF file into memory for provider face selection. Inputs are
+// bounded to the public 64 MiB font-load limit.
+bool ReadFontFileBytes(const std::string& path, std::vector<uint8_t>* out);
+// Parses OpenType weight/slant/family metadata from a font file without
+// creating a Face. Returns false for unreadable or malformed files.
+bool ReadFontFileStyleInfo(const std::string& path, FontStyleInfo* out);
+
 struct GlyphBitmap {
   std::vector<uint8_t> pixels;
   int width = 0;
@@ -147,6 +156,8 @@ class Font {
   Font& operator=(const Font&) = delete;
 
   bool valid() const;
+  // Parsed primary-face family/weight/slant metadata.
+  const FontStyleInfo& style_info() const;
   // Raw TTF/OTF bytes retained by the face. Valid until the font is destroyed.
   const uint8_t* data() const;
   size_t size() const;

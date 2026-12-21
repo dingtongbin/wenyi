@@ -602,6 +602,8 @@ if(WY_BUILD_TESTS)
   target_link_libraries(wenyi_font_weight_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_font_weight_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_compile_definitions(wenyi_font_weight_tests PRIVATE
+    WY_TEST_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
   if(MSVC)
     target_compile_options(wenyi_font_weight_tests PRIVATE /W4 /permissive-)
   else()

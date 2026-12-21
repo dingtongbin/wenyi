@@ -2242,6 +2242,8 @@ void AppendCheckpointStyle(JsonWriter& out, const wy_style& style) {
 }
 
 void AppendCheckpointTextStyle(JsonWriter& out, const wy_text_style& style) {
+  const char* family_end =
+      static_cast<const char*>(std::memchr(style.font_family, '\0', WY_FONT_FAMILY_MAX));
   out.BeginObject();
   out.Key("size");
   out.Double(style.size);
@@ -2255,6 +2257,14 @@ void AppendCheckpointTextStyle(JsonWriter& out, const wy_text_style& style) {
   out.Int(style.wrap);
   out.Key("letter_spacing");
   out.Double(style.letter_spacing);
+  out.Key("font_family");
+  out.String(std::string_view(
+      style.font_family, family_end != nullptr ? static_cast<size_t>(family_end - style.font_family)
+                                               : static_cast<size_t>(WY_FONT_FAMILY_MAX)));
+  out.Key("font_weight");
+  out.Int(style.font_weight);
+  out.Key("font_style");
+  out.Int(style.font_style);
   out.EndObject();
 }
 
@@ -2582,6 +2592,21 @@ bool ParseCheckpointTextStyle(const JsonValue& value, wy_text_style* out) {
   style.wrap = static_cast<int32_t>(integer);
   if (!ReadDouble(value, "letter_spacing", &number)) return false;
   style.letter_spacing = static_cast<float>(number);
+  if (const JsonValue* family = value.Find("font_family"); family != nullptr) {
+    if (!family->IsString() || family->string.size() >= WY_FONT_FAMILY_MAX) return false;
+    std::memcpy(style.font_family, family->string.data(), family->string.size());
+    style.font_family[family->string.size()] = '\0';
+  }
+  if (value.Find("font_weight") != nullptr) {
+    if (!ReadInt(value, "font_weight", &integer)) return false;
+    if (integer < 0 || integer > 1000) return false;
+    style.font_weight = static_cast<int32_t>(integer);
+  }
+  if (value.Find("font_style") != nullptr) {
+    if (!ReadInt(value, "font_style", &integer)) return false;
+    if (integer < WY_FONT_STYLE_NORMAL || integer > WY_FONT_STYLE_OBLIQUE) return false;
+    style.font_style = static_cast<int32_t>(integer);
+  }
   style.struct_size = sizeof(style);
   if (!ValidateTextStyle(style)) {
     return false;
@@ -3015,7 +3040,8 @@ std::string CheckpointJson(wy_app* app) {
       out.Key("style");
       AppendCheckpointStyle(out, node->style);
       out.Key("text_style");
-      AppendCheckpointTextStyle(out, node->text_style);
+      const wy_text_style node_text_style = ToPublicTextStyle(*node);
+      AppendCheckpointTextStyle(out, node_text_style);
       out.EndObject();
     }
     out.EndArray();

@@ -83,7 +83,9 @@ bool SamePaintStyle(const wy_style& a, const wy_style& b) {
 
 bool SameTextMetricsStyle(const wy_text_style& a, const wy_text_style& b) {
   return a.font == b.font && a.size == b.size && a.line_height == b.line_height &&
-         a.letter_spacing == b.letter_spacing && a.wrap == b.wrap;
+         a.letter_spacing == b.letter_spacing && a.wrap == b.wrap &&
+         a.font_weight == b.font_weight && a.font_style == b.font_style &&
+         std::strncmp(a.font_family, b.font_family, WY_FONT_FAMILY_MAX) == 0;
 }
 
 bool SameTextPaintStyle(const wy_text_style& a, const wy_text_style& b) {
@@ -160,6 +162,11 @@ bool ValidateTextStyle(const wy_text_style& style) {
       style.line_height < 0.0f || !Finite(style.letter_spacing)) {
     return false;
   }
+  if (std::memchr(style.font_family, '\0', WY_FONT_FAMILY_MAX) == nullptr ||
+      style.font_weight < 0 || style.font_weight > 1000 ||
+      style.font_style < WY_FONT_STYLE_NORMAL || style.font_style > WY_FONT_STYLE_OBLIQUE) {
+    return false;
+  }
   return style.align >= 0 && style.align <= 2 && style.wrap >= 0 && style.wrap <= 2;
 }
 
@@ -167,8 +174,7 @@ void CopyTextStyle(Node* node, const wy_text_style& style) {
   if (node == nullptr) {
     return;
   }
-  node->text_style = style;
-  node->text_style.struct_size = sizeof(node->text_style);
+  AssignNodeTextStyle(*node, style);
 }
 
 bool ValidateCamera(const wy_camera& camera) {
@@ -501,12 +507,13 @@ wy_status wy_node_set_text_style(wy_context* ctx, wy_node id, const wy_text_styl
   }
   wy_text_style next = *style;
   next.struct_size = sizeof(next);
-  const bool metrics_changed = !wenyi::SameTextMetricsStyle(node->text_style, next);
-  const bool paint_changed = !wenyi::SameTextPaintStyle(node->text_style, next);
+  const wy_text_style current = wenyi::ToPublicTextStyle(*node);
+  const bool metrics_changed = !wenyi::SameTextMetricsStyle(current, next);
+  const bool paint_changed = !wenyi::SameTextPaintStyle(current, next);
   if (!metrics_changed && !paint_changed) {
     return WY_OK;
   }
-  node->text_style = next;
+  wenyi::AssignNodeTextStyle(*node, next);
   if (metrics_changed) {
     wenyi::MarkDirty(ctx, id);
   } else {

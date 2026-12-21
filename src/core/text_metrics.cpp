@@ -28,8 +28,8 @@ bool ValidTextStyle(const wenyi::TextLayoutOptions& options) {
          options.wrap <= 2;
 }
 
-const wenyi::Font* ResolveMetricFont(wy_context* ctx, wy_font handle) {
-  return wenyi::ResolveContextFont(ctx, handle);
+const wenyi::Font* ResolveMetricFont(wy_context* ctx, const wy_text_style& style) {
+  return wenyi::ResolveTextStyleFont(ctx, style);
 }
 
 wenyi::TextLayoutOptions MakeOptions(const wy_text_style& style, float max_width, int32_t wrap) {
@@ -175,7 +175,7 @@ wy_status wy_text_caret_at(wy_context* ctx, const char* utf8, uint32_t len,
     style = &defaults;
   }
   std::string text = utf8 == nullptr ? std::string() : std::string(utf8, len);
-  const wenyi::Font* font = ResolveMetricFont(ctx, style->font);
+  const wenyi::Font* font = ResolveMetricFont(ctx, *style);
   if (font == nullptr || !font->valid()) {
     return WY_ERR_INVALID_STATE;
   }
@@ -217,7 +217,7 @@ wy_status wy_text_offset_at(wy_context* ctx, const char* utf8, uint32_t len,
     style = &defaults;
   }
   std::string text = utf8 == nullptr ? std::string() : std::string(utf8, len);
-  const wenyi::Font* font = ResolveMetricFont(ctx, style->font);
+  const wenyi::Font* font = ResolveMetricFont(ctx, *style);
   if (font == nullptr || !font->valid()) {
     return WY_ERR_INVALID_STATE;
   }
@@ -282,7 +282,7 @@ wy_status wy_text_measure(wy_context* ctx, const char* utf8, uint32_t len,
     style = &defaults;
   }
   const std::string text = utf8 == nullptr ? std::string() : std::string(utf8, len);
-  const wenyi::Font* font = ResolveMetricFont(ctx, style->font);
+  const wenyi::Font* font = ResolveMetricFont(ctx, *style);
   if (font == nullptr || !font->valid()) {
     return WY_ERR_INVALID_STATE;
   }

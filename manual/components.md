@@ -424,7 +424,15 @@ opacity, cursor and transforms. `wy_style.border_colors[4]` sets top, right,
 bottom and left border colors independently; a side whose alpha is 0 falls back
 to `border_color`, so single-color callers keep their existing behavior.
 Rounded per-side borders preserve the snapped outer/inner contour. Style
-values are explicit data, not a global theme singleton. `Button` and `IconButton` default to a 6px content gap when
+values are explicit data, not a global theme singleton. `TextStyle` / `wy_text_style`
+can request a face without a hard-coded font file: `font_family` (UTF-8,
+NUL-terminated, up to `WY_FONT_FAMILY_MAX` bytes), `font_weight` (OS/2
+`usWeightClass` 1..1000, with 0/400 default) and `font_style` (`normal`,
+`italic` or `oblique`) select the closest loaded or provider-discovered face
+using OpenType family/weight/slant metadata, preserving deterministic provider
+order on ties. An explicit non-zero `font` handle remains authoritative and
+ignores the metadata; a missing family falls back to the context default face
+without changing layout validity. `Button` and `IconButton` default to a 6px content gap when
 created without an explicit style; once an explicit style is supplied its
 `gap` value is authoritative, including an explicit zero. `Divider` fills its
 main axis and uses `WY_PROP_THICKNESS` only for axes left `AUTO`; explicit

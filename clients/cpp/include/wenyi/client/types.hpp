@@ -170,6 +170,12 @@ enum class TextAlign : int32_t {
   kEnd = 2,
 };
 
+enum class FontStyle : int32_t {
+  kNormal = WY_FONT_STYLE_NORMAL,
+  kItalic = WY_FONT_STYLE_ITALIC,
+  kOblique = WY_FONT_STYLE_OBLIQUE,
+};
+
 enum class A11yRole : int32_t {
   kNone = WY_A11Y_ROLE_NONE,
   kGeneric = WY_A11Y_ROLE_GENERIC,

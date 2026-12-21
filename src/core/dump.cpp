@@ -3,6 +3,7 @@
 #include "core/internal.h"
 
 #include <algorithm>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -127,10 +128,17 @@ void AppendStyle(std::ostringstream& out, const wy_style& style) {
 }
 
 void AppendTextStyle(std::ostringstream& out, const wy_text_style& style) {
+  const char* family_end =
+      static_cast<const char*>(std::memchr(style.font_family, '\0', WY_FONT_FAMILY_MAX));
+  const std::string family(
+      style.font_family, family_end != nullptr ? static_cast<size_t>(family_end - style.font_family)
+                                               : static_cast<size_t>(WY_FONT_FAMILY_MAX));
   out << "{\"size\":" << style.size << ",\"line_height\":" << style.line_height << ",\"color\":";
   AppendColor(out, style.color);
   out << ",\"align\":" << style.align << ",\"wrap\":" << style.wrap
-      << ",\"letter_spacing\":" << style.letter_spacing << "}";
+      << ",\"letter_spacing\":" << style.letter_spacing << ",\"font_family\":\""
+      << EscapeJson(family) << "\",\"font_weight\":" << style.font_weight
+      << ",\"font_style\":" << style.font_style << "}";
 }
 
 void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
@@ -155,7 +163,7 @@ void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
   out << ",\"style\":";
   AppendStyle(out, node->style);
   out << ",\"text_style\":";
-  AppendTextStyle(out, node->text_style);
+  AppendTextStyle(out, ToPublicTextStyle(*node));
   out << ",\"paint\":{\"canvas_commands\":" << node->Extras().canvas.size()
       << ",\"image_texture\":" << node->texture << ",\"image_src\":[" << node->image_src.x << ","
       << node->image_src.y << "," << node->image_src.w << "," << node->image_src.h

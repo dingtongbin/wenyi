@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "1947e54e1c920152e51ed1145eae9edcf648d8e6a04c3fc48d9e79f5fe1e2f38";
+inline constexpr char kSchemaSha256[] = "a1131c45fc20f407a99c272ab54cae998542cab3d505f06f0df7f7af039e11a6";
 
 struct TypeDef {
   uint32_t id;
@@ -87,7 +87,7 @@ struct DomainDef {
   const char* name;
 };
 
-inline constexpr TypeDef kTypes[28] = {
+inline constexpr TypeDef kTypes[29] = {
     {1u, 0u, 64u, "Component"},
     {2u, 1u, 64u, "Button"},
     {3u, 1u, 64u, "IconButton"},
@@ -116,13 +116,14 @@ inline constexpr TypeDef kTypes[28] = {
     {26u, 1u, 64u, "View3D"},
     {27u, 1u, 64u, "Term"},
     {28u, 1u, 64u, "ContextMenu"},
+    {29u, 1u, 64u, "MediaView"},
 };
 
 inline constexpr TypeDef kReservedTypes[1] = {
     {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[235] = {
+inline constexpr PropertyDef kProperties[260] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -358,9 +359,34 @@ inline constexpr PropertyDef kProperties[235] = {
     {3373u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "term_show_scrollbar", 1, 0.0, "", 0.0, 0.0},
     {3374u, 1u, 0u, 0u, 0u, 1u, 1u, 0u, "term_selection_mode", 0, 0.0, "", 0.0, 1.0},
     {3375u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "term_ime_active", 0, 0.0, "", 0.0, 0.0},
+    {3585u, 5u, 0u, 0u, 0u, 0u, 0u, 0u, "media_source", 0, 0.0, "", 0.0, 0.0},
+    {3586u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "media_state", 0, 0.0, "", 0.0, 0.0},
+    {3587u, 13u, 2u, 0u, 0u, 0u, 0u, 0u, "media_position_ms", 0, 0.0, "", 0.0, 0.0},
+    {3588u, 13u, 2u, 0u, 0u, 0u, 0u, 0u, "media_duration_ms", 0, 0.0, "", 0.0, 0.0},
+    {3589u, 3u, 16u, 0u, 0u, 1u, 1u, 0u, "media_volume", 0, 1.0, "", 0.0, 1.0},
+    {3590u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "media_muted", 0, 0.0, "", 0.0, 0.0},
+    {3591u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "media_loop", 0, 0.0, "", 0.0, 0.0},
+    {3592u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "media_autoplay", 0, 0.0, "", 0.0, 0.0},
+    {3593u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_playback_rate", 0, 1.0, "", 0.25, 4.0},
+    {3594u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "media_controls_visible", 1, 0.0, "", 0.0, 0.0},
+    {3595u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "media_has_audio", 0, 0.0, "", 0.0, 0.0},
+    {3596u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "media_has_video", 0, 0.0, "", 0.0, 0.0},
+    {3597u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "media_video_width", 0, 0.0, "", 0.0, 0.0},
+    {3598u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "media_video_height", 0, 0.0, "", 0.0, 0.0},
+    {3599u, 5u, 2u, 0u, 0u, 0u, 0u, 0u, "media_title", 0, 0.0, "", 0.0, 0.0},
+    {3600u, 5u, 2u, 0u, 0u, 0u, 0u, 0u, "media_error", 0, 0.0, "", 0.0, 0.0},
+    {3601u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "media_buffering", 0, 0.0, "", 0.0, 0.0},
+    {3602u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "media_audio_only", 0, 0.0, "", 0.0, 0.0},
+    {3603u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "media_backend_available", 0, 0.0, "", 0.0, 0.0},
+    {3604u, 5u, 2u, 0u, 0u, 0u, 0u, 0u, "media_backend_name", 0, 0.0, "", 0.0, 0.0},
+    {3605u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "media_background_color", 0, 0.0, "", 0.0, 0.0},
+    {3606u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "media_control_color", 0, 0.0, "", 0.0, 0.0},
+    {3607u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "media_track_color", 0, 0.0, "", 0.0, 0.0},
+    {3608u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "media_accent_color", 0, 0.0, "", 0.0, 0.0},
+    {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[783] = {
+inline constexpr MemberDef kTypeProps[828] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -1144,9 +1170,54 @@ inline constexpr MemberDef kTypeProps[783] = {
     {28u, 2819u, 0u},
     {28u, 2820u, 0u},
     {28u, 2821u, 0u},
+    {29u, 1u, 0u},
+    {29u, 2u, 0u},
+    {29u, 3u, 0u},
+    {29u, 4u, 0u},
+    {29u, 5u, 0u},
+    {29u, 6u, 0u},
+    {29u, 11u, 0u},
+    {29u, 12u, 0u},
+    {29u, 13u, 16u},
+    {29u, 15u, 2u},
+    {29u, 16u, 2u},
+    {29u, 17u, 2u},
+    {29u, 18u, 2u},
+    {29u, 774u, 0u},
+    {29u, 786u, 0u},
+    {29u, 2817u, 0u},
+    {29u, 2818u, 0u},
+    {29u, 2819u, 0u},
+    {29u, 2820u, 0u},
+    {29u, 2821u, 0u},
+    {29u, 3585u, 32u},
+    {29u, 3586u, 34u},
+    {29u, 3587u, 34u},
+    {29u, 3588u, 34u},
+    {29u, 3589u, 48u},
+    {29u, 3590u, 32u},
+    {29u, 3591u, 32u},
+    {29u, 3592u, 32u},
+    {29u, 3593u, 32u},
+    {29u, 3594u, 32u},
+    {29u, 3595u, 34u},
+    {29u, 3596u, 34u},
+    {29u, 3597u, 34u},
+    {29u, 3598u, 34u},
+    {29u, 3599u, 34u},
+    {29u, 3600u, 34u},
+    {29u, 3601u, 34u},
+    {29u, 3602u, 32u},
+    {29u, 3603u, 34u},
+    {29u, 3604u, 34u},
+    {29u, 3605u, 32u},
+    {29u, 3606u, 32u},
+    {29u, 3607u, 32u},
+    {29u, 3608u, 32u},
+    {29u, 3609u, 32u},
 };
 
-inline constexpr MemberDef kTypeEvents[733] = {
+inline constexpr MemberDef kTypeEvents[764] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1880,9 +1951,40 @@ inline constexpr MemberDef kTypeEvents[733] = {
     {28u, 279u, 32u},
     {28u, 280u, 0u},
     {28u, 281u, 0u},
+    {29u, 32u, 0u},
+    {29u, 33u, 0u},
+    {29u, 34u, 0u},
+    {29u, 35u, 0u},
+    {29u, 36u, 0u},
+    {29u, 37u, 0u},
+    {29u, 38u, 0u},
+    {29u, 39u, 0u},
+    {29u, 48u, 0u},
+    {29u, 49u, 0u},
+    {29u, 50u, 0u},
+    {29u, 51u, 0u},
+    {29u, 52u, 0u},
+    {29u, 64u, 0u},
+    {29u, 65u, 0u},
+    {29u, 66u, 0u},
+    {29u, 67u, 0u},
+    {29u, 266u, 0u},
+    {29u, 267u, 0u},
+    {29u, 268u, 0u},
+    {29u, 273u, 0u},
+    {29u, 274u, 0u},
+    {29u, 280u, 0u},
+    {29u, 281u, 0u},
+    {29u, 2049u, 32u},
+    {29u, 2050u, 32u},
+    {29u, 2051u, 32u},
+    {29u, 2052u, 32u},
+    {29u, 2053u, 32u},
+    {29u, 2054u, 32u},
+    {29u, 2055u, 32u},
 };
 
-inline constexpr MemberDef kTypeActions[213] = {
+inline constexpr MemberDef kTypeActions[224] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {2u, 1u, 0u},
@@ -2096,9 +2198,20 @@ inline constexpr MemberDef kTypeActions[213] = {
     {28u, 49u, 32u},
     {28u, 50u, 32u},
     {28u, 56u, 32u},
+    {29u, 1u, 0u},
+    {29u, 2u, 0u},
+    {29u, 1281u, 32u},
+    {29u, 1282u, 32u},
+    {29u, 1283u, 32u},
+    {29u, 1284u, 32u},
+    {29u, 1285u, 32u},
+    {29u, 1286u, 32u},
+    {29u, 1287u, 32u},
+    {29u, 1288u, 32u},
+    {29u, 1289u, 32u},
 };
 
-inline constexpr MemberDef kTypeQueries[360] = {
+inline constexpr MemberDef kTypeQueries[375] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -2459,9 +2572,24 @@ inline constexpr MemberDef kTypeQueries[360] = {
     {28u, 517u, 32u},
     {28u, 519u, 32u},
     {28u, 1283u, 0u},
+    {29u, 1u, 0u},
+    {29u, 2u, 0u},
+    {29u, 3u, 0u},
+    {29u, 4u, 0u},
+    {29u, 5u, 0u},
+    {29u, 6u, 0u},
+    {29u, 8u, 0u},
+    {29u, 9u, 0u},
+    {29u, 10u, 0u},
+    {29u, 16u, 0u},
+    {29u, 1283u, 0u},
+    {29u, 2305u, 32u},
+    {29u, 2306u, 32u},
+    {29u, 2307u, 32u},
+    {29u, 2308u, 32u},
 };
 
-inline constexpr EventDef kEvents[70] = {
+inline constexpr EventDef kEvents[77] = {
     {1u, 13u, 0u, "quit"},
     {2u, 13u, 0u, "close_requested"},
     {3u, 13u, 0u, "window_resized"},
@@ -2532,9 +2660,16 @@ inline constexpr EventDef kEvents[70] = {
     {1797u, 18u, 0u, "term_resize"},
     {1798u, 18u, 0u, "term_link_activated"},
     {1799u, 18u, 0u, "term_search_changed"},
+    {2049u, 19u, 0u, "media_state_changed"},
+    {2050u, 19u, 0u, "media_metadata_changed"},
+    {2051u, 19u, 0u, "media_position_changed"},
+    {2052u, 19u, 0u, "media_ended"},
+    {2053u, 19u, 0u, "media_error"},
+    {2054u, 19u, 0u, "media_buffering"},
+    {2055u, 19u, 0u, "media_backend_unavailable"},
 };
 
-inline constexpr ActionDef kActions[107] = {
+inline constexpr ActionDef kActions[116] = {
     {1u, 0u, 0u, 0u, 0u, "focus"},
     {2u, 0u, 0u, 0u, 0u, "blur"},
     {3u, 0u, 0u, 0u, 0u, "activate"},
@@ -2642,9 +2777,18 @@ inline constexpr ActionDef kActions[107] = {
     {1048u, 0u, 0u, 0u, 0u, "term_reset"},
     {1049u, 0u, 0u, 0u, 0u, "term_refresh_a11y"},
     {1050u, 0u, 0u, 5u, 0u, "term_take_output"},
+    {1281u, 0u, 0u, 0u, 0u, "media_play"},
+    {1282u, 0u, 0u, 0u, 0u, "media_pause"},
+    {1283u, 0u, 0u, 0u, 0u, "media_stop"},
+    {1284u, 0u, 0u, 0u, 0u, "media_toggle"},
+    {1285u, 1u, 1u, 0u, 0u, "media_seek"},
+    {1286u, 1u, 1u, 0u, 0u, "media_seek_relative"},
+    {1287u, 1u, 1u, 0u, 0u, "media_set_volume"},
+    {1288u, 0u, 1u, 0u, 0u, "media_mute"},
+    {1289u, 0u, 0u, 0u, 0u, "media_reload"},
 };
 
-inline constexpr QueryDef kQueries[74] = {
+inline constexpr QueryDef kQueries[78] = {
     {1u, 15u, 0u, "info"},
     {2u, 7u, 0u, "layout"},
     {3u, 7u, 0u, "bounds"},
@@ -2719,6 +2863,10 @@ inline constexpr QueryDef kQueries[74] = {
     {2057u, 15u, 32u, "term_accessibility_lines"},
     {2058u, 15u, 32u, "term_accessibility_cells"},
     {2059u, 6u, 0u, "term_palette_color"},
+    {2305u, 1u, 0u, "media_state"},
+    {2306u, 1u, 0u, "media_position"},
+    {2307u, 1u, 0u, "media_duration"},
+    {2308u, 15u, 0u, "media_backend"},
 };
 
 inline constexpr StyleDef kStyleProperties[10] = {

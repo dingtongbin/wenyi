@@ -6,6 +6,32 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Add live high-level MediaView component type 29 (`WY_TYPE_MEDIA_VIEW`,
+  event class `WY_EVENT_CLASS_MEDIA`): a self-drawn unified audio/video view
+  with video surface, progress/accent transport bar, play/pause/mute controls,
+  deterministic 7-segment time display, keyboard shortcuts, click/drag seek,
+  optional controls visibility, audio-only mode and explicit local color/height
+  properties (no Theme). Media ID ranges are additive (`0x0E00..0x0EFF`
+  properties, `0x0800..0x08FF` events, `0x0500..0x05FF` actions,
+  `0x0900..0x09FF` queries) with source/state/position/duration/volume/mute/
+  loop/autoplay/rate/controls/has-audio/video/video-size/title/error/buffering/
+  audio-only/backend properties, play/pause/stop/toggle/seek/seek-relative/
+  set-volume/mute/reload actions, state/position/duration/backend queries,
+  throttled position events and state/metadata/ended/error/buffering/
+  backend-unavailable events plus static-inline `wy_component_media_*`
+  wrappers. Add the optional separately versioned external media-core plugin
+  header `include/wenyi/wenyi_media_core.h` (`WY_MEDIA_CORE_ABI_VERSION` 1,
+  `wy_media_core_get_api` function table) and lazy runtime loader honoring
+  `WENYI_MEDIA_CORE` or safe executable-directory discovery; missing or
+  ABI-mismatched cores report explicit error/backend-unavailable state without
+  crashing. No codec/device/media library is linked into libwenyi and the
+  201-symbol app ABI is unchanged (the plugin tier is separate and locked).
+  Evidence is limited to Windows headless software with a test-only fixture
+  media core (deterministic playback/seek/volume/mute/loop/rate, RGBA frame
+  rendering pixel assertions, audio-only mode, controls input, golden
+  `media_320x200.rgba`, frame-update benchmark and isolation checker); real
+  codec decoding, audio devices, real media files and real-device GPU playback
+  are not claimed and `MEDIA-001` remains partial.
 - Add the built-in Term component as public component type 27
   (`WY_TYPE_TERM`) backed privately by the vendored MIT-licensed libvterm
   parser. Term exposes primary/alternate screens, scrollback, reflow, cursor
@@ -98,6 +124,11 @@ All notable user-visible changes are documented here.
 
 ### C++ client
 
+- Add `wenyi::ui::MediaView` thin wrapper and API catalog entry over native
+  MediaView type 29 (source/play/pause/stop/toggle/reload/seek/seek_relative/
+  volume/mute/toggle_mute/loop/autoplay/playback_rate/controls_visible/
+  audio_only/state/position/duration/title/backend_available), with no second
+  runtime or media code in the client.
 - Add `wenyi::ui::ContextMenu` and `Text::selectable()`/`copy()`/selection
   getters; Input/TextArea editing keys now use the framework core instead of a
   duplicated client-side key handler, keeping read-only selection and menus

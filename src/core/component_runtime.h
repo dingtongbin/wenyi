@@ -132,11 +132,11 @@ struct ComponentRuntime {
 };
 
 // True for the live public component type IDs (the original 25 plus View3D
-// type 26, Term type 27 and the additive ContextMenu type 28; unknown IDs are
-// rejected).
+// type 26, Term type 27, ContextMenu type 28 and MediaView type 29; unknown
+// IDs are rejected).
 inline bool IsLiveComponentType(uint32_t type) {
   return (type >= 1 && type <= 25) || type == WY_TYPE_VIEW3D || type == WY_TYPE_TERM ||
-         type == WY_TYPE_CONTEXT_MENU;
+         type == WY_TYPE_CONTEXT_MENU || type == WY_TYPE_MEDIA_VIEW;
 }
 
 ComponentRuntime& Runtime(wy_context* ctx);

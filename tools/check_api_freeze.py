@@ -39,6 +39,7 @@ from pathlib import Path
 HEADERS = [
     "include/wenyi/wenyi.h",
     "include/wenyi/wenyi_3d.h",
+    "include/wenyi/wenyi_media_core.h",
     "include/wenyi/wenyi_app.h",
     "include/wenyi/wenyi_components.h",
     "include/wenyi/wenyi_diagnostics.h",
@@ -54,6 +55,7 @@ C_TIERS = {
     "platform": "include/wenyi/wenyi_platform.h",
     "backend": "include/wenyi/wenyi_backend.h",
     "3d": "include/wenyi/wenyi_3d.h",
+    "media_core": "include/wenyi/wenyi_media_core.h",
 }
 
 # The one final application surface is exactly 201 exports. The 48 component
@@ -100,14 +102,14 @@ def read_normalized(path: Path) -> str:
     return normalize(path.read_text(encoding="utf-8"))
 
 
-def c_functions(header_text: str) -> list[str]:
+def c_functions(header_text: str, macro: str = "WY_API") -> list[str]:
     text = "\n".join(
         line for line in strip_comments(header_text).splitlines()
         if not line.lstrip().startswith("#")
     )
     text = re.sub(r"\s+", " ", text)
     declarations: list[str] = []
-    for match in re.finditer(r"\bWY_API\s+(.*?);", text, flags=re.DOTALL):
+    for match in re.finditer(rf"\b{re.escape(macro)}\s+(.*?);", text, flags=re.DOTALL):
         declaration = re.sub(r"\s+", " ", match.group(1)).strip()
         if re.search(r"\b(?:wy|wy3d)_[A-Za-z0-9_]+\s*\(", declaration):
             declarations.append(declaration)
@@ -149,7 +151,8 @@ def build_state(root: Path, probe: Path | None, probe32: Path | None) -> dict[st
             raise SystemExit(f"missing frozen public header: {relative}")
         headers[relative] = digest(read_normalized(path))
     parsed = {
-        tier: c_functions((root / relative).read_text(encoding="utf-8"))
+        tier: c_functions((root / relative).read_text(encoding="utf-8"),
+                          "WY_MEDIA_CORE_API" if tier == "media_core" else "WY_API")
         for tier, relative in C_TIERS.items()
     }
     app = sorted(set(parsed["app_core"]) | set(parsed["components"]))
@@ -162,6 +165,7 @@ def build_state(root: Path, probe: Path | None, probe32: Path | None) -> dict[st
         "platform": parsed["platform"],
         "backend": parsed["backend"],
         "3d": parsed["3d"],
+        "media_core": parsed["media_core"],
     }
     version = c_version((root / C_TIERS["app_core"]).read_text(encoding="utf-8"))
     state: dict[str, object] = {
@@ -195,11 +199,11 @@ def write_text_surface(root: Path, state: dict[str, object]) -> None:
         f"{len(state['c_api']['components'])} component):")
     lines.extend(f"  {declaration}" for declaration in state["c_api"]["app"])
     lines.append("")
-    for tier in ("app_runtime", "diagnostics", "platform", "backend", "3d"):
+    for tier in ("app_runtime", "diagnostics", "platform", "backend", "3d", "media_core"):
         lines.append(f"C ABI functions ({tier}: {C_TIERS[tier]}):")
         lines.extend(f"  {declaration}" for declaration in state["c_api"][tier])
         lines.append("")
-    (root / TEXT_PATH).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (root / TEXT_PATH).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def diff_values(name: str, expected: object, actual: object) -> bool:
@@ -233,10 +237,16 @@ def main() -> int:
     app_runtime = set(state["c_api"]["app_runtime"])
     diagnostics = set(state["c_api"]["diagnostics"])
     tier_3d = set(state["c_api"]["3d"])
+    tier_media = set(state["c_api"]["media_core"])
     problems: list[str] = []
     if len(app) != FINAL_APP_EXPORTS:
         problems.append(
             f"app surface must be exactly {FINAL_APP_EXPORTS} exports, got {len(app)}")
+    if len(tier_media) != 1 or any(
+            "wy_media_core_" not in symbol for symbol in tier_media):
+        problems.append("media_core plugin tier must contain only the wy_media_core_get_api entry point")
+    if tier_media & (app | app_runtime | diagnostics | tier_3d):
+        problems.append("media_core plugin symbols must not leak into other ABI tiers")
     if app & diagnostics:
         problems.append("diagnostics symbols leaked into the app surface: " +
                         ", ".join(sorted(app & diagnostics)))
@@ -271,7 +281,8 @@ def main() -> int:
             for key in ("layout32", "layout32_key"):
                 if key in previous:
                     state[key] = previous[key]
-        lock_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        lock_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+                             newline="\n")
         write_text_surface(root, state)
         print(f"updated frozen API lock: {lock_path}")
         return 0
@@ -302,11 +313,12 @@ def main() -> int:
     platform_count = len(state["c_api"]["platform"])
     backend_count = len(state["c_api"]["backend"])
     tier_3d_count = len(state["c_api"]["3d"])
+    media_core_count = len(state["c_api"]["media_core"])
     print(
         f"API freeze ok: {app_count} app C functions ({core_count} core + "
         f"{components_count} component), {runtime_count} app-runtime, "
         f"{diagnostics_count} diagnostics, {platform_count} platform, "
-        f"{backend_count} backend, {tier_3d_count} 3d, "
+        f"{backend_count} backend, {tier_3d_count} 3d, {media_core_count} media_core plugin, "
         f"{len(state['headers'])} headers"
     )
     return 0

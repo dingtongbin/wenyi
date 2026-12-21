@@ -2,12 +2,14 @@
 
 Release version: **0.1.0**.
 
-wenyi provides 28 live built-in component types (the original 25 plus View3D
-type 26, Term type 27 and the additive `ContextMenu` type 28). The component
-runtime is exposed through `wenyi/wenyi_components.h`; the additive 3D
-resource lifecycle lives in the separately versioned `wenyi/wenyi_3d.h` tier.
-Metadata and type IDs are available through the public registry/introspection
-API and `schemas/component.schema.json`.
+wenyi provides 29 live built-in component types (the original 25 plus View3D
+type 26, Term type 27, the additive `ContextMenu` type 28 and MediaView type
+29). The component runtime is exposed through `wenyi/wenyi_components.h`; the
+additive 3D resource lifecycle lives in the separately versioned
+`wenyi/wenyi_3d.h` tier and the optional external media-core plugin ABI lives
+in the separately versioned `wenyi/wenyi_media_core.h` header. Metadata and
+type IDs are available through the public registry/introspection API and
+`schemas/component.schema.json`.
 
 ## Component types
 
@@ -41,9 +43,12 @@ API and `schemas/component.schema.json`.
 | 26 | View3D | 3D viewport |
 | 27 | Term | Terminal |
 | 28 | ContextMenu | Overlay |
+| 29 | MediaView | Audio/video player |
 
 `View3D` type 26 is live through the generic component runtime and the
 additive `wy3d_` resource tier; its behavior and scope are documented below.
+`MediaView` type 29 is live through the generic component runtime and an
+optional dynamically loaded external media-core plugin ABI (see below).
 Remaining reserved 3D metadata IDs in the schema stay additive and unused.
 
 ## Generic component contract
@@ -173,6 +178,58 @@ committed golden and pixel assertions, resource lifecycle/stale-handle tests,
 picking and integration tests. 3D animation, cross-platform adapters, GPU
 real-device 3D and remaining enterprise 3D resources are not claimed and stay
 partial/deferred in the acceptance registry.
+
+## MediaView component and external media-core plugin
+
+`MediaView` (type 29) is a retained unified audio/video player view with a
+self-drawn video surface and built-in transport controls (play/pause, progress
+bar with click/drag seeking, mute, and a deterministic 7-segment time display).
+Its implementation is isolated under `media/` and integrates through the
+additive `ComponentExtensionOps` hook; core contains no codec, demuxer, audio
+device or third-party media dependency.
+
+Properties/actions/queries/events use the additive media ID ranges
+(`0x0E00..0x0EFF` properties, `0x0800..0x08FF` events in event class
+`WY_EVENT_CLASS_MEDIA`, `0x0500..0x05FF` actions, `0x0900..0x09FF` queries):
+
+- Properties: `WY_PROP_MEDIA_SOURCE`, state (`WY_MEDIA_STATE_IDLE/LOADING/
+  PLAYING/PAUSED/STOPPED/ENDED/ERROR`), position/duration ms, volume `0..1`,
+  muted, loop, autoplay, playback rate `0.25..4.0`, controls visibility,
+  has-audio/has-video, video width/height, title, error, buffering, audio-only
+  mode, backend availability/name, plus explicit local colors and control
+  height. There is no Theme or global state.
+- Actions: `WY_ACTION_MEDIA_PLAY`, pause, stop, toggle, seek, seek-relative,
+  set-volume, mute (toggle or optional bool), and reload.
+- Queries: `WY_QUERY_MEDIA_STATE`, position, duration, and backend record
+  (`wy_component_media_backend`).
+- Events: state changed, metadata changed, throttled position changed
+  (default <= 1 per 500 ms of playback), ended, error, buffering, and
+  backend unavailable. Static-inline `wy_component_media_*` helpers call only
+  the generic component API and add no exported symbols.
+
+Playback is delegated to an optional external shared library implementing the
+separately versioned `include/wenyi/wenyi_media_core.h` plugin ABI
+(`WY_MEDIA_CORE_ABI_VERSION` 1, one exported `wy_media_core_get_api` function
+table). The loader is lazy and process-cached: it honors the
+`WENYI_MEDIA_CORE` environment override and otherwise probes safe
+executable-directory default names via `LoadLibrary`/`dlopen`, validating the
+table size, ABI version and required function pointers. A missing or
+ABI-mismatched core leaves the component in explicit `ERROR` state with a
+structured error and `MEDIA_BACKEND_UNAVAILABLE` event rather than crashing;
+no library is downloaded and no media threads exist in libwenyi. The external
+core owns codecs, audio output and decoding threads; RGBA8 frame buffers
+returned by `poll_frame` are borrowed only until the next poll/tick/destroy and
+are uploaded into an internal texture that is drawn through retained Canvas
+commands without blocking GPU readback.
+
+Current evidence is deterministic Windows headless software testing with a
+test-only media-core fixture shared library (never linked into libwenyi),
+covering loader failure/ABI mismatch fallback, playback/seek/volume/mute/loop/
+rate, video frame pixel assertions, audio-only mode, transport control pointer
+and keyboard input, events/queries/reset/lifecycle, a committed `320x200`
+golden and a frame-update benchmark. Real codec decoding, audio devices, real
+media files, real-device GPU playback and cross-platform device evidence are
+not implemented or claimed; acceptance gate `MEDIA-001` remains partial.
 
 ## Terminal component
 

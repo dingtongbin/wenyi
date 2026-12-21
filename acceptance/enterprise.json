@@ -1160,7 +1160,7 @@
     },
     {
       "id": "CABI-001",
-      "title": "Generic component C runtime creates, destroys and controls the current 28 live component types (original 25 plus View3D type 26, Term type 27 and ContextMenu type 28)",
+      "title": "Generic component C runtime creates, destroys and controls the current 29 live component types (original 25 plus View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29)",
       "tier": "G2",
       "owner": "api/components",
       "status": "pass",
@@ -1189,10 +1189,18 @@
         "CMakeLists.txt",
         "docs/ABI.md",
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "include/wenyi/wenyi_media_core.h",
+        "media/src/media_core_loader.cpp",
+        "media/src/media_component.cpp",
+        "media/src/media_render.cpp",
+        "media/tests/media_core_fixture.cpp",
+        "media/tests/media_test.cpp",
+        "media/tests/media_golden.cpp",
+        "clients/cpp/include/wenyi/ui/media.hpp",
         "docs/adr/0011-permanent-c-abi/component.schema.json",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_conformance executes the complete 29-card / 250-interaction matrix (229 required plus 21 additional observed interactions) and writes a deterministic JSONL trace, covering all 28 live types (25 original plus View3D type 26, Term type 27 and ContextMenu type 28), generic runtime operations, typed static-inline wrappers including View3D helpers, reduced-motion animation routes and View3D type-26 behavior; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports while the wy3d_ resource functions live in the separate wenyi_3d.h lock tier. wenyi_cabi_selection covers framework text drag/selection, clipboard shortcuts, selectable read-only Text, default text context menus and the reusable ContextMenu component (type 28) through the public C ABI. The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs; wenyi_view3d and wenyi_view3d_golden exercise the View3D/3D resource tier and wenyi_term exercises the Term runtime. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_conformance executes the complete 30-card / 260-interaction matrix (239 required plus 21 additional observed interactions) and writes a deterministic JSONL trace, covering all 29 live types (25 original plus View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29), generic runtime operations, typed static-inline wrappers including View3D and MediaView helpers, reduced-motion animation routes, View3D type-26 behavior and MediaView type-29 playback/frame/control/query behavior against the test-only external media-core fixture; it also verifies the 201-symbol app ABI remains 153 core + 48 component with zero extra exports while the wy3d_ resource functions live in the separate wenyi_3d.h lock tier and the wy_media_core_get_api entry point lives in the separate optional media-core plugin tier. wenyi_cabi_selection covers framework text drag/selection, clipboard shortcuts, selectable read-only Text, default text context menus and the reusable ContextMenu component (type 28) through the public C ABI. wenyi_media and wenyi_media_golden cover MediaView type 29 with the deterministic test core only (no real codec/device playback claim). The older wenyi_cabi_slice1 and wenyi_cabi_types targets remain green as family-level compatibility proofs; wenyi_view3d and wenyi_view3d_golden exercise the View3D/3D resource tier and wenyi_term exercises the Term runtime. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-002",
@@ -1217,11 +1225,11 @@
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/STATUS.md"
       ],
-      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 27 live types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 201-symbol app ABI or 123 runtime / 54 diagnostics tiers. The 236-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
+      "reason": "wenyi_cabi_communication verifies Property/Event/Action/Query communication across the 29 live component types, owner-thread rules, batch properties, subscribe/unsubscribe userdata and handles, subscription reentrancy/unsubscribe/destroy rules, typed raw pointer/key/wheel/text/IME/focus/drag delivery, capture/target/bubble phases, hover/pressed/scrollbar-drag state and WY_COMPONENT_EVENT_FLAG_RAW_INPUT. App/context post/wake/task/message/store subscriptions are covered through the existing public wenyi_app.h 0.1.0 runtime tier (123 exports) and component subscriptions on wy_context_root, without changing the 201-symbol app ABI or 123 runtime / 54 diagnostics tiers. The 260-interaction conformance matrix exercises the component communication routes end to end. No Qt signal/slot or second component callback mechanism is added; legacy wy_node_on_event is retained only as the frozen legacy raw-node compatibility hook (W7B freeze review)."
     },
     {
       "id": "CABI-003",
-      "title": "Versioned content registry and introspection API for ABI identity, the current 28 live types (original 25 plus View3D type 26, Term type 27 and ContextMenu type 28), 3D resource metadata, properties/events/actions/queries, capabilities and schema",
+      "title": "Versioned content registry and introspection API for ABI identity, the current 29 live types (original 25 plus View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29), 3D resource metadata, media plugin metadata, properties/events/actions/queries, capabilities and schema",
       "tier": "G2",
       "owner": "api/registry",
       "status": "pass",
@@ -1241,10 +1249,12 @@
         "tools/check_cabi_contract.py",
         "CMakeLists.txt",
         "docs/adr/0011-permanent-c-abi/component.schema.json",
+        "include/wenyi/wenyi_media_core.h",
+        "tools/check_media_core_isolation.py",
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
         "docs/ABI.md"
       ],
-      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation (including the 3d feature bit), all registry kinds, all 28 live type metadata records (including View3D type 26, Term type 27 and ContextMenu type 28), metadata at/get parity, membership counts, 3D resource metadata, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants including View3D type 26, the 29-card / 229-required / 250-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics / 18 3D lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
+      "reason": "wenyi_cabi_registry verifies ABI identity/feature negotiation (including the 3d feature bit), all registry kinds, all 29 live type metadata records (including View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29), metadata at/get parity, membership counts, 3D resource metadata, media property/event/action/query ranges and media event class, capabilities, 2D animation capability metadata and WY_QUERY_SLOTS introspection through the public C ABI only. wenyi_cabi_registry_drift cross-checks component.schema.json, the generated component_registry_data.h hash/table, public header constants including View3D type 26 and MediaView type 29, the 30-card / 239-required / 260-observed matrix inventory, schema selfcheck totals, and the 201 app / 48 component / 123 app_runtime / 54 diagnostics / 18 3D / 1 media-core plugin lock counts. The permanent ABI freeze review is closed separately by REL-005 (W7B, FREEZE_0_3.md); this gate does not claim a release."
     },
     {
       "id": "CABI-004",
@@ -1264,9 +1274,10 @@
         "tests/cabi/fixtures/positive_allowed.h",
         "docs/ABI.md",
         "docs/adr/0011-permanent-c-abi/IMPLEMENTATION_STATUS_0_3.md",
+        "include/wenyi/wenyi_media_core.h",
         "acceptance/enterprise.json"
       ],
-      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols outside the approved component-term namespace, wy3d_ symbols outside the separate wenyi_3d.h tier, legacy wy_view3d_/mesh/material/instance/camera exports, a non-live type set, invalid style IDs and stale generated registry metadata. It enforces View3D type 26 as live, WY_TYPE_VIEW3D only in wenyi_components.h, one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, and a separate 18-function wy3d_ 3D tier that cannot leak into app/runtime/diagnostics locks. Negative fixtures for theme/QML/signal/3D outside its tier and a positive allowlist fixture are wired as wenyi_cabi_contract."
+      "reason": "The executable CABI-004 checker parses public headers, schema, lock, acceptance and CMake and fails on component-theme/token identifiers, IR/VDOM/JSON/XML/YAML/QML/template/TS/Vue/Qt-signal identifiers, term symbols outside the approved component-term namespace, wy3d_ symbols outside the separate wenyi_3d.h tier, wy_media_core_ symbols outside the separate optional media-core plugin header/tier, legacy wy_view3d_/mesh/material/instance/camera exports, a non-live type set, invalid style IDs and stale generated registry metadata. It enforces View3D type 26 and MediaView type 29 as live, WY_TYPE_VIEW3D only in wenyi_components.h, one app surface of exactly 201 exports (153 core + 48 component), a separate 54-function diagnostics tier that cannot leak into the app list, a separate 18-function wy3d_ 3D tier, and a separate 1-entry media-core plugin tier that also cannot leak into the app/runtime/diagnostics/3D locks. Negative fixtures for theme/QML/signal/3D outside its tier and a positive allowlist fixture are wired as wenyi_cabi_contract."
     },
     {
       "id": "WIN-003",
@@ -1375,7 +1386,7 @@
     },
     {
       "id": "EXT-001",
-      "title": "3D extension activation and preservation: View3D type 26 and the separate wenyi_3d.h wy3d_ tier stay additive without breaking the 201-symbol 2D app ABI",
+      "title": "3D extension activation and preservation: View3D type 26, the separate wenyi_3d.h wy3d_ tier and additive MediaView type 29 / media-core plugin tier stay additive without breaking the 201-symbol 2D app ABI",
       "tier": "G2",
       "owner": "architecture/release",
       "status": "pass",
@@ -1396,7 +1407,37 @@
         "docs/ACCEPTANCE.md",
         "docs/adr/0011-permanent-c-abi/README.md"
       ],
-      "reason": "Executable static gate (tools/check_3d_extension_reservation.py) verifies the activated additive architecture: current public types are exactly the 28 live types including View3D type 26 with no reserved type IDs; 3D property/event/action/query IDs stay inside the reserved 0x0C00/0x0600/0x0300/0x0700 ranges; include/wenyi/wenyi_3d.h is installed as a separately versioned standard-C tier whose symbols all use the wy3d_ namespace in the lock; the app ABI lock remains exactly 201 symbols with no wy3d_ or legacy 3D exports; WY_NODE_VIEW3D/WY_RENDER_CAP_VIEW3D/WY_BACKEND_COMMAND_VIEW3D hooks, opaque resource handles and per-window View3D scene paths remain; schema/version rules stay additive; D3-001 is honestly partial for the verified Windows software subset while deferred 3D animation/Metal/cross-platform matrix gates remain release:false/not-wired. The checker does not pass on prose alone."
+      "reason": "Executable static gate (tools/check_3d_extension_reservation.py) verifies the activated additive architecture: current public types are exactly the 29 live types including View3D type 26 and MediaView type 29 with no reserved type IDs; 3D property/event/action/query IDs stay inside the reserved 0x0C00/0x0600/0x0300/0x0700 ranges; include/wenyi/wenyi_3d.h is installed as a separately versioned standard-C tier whose symbols all use the wy3d_ namespace in the lock; the app ABI lock remains exactly 201 symbols with no wy3d_, wy_media_core_ or legacy 3D exports; WY_NODE_VIEW3D/WY_RENDER_CAP_VIEW3D/WY_BACKEND_COMMAND_VIEW3D hooks, opaque resource handles and per-window View3D scene paths remain; schema/version rules stay additive; D3-001 is honestly partial for the verified Windows software subset while deferred 3D animation/Metal/cross-platform matrix gates remain release:false/not-wired; MediaView type 29 is covered separately by MEDIA-001 without a real codec/device playback claim. The checker does not pass on prose alone."
+    },
+    {
+      "id": "MEDIA-001",
+      "title": "MediaView type 29 and optional external media-core plugin ABI: dynamic loader, deterministic test-core playback/frame/control coverage; real codec/device playback not claimed",
+      "tier": "G2",
+      "owner": "api/components",
+      "status": "partial",
+      "release": true,
+      "test": "wenyi_media",
+      "command": "ctest --preset dev -R \"wenyi_media|wenyi_media_golden|wenyi_media_bench|wenyi_media_core_isolation\" --output-on-failure",
+      "evidence": [
+        "include/wenyi/wenyi_media_core.h",
+        "include/wenyi/wenyi_components.h",
+        "schemas/component.schema.json",
+        "media/CMakeLists.txt",
+        "media/src/media_core_loader.cpp",
+        "media/src/media_component.cpp",
+        "media/src/media_render.cpp",
+        "media/src/media_internal.h",
+        "media/tests/media_core_fixture.cpp",
+        "media/tests/media_test.cpp",
+        "media/tests/media_golden.cpp",
+        "media/tests/media_bench.cpp",
+        "media/tests/baseline/media_320x200.rgba",
+        "tools/check_media_core_isolation.py",
+        "clients/cpp/include/wenyi/ui/media.hpp",
+        "manual/components.md",
+        "manual/c-abi.md"
+      ],
+      "reason": "PARTIAL. MediaView type 29 is live through the generic component runtime with self-drawn video surface and transport controls (play/pause, seek, progress, volume/mute, 7-segment time display, optional controls, audio-only mode, local color/height properties, pointer/keyboard/focus/a11y integration, throttled position events, state/metadata/ended/error/buffering/backend-unavailable events, queries and reset). The optional external media-core plugin ABI in include/wenyi/wenyi_media_core.h (WY_MEDIA_CORE_ABI_VERSION 1, wy_media_core_get_api function table with player/source/play/pause/stop/seek/volume/mute/loop/rate/poll/poll_frame/tick and borrowed RGBA frame lifetime rules) is loaded lazily at runtime via WENYI_MEDIA_CORE or safe executable-directory discovery using LoadLibrary/dlopen; missing or ABI-mismatched cores degrade to explicit ERROR/backend-unavailable state without crashing. No FFmpeg, SDL, GPU, platform or codec dependency is linked into libwenyi; the test-only shared-library fixture is not linked into the product and the 201-symbol app ABI is unchanged (plugin tier is separate). Windows headless software verification covers deterministic test-core playback/seek/volume/mute/loop/rate, video frame pixel assertions, audio-only and controls visibility/input, golden baseline media_320x200.rgba and a frame-update benchmark. Real codec decoding, audio device output, real media files, real-device GPU playback and cross-platform device evidence are not implemented or claimed; this row stays partial and release-blocking until a real external core and device evidence exist."
     }
   ]
 }

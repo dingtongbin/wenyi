@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// Component C ABI family conformance: all 28 live types (25 original 2D
-// types plus View3D type 26, Term type 27 and ContextMenu type 28), slots,
-// data-provider List, focus/overlay actions, style metadata, 2D animation.
+// Component C ABI family conformance: all 29 live types (25 original 2D
+// types plus View3D type 26, Term type 27, ContextMenu type 28 and MediaView
+// type 29), slots, data-provider List, focus/overlay actions, style metadata,
+// 2D animation.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -141,7 +142,7 @@ void TestAllTypesCreate() {
     return;
   }
   const wy_component root = wy_context_root(ctx);
-  for (uint32_t type = 1; type <= 28; ++type) {
+  for (uint32_t type = 1; type <= 29; ++type) {
     const wy_component component = CreateType(ctx, type, root);
     WY_TEST_CHECK(component != 0);
     wy_component_info info = {};
@@ -152,7 +153,7 @@ void TestAllTypesCreate() {
   }
   wy_component reserved = 0;
   wy_component_desc desc = wy_component_desc_zero();
-  desc.type_id = 29;
+  desc.type_id = 30;
   desc.parent = root;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
   wy_component app_type = 0;

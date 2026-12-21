@@ -8,5 +8,6 @@ namespace wenyi::platform {
 
 void* OpenDynamicLibrary(const char* const* names, size_t count);
 void* LoadSymbol(void* library, const char* name);
+void CloseDynamicLibrary(void* library);
 
 }  // namespace wenyi::platform

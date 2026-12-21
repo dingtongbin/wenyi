@@ -612,6 +612,9 @@
       "wy_status wy_window_dump_tree(wy_window* window, wy_buffer** out)",
       "wy_status wy_window_dump_tree_ex(wy_window* window, const wy_tree_dump_desc* desc, wy_buffer** out)"
     ],
+    "media_core": [
+      "const wy_media_core_api* WY_CALL wy_media_core_get_api(uint32_t requested_abi_version)"
+    ],
     "platform": [
       "wy_status wy_register_platform_adapter(const wy_platform_adapter* adapter)"
     ]
@@ -623,8 +626,9 @@
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
-    "include/wenyi/wenyi_components.h": "5187efd37625c3c524ccd197830755ce6f54af49e7742e893b7538a47df39139",
+    "include/wenyi/wenyi_components.h": "a956cafc0c2e8ebd40da8efa54267dad5a3082434cb67a57a8f77e2502a03983",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
+    "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
   },
   "layout": [

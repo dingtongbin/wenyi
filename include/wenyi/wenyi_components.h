@@ -10,14 +10,18 @@
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
  * layer or Qt signal/slot semantics.
  *
- * The current public component set has 28 live types: the original 25 2D
- * types plus View3D as type 26, the Term terminal component as type 27 and
- * the additive ContextMenu as type 28. All have a live generic runtime. The
- * List data-provider, View3D (with its separately versioned wenyi_3d.h
- * resource tier), Term, context-menu items and 2D property animation APIs are
- * additive sub-slices. View3D software/headless rendering, resources, picking
- * and integration are live; 3D animation and cross-platform/GPU real-device
- * 3D remain partial/not claimed.
+ * The current public component set has 29 live types: the original 25 2D
+ * types plus View3D as type 26, the Term terminal component as type 27,
+ * the additive ContextMenu as type 28 and MediaView as type 29. All have a
+ * live generic runtime. The List data-provider, View3D (with its separately
+ * versioned wenyi_3d.h resource tier), Term, context-menu items, MediaView
+ * (with the optional external media-core plugin ABI in wenyi_media_core.h)
+ * and 2D property animation APIs are additive sub-slices. View3D software/
+ * headless rendering, resources, picking and integration are live; 3D
+ * animation and cross-platform/GPU real-device 3D remain partial/not
+ * claimed. MediaView external playback is verified with a deterministic
+ * test core on Windows headless software only; no real codec/device
+ * playback is claimed.
  *
  * Conventions follow the ABI rules: every record starts with uint32_t
  * struct_size, input records must be at least their minimum size, outputs write
@@ -258,7 +262,8 @@ enum {
   WY_EVENT_CLASS_DIAGNOSTIC = 15,
   WY_EVENT_CLASS_3D = 16,
   WY_EVENT_CLASS_CUSTOM = 17,
-  WY_EVENT_CLASS_TERM = 18
+  WY_EVENT_CLASS_TERM = 18,
+  WY_EVENT_CLASS_MEDIA = 19
 };
 
 #define WY_EVENT_CLASS_MASK(class_index) (UINT64_C(1) << (class_index))
@@ -294,6 +299,19 @@ enum {
   WY_COMPONENT_EVENT_TERM_RESIZE = 0x0705,
   WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED = 0x0706,
   WY_COMPONENT_EVENT_TERM_SEARCH_CHANGED = 0x0707,
+  /* MediaView events. Payloads: state_changed payload.i64 = new state;
+   * metadata_changed event text = title; position_changed payload.i64 =
+   * position_ms (throttled/low-frequency); ended no payload; error payload.i64
+   * = negative wy_status and event text = message; buffering payload.i64 =
+   * 0/1; backend_unavailable payload.i64 = negative wy_status and event text
+   * = reason. Events use WY_EVENT_CLASS_MEDIA. */
+  WY_COMPONENT_EVENT_MEDIA_STATE_CHANGED = 0x0801,
+  WY_COMPONENT_EVENT_MEDIA_METADATA_CHANGED = 0x0802,
+  WY_COMPONENT_EVENT_MEDIA_POSITION_CHANGED = 0x0803,
+  WY_COMPONENT_EVENT_MEDIA_ENDED = 0x0804,
+  WY_COMPONENT_EVENT_MEDIA_ERROR = 0x0805,
+  WY_COMPONENT_EVENT_MEDIA_BUFFERING = 0x0806,
+  WY_COMPONENT_EVENT_MEDIA_BACKEND_UNAVAILABLE = 0x0807,
   WY_COMPONENT_EVENT_CAMERA_CHANGED = 0x0601,
   WY_COMPONENT_EVENT_TRANSFORM_CHANGED = 0x0602,
   WY_COMPONENT_EVENT_PICKED = 0x0603
@@ -373,7 +391,22 @@ enum {
   WY_TYPE_TERM = 27,
   /* Additive plain popup menu used by the framework text context menu and by
    * applications that attach business menu items to a component. */
-  WY_TYPE_CONTEXT_MENU = 28
+  WY_TYPE_CONTEXT_MENU = 28,
+  /* High-level unified audio/video player view backed by an optional
+   * dynamically loaded external media core (wenyi_media_core.h). */
+  WY_TYPE_MEDIA_VIEW = 29
+};
+
+/* MediaView playback state reported by WY_PROP_MEDIA_STATE and
+ * WY_QUERY_MEDIA_STATE. */
+enum {
+  WY_MEDIA_STATE_IDLE = 0,
+  WY_MEDIA_STATE_LOADING = 1,
+  WY_MEDIA_STATE_PLAYING = 2,
+  WY_MEDIA_STATE_PAUSED = 3,
+  WY_MEDIA_STATE_STOPPED = 4,
+  WY_MEDIA_STATE_ENDED = 5,
+  WY_MEDIA_STATE_ERROR = 6
 };
 
 enum {
@@ -585,7 +618,34 @@ enum {
   WY_PROP_TERM_OSC52_CLIPBOARD = 0x0D2C,
   WY_PROP_TERM_SHOW_SCROLLBAR = 0x0D2D,
   WY_PROP_TERM_SELECTION_MODE = 0x0D2E,
-  WY_PROP_TERM_IME_ACTIVE = 0x0D2F
+  WY_PROP_TERM_IME_ACTIVE = 0x0D2F,
+  /* MediaView component (type 29) properties, 0x0E00..0x0EFF. */
+  WY_PROP_MEDIA_SOURCE = 0x0E01,
+  WY_PROP_MEDIA_STATE = 0x0E02,
+  WY_PROP_MEDIA_POSITION_MS = 0x0E03,
+  WY_PROP_MEDIA_DURATION_MS = 0x0E04,
+  WY_PROP_MEDIA_VOLUME = 0x0E05,
+  WY_PROP_MEDIA_MUTED = 0x0E06,
+  WY_PROP_MEDIA_LOOP = 0x0E07,
+  WY_PROP_MEDIA_AUTOPLAY = 0x0E08,
+  WY_PROP_MEDIA_PLAYBACK_RATE = 0x0E09,
+  WY_PROP_MEDIA_CONTROLS_VISIBLE = 0x0E0A,
+  WY_PROP_MEDIA_HAS_AUDIO = 0x0E0B,
+  WY_PROP_MEDIA_HAS_VIDEO = 0x0E0C,
+  WY_PROP_MEDIA_VIDEO_WIDTH = 0x0E0D,
+  WY_PROP_MEDIA_VIDEO_HEIGHT = 0x0E0E,
+  WY_PROP_MEDIA_TITLE = 0x0E0F,
+  WY_PROP_MEDIA_ERROR = 0x0E10,
+  WY_PROP_MEDIA_BUFFERING = 0x0E11,
+  WY_PROP_MEDIA_AUDIO_ONLY = 0x0E12,
+  WY_PROP_MEDIA_BACKEND_AVAILABLE = 0x0E13,
+  WY_PROP_MEDIA_BACKEND_NAME = 0x0E14,
+  /* Explicit local style/color options; no global theme is involved. */
+  WY_PROP_MEDIA_BACKGROUND_COLOR = 0x0E15,
+  WY_PROP_MEDIA_CONTROL_COLOR = 0x0E16,
+  WY_PROP_MEDIA_TRACK_COLOR = 0x0E17,
+  WY_PROP_MEDIA_ACCENT_COLOR = 0x0E18,
+  WY_PROP_MEDIA_CONTROL_HEIGHT = 0x0E19
 };
 
 #define WY_PROP_VIEW3D_CAMERA WY_PROP_CAMERA
@@ -683,7 +743,17 @@ enum {
   WY_ACTION_TERM_CLEAR_SCROLLBACK = 0x0417,
   WY_ACTION_TERM_RESET = 0x0418,
   WY_ACTION_TERM_REFRESH_A11Y = 0x0419,
-  WY_ACTION_TERM_TAKE_OUTPUT = 0x041A
+  WY_ACTION_TERM_TAKE_OUTPUT = 0x041A,
+  /* MediaView actions, 0x0500..0x05FF. */
+  WY_ACTION_MEDIA_PLAY = 0x0501,
+  WY_ACTION_MEDIA_PAUSE = 0x0502,
+  WY_ACTION_MEDIA_STOP = 0x0503,
+  WY_ACTION_MEDIA_TOGGLE = 0x0504,
+  WY_ACTION_MEDIA_SEEK = 0x0505,
+  WY_ACTION_MEDIA_SEEK_RELATIVE = 0x0506,
+  WY_ACTION_MEDIA_SET_VOLUME = 0x0507,
+  WY_ACTION_MEDIA_MUTE = 0x0508,
+  WY_ACTION_MEDIA_RELOAD = 0x0509
 };
 
 #define WY_ACTION_VIEW3D_CAMERA_SET WY_ACTION_CAMERA_SET
@@ -738,7 +808,12 @@ enum {
   WY_QUERY_TERM_LINK_AT = 0x0808,
   WY_QUERY_TERM_ACCESSIBILITY_LINES = 0x0809,
   WY_QUERY_TERM_ACCESSIBILITY_CELLS = 0x080A,
-  WY_QUERY_TERM_PALETTE_COLOR = 0x080B
+  WY_QUERY_TERM_PALETTE_COLOR = 0x080B,
+  /* MediaView queries, 0x0900..0x09FF. */
+  WY_QUERY_MEDIA_STATE = 0x0901,
+  WY_QUERY_MEDIA_POSITION = 0x0902,
+  WY_QUERY_MEDIA_DURATION = 0x0903,
+  WY_QUERY_MEDIA_BACKEND = 0x0904
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK
@@ -1085,6 +1160,32 @@ typedef struct wy_component_view3d_pick {
 } wy_component_view3d_pick;
 
 #define WY_COMPONENT_VIEW3D_PICK_MIN_SIZE ((uint32_t)sizeof(wy_component_view3d_pick))
+
+/* MediaView backend/state snapshot delivered through WY_QUERY_MEDIA_BACKEND
+ * item.data (borrowed for the callback). backend_name and error point into
+ * component-owned strings that remain valid until the next MediaView mutation
+ * or component destruction. */
+typedef struct wy_component_media_backend {
+  uint32_t struct_size;
+  uint32_t available;
+  uint32_t state;     /* WY_MEDIA_STATE_* */
+  uint32_t buffering; /* 0/1 */
+  int64_t position_ms;
+  int64_t duration_ms;
+  uint32_t video_width;
+  uint32_t video_height;
+  uint32_t has_audio;
+  uint32_t has_video;
+  uint32_t muted;
+  uint32_t loop;
+  double volume;
+  double playback_rate;
+  wy_str backend_name;
+  wy_str error;
+  uint64_t reserved[4];
+} wy_component_media_backend;
+
+#define WY_COMPONENT_MEDIA_BACKEND_MIN_SIZE ((uint32_t)sizeof(wy_component_media_backend))
 
 typedef struct wy_slot {
   uint32_t struct_size;
@@ -2136,6 +2237,188 @@ static inline wy_status wy_component_view3d_on_picked(wy_context* ctx, wy_compon
                                                       wy_subscription* out) {
   return wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
                                 WY_COMPONENT_EVENT_PICKED, fn, user, out);
+}
+
+/* ------------------------------------------------------------------------- */
+/* MediaView component (type 29) static-inline convenience wrappers.         */
+/* ------------------------------------------------------------------------- */
+
+static inline wy_status wy_component_media_create(wy_context* ctx, wy_component parent,
+                                                  wy_component* out) {
+  return wy_component_create_type(ctx, parent, WY_TYPE_MEDIA_VIEW, out);
+}
+
+static inline wy_status wy_component_media_set_source(wy_context* ctx, wy_component media,
+                                                      const char* source, uint32_t len) {
+  wy_value argument = wy_value_str(source, len);
+  return wy_component_set(ctx, media, WY_PROP_MEDIA_SOURCE, &argument);
+}
+
+static inline wy_status wy_component_media_play(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_PLAY, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_media_pause(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_PAUSE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_media_stop(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_STOP, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_media_toggle(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_TOGGLE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_media_reload(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_RELOAD, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_media_seek(wy_context* ctx, wy_component media,
+                                                int64_t position_ms) {
+  wy_value argument = wy_value_i64(position_ms);
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_SEEK, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_media_seek_relative(wy_context* ctx, wy_component media,
+                                                         int64_t delta_ms) {
+  wy_value argument = wy_value_i64(delta_ms);
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_SEEK_RELATIVE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_media_set_volume(wy_context* ctx, wy_component media,
+                                                      double volume) {
+  wy_value argument = wy_value_f64(volume);
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_SET_VOLUME, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_media_mute(wy_context* ctx, wy_component media,
+                                                int32_t muted) {
+  wy_value argument = wy_value_bool(muted);
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_MUTE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_media_toggle_mute(wy_context* ctx, wy_component media) {
+  return wy_component_invoke(ctx, media, WY_ACTION_MEDIA_MUTE, NULL, 0, NULL);
+}
+
+static inline wy_status WY_CALL wy_component_media_i64_query_callback(void* user,
+                                                                      const wy_query_item* item) {
+  int64_t* out = (int64_t*)user;
+  if (out == NULL || item == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->value.kind == WY_VALUE_I64) {
+    *out = item->value.i64;
+  } else if (item->value.kind == WY_VALUE_U64 && item->value.u64 <= (uint64_t)INT64_MAX) {
+    *out = (int64_t)item->value.u64;
+  }
+  return WY_QUERY_STOP;
+}
+
+static inline wy_status wy_component_media_get_state(wy_context* ctx, wy_component media,
+                                                     int64_t* out_state) {
+  if (out_state == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_state = WY_MEDIA_STATE_IDLE;
+  return wy_component_query(ctx, media, WY_QUERY_MEDIA_STATE, NULL, 0,
+                            wy_component_media_i64_query_callback, out_state);
+}
+
+static inline wy_status wy_component_media_get_position(wy_context* ctx, wy_component media,
+                                                        int64_t* out_position_ms) {
+  if (out_position_ms == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_position_ms = 0;
+  return wy_component_query(ctx, media, WY_QUERY_MEDIA_POSITION, NULL, 0,
+                            wy_component_media_i64_query_callback, out_position_ms);
+}
+
+static inline wy_status wy_component_media_get_duration(wy_context* ctx, wy_component media,
+                                                        int64_t* out_duration_ms) {
+  if (out_duration_ms == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_duration_ms = 0;
+  return wy_component_query(ctx, media, WY_QUERY_MEDIA_DURATION, NULL, 0,
+                            wy_component_media_i64_query_callback, out_duration_ms);
+}
+
+static inline wy_status WY_CALL wy_component_media_backend_callback(void* user,
+                                                                    const wy_query_item* item) {
+  wy_component_media_backend* out = (wy_component_media_backend*)user;
+  if (out == NULL || item == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->data != NULL && item->data_size >= sizeof(wy_component_media_backend)) {
+    memcpy(out, item->data, sizeof(*out));
+    out->struct_size = WY_COMPONENT_MEDIA_BACKEND_MIN_SIZE;
+  }
+  return WY_QUERY_STOP;
+}
+
+static inline wy_status wy_component_media_get_backend(wy_context* ctx, wy_component media,
+                                                       wy_component_media_backend* out) {
+  if (out == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  memset(out, 0, sizeof(*out));
+  out->struct_size = WY_COMPONENT_MEDIA_BACKEND_MIN_SIZE;
+  return wy_component_query(ctx, media, WY_QUERY_MEDIA_BACKEND, NULL, 0,
+                            wy_component_media_backend_callback, out);
+}
+
+static inline wy_status wy_component_media_on_state_changed(wy_context* ctx, wy_component media,
+                                                            wy_component_event_fn fn, void* user,
+                                                            wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_STATE_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_metadata_changed(wy_context* ctx, wy_component media,
+                                                               wy_component_event_fn fn, void* user,
+                                                               wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_METADATA_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_position_changed(wy_context* ctx, wy_component media,
+                                                               wy_component_event_fn fn, void* user,
+                                                               wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_POSITION_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_ended(wy_context* ctx, wy_component media,
+                                                    wy_component_event_fn fn, void* user,
+                                                    wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_ENDED, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_error(wy_context* ctx, wy_component media,
+                                                    wy_component_event_fn fn, void* user,
+                                                    wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_ERROR, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_buffering(wy_context* ctx, wy_component media,
+                                                        wy_component_event_fn fn, void* user,
+                                                        wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_BUFFERING, fn, user, out);
+}
+
+static inline wy_status wy_component_media_on_backend_unavailable(wy_context* ctx,
+                                                                  wy_component media,
+                                                                  wy_component_event_fn fn,
+                                                                  void* user,
+                                                                  wy_subscription* out) {
+  return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
+                                WY_COMPONENT_EVENT_MEDIA_BACKEND_UNAVAILABLE, fn, user, out);
 }
 
 #ifdef __cplusplus

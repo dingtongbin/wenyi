@@ -14,8 +14,9 @@ Release version: **0.1.0**. The current implemented platform is **Windows x64**.
    callbacks, values, component access and binding rules.
 4. [C++ client](cpp-client.md) — `wenyi::client`, `wenyi::ui`, reactive state
    and runtime wrappers.
-5. [Components](components.md) — the 28 built-in component types, View3D/3D
-   resources and the generic component contract.
+5. [Components](components.md) — the 29 built-in component types, View3D/3D
+   resources, MediaView/external media-core plugin and the generic component
+   contract.
 6. [Application runtime](runtime.md) — store, selectors, bindings, components,
    pages, router, windows, messages and tasks.
 7. [Diagnostics and tools](diagnostics.md) — optional diagnostics tier,
@@ -38,6 +39,7 @@ Community documents are at the repository root:
 ```text
 include/wenyi/wenyi.h               core application ABI
 include/wenyi/wenyi_3d.h            separate 3D resource tier (wy3d_)
+include/wenyi/wenyi_media_core.h    optional external media-core plugin ABI
 include/wenyi/wenyi_components.h    component runtime ABI
 include/wenyi/wenyi_app.h           application runtime ABI
 include/wenyi/wenyi_diagnostics.h   optional diagnostics ABI

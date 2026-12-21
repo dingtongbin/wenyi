@@ -337,6 +337,7 @@ endfunction()
 
 add_subdirectory(term)
 add_subdirectory(view3d)
+add_subdirectory(media)
 
 add_library(wenyi_core OBJECT
   src/core/a11y.cpp
@@ -488,6 +489,7 @@ target_sources(wenyi PRIVATE
   $<TARGET_OBJECTS:wenyi_view3d>
   $<TARGET_OBJECTS:wenyi_term>
   $<TARGET_OBJECTS:wenyi_term_vterm>
+  $<TARGET_OBJECTS:wenyi_media>
   $<TARGET_OBJECTS:wenyi_text>
   $<TARGET_OBJECTS:wenyi_platform>
   $<TARGET_OBJECTS:wenyi_adapters>
@@ -661,6 +663,61 @@ if(WY_BUILD_TESTS)
     COMMAND wenyi_view3d_golden_tests
       "${CMAKE_CURRENT_SOURCE_DIR}/view3d/tests/baseline/view3d_320x240.rgba")
   set_tests_properties(wenyi_view3d_golden PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+  # Test-only external media core fixture implementing wenyi_media_core.h.
+  # It is dynamically loaded by the MediaView loader and is never linked into
+  # libwenyi or any other product target.
+  add_library(wenyi_media_core_fixture SHARED media/tests/media_core_fixture.cpp)
+  target_include_directories(wenyi_media_core_fixture PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_compile_definitions(wenyi_media_core_fixture PRIVATE
+    WY_MEDIA_CORE_IMPLEMENTATION=1)
+  target_compile_features(wenyi_media_core_fixture PRIVATE cxx_std_${WY_CXX_STANDARD})
+  set_target_properties(wenyi_media_core_fixture PROPERTIES
+    CXX_EXTENSIONS OFF
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON)
+  add_library(wenyi_media_core_bad_abi SHARED media/tests/media_core_fixture.cpp)
+  target_include_directories(wenyi_media_core_bad_abi PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_compile_definitions(wenyi_media_core_bad_abi PRIVATE
+    WY_MEDIA_CORE_IMPLEMENTATION=1 WY_MEDIA_TEST_BAD_ABI=1)
+  target_compile_features(wenyi_media_core_bad_abi PRIVATE cxx_std_${WY_CXX_STANDARD})
+  set_target_properties(wenyi_media_core_bad_abi PROPERTIES
+    CXX_EXTENSIONS OFF
+    CXX_STANDARD_REQUIRED ON
+    POSITION_INDEPENDENT_CODE ON)
+
+  add_executable(wenyi_media_tests media/tests/media_test.cpp)
+  target_link_libraries(wenyi_media_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_media_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_compile_definitions(wenyi_media_tests PRIVATE
+    WY_MEDIA_TEST_CORE_PATH="$<TARGET_FILE:wenyi_media_core_fixture>"
+    WY_MEDIA_TEST_CORE_BAD_ABI_PATH="$<TARGET_FILE:wenyi_media_core_bad_abi>")
+  add_dependencies(wenyi_media_tests wenyi_media_core_fixture wenyi_media_core_bad_abi)
+  if(MSVC)
+    target_compile_options(wenyi_media_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_media_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_media COMMAND wenyi_media_tests)
+
+  add_executable(wenyi_media_golden_tests media/tests/media_golden.cpp)
+  target_link_libraries(wenyi_media_golden_tests PRIVATE wenyi::wenyi)
+  target_compile_definitions(wenyi_media_golden_tests PRIVATE
+    WY_MEDIA_TEST_CORE_PATH="$<TARGET_FILE:wenyi_media_core_fixture>")
+  add_dependencies(wenyi_media_golden_tests wenyi_media_core_fixture)
+  if(MSVC)
+    target_compile_options(wenyi_media_golden_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_media_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_media_golden
+    COMMAND wenyi_media_golden_tests
+      "${CMAKE_CURRENT_SOURCE_DIR}/media/tests/baseline/media_320x200.rgba")
+  set_tests_properties(wenyi_media_golden PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
   add_executable(wenyi_backend_tests tests/unit/test_backend.cpp)
@@ -1161,6 +1218,9 @@ if(WY_BUILD_TESTS)
   target_include_directories(wenyi_cabi_conformance PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_compile_definitions(wenyi_cabi_conformance PRIVATE
+    WY_MEDIA_TEST_CORE_PATH="$<TARGET_FILE:wenyi_media_core_fixture>")
+  add_dependencies(wenyi_cabi_conformance wenyi_media_core_fixture)
   if(MSVC)
     target_compile_options(wenyi_cabi_conformance PRIVATE /W4 /permissive-)
   else()
@@ -1252,6 +1312,9 @@ if(WY_BUILD_TESTS)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/clients/cpp/tests/client_tests.cpp")
     add_executable(wenyi_cpp_client_tests clients/cpp/tests/client_tests.cpp)
     target_link_libraries(wenyi_cpp_client_tests PRIVATE wenyi::client)
+    target_compile_definitions(wenyi_cpp_client_tests PRIVATE
+      WY_MEDIA_TEST_CORE_PATH="$<TARGET_FILE:wenyi_media_core_fixture>")
+    add_dependencies(wenyi_cpp_client_tests wenyi_media_core_fixture)
     set_target_properties(wenyi_cpp_client_tests PROPERTIES
       CXX_STANDARD 17
       CXX_STANDARD_REQUIRED ON
@@ -1405,6 +1468,8 @@ if(WY_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_component_registry_drift.py")
     add_test(NAME wenyi_runtime_dependencies
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_dependencies.py")
+    add_test(NAME wenyi_media_core_isolation
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_media_core_isolation.py")
     add_test(NAME wenyi_architecture
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_architecture.py")
 
@@ -1818,6 +1883,24 @@ if(WY_BUILD_BENCH)
       COMMAND wenyi_term_bench --out "${CMAKE_BINARY_DIR}/perf/term.json")
   endif()
 
+  add_executable(wenyi_media_bench media/tests/media_bench.cpp)
+  target_link_libraries(wenyi_media_bench PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_media_bench PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_media_bench PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+    WY_MEDIA_TEST_CORE_PATH="$<TARGET_FILE:wenyi_media_core_fixture>")
+  add_dependencies(wenyi_media_bench wenyi_media_core_fixture)
+  if(MSVC)
+    target_compile_options(wenyi_media_bench PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_media_bench PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_media_bench
+      COMMAND wenyi_media_bench --out "${CMAKE_BINARY_DIR}/perf/media.json")
+  endif()
+
   add_executable(wenyi_bench_raster tests/bench/raster_bench.cpp)
   target_link_libraries(wenyi_bench_raster PRIVATE wenyi::wenyi)
   target_compile_definitions(wenyi_bench_raster PRIVATE
@@ -2040,6 +2123,7 @@ endif()
 install(FILES
   include/wenyi/wenyi.h
   include/wenyi/wenyi_3d.h
+  include/wenyi/wenyi_media_core.h
   include/wenyi/wenyi_app.h
   include/wenyi/wenyi_components.h
   include/wenyi/wenyi_diagnostics.h

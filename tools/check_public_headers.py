@@ -150,6 +150,28 @@ RULES = {
         },
         "forbidden_patterns": (r"\bWY_PLATFORM_[A-Z0-9_]*\b", r"\bWY_BACKEND_[A-Z0-9_]*\b"),
     },
+    "include/wenyi/wenyi_media_core.h": {
+        "includes": {"<stdint.h>", '"wenyi/wenyi.h"'},
+        "cxx_constructs": False,
+        "forbidden_symbols": {
+            "wy_platform_adapter",
+            "wy_native_surface",
+            "wy_render_backend_adapter",
+            "wy_backend_frame",
+            "wy_backend_command",
+            "wy_backend_surface",
+            "wy_backend_resources",
+            "AVCodecContext",
+            "AVFormatContext",
+            "AVFrame",
+            "SDL_Window",
+            "VkDevice",
+            "ID3D12Device",
+            "MTLDevice",
+        },
+        "forbidden_patterns": (r"\bWY_PLATFORM_[A-Z0-9_]*\b", r"\bWY_BACKEND_[A-Z0-9_]*\b",
+                               r"\b(?:avcodec|avformat|swscale)_[a-z0-9_]+\b"),
+    },
     "include/wenyi/wenyi_app.h": {
         "includes": {
             "<stdint.h>", '"wenyi/wenyi.h"', '"wenyi/wenyi_components.h"',
@@ -172,7 +194,8 @@ RULES = {
 
 FORBIDDEN_INCLUDES = (
     "SDL", "gl/", "GL/", "vulkan", "skia", "chromium", "stb_", "freetype",
-    "harfbuzz", "core/", "render/", "paint/", "text/",
+    "harfbuzz", "ffmpeg", "libav", "avcodec", "avformat", "portaudio",
+    "core/", "render/", "paint/", "text/",
 )
 
 CXX_TOKENS = re.compile(r"\b(namespace|class|template|constexpr|std::)\b")

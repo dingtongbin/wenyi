@@ -332,6 +332,11 @@ void DestroyNode(wy_context* ctx, wy_node id) {
   if (ctx == nullptr) {
     return;
   }
+  if (wenyi::ComponentData* data = DataFor(ctx, id);
+      data != nullptr && data->extension_ops != nullptr &&
+      data->extension_ops->release_resources != nullptr) {
+    data->extension_ops->release_resources(ctx, *data);
+  }
   InvalidateComponentSubtree(ctx, id);
   ctx->nodes.Destroy(id);
   InvalidateLayout(ctx);

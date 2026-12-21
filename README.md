@@ -9,9 +9,11 @@ Other platforms are planned but are not supported yet.
 ## Features
 
 - Retained scene tree, box layout, styling, paint and typed display list.
-- 28 built-in component types (25 original types plus View3D type 26, Term type 27 and
-  ContextMenu type 28), with generic Property / Event / Action / Query access
-  through the C ABI.
+- 29 built-in component types (25 original types plus View3D type 26, Term type 27,
+  ContextMenu type 28 and MediaView type 29), with generic Property / Event /
+  Action / Query access through the C ABI. MediaView playback is delegated to an
+  optional dynamically loaded external media core via `wenyi_media_core.h`
+  (no media codec or device dependency is linked into libwenyi).
 - C++17 convenience client: `wenyi::client` for RAII C ABI wrappers and
   `wenyi::ui` for composable UI and runtime-backed `State<T>` bindings.
 - Application runtime in `wenyi_app.h`: state store, transactions, selectors,
@@ -63,7 +65,9 @@ The public C headers are:
 
 ```text
 include/wenyi/wenyi.h               core application ABI
-include/wenyi/wenyi_components.h    component runtime ABI
+include/wenyi/wenyi_components.h    component runtime ABI (29 live types)
+include/wenyi/wenyi_3d.h            separate 3D resource tier (wy3d_)
+include/wenyi/wenyi_media_core.h    optional external media-core plugin ABI
 include/wenyi/wenyi_app.h           application runtime ABI
 include/wenyi/wenyi_diagnostics.h   optional diagnostics ABI
 ```

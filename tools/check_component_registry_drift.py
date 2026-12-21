@@ -6,8 +6,8 @@
 Cross-checks the canonical component schema, the generated registry table,
 the public component header constants, the ABI lock counts and the schema's
 selfcheck matrix totals. The gate fails on stale generated data, mismatched
-IDs/names, missing reserved type-26 metadata or an inconsistent 28-card /
-236-interaction conformance matrix.
+IDs/names, missing implemented type metadata or an inconsistent 30-card /
+260-interaction conformance matrix.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    26: "View3D", 27: "Term", 28: "ContextMenu",
+    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView",
 }
 EXPECTED_STYLE_PROPERTIES = {
     1: "color", 2: "background", 3: "border", 4: "radius", 5: "shadow",
@@ -212,17 +212,17 @@ def main() -> int:
     if set(schema.get("animation_capabilities_current", [])) != EXPECTED_ANIMATION_CURRENT:
         errors.append("animation_capabilities_current drift")
 
-    # 4. Selfcheck matrix: 29 cards / 250 observed interactions.
+    # 4. Selfcheck matrix: 30 cards / 260 observed interactions.
     cards = schema.get("selfcheck_cards", [])
     totals = schema.get("selfcheck_totals", {})
-    if len(cards) != 29:
-        errors.append(f"selfcheck_cards must have 29 cards, got {len(cards)}")
+    if len(cards) != 30:
+        errors.append(f"selfcheck_cards must have 30 cards, got {len(cards)}")
     observed = sum(int(card.get("observed", 0)) for card in cards)
     required = sum(int(card.get("required", 0)) for card in cards)
-    if observed != 250 or required != 229:
-        errors.append(f"selfcheck matrix totals must be 229 required / 250 observed, got {required}/{observed}")
-    if totals != {"cards": 29, "required": 229, "observed": 250}:
-        errors.append("selfcheck_totals must record 29 cards / 229 required / 250 observed")
+    if observed != 260 or required != 239:
+        errors.append(f"selfcheck matrix totals must be 239 required / 260 observed, got {required}/{observed}")
+    if totals != {"cards": 30, "required": 239, "observed": 260}:
+        errors.append("selfcheck_totals must record 30 cards / 239 required / 260 observed")
 
     # 5. Generated registry table is byte-stable and pinned to this schema hash.
     sys.path.insert(0, str(ROOT / "tools"))
@@ -344,6 +344,11 @@ def main() -> int:
             errors.append("lock 3D tier must contain only wy3d_ symbols")
         if "include/wenyi/wenyi_3d.h" not in lock.get("headers", {}):
             errors.append("lock headers must include include/wenyi/wenyi_3d.h")
+        tier_media = c_api.get("media_core", [])
+        if len(tier_media) != 1 or not tier_media[0].strip().startswith("const wy_media_core_api*"):
+            errors.append("lock media_core plugin tier must contain the wy_media_core_get_api entry point")
+        if "include/wenyi/wenyi_media_core.h" not in lock.get("headers", {}):
+            errors.append("lock headers must include include/wenyi/wenyi_media_core.h")
 
     if errors:
         print("component registry drift gate failed:")
@@ -351,7 +356,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("component registry drift gate ok: schema/generated/header/selfcheck/lock consistent "
-          f"({len(type_ids)} live types including View3D 26, 229/250 matrix, sha256 {schema_hash[:12]})")
+          f"({len(type_ids)} live types including View3D 26 and MediaView 29, 239/260 matrix, sha256 {schema_hash[:12]})")
     return 0
 
 

@@ -350,7 +350,9 @@ the rounded shape.
 
 Style fields include colors, typography, spacing, border, radius, shadow,
 opacity, cursor and transforms. Style values are explicit data, not a global
-theme singleton.
+theme singleton. `Button` and `IconButton` default to a 6px content gap when
+created without an explicit style; once an explicit style is supplied its
+`gap` value is authoritative, including an explicit zero.
 
 There is no built-in global theme system. A design system should be a separate
 component kit with its own components and local style values.

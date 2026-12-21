@@ -938,7 +938,14 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       style.align_items = WY_ALIGN_CENTER;
       style.justify_content = WY_JUSTIFY_CENTER;
       if (style.gap == 0.0f) {
-        style.gap = 6.0f;
+        // An explicit style's gap is authoritative, including zero. A state
+        // style that leaves gap unset inherits the base explicit gap, while a
+        // default-created button keeps the intrinsic 6px content gap.
+        if (data.has_explicit_style && data.explicit_style.has_value()) {
+          style.gap = data.explicit_style->gap;
+        } else {
+          style.gap = 6.0f;
+        }
       }
       default_background(wy_color{0xEF, 0xEF, 0xEF, 0xFF});
       default_border(wy_color{0x76, 0x76, 0x76, 0xFF});

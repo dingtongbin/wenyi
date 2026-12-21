@@ -340,6 +340,15 @@ Widgets with an internal action model should expose semantic activation where
 possible. Pointer handling remains available for applications that need custom
 behavior.
 
+`WY_EVENT_LAYOUT_CHANGED` (class `LIFECYCLE`, available on every component)
+fires on the owner thread after layout when a subscribed node's committed
+layout rect differs from the last reported rect. Its `payload` is a
+`WY_VALUE_RECT` with the new layout rect; forced commits, sibling-only layout
+passes, unchanged scroll offsets and detached/destroyed nodes emit nothing.
+Window resize, style-driven layout changes, transform-driven overlay placement
+and scrolling ancestors all report the updated rect before the committing
+frame is painted.
+
 `WY_EVENT_FOCUS_CHANGED` keeps its boolean `payload` (true on focus gain, false
 on focus loss) and carries `WY_COMPONENT_EVENT_FLAG_FOCUS_VISIBLE` in
 `event.flags` when the target has focus-visible state (keyboard, Tab traversal,

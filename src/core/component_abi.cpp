@@ -276,6 +276,7 @@ void SyncScrollVisual(Lookup& lookup) {
       wenyi::SyncScrollViewports(lookup.ctx);
     }
     wenyi::SyncOverlayPlacements(lookup.ctx);
+    wenyi::SyncComponentLayoutEvents(lookup.ctx);
   }
   if (lookup.ctx != nullptr) {
     if (lookup.data != nullptr) {
@@ -5503,6 +5504,23 @@ wy_status WY_CALL wy_component_subscribe(wy_context* ctx, wy_component component
                 "component.subscribe");
   }
   *out = subscription.id;
+  uint32_t layout_class = 0;
+  if (wenyi::EventClassFor(WY_EVENT_LAYOUT_CHANGED, &layout_class) &&
+      (class_mask & (UINT64_C(1) << layout_class)) != 0 &&
+      (event_id == 0 || event_id == WY_EVENT_LAYOUT_CHANGED)) {
+    auto& reported = runtime.layout_reported;
+    auto it = std::find_if(
+        reported.begin(), reported.end(),
+        [&](const std::pair<wy_node, wy_rect>& entry) { return entry.first == component; });
+    if (it == reported.end()) {
+      try {
+        reported.emplace_back(component, lookup.node->layout);
+      } catch (...) {
+      }
+    } else {
+      it->second = lookup.node->layout;
+    }
+  }
   return WY_OK;
 }
 

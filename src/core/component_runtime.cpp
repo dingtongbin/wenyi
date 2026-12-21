@@ -308,6 +308,12 @@ void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>&
       subscription.active = false;
     }
   }
+  runtime.layout_reported.erase(
+      std::remove_if(runtime.layout_reported.begin(), runtime.layout_reported.end(),
+                     [&](const std::pair<wy_node, wy_rect>& entry) {
+                       return std::find(nodes.begin(), nodes.end(), entry.first) != nodes.end();
+                     }),
+      runtime.layout_reported.end());
 }
 
 void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes) {
@@ -332,6 +338,78 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
   const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
   InvalidateSubtreeSubscriptions(ctx, subtree);
   InvalidateSubtreeAnimations(ctx, subtree);
+}
+
+namespace {
+
+bool SameLayoutRect(const wy_rect& a, const wy_rect& b) {
+  return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+}  // namespace
+
+void SyncComponentLayoutEvents(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
+      !ctx->app.components->has_components) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (runtime.subscriptions.empty()) {
+    return;
+  }
+  uint32_t layout_class = 0;
+  if (!EventClassFor(WY_EVENT_LAYOUT_CHANGED, &layout_class)) {
+    return;
+  }
+  try {
+    thread_local std::vector<wy_node> targets;
+    targets.clear();
+    for (const ComponentSubscription& subscription : runtime.subscriptions) {
+      if (!subscription.active || subscription.target == 0) {
+        continue;
+      }
+      if ((subscription.class_mask & (UINT64_C(1) << layout_class)) == 0) {
+        continue;
+      }
+      if (subscription.event_id != 0 && subscription.event_id != WY_EVENT_LAYOUT_CHANGED) {
+        continue;
+      }
+      if (std::find(targets.begin(), targets.end(), subscription.target) == targets.end()) {
+        targets.push_back(subscription.target);
+      }
+    }
+    for (wy_node target : targets) {
+      if (!IsOwnerThread(ctx) || ctx->app.components == nullptr) {
+        return;
+      }
+      ComponentRuntime& current = Runtime(ctx);
+      const Node* node = FindNode(ctx, target);
+      if (node == nullptr) {
+        continue;
+      }
+      const wy_rect rect = node->layout;
+      auto it = std::find_if(
+          current.layout_reported.begin(), current.layout_reported.end(),
+          [&](const std::pair<wy_node, wy_rect>& entry) { return entry.first == target; });
+      if (it != current.layout_reported.end() && SameLayoutRect(it->second, rect)) {
+        continue;
+      }
+      if (it == current.layout_reported.end()) {
+        current.layout_reported.emplace_back(target, rect);
+      } else {
+        it->second = rect;
+      }
+      wy_value payload = {};
+      payload.struct_size = WY_VALUE_MIN_SIZE;
+      payload.kind = WY_VALUE_RECT;
+      payload.rect = rect;
+      DispatchComponentEvent(ctx, target, WY_EVENT_LAYOUT_CHANGED, &payload, nullptr, nullptr, 0,
+                             0);
+    }
+  } catch (...) {
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "layout event allocation failed",
+                       WY_DOMAIN_COMPONENT, 1, 2, "component.layout_event");
+  }
 }
 
 bool EventClassFor(uint32_t event_id, uint32_t* out_class) {
@@ -793,6 +871,9 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   if (transform_changed) {
     SyncOverlayPlacements(ctx);
     SyncInputCaretMetrics(ctx);
+    if (ctx != nullptr && ctx->layout_valid) {
+      SyncComponentLayoutEvents(ctx);
+    }
   }
 }
 

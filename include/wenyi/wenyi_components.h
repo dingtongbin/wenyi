@@ -351,7 +351,10 @@ enum {
   /* Emitted when WY_PROP_INDETERMINATE actually changes. Payload is a bool
    * with the new state, and the component's accessibility value reports the
    * mixed state for Checkbox (0.5 when unchecked and indeterminate). */
-  WY_EVENT_INDETERMINATE_CHANGED = 0x011A
+  WY_EVENT_INDETERMINATE_CHANGED = 0x011A,
+  /* Emitted after layout when a subscribed node's committed layout rect
+   * changes. Payload is a WY_VALUE_RECT with the new layout rect. */
+  WY_EVENT_LAYOUT_CHANGED = 0x011B
 };
 
 /* Flags carried by wy_component_event.flags. */

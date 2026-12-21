@@ -457,6 +457,7 @@ wy_status wy_node_set_style(wy_context* ctx, wy_node id, const wy_style* style) 
       // but changes scene-space caret/IME and anchored overlay geometry.
       wenyi::SyncInputCaretMetrics(ctx);
       wenyi::SyncOverlayPlacements(ctx);
+      wenyi::SyncComponentLayoutEvents(ctx);
     }
   }
   return WY_OK;

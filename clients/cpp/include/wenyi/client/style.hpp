@@ -158,6 +158,22 @@ class Style {
     style_.border_color = color.to_wy();
     return *this;
   }
+  Style& border_color_top(Color color) {
+    style_.border_colors[0] = color.to_wy();
+    return *this;
+  }
+  Style& border_color_right(Color color) {
+    style_.border_colors[1] = color.to_wy();
+    return *this;
+  }
+  Style& border_color_bottom(Color color) {
+    style_.border_colors[2] = color.to_wy();
+    return *this;
+  }
+  Style& border_color_left(Color color) {
+    style_.border_colors[3] = color.to_wy();
+    return *this;
+  }
   Style& border(float width, Color color) { return border_width(width).border_color(color); }
 
   Style& background(Color color) {

@@ -486,6 +486,22 @@ class Style {
     value_.border_color = Color(rgba);
     return *this;
   }
+  Style& border_color_top(uint32_t rgba) {
+    value_.border_colors[0] = Color(rgba);
+    return *this;
+  }
+  Style& border_color_right(uint32_t rgba) {
+    value_.border_colors[1] = Color(rgba);
+    return *this;
+  }
+  Style& border_color_bottom(uint32_t rgba) {
+    value_.border_colors[2] = Color(rgba);
+    return *this;
+  }
+  Style& border_color_left(uint32_t rgba) {
+    value_.border_colors[3] = Color(rgba);
+    return *this;
+  }
   Style& box_sizing(wy_box_sizing value) {
     value_.box_sizing = value;
     return *this;

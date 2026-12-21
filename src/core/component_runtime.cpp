@@ -173,7 +173,8 @@ bool SameStyle(const wy_style& a, const wy_style& b) {
     return false;
   }
   for (int index = 0; index < 4; ++index) {
-    if (a.border_radius[index] != b.border_radius[index]) {
+    if (a.border_radius[index] != b.border_radius[index] ||
+        !SameStyleColor(a.border_colors[index], b.border_colors[index])) {
       return false;
     }
   }

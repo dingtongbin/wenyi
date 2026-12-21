@@ -381,8 +381,11 @@ inner corner contour so child layers never cover the border ring or spill past
 the rounded shape.
 
 Style fields include colors, typography, spacing, border, radius, shadow,
-opacity, cursor and transforms. Style values are explicit data, not a global
-theme singleton. `Button` and `IconButton` default to a 6px content gap when
+opacity, cursor and transforms. `wy_style.border_colors[4]` sets top, right,
+bottom and left border colors independently; a side whose alpha is 0 falls back
+to `border_color`, so single-color callers keep their existing behavior.
+Rounded per-side borders preserve the snapped outer/inner contour. Style
+values are explicit data, not a global theme singleton. `Button` and `IconButton` default to a 6px content gap when
 created without an explicit style; once an explicit style is supplied its
 `gap` value is authoritative, including an explicit zero. `Divider` fills its
 main axis and uses `WY_PROP_THICKNESS` only for axes left `AUTO`; explicit

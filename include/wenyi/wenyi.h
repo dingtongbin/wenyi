@@ -675,6 +675,9 @@ typedef struct wy_style {
   float shadow_offset_x;
   float shadow_offset_y;
   float shadow_blur;
+  /* Optional per-side border colors in top/right/bottom/left order. A side
+   * with alpha 0 falls back to border_color, preserving single-color callers. */
+  wy_color border_colors[4];
 } wy_style;
 
 typedef struct wy_text_style {

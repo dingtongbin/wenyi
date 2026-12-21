@@ -156,6 +156,110 @@ bool TestRoundedBoxBorder() {
   return ok;
 }
 
+bool NearColor(const uint8_t* pixel, wy_color color);
+void SetAbsoluteStyle(wy_style* style, float x, float y, float width, float height);
+
+bool TestMixedBorderColors() {
+  const wy_color background{8, 12, 24, 255};
+  const wy_color fill{14, 165, 233, 255};
+  const wy_color red{255, 0, 0, 255};
+  const wy_color green{0, 255, 0, 255};
+  const wy_color yellow{255, 255, 0, 255};
+  const wy_color cyan{0, 255, 255, 255};
+  const wy_color white{255, 255, 255, 255};
+
+  wy_context* ctx = CreateContext(96, 112, background);
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style square = {};
+  wy_style_init(&square);
+  SetAbsoluteStyle(&square, 8.0f, 8.0f, 64.0f, 48.0f);
+  square.background = fill;
+  square.border_color = white;
+  square.border_colors[0] = red;
+  square.border_colors[1] = green;
+  square.border_colors[2] = yellow;
+  square.border_colors[3] = cyan;
+  for (float& width : square.border_width) {
+    width = 8.0f;
+  }
+  if (wy_box_create(ctx, wy_context_root(ctx), &square) == 0) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_style fallback = {};
+  wy_style_init(&fallback);
+  SetAbsoluteStyle(&fallback, 8.0f, 64.0f, 64.0f, 24.0f);
+  fallback.background = fill;
+  fallback.border_color = white;
+  fallback.border_colors[2] = red;
+  for (float& width : fallback.border_width) {
+    width = 4.0f;
+  }
+  if (wy_box_create(ctx, wy_context_root(ctx), &fallback) == 0) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  bool ok = Check(NearColor(Pixel(raster, 40, 11), red), "mixed border top color");
+  ok = Check(NearColor(Pixel(raster, 68, 32), green), "mixed border right color") && ok;
+  ok = Check(NearColor(Pixel(raster, 40, 52), yellow), "mixed border bottom color") && ok;
+  ok = Check(NearColor(Pixel(raster, 12, 32), cyan), "mixed border left color") && ok;
+  ok = Check(NearColor(Pixel(raster, 40, 32), fill), "mixed border interior fill") && ok;
+  ok = Check(NearColor(Pixel(raster, 40, 67), white), "fallback border top color") && ok;
+  ok = Check(NearColor(Pixel(raster, 40, 85), red), "fallback border bottom override") && ok;
+
+  ctx = CreateContext(80, 80, background);
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style rounded = {};
+  wy_style_init(&rounded);
+  SetAbsoluteStyle(&rounded, 8.0f, 8.0f, 64.0f, 64.0f);
+  rounded.background = fill;
+  rounded.border_color = white;
+  rounded.border_colors[0] = red;
+  rounded.border_colors[1] = green;
+  rounded.border_colors[2] = yellow;
+  rounded.border_colors[3] = cyan;
+  for (int index = 0; index < 4; ++index) {
+    rounded.border_width[index] = 8.0f;
+    rounded.border_radius[index] = 20.0f;
+  }
+  if (wy_box_create(ctx, wy_context_root(ctx), &rounded) == 0) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  Raster rounded_raster;
+  const bool rounded_captured = Capture(ctx, &rounded_raster);
+  wy_context_destroy(ctx);
+  if (!rounded_captured) {
+    return false;
+  }
+  ok = Check(NearColor(Pixel(rounded_raster, 40, 11), red), "rounded mixed top color") && ok;
+  ok = Check(NearColor(Pixel(rounded_raster, 68, 40), green), "rounded mixed right color") && ok;
+  ok = Check(NearColor(Pixel(rounded_raster, 40, 68), yellow), "rounded mixed bottom color") && ok;
+  ok = Check(NearColor(Pixel(rounded_raster, 12, 40), cyan), "rounded mixed left color") && ok;
+  ok = Check(NearColor(Pixel(rounded_raster, 40, 40), fill), "rounded mixed interior fill") && ok;
+  const uint8_t* outside = Pixel(rounded_raster, 9, 9);
+  ok = Check(std::abs(static_cast<int>(outside[0]) - 8) <= 3 &&
+                 std::abs(static_cast<int>(outside[1]) - 12) <= 3 &&
+                 std::abs(static_cast<int>(outside[2]) - 24) <= 3,
+             "rounded mixed corner clipped") &&
+       ok;
+  const uint8_t* arc_top = Pixel(rounded_raster, 20, 14);
+  ok = Check(NearColor(arc_top, red), "rounded mixed corner arc keeps top color") && ok;
+  const uint8_t* arc_left = Pixel(rounded_raster, 14, 20);
+  ok = Check(NearColor(arc_left, cyan), "rounded mixed corner arc keeps left color") && ok;
+  return ok;
+}
+
 bool TestPositionedCanvasGradient() {
   wy_context* ctx = CreateContext(80, 48, wy_color{0, 0, 0, 255});
   if (ctx == nullptr) {
@@ -1415,6 +1519,7 @@ int main() {
   bool ok = true;
   ok = Check(TestEllipticalRoundedRect(), "elliptical rounded rect") && ok;
   ok = Check(TestRoundedBoxBorder(), "rounded box border") && ok;
+  ok = Check(TestMixedBorderColors(), "mixed border colors") && ok;
   ok = Check(TestPositionedCanvasGradient(), "positioned canvas gradient") && ok;
   ok = Check(TestRotatedConicGradient(), "rotated conic gradient") && ok;
   ok = Check(TestIconButtonNativeTexture(), "icon button native texture") && ok;

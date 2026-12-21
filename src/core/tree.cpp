@@ -67,6 +67,11 @@ bool SameLayoutStyle(const wy_style& a, const wy_style& b) {
 }
 
 bool SamePaintStyle(const wy_style& a, const wy_style& b) {
+  for (int index = 0; index < 4; ++index) {
+    if (!SameColor(a.border_colors[index], b.border_colors[index])) {
+      return false;
+    }
+  }
   return SameColor(a.background, b.background) && SameColor(a.border_color, b.border_color) &&
          SameFloats(a.border_radius, b.border_radius, 4) && a.overflow_x == b.overflow_x &&
          a.overflow_y == b.overflow_y && a.opacity == b.opacity && a.z_index == b.z_index &&

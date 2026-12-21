@@ -341,6 +341,7 @@ add_subdirectory(media)
 
 add_library(wenyi_core OBJECT
   src/core/a11y.cpp
+  src/core/backend_selection.cpp
   src/core/context.cpp
   src/core/theme.cpp
   src/core/node_store.cpp

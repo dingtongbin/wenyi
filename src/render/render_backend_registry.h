@@ -43,8 +43,10 @@ class RenderBackendRegistry {
   // Creates a backend by explicit id. Returns nullptr for an unknown id.
   std::unique_ptr<RenderBackend> Create(std::string_view id) const;
 
-  // Selects the first available backend in registration order. Factories that
-  // are absent or whose backend reports available() == false are skipped.
+  // Selects the first backend whose factory reports available() == true in
+  // registration order. This is a generic registry helper; the config-aware
+  // WY_RENDERER_AUTO policy (headless determinism, driver-aware GPU preference
+  // and software fallback) lives in core's SelectAutoRenderBackend().
   std::unique_ptr<RenderBackend> CreateAuto() const;
 
   std::size_t size() const { return entries_.size(); }
@@ -58,9 +60,9 @@ class RenderBackendRegistry {
   std::vector<Entry> entries_;
 };
 
-// Built-in registry: "software" first, then "gpu". Registration order defines
-// the documented AUTO order, so AUTO stays on the deterministic software
-// backend while an explicit "gpu" id still selects the GPU backend.
+// Built-in registry containing the "software" and "gpu" factories by stable id.
+// Registration order is software then gpu for generic CreateAuto() scans;
+// renderer AUTO policy lives in core, not in this registry.
 const RenderBackendRegistry& BuiltinRenderBackendRegistry();
 
 // Resolves an explicit backend ID against the built-in registry first, then

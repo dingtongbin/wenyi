@@ -168,6 +168,8 @@ inline uint32_t EventMask(std::string_view name) {
 struct Config {
   int width = 800;
   int height = 600;
+  /* AUTO prefers GPU with software fallback for windowed contexts and stays on
+   * deterministic software for headless contexts. */
   wy_renderer renderer = WY_RENDERER_AUTO;
   wy_present_mode present_mode = WY_PRESENT_MODE_DEFAULT;
   bool allow_software_fallback = true;

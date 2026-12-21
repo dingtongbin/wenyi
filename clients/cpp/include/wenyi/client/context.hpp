@@ -32,6 +32,8 @@ struct Config {
   int width = 1200;
   int height = 800;
   bool headless = false;
+  /* AUTO prefers GPU with software fallback for windowed contexts and stays on
+   * deterministic software for headless contexts. */
   wy_renderer renderer = WY_RENDERER_AUTO;
   int32_t present_mode = WY_PRESENT_MODE_DEFAULT;
   bool allow_software_fallback = true;

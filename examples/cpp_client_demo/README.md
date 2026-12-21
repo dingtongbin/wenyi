@@ -92,7 +92,8 @@ build/dev/wenyi_cpp_client_demo --multi-window-probe --renderer software
 
 `--scale` sets physical pixels per logical unit (`0` keeps the default;
 headless captures use `1.0`/`1.5`). `--renderer auto|gpu|software` selects the
-renderer for a headless run; an interactive run still defaults to the GPU.
+renderer; `auto` stays on deterministic software for headless runs and prefers
+the GPU with software fallback for interactive runs.
 `--gpu-driver <name>` selects the GPU backend (for example `d3d12` or
 `vulkan`); the default follows the framework's Vulkan/SPIR-V GPU path,
 `--gpu-driver d3d12` uses the lower-memory native D3D12 path, and

@@ -523,6 +523,92 @@ void TestExplicitGpuFallback() {
   }
 }
 
+void TestAutoSelection() {
+  // Headless AUTO remains deterministic software, even when fallback is
+  // disabled and the host has an available GPU.
+  {
+    wy_config config = {};
+    wy_config_init(&config);
+    config.width = 32;
+    config.height = 24;
+    config.headless = 1;
+    config.allow_software_fallback = 0;
+    wy_context* ctx = CreateWith(config, WY_OK);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      wy_info info = {};
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
+      WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
+      WY_TEST_CHECK_EQ(info.software_fallback, 0);
+      WY_TEST_CHECK(std::string_view(info.driver) == "software");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Non-headless AUTO selects software fallback when the requested GPU driver
+  // is unavailable and fallback is allowed, and installs a fallback backend.
+  {
+    wy_config config = {};
+    wy_config_init(&config);
+    config.width = 32;
+    config.height = 24;
+    config.headless = 0;
+    config.platform_id = "test-c-platform";
+    config.gpu_driver = "wenyi-does-not-exist";
+    config.allow_software_fallback = 1;
+    wy_context* ctx = CreateWith(config, WY_OK);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      wy_info info = {};
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
+      WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
+      WY_TEST_CHECK_EQ(info.software_fallback, 1);
+      WY_TEST_CHECK(std::string_view(info.platform_id) == "test-c-platform");
+      WY_TEST_CHECK(ctx->fallback_backend != nullptr);
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Non-headless AUTO rejects an unavailable GPU when fallback is disabled,
+  // matching explicit GPU mode.
+  {
+    wy_config config = {};
+    wy_config_init(&config);
+    config.width = 32;
+    config.height = 24;
+    config.headless = 0;
+    config.platform_id = "test-c-platform";
+    config.gpu_driver = "wenyi-does-not-exist";
+    config.allow_software_fallback = 0;
+    wy_context* ctx = CreateWith(config, WY_ERR_UNSUPPORTED);
+    WY_TEST_CHECK(ctx == nullptr);
+  }
+
+  // Explicit SOFTWARE is unchanged for non-headless contexts: it stays
+  // software and never reports GPU fallback.
+  {
+    wy_config config = {};
+    wy_config_init(&config);
+    config.width = 32;
+    config.height = 24;
+    config.headless = 0;
+    config.platform_id = "test-c-platform";
+    config.renderer = WY_RENDERER_SOFTWARE;
+    wy_context* ctx = CreateWith(config, WY_OK);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      wy_info info = {};
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
+      WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
+      WY_TEST_CHECK_EQ(info.software_fallback, 0);
+      wy_context_destroy(ctx);
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -530,5 +616,6 @@ int main() {
   TestExplicitSelection();
   TestTruncatedConfig();
   TestExplicitGpuFallback();
+  TestAutoSelection();
   return wenyi_test::Failures() == 0 ? 0 : 1;
 }

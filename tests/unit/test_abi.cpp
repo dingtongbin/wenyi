@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 static_assert(sizeof(wy_node) == sizeof(uint64_t));
@@ -142,6 +143,9 @@ static_assert(offsetof(wy_style, cursor) < offsetof(wy_style, blend_mode));
 static_assert(offsetof(wy_style, blend_mode) < offsetof(wy_style, blur_radius));
 static_assert(offsetof(wy_style, shadow_color) < offsetof(wy_style, shadow_blur));
 static_assert(offsetof(wy_style, shadow_blur) < offsetof(wy_style, border_colors));
+static_assert(offsetof(wy_text_style, letter_spacing) < offsetof(wy_text_style, font_family));
+static_assert(offsetof(wy_text_style, font_family) < offsetof(wy_text_style, font_weight));
+static_assert(offsetof(wy_text_style, font_weight) < offsetof(wy_text_style, font_style));
 static_assert(offsetof(wy_gradient, struct_size) == 0);
 static_assert(offsetof(wy_gradient, stops) < offsetof(wy_gradient, stop_count));
 static_assert(offsetof(wy_config, width) < offsetof(wy_config, height));
@@ -378,6 +382,9 @@ int main() {
   wy_text_style text_style = {};
   wy_text_style_init(&text_style);
   WY_TEST_CHECK_EQ(text_style.struct_size, sizeof(text_style));
+  WY_TEST_CHECK_EQ(text_style.font_weight, 400);
+  WY_TEST_CHECK_EQ(text_style.font_style, static_cast<int32_t>(WY_FONT_STYLE_NORMAL));
+  WY_TEST_CHECK_EQ(text_style.font_family[0], '\0');
 
   wy_present_stats present_stats = {};
   wy_present_stats_init(&present_stats);
@@ -398,6 +405,11 @@ int main() {
   WY_TEST_CHECK(cpp_config.width > 0 && cpp_config.height > 0);
   wy::Style cpp_style;
   WY_TEST_CHECK(cpp_style.raw().struct_size == sizeof(wy_style));
+  wy::TextStyle cpp_text_style;
+  cpp_text_style.family("Inter").weight(600).style(WY_FONT_STYLE_ITALIC);
+  WY_TEST_CHECK(std::strcmp(cpp_text_style.raw().font_family, "Inter") == 0);
+  WY_TEST_CHECK_EQ(cpp_text_style.raw().font_weight, 600);
+  WY_TEST_CHECK_EQ(cpp_text_style.raw().font_style, static_cast<int32_t>(WY_FONT_STYLE_ITALIC));
 
   if (wenyi_test::Failures() != 0) {
     return 1;

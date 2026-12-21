@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -124,17 +125,6 @@ void TestFontStyleParsingAndScoring() {
                 wenyi::FontStyleMatchScore(italic, regular));
 }
 
-#if defined(_WIN32)
-
-std::string WindowsFontPath(const char* file) {
-  char directory[MAX_PATH] = {};
-  const UINT length = GetWindowsDirectoryA(directory, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) {
-    return std::string();
-  }
-  return std::string(directory) + "\\Fonts\\" + file;
-}
-
 bool ReadFileBytes(const std::string& path, std::vector<uint8_t>* out) {
   std::ifstream stream(std::filesystem::path(path), std::ios::binary);
   if (!stream) {
@@ -149,6 +139,313 @@ bool ReadFileBytes(const std::string& path, std::vector<uint8_t>* out) {
   out->resize(static_cast<size_t>(length));
   stream.read(reinterpret_cast<char*>(out->data()), static_cast<std::streamsize>(length));
   return stream.good() || stream.gcount() == static_cast<std::streamsize>(length);
+}
+
+bool WriteFileBytes(const std::filesystem::path& path, const std::vector<uint8_t>& data) {
+  std::ofstream stream(path, std::ios::binary);
+  if (!stream) {
+    return false;
+  }
+  stream.write(reinterpret_cast<const char*>(data.data()),
+               static_cast<std::streamsize>(data.size()));
+  return stream.good();
+}
+
+uint16_t ReadU16At(const std::vector<uint8_t>& data, size_t offset) {
+  return static_cast<uint16_t>((static_cast<uint16_t>(data[offset]) << 8) | data[offset + 1]);
+}
+
+bool FindSfntTable(const std::vector<uint8_t>& data, uint32_t tag, size_t* out_offset,
+                   size_t* out_length) {
+  if (data.size() < 12 || out_offset == nullptr || out_length == nullptr) {
+    return false;
+  }
+  const uint16_t table_count = ReadU16At(data, 4);
+  if (data.size() < 12 + static_cast<size_t>(table_count) * 16) {
+    return false;
+  }
+  for (uint16_t index = 0; index < table_count; ++index) {
+    const size_t record = 12 + static_cast<size_t>(index) * 16;
+    const uint32_t table_tag = (static_cast<uint32_t>(data[record]) << 24) |
+                               (static_cast<uint32_t>(data[record + 1]) << 16) |
+                               (static_cast<uint32_t>(data[record + 2]) << 8) | data[record + 3];
+    if (table_tag != tag) {
+      continue;
+    }
+    const uint32_t offset = (static_cast<uint32_t>(data[record + 8]) << 24) |
+                            (static_cast<uint32_t>(data[record + 9]) << 16) |
+                            (static_cast<uint32_t>(data[record + 10]) << 8) | data[record + 11];
+    const uint32_t length = (static_cast<uint32_t>(data[record + 12]) << 24) |
+                            (static_cast<uint32_t>(data[record + 13]) << 16) |
+                            (static_cast<uint32_t>(data[record + 14]) << 8) | data[record + 15];
+    if (offset > data.size() || length > data.size() - offset) {
+      return false;
+    }
+    *out_offset = offset;
+    *out_length = length;
+    return true;
+  }
+  return false;
+}
+
+void ReplacePattern(std::vector<uint8_t>* data, size_t begin, size_t end,
+                    const std::vector<uint8_t>& old_pattern,
+                    const std::vector<uint8_t>& new_pattern) {
+  if (data == nullptr || old_pattern.empty() || old_pattern.size() != new_pattern.size() ||
+      begin > end || end > data->size()) {
+    return;
+  }
+  size_t index = begin;
+  while (index + old_pattern.size() <= end) {
+    if (std::memcmp(data->data() + index, old_pattern.data(), old_pattern.size()) == 0) {
+      std::memcpy(data->data() + index, new_pattern.data(), new_pattern.size());
+      index += old_pattern.size();
+    } else {
+      ++index;
+    }
+  }
+}
+
+bool PatchInterFace(const std::vector<uint8_t>& base, uint16_t weight, bool italic,
+                    std::vector<uint8_t>* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  *out = base;
+  size_t os2_offset = 0;
+  size_t os2_length = 0;
+  if (!FindSfntTable(*out, 0x4F532F32u, &os2_offset, &os2_length) || os2_length < 64) {
+    return false;
+  }
+  PutU16(out, os2_offset + 4, weight);
+  uint16_t selection = ReadU16At(*out, os2_offset + 62);
+  selection = static_cast<uint16_t>(selection & ~static_cast<uint16_t>(0x0001u | 0x0200u));
+  if (italic) {
+    selection = static_cast<uint16_t>(selection | 0x0001u);
+  }
+  PutU16(out, os2_offset + 62, selection);
+  size_t name_offset = 0;
+  size_t name_length = 0;
+  if (FindSfntTable(*out, 0x6E616D65u, &name_offset, &name_length)) {
+    const std::vector<uint8_t> utf16_old = {0x00, 'I', 0x00, 'n', 0x00, 't', 0x00, 'e', 0x00, 'r'};
+    const std::vector<uint8_t> utf16_new = {0x00, 'W', 0x00, 'e', 0x00, 'n', 0x00, 'y', 0x00, 'i'};
+    const std::vector<uint8_t> ascii_old = {'I', 'n', 't', 'e', 'r'};
+    const std::vector<uint8_t> ascii_new = {'W', 'e', 'n', 'y', 'i'};
+    ReplacePattern(out, name_offset, name_offset + name_length, utf16_old, utf16_new);
+    ReplacePattern(out, name_offset, name_offset + name_length, ascii_old, ascii_new);
+  }
+  return true;
+}
+
+std::filesystem::path CreateTempFontDir() {
+  std::error_code error;
+  std::filesystem::path base = std::filesystem::temp_directory_path(error);
+  if (error) {
+    base = std::filesystem::current_path(error);
+  }
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    const std::filesystem::path candidate =
+        base / ("wenyi_font_selection_" + std::to_string(stamp) + "_" + std::to_string(attempt));
+    if (std::filesystem::create_directories(candidate, error) && !error) {
+      return candidate;
+    }
+    error.clear();
+  }
+  return {};
+}
+
+void SetFontFamily(wy_text_style* style, const char* family) {
+  if (style == nullptr) {
+    return;
+  }
+  std::memset(style->font_family, 0, sizeof(style->font_family));
+  if (family == nullptr) {
+    return;
+  }
+  const size_t length = std::min<size_t>(std::strlen(family), WY_FONT_FAMILY_MAX - 1);
+  std::memcpy(style->font_family, family, length);
+}
+
+void TestFamilyWeightStyleSelection() {
+  std::vector<uint8_t> base;
+  WY_TEST_CHECK(ReadFileBytes(std::string(WY_TEST_FONT_DIR) + "/Inter-Regular.ttf", &base));
+  if (base.empty()) {
+    return;
+  }
+  const std::filesystem::path directory = CreateTempFontDir();
+  WY_TEST_CHECK(!directory.empty());
+  if (directory.empty()) {
+    return;
+  }
+  struct FaceFile {
+    const char* name;
+    uint16_t weight;
+    bool italic;
+  };
+  const FaceFile faces[] = {
+      {"m-face.ttf", 600, false},
+      {"z-face.ttf", 700, false},
+      {"a-face.ttf", 400, false},
+      {"q-face.ttf", 400, true},
+  };
+  for (const FaceFile& face : faces) {
+    std::vector<uint8_t> patched;
+    WY_TEST_CHECK(PatchInterFace(base, face.weight, face.italic, &patched));
+    wenyi::FontStyleInfo parsed;
+    WY_TEST_CHECK(wenyi::ReadSfntStyleInfo(patched.data(), patched.size(), &parsed));
+    WY_TEST_CHECK_EQ(parsed.family, std::string("Wenyi"));
+    WY_TEST_CHECK_EQ(parsed.weight, face.weight);
+    WY_TEST_CHECK_EQ(parsed.italic, face.italic);
+    WY_TEST_CHECK(WriteFileBytes(directory / face.name, patched));
+  }
+
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 96;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  const std::string directory_string = directory.generic_string();
+  config.font_dir = directory_string.c_str();
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    std::error_code cleanup_error;
+    std::filesystem::remove_all(directory, cleanup_error);
+    return;
+  }
+  auto style_for = [](const char* family, int32_t weight, int32_t font_style) {
+    wy_text_style style = {};
+    wy_text_style_init(&style);
+    style.size = 24.0f;
+    style.wrap = 0;
+    style.font_weight = weight;
+    style.font_style = font_style;
+    SetFontFamily(&style, family);
+    return style;
+  };
+  auto expect_selected = [&](const wy_text_style& style, uint16_t weight, bool italic) {
+    wy_text_metrics metrics = {};
+    metrics.struct_size = sizeof(metrics);
+    WY_TEST_CHECK_EQ(wy_text_measure(ctx, "Wenyi face", 10, &style, 0.0f, 0, &metrics), WY_OK);
+    WY_TEST_CHECK(metrics.width > 0.0f && metrics.line_count == 1);
+    const wenyi::Font* selected = wenyi::ResolveTextStyleFont(ctx, style);
+    WY_TEST_CHECK(selected != nullptr && selected->valid());
+    if (selected != nullptr) {
+      const wenyi::FontStyleInfo& info = selected->style_info();
+      WY_TEST_CHECK_EQ(info.family, std::string("Wenyi"));
+      WY_TEST_CHECK_EQ(info.weight, weight);
+      WY_TEST_CHECK_EQ(info.italic, italic);
+      WY_TEST_CHECK_EQ(info.oblique, false);
+    }
+  };
+  expect_selected(style_for("Wenyi", 400, WY_FONT_STYLE_NORMAL), 400, false);
+  expect_selected(style_for("Wenyi", 600, WY_FONT_STYLE_NORMAL), 600, false);
+  expect_selected(style_for("Wenyi", 700, WY_FONT_STYLE_NORMAL), 700, false);
+  expect_selected(style_for("wenyi", 600, WY_FONT_STYLE_NORMAL), 600, false);
+  expect_selected(style_for("Wenyi", 400, WY_FONT_STYLE_ITALIC), 400, true);
+
+  // A missing family degrades deterministically to the default face with a
+  // valid text layout.
+  wy_text_style default_style = {};
+  wy_text_style_init(&default_style);
+  default_style.size = 24.0f;
+  default_style.wrap = 0;
+  wy_text_style missing_style = style_for("Missing Family 0x57", 700, WY_FONT_STYLE_NORMAL);
+  const wenyi::Font* default_font = wenyi::ResolveTextStyleFont(ctx, default_style);
+  const wenyi::Font* missing_font = wenyi::ResolveTextStyleFont(ctx, missing_style);
+  WY_TEST_CHECK(default_font != nullptr && default_font == missing_font);
+  wy_text_metrics default_metrics = {};
+  default_metrics.struct_size = sizeof(default_metrics);
+  wy_text_metrics missing_metrics = {};
+  missing_metrics.struct_size = sizeof(missing_metrics);
+  WY_TEST_CHECK_EQ(
+      wy_text_measure(ctx, "Missing face", 12, &default_style, 0.0f, 0, &default_metrics), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_text_measure(ctx, "Missing face", 12, &missing_style, 0.0f, 0, &missing_metrics), WY_OK);
+  WY_TEST_CHECK_EQ(missing_metrics.width, default_metrics.width);
+  WY_TEST_CHECK_EQ(missing_metrics.height, default_metrics.height);
+  WY_TEST_CHECK_EQ(missing_metrics.line_count, default_metrics.line_count);
+
+  // An explicit handle stays authoritative even when metadata requests another
+  // face.
+  std::vector<uint8_t> regular_bytes;
+  WY_TEST_CHECK(ReadFileBytes((directory / "a-face.ttf").generic_string(), &regular_bytes));
+  const wy_font regular_handle = wy_font_load(ctx, regular_bytes.data(), regular_bytes.size());
+  WY_TEST_CHECK(regular_handle != 0);
+  if (regular_handle != 0) {
+    wy_text_style explicit_style = style_for("Wenyi", 700, WY_FONT_STYLE_ITALIC);
+    explicit_style.font = regular_handle;
+    const wenyi::Font* explicit_font = wenyi::ResolveTextStyleFont(ctx, explicit_style);
+    WY_TEST_CHECK(explicit_font != nullptr && explicit_font->style_info().weight == 400);
+    WY_TEST_CHECK(!explicit_font->style_info().italic);
+    wy_font_release(ctx, regular_handle);
+  }
+
+  // Validation rejects malformed family metadata and out-of-range weight/slant
+  // before any node is created.
+  wy_text_style invalid = {};
+  wy_text_style_init(&invalid);
+  std::memset(invalid.font_family, 'A', sizeof(invalid.font_family));
+  WY_TEST_CHECK_EQ(wy_text_create(ctx, wy_context_root(ctx), "x", 1, &invalid), 0u);
+  wy_text_style_init(&invalid);
+  invalid.font_weight = 1001;
+  WY_TEST_CHECK_EQ(wy_text_create(ctx, wy_context_root(ctx), "x", 1, &invalid), 0u);
+  wy_text_style_init(&invalid);
+  invalid.font_weight = -1;
+  WY_TEST_CHECK_EQ(wy_text_create(ctx, wy_context_root(ctx), "x", 1, &invalid), 0u);
+  wy_text_style_init(&invalid);
+  invalid.font_style = 3;
+  WY_TEST_CHECK_EQ(wy_text_create(ctx, wy_context_root(ctx), "x", 1, &invalid), 0u);
+
+  // Node layout and paint resolve the selected family face through the public
+  // retained-node path.
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
+  wy_text_style selected_style = style_for("Wenyi", 600, WY_FONT_STYLE_NORMAL);
+  selected_style.color = wy_color{255, 255, 255, 255};
+  const wy_node node = wy_text_create(ctx, wy_context_root(ctx), "Wenyi face", 10, &selected_style);
+  WY_TEST_CHECK(node != 0);
+  if (node != 0) {
+    (void)wy_context_commit(ctx, WY_COMMIT_FORCE);
+    const wy_rect layout = wy_node_get_layout(ctx, node);
+    WY_TEST_CHECK(layout.w > 0.0f && layout.h > 0.0f);
+    wy_image* image = nullptr;
+    if (wy_context_capture(ctx, &image) == WY_OK && image != nullptr) {
+      uint32_t width = 0;
+      uint32_t height = 0;
+      uint32_t stride = 0;
+      const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+      uint64_t ink = 0;
+      if (pixels != nullptr) {
+        for (uint32_t y = 0; y < height; ++y) {
+          const uint8_t* row = pixels + static_cast<size_t>(y) * stride;
+          for (uint32_t x = 0; x < width; ++x) {
+            ink += row[static_cast<size_t>(x) * 4];
+          }
+        }
+      }
+      WY_TEST_CHECK(ink > 0);
+      wy_image_release(image);
+    }
+  }
+  wy_context_destroy(ctx);
+  std::error_code cleanup_error;
+  std::filesystem::remove_all(directory, cleanup_error);
+}
+
+#if defined(_WIN32)
+
+std::string WindowsFontPath(const char* file) {
+  char directory[MAX_PATH] = {};
+  const UINT length = GetWindowsDirectoryA(directory, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return std::string();
+  }
+  return std::string(directory) + "\\Fonts\\" + file;
 }
 
 std::string LowercaseFileName(const std::string& path) {
@@ -181,6 +478,8 @@ int64_t GlyphCoverageSum(const wenyi::Font& font) {
 struct RenderResult {
   int64_t ink = 0;
   uint64_t hash = 0;
+  float width = 0.0f;
+  float height = 0.0f;
   bool ok = false;
 };
 
@@ -212,6 +511,94 @@ RenderResult RenderCjk(const std::vector<uint8_t>& font_bytes, const char* text,
   const wy_node text_node = wy_text_create(ctx, wy_context_root(ctx), text,
                                            static_cast<uint32_t>(std::strlen(text)), &style);
   if (text_node == 0) {
+    wy_context_destroy(ctx);
+    return result;
+  }
+  wy_image* image = nullptr;
+  if (wy_context_capture(ctx, &image) != WY_OK || image == nullptr) {
+    wy_context_destroy(ctx);
+    return result;
+  }
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+  const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+  if (pixels != nullptr) {
+    result.ok = true;
+    result.hash = 1469598103934665603ull;
+    for (uint32_t y = 0; y < height; ++y) {
+      const uint8_t* row = pixels + static_cast<size_t>(y) * stride;
+      for (uint32_t x = 0; x < width; ++x) {
+        const uint8_t* pixel = row + static_cast<size_t>(x) * 4;
+        result.ink += pixel[0];
+        for (int channel = 0; channel < 4; ++channel) {
+          result.hash ^= pixel[channel];
+          result.hash *= 1099511628211ull;
+        }
+      }
+    }
+  }
+  wy_image_release(image);
+  wy_context_destroy(ctx);
+  return result;
+}
+
+RenderResult RenderStyleScenario(const std::vector<uint8_t>* load_bytes, bool release_loaded,
+                                 const char* family, int32_t weight, int32_t font_style,
+                                 bool explicit_font, const char* text, float size) {
+  RenderResult result;
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 120;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  if (ctx == nullptr) {
+    return result;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_font loaded = 0;
+  if (load_bytes != nullptr) {
+    loaded = wy_font_load(ctx, load_bytes->data(), load_bytes->size());
+    if (loaded == 0) {
+      wy_context_destroy(ctx);
+      return result;
+    }
+  }
+  if (explicit_font && loaded == 0) {
+    wy_context_destroy(ctx);
+    return result;
+  }
+  wy_text_style style = {};
+  wy_text_style_init(&style);
+  style.size = size;
+  style.line_height = size;
+  style.color = wy_color{255, 255, 255, 255};
+  style.wrap = 0;
+  if (explicit_font) {
+    style.font = loaded;
+  } else if (family != nullptr) {
+    SetFontFamily(&style, family);
+    style.font_weight = weight;
+    style.font_style = font_style;
+  }
+  if (release_loaded && loaded != 0) {
+    wy_font_release(ctx, loaded);
+    loaded = 0;
+  }
+  const uint32_t length = static_cast<uint32_t>(std::strlen(text));
+  wy_text_metrics metrics = {};
+  metrics.struct_size = sizeof(metrics);
+  if (wy_text_measure(ctx, text, length, &style, 0.0f, 0, &metrics) == WY_OK) {
+    result.width = metrics.width;
+    result.height = metrics.height;
+  }
+  const wy_node node = wy_text_create(ctx, wy_context_root(ctx), text, length, &style);
+  if (node == 0) {
     wy_context_destroy(ctx);
     return result;
   }
@@ -420,15 +807,102 @@ void TestWeightAwareCjkFallback() {
   }
 }
 
+void TestFamilyWeightRenderSelection() {
+  std::vector<uint8_t> regular;
+  std::vector<uint8_t> semibold;
+  std::vector<uint8_t> bold;
+  if (!ReadFileBytes(WindowsFontPath("segoeui.ttf"), &regular) ||
+      !ReadFileBytes(WindowsFontPath("seguisb.ttf"), &semibold) ||
+      !ReadFileBytes(WindowsFontPath("segoeuib.ttf"), &bold)) {
+    std::printf("font selection render test skipped: Segoe UI faces missing\n");
+    return;
+  }
+  std::vector<uint8_t> cjk_regular;
+  std::vector<uint8_t> cjk_bold;
+  if (!ReadFileBytes(WindowsFontPath("msyh.ttc"), &cjk_regular) ||
+      !ReadFileBytes(WindowsFontPath("msyhbd.ttc"), &cjk_bold)) {
+    std::printf("font selection render test skipped: CJK fallback faces missing\n");
+    return;
+  }
+
+  const RenderResult explicit_regular =
+      RenderStyleScenario(&regular, false, nullptr, 0, 0, true, "Hello", 44.0f);
+  const RenderResult requested_regular =
+      RenderStyleScenario(nullptr, false, "Segoe UI", 400, 0, false, "Hello", 44.0f);
+  const RenderResult explicit_semibold =
+      RenderStyleScenario(&semibold, false, nullptr, 0, 0, true, "Hello", 44.0f);
+  const RenderResult requested_semibold =
+      RenderStyleScenario(&semibold, false, "Segoe UI", 600, 0, false, "Hello", 44.0f);
+  const RenderResult explicit_bold =
+      RenderStyleScenario(&bold, false, nullptr, 0, 0, true, "Hello", 44.0f);
+  const RenderResult requested_bold =
+      RenderStyleScenario(nullptr, false, "Segoe UI", 700, 0, false, "Hello", 44.0f);
+  WY_TEST_CHECK(explicit_regular.ok && requested_regular.ok);
+  WY_TEST_CHECK(explicit_semibold.ok && requested_semibold.ok);
+  WY_TEST_CHECK(explicit_bold.ok && requested_bold.ok);
+  WY_TEST_CHECK(explicit_regular.ink > 0 && explicit_semibold.ink > 0 && explicit_bold.ink > 0);
+  WY_TEST_CHECK_EQ(requested_regular.hash, explicit_regular.hash);
+  WY_TEST_CHECK_EQ(requested_semibold.hash, explicit_semibold.hash);
+  WY_TEST_CHECK_EQ(requested_bold.hash, explicit_bold.hash);
+  WY_TEST_CHECK(requested_regular.hash != requested_semibold.hash);
+  WY_TEST_CHECK(requested_semibold.hash != requested_bold.hash);
+  WY_TEST_CHECK(requested_regular.hash != requested_bold.hash);
+
+  const char* cjk = "\xe4\xb8\xad\xe6\x96\x87";
+  const RenderResult requested_regular_cjk =
+      RenderStyleScenario(&regular, false, "Segoe UI", 400, 0, false, cjk, 44.0f);
+  const RenderResult explicit_regular_cjk =
+      RenderStyleScenario(&regular, false, nullptr, 0, 0, true, cjk, 44.0f);
+  const RenderResult requested_bold_cjk =
+      RenderStyleScenario(nullptr, false, "Segoe UI", 700, 0, false, cjk, 44.0f);
+  const RenderResult explicit_bold_cjk =
+      RenderStyleScenario(&bold, false, nullptr, 0, 0, true, cjk, 44.0f);
+  const RenderResult requested_semibold_cjk =
+      RenderStyleScenario(&semibold, false, "Segoe UI", 600, 0, false, cjk, 44.0f);
+  const RenderResult explicit_semibold_cjk =
+      RenderStyleScenario(&semibold, false, nullptr, 0, 0, true, cjk, 44.0f);
+  WY_TEST_CHECK(requested_regular_cjk.ok && requested_semibold_cjk.ok && requested_bold_cjk.ok);
+  WY_TEST_CHECK_EQ(requested_regular_cjk.hash, explicit_regular_cjk.hash);
+  WY_TEST_CHECK_EQ(requested_semibold_cjk.hash, explicit_semibold_cjk.hash);
+  WY_TEST_CHECK_EQ(requested_bold_cjk.hash, explicit_bold_cjk.hash);
+  WY_TEST_CHECK(requested_bold_cjk.ink > requested_regular_cjk.ink * 5 / 4);
+
+  // Explicit font handles stay authoritative over conflicting metadata.
+  const RenderResult authoritative =
+      RenderStyleScenario(&regular, false, "Segoe UI", 700, 0, true, "Hello", 44.0f);
+  WY_TEST_CHECK(authoritative.ok);
+  WY_TEST_CHECK_EQ(authoritative.hash, explicit_regular.hash);
+  WY_TEST_CHECK(authoritative.hash != explicit_bold.hash);
+
+  // Releasing the loaded semibold face invalidates cached selection and falls
+  // back to the closest remaining provider face (bold 700 for a 600 request).
+  const RenderResult released_semibold =
+      RenderStyleScenario(&semibold, true, "Segoe UI", 600, 0, false, "Hello", 44.0f);
+  WY_TEST_CHECK(released_semibold.ok);
+  WY_TEST_CHECK_EQ(released_semibold.hash, explicit_bold.hash);
+
+  // A missing family falls back to the default face with identical layout.
+  const RenderResult default_render =
+      RenderStyleScenario(nullptr, false, nullptr, 0, 0, false, "Hello", 44.0f);
+  const RenderResult missing_render =
+      RenderStyleScenario(nullptr, false, "Wenyi Missing Family", 700, 0, false, "Hello", 44.0f);
+  WY_TEST_CHECK(default_render.ok && missing_render.ok);
+  WY_TEST_CHECK_EQ(missing_render.hash, default_render.hash);
+  WY_TEST_CHECK_EQ(missing_render.width, default_render.width);
+  WY_TEST_CHECK_EQ(missing_render.height, default_render.height);
+}
+
 #endif
 
 }  // namespace
 
 int main() {
   TestFontStyleParsingAndScoring();
+  TestFamilyWeightStyleSelection();
 #if defined(_WIN32)
   TestHostWindowsFontStyles();
   TestWeightAwareCjkFallback();
+  TestFamilyWeightRenderSelection();
 #endif
   if (wenyi_test::Failures() != 0) {
     return 1;

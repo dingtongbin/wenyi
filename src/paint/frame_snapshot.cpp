@@ -767,7 +767,8 @@ PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& comman
   return state;
 }
 
-void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& node_state) {
+void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
+                const PaintState& node_state) {
   std::vector<PathVerb> path;
   PaintShapeKind path_shape = PaintShapeKind::kNone;
   wy_rect path_rect = {};
@@ -901,6 +902,7 @@ void EmitCanvas(const Node& node, CommandBuilder& builder, const PaintState& nod
         PaintCommand& paint = builder.Emit(PaintCommandKind::kText);
         paint.text.text = command.text;
         paint.text.style = command.text_style;
+        paint.text.style.font = ResolveTextStyleFontHandle(ctx, command.text_style);
         // Canvas text coordinates are local; the state transform below already
         // contains the node offset. Adding it here double-translates text only.
         paint.text.position = wy_point{command.text_pos.x, command.text_pos.y};
@@ -1059,12 +1061,13 @@ void EmitText(wy_context* ctx, const Node& node, CommandBuilder& builder, const 
   const float inset_right = layout_style.border_width[1] + layout_style.padding[1];
   const float inset_top = layout_style.border_width[0] + layout_style.padding[0];
   const float box_width = std::max(0.0f, node.layout.w - inset_left - inset_right);
-  const float size = node.text_style.size;
-  const float line_height =
-      node.text_style.line_height > 0.0f ? node.text_style.line_height : size * 1.2f;
+  const wy_text_style node_style = ToPublicTextStyle(node);
+  const float size = node_style.size;
+  const float line_height = node_style.line_height > 0.0f ? node_style.line_height : size * 1.2f;
   float ascent = size * 0.8f;
   float descent = size * 0.2f;
-  if (const Font* font = ResolveContextFont(ctx, node.text_style.font);
+  const wy_font resolved_font = ResolveTextStyleFontHandle(ctx, node_style);
+  if (const Font* font = ResolveContextFont(ctx, resolved_font);
       font != nullptr && font->valid() && size > 0.0f) {
     ascent = font->Ascent(size);
     descent = font->Descent(size);
@@ -1075,7 +1078,8 @@ void EmitText(wy_context* ctx, const Node& node, CommandBuilder& builder, const 
   const float baseline_offset = (line_height - (ascent + descent)) * 0.5f + ascent;
   PaintCommand& command = builder.Emit(PaintCommandKind::kText);
   command.text.text = node.text;
-  command.text.style = node.text_style;
+  command.text.style = node_style;
+  command.text.style.font = resolved_font;
   command.text.position =
       wy_point{node.layout.x + inset_left, node.layout.y + inset_top + baseline_offset};
   command.text.box_width = box_width;
@@ -1167,7 +1171,7 @@ void EmitInputSelection(wy_context* ctx, const Node& node, const ComponentData& 
   wy_rect origin = {};
   wy_rect viewport = {};
   if (selectable_text) {
-    text_style = node.text_style;
+    text_style = ToPublicTextStyle(node);
     if (text_style.size <= 0.0f) {
       text_style.size = 16.0f;
     }
@@ -1427,7 +1431,7 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
   }
 
   if (node.kind == WY_NODE_CANVAS) {
-    EmitCanvas(node, builder, state);
+    EmitCanvas(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_VIEW3D) {
     EmitView3D(ctx, node, builder, state);
   } else if (node.kind == WY_NODE_IMAGE) {

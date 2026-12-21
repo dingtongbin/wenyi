@@ -1515,7 +1515,7 @@ bool TextOffsetFromPointer(wy_context* ctx, wy_node component, float x, float y,
     if (!MapScenePointToNodeLayout(ctx, *node, x, y, &local_x, &local_y)) {
       return false;
     }
-    wy_text_style style = node->text_style;
+    wy_text_style style = wenyi::ToPublicTextStyle(*node);
     if (style.size <= 0.0f) {
       style.size = 16.0f;
     }
@@ -1621,7 +1621,7 @@ int32_t VerticalTextOffset(wy_context* ctx, wy_node component, ComponentData& da
     style = box.style;
     width = box.width;
   } else {
-    style = node->text_style;
+    style = wenyi::ToPublicTextStyle(*node);
     if (style.size <= 0.0f) {
       style.size = 16.0f;
     }

@@ -462,6 +462,23 @@ struct NodeExtras {
   std::string debug_name;
   std::string a11y_name;
   std::string a11y_description;
+  std::string font_family;
+};
+
+// Compact per-node text style. The public wy_text_style carries a fixed
+// 64-byte family name; storing it directly on every node would exceed the
+// 512-byte Node budget. The family string lives cold in NodeExtras and is
+// assembled on demand for layout, paint, dump and component accessors.
+struct NodeTextStyle {
+  wy_font font = 0;
+  float size = 16.0f;
+  float line_height = 0.0f;
+  wy_color color = {0, 0, 0, 255};
+  int32_t align = 0;
+  int32_t wrap = 1;
+  float letter_spacing = 0.0f;
+  int32_t font_weight = 400;
+  int32_t font_style = WY_FONT_STYLE_NORMAL;
 };
 
 // Compact style summary cached on each node. The wy_style layout is public, so
@@ -501,7 +518,7 @@ struct Node {
 
   wy_rect layout = {};
   wy_style style = {};
-  wy_text_style text_style = {};
+  NodeTextStyle text_style = {};
   std::string text;
 
   int32_t a11y_role = WY_A11Y_ROLE_NONE;
@@ -547,9 +564,75 @@ struct Node {
       extras->debug_name.clear();
       extras->a11y_name.clear();
       extras->a11y_description.clear();
+      extras->font_family.clear();
     }
   }
 };
+
+inline size_t BoundedFontFamilyLength(const char* family) {
+  if (family == nullptr) {
+    return 0;
+  }
+  size_t length = 0;
+  while (length < WY_FONT_FAMILY_MAX && family[length] != '\0') {
+    ++length;
+  }
+  return length;
+}
+
+inline wy_text_style ToPublicTextStyle(const Node& node) {
+  wy_text_style style = {};
+  style.struct_size = sizeof(style);
+  style.font = node.text_style.font;
+  style.size = node.text_style.size;
+  style.line_height = node.text_style.line_height;
+  style.color = node.text_style.color;
+  style.align = node.text_style.align;
+  style.wrap = node.text_style.wrap;
+  style.letter_spacing = node.text_style.letter_spacing;
+  style.font_weight = node.text_style.font_weight;
+  style.font_style = node.text_style.font_style;
+  const std::string& family = node.Extras().font_family;
+  const size_t length = std::min(family.size(), static_cast<size_t>(WY_FONT_FAMILY_MAX - 1));
+  if (length != 0) {
+    std::memcpy(style.font_family, family.data(), length);
+  }
+  style.font_family[length] = '\0';
+  return style;
+}
+
+inline void AssignNodeTextStyle(Node& node, const wy_text_style& style) {
+  node.text_style.font = style.font;
+  node.text_style.size = style.size;
+  node.text_style.line_height = style.line_height;
+  node.text_style.color = style.color;
+  node.text_style.align = style.align;
+  node.text_style.wrap = style.wrap;
+  node.text_style.letter_spacing = style.letter_spacing;
+  node.text_style.font_weight = style.font_weight;
+  node.text_style.font_style = style.font_style;
+  const size_t length = std::min(BoundedFontFamilyLength(style.font_family),
+                                 static_cast<size_t>(WY_FONT_FAMILY_MAX - 1));
+  if (length == 0) {
+    if (node.extras != nullptr) {
+      node.extras->font_family.clear();
+    }
+    return;
+  }
+  node.Extras().font_family.assign(style.font_family, length);
+}
+
+inline void CopyNodeTextStyle(Node& node, const Node& source) {
+  node.text_style = source.text_style;
+  const std::string& family = source.Extras().font_family;
+  if (family.empty()) {
+    if (node.extras != nullptr) {
+      node.extras->font_family.clear();
+    }
+  } else {
+    node.Extras().font_family = family;
+  }
+}
 
 inline bool StyleHasIdentityTransform(const wy_style& style) {
   const float* t = style.transform;
@@ -1154,6 +1237,35 @@ struct AppRuntime {
     std::weak_ptr<Font> font;
   };
   std::vector<FontContentCacheEntry> font_content_cache;
+  // User-loaded font handles in load order. Family/weight selection prefers
+  // these before provider-discovered faces when match scores tie.
+  std::vector<wy_font> loaded_fonts;
+  // Internal provider-face handles created by family/weight selection. They
+  // are cached for the application lifetime and never treated as user loads.
+  std::vector<wy_font> selected_fonts;
+  struct FontPathFace {
+    std::string path;
+    std::string family;
+    uint16_t weight = 400;
+    bool italic = false;
+    bool oblique = false;
+  };
+  struct FontPathHandle {
+    std::string path;
+    wy_font handle = 0;
+  };
+  struct FontSelectionCacheEntry {
+    std::string family;
+    int32_t weight = 400;
+    int32_t style = 0;
+    uint64_t version = 0;
+    wy_font handle = 0;
+  };
+  std::vector<FontPathFace> font_path_faces;
+  std::vector<FontPathHandle> font_path_handles;
+  std::vector<FontSelectionCacheEntry> font_selections;
+  bool font_path_faces_built = false;
+  uint64_t font_selection_version = 0;
   wy_font default_font = 0;
   FontProvider font_provider;
   wy_system_theme system_theme = {};
@@ -1295,9 +1407,9 @@ inline InputTextBox ResolveInputTextBox(const wy_context* ctx, const Node& node,
     return box;
   }
   box.text_node = text_node;
-  box.style = text_node->text_style;
+  box.style = ToPublicTextStyle(*text_node);
   if (box.style.size <= 0.0f) {
-    box.style = node.text_style;
+    box.style = ToPublicTextStyle(node);
   }
   if (box.style.size <= 0.0f) {
     box.style.size = 14.0f; /* mirrors the internal text-child fallback */
@@ -1514,6 +1626,13 @@ wy_font EnsureContextDefaultFont(wy_context* ctx);
 // Resolves an explicit font handle, or the context's provider-backed default
 // when handle is 0. Never returns null; falls back to the embedded face.
 const Font* ResolveContextFont(wy_context* ctx, wy_font handle);
+// Resolves the effective handle for a text style on the owner thread. An
+// explicit style.font handle is authoritative; otherwise family/weight/slant
+// metadata selects the closest loaded or provider-discovered face. A missing
+// family or unset metadata resolves to 0 (the context default face).
+wy_font ResolveTextStyleFontHandle(wy_context* ctx, const wy_text_style& style);
+const Font* ResolveTextStyleFont(wy_context* ctx, const wy_text_style& style);
+void InvalidateContextFontSelection(wy_context* ctx);
 
 // Opt-in live JSON-lines inspector. Initialization is best-effort and controlled
 // by WENYI_INSPECTOR_PIPE; Tick must run on the UI thread.

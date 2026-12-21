@@ -104,7 +104,7 @@ void ApplyItemVisual(wy_context* ctx, wy_node node_id, const Node& menu, const C
   node->style.padding[1] = kMenuHorizontalPadding;
   node->style.padding[0] = 0.0f;
   node->style.padding[2] = 0.0f;
-  node->text_style = menu.text_style;
+  wenyi::CopyNodeTextStyle(*node, menu);
   node->text_style.size = MenuTextSize(menu);
   node->text_style.line_height = row_height;
   node->text_style.color = disabled
@@ -242,7 +242,7 @@ void RefreshContextMenu(wy_context* ctx, wy_node menu) {
       continue;
     }
     float width = 0.0f;
-    wy_text_style measure_style = node->text_style;
+    wy_text_style measure_style = wenyi::ToPublicTextStyle(*node);
     measure_style.size = MenuTextSize(*node);
     if (!item.label.empty()) {
       wy_text_metrics metrics = {};
@@ -301,7 +301,7 @@ void RefreshContextMenu(wy_context* ctx, wy_node menu) {
     if (Node* created = FindNode(ctx, item_node); created != nullptr) {
       created->text = item.label;
       if (separator) {
-        created->text_style = node->text_style;
+        wenyi::CopyNodeTextStyle(*created, *node);
         created->a11y_role = WY_A11Y_ROLE_NONE;
         created->a11y_flags = WY_A11Y_HIDDEN;
       } else {

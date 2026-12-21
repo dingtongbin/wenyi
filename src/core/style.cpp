@@ -88,6 +88,8 @@ void wy_text_style_init(wy_text_style* style) {
   style->color = wy_color{0, 0, 0, 255};
   style->align = 0;
   style->wrap = 1;
+  style->font_weight = 400;
+  style->font_style = WY_FONT_STYLE_NORMAL;
 }
 
 void wy_canvas_desc_init(wy_canvas_desc* desc) {

@@ -680,6 +680,15 @@ typedef struct wy_style {
   wy_color border_colors[4];
 } wy_style;
 
+/* Maximum UTF-8 bytes including the terminating NUL for wy_text_style.font_family. */
+#define WY_FONT_FAMILY_MAX 64
+
+typedef enum wy_font_style {
+  WY_FONT_STYLE_NORMAL = 0,
+  WY_FONT_STYLE_ITALIC = 1,
+  WY_FONT_STYLE_OBLIQUE = 2
+} wy_font_style;
+
 typedef struct wy_text_style {
   uint32_t struct_size;
   wy_font font;
@@ -689,6 +698,15 @@ typedef struct wy_text_style {
   int32_t align;
   int32_t wrap;
   float letter_spacing;
+  /* Optional face-selection metadata used when `font` is 0. `font_family` is a
+   * NUL-terminated UTF-8 OpenType family name; empty uses the default face's
+   * family. `font_weight` is OS/2 usWeightClass 1..1000 (0 means default 400)
+   * and `font_style` is wy_font_style. The closest available face in the
+   * family is selected deterministically; an explicit `font` handle is always
+   * authoritative and ignores these fields. */
+  char font_family[WY_FONT_FAMILY_MAX];
+  int32_t font_weight;
+  int32_t font_style;
 } wy_text_style;
 
 /* Caret geometry is relative to the text layout origin (the first line's
@@ -1645,6 +1663,11 @@ WY_API wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas
 WY_API wy_node wy_image_node_create(wy_context* ctx, wy_node parent, wy_texture texture,
                                     wy_rect src, uint8_t fit);
 
+/// Text styles may request a family, weight and slant when `font` is 0. The
+/// runtime resolves the closest loaded or provider-discovered face by OpenType
+/// family name (case-insensitive), weight (1..1000) and wy_font_style, then
+/// uses that face as the primary face of the existing fallback chain. Missing
+/// families fall back to the context default face.
 /// Returns a handle for the embedded default font (0 is also accepted as "default").
 WY_API wy_font wy_font_default(wy_context* ctx);
 /// Loads a copied TTF/OTF face. Returns 0 on invalid data or load failure.

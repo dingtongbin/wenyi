@@ -494,6 +494,12 @@ void AppendTextStyle(JsonWriter& out, const wy_text_style& style) {
   out.Int(style.wrap);
   out.Key("letter_spacing");
   out.Double(style.letter_spacing);
+  out.Key("font_family");
+  out.String(std::string_view(style.font_family, BoundedFontFamilyLength(style.font_family)));
+  out.Key("font_weight");
+  out.Int(style.font_weight);
+  out.Key("font_style");
+  out.Int(style.font_style);
   out.EndObject();
 }
 
@@ -784,7 +790,8 @@ std::string SnapshotStyle(const wy_context* ctx) {
     out.Key("style");
     AppendStyle(out, node->style);
     out.Key("text_style");
-    AppendTextStyle(out, node->text_style);
+    const wy_text_style node_text_style = ToPublicTextStyle(*node);
+    AppendTextStyle(out, node_text_style);
     out.EndObject();
   }
   if (ids.size() > kSnapshotItemLimit) {

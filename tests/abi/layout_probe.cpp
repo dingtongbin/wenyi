@@ -183,7 +183,10 @@ int main() {
   std::printf("\"color\":%zu,", offsetof(wy_text_style, color));
   std::printf("\"align\":%zu,", offsetof(wy_text_style, align));
   std::printf("\"wrap\":%zu,", offsetof(wy_text_style, wrap));
-  std::printf("\"letter_spacing\":%zu", offsetof(wy_text_style, letter_spacing));
+  std::printf("\"letter_spacing\":%zu,", offsetof(wy_text_style, letter_spacing));
+  std::printf("\"font_family\":%zu,", offsetof(wy_text_style, font_family));
+  std::printf("\"font_weight\":%zu,", offsetof(wy_text_style, font_weight));
+  std::printf("\"font_style\":%zu", offsetof(wy_text_style, font_style));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;

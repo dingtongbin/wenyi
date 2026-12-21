@@ -39,6 +39,45 @@
 
 namespace wenyi {
 
+bool ReadFontFileBytes(const std::string& path, std::vector<uint8_t>* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) {
+    return false;
+  }
+  if (std::fseek(file, 0, SEEK_END) != 0) {
+    std::fclose(file);
+    return false;
+  }
+  const long length = std::ftell(file);
+  if (length <= 0 || static_cast<unsigned long>(length) > (64ul << 20)) {
+    std::fclose(file);
+    return false;
+  }
+  if (std::fseek(file, 0, SEEK_SET) != 0) {
+    std::fclose(file);
+    return false;
+  }
+  std::vector<uint8_t> data(static_cast<size_t>(length));
+  const size_t read = std::fread(data.data(), 1, data.size(), file);
+  std::fclose(file);
+  if (read != data.size()) {
+    return false;
+  }
+  *out = std::move(data);
+  return true;
+}
+
+bool ReadFontFileStyleInfo(const std::string& path, FontStyleInfo* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  std::vector<uint8_t> data;
+  return ReadFontFileBytes(path, &data) && ReadSfntStyleInfo(data.data(), data.size(), out);
+}
+
 #if defined(WY_HAVE_FREETYPE)
 struct FreeTypeApi {
   using Init = FT_Error (*)(FT_Library*);
@@ -971,36 +1010,6 @@ bool IsDefaultIgnorable(uint32_t value) {
          value == 0x2062u || value == 0x2063u || value == 0x2064u || value == 0xfeffu;
 }
 
-// Reads a fallback font file once. The cap matches the public font-load limit
-// and keeps malformed system files from causing huge allocations.
-bool ReadFontFile(const std::string& path, std::vector<uint8_t>* out) {
-  std::FILE* file = std::fopen(path.c_str(), "rb");
-  if (file == nullptr) {
-    return false;
-  }
-  if (std::fseek(file, 0, SEEK_END) != 0) {
-    std::fclose(file);
-    return false;
-  }
-  const long length = std::ftell(file);
-  if (length <= 0 || static_cast<unsigned long>(length) > (64ul << 20)) {
-    std::fclose(file);
-    return false;
-  }
-  if (std::fseek(file, 0, SEEK_SET) != 0) {
-    std::fclose(file);
-    return false;
-  }
-  std::vector<uint8_t> data(static_cast<size_t>(length));
-  const size_t read = std::fread(data.data(), 1, data.size(), file);
-  std::fclose(file);
-  if (read != data.size()) {
-    return false;
-  }
-  *out = std::move(data);
-  return true;
-}
-
 uint16_t ReadBigEndian16(const uint8_t* data) {
   return static_cast<uint16_t>((static_cast<uint16_t>(data[0]) << 8) | data[1]);
 }
@@ -1709,7 +1718,7 @@ Font::Font(std::vector<uint8_t> data, const std::vector<std::string>& fallback_p
   if (impl_->stb_valid && !fallback_paths.empty()) {
     for (const std::string& path : fallback_paths) {
       std::vector<uint8_t> fallback_data;
-      if (!ReadFontFile(path, &fallback_data)) {
+      if (!ReadFontFileBytes(path, &fallback_data)) {
         continue;
       }
       int stb_offset = 0;
@@ -1825,6 +1834,11 @@ const Font& Font::Embedded() {
 }
 
 bool Font::valid() const { return impl_ != nullptr && impl_->valid; }
+
+const FontStyleInfo& Font::style_info() const {
+  static const FontStyleInfo kEmpty;
+  return impl_ != nullptr ? impl_->primary_style : kEmpty;
+}
 
 const uint8_t* Font::data() const { return impl_ != nullptr ? impl_->data.data() : nullptr; }
 
@@ -2678,7 +2692,7 @@ TextLayout Font::BuildTextLayout(std::string_view utf8, const TextLayoutOptions&
     if (!impl_->fallback_hb_attempted[index]) {
       impl_->fallback_hb_attempted[index] = true;
       std::vector<uint8_t> data;
-      if (ReadFontFile(impl_->fallback_paths[index], &data)) {
+      if (ReadFontFileBytes(impl_->fallback_paths[index], &data)) {
         impl_->fallback_hb_data[index] = std::move(data);
         hb_blob_t* blob = impl_->hb->blob_create(
             reinterpret_cast<const char*>(impl_->fallback_hb_data[index].data()),

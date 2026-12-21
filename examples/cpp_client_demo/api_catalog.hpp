@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 544 entries
+    // 545 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -731,7 +731,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Releases a font handle; text using it falls back to the embedded/default face.", "释放字体。",
      "WY_API void wy_font_release(wy_context* ctx, wy_font font);", false},
     {"wy_texture_create", "C ABI · Text & Images", "wy_texture_create",
-     "Copies texture pixels; returns 0 on invalid size/format/stride or allocation failure.",
+     "Text styles may request a family, weight and slant when `font` is 0. The runtime resolves "
+     "the closest loaded or provider-discovered face by OpenType family name (case-insensitive), "
+     "weight (1..1000) and wy_font_style, then uses that face as the primary face of the existing "
+     "fallback chain. Missing families fall back to the context default face. Copies texture "
+     "pixels; returns 0 on invalid size/format/stride or allocation failure.",
      "创建纹理。",
      "WY_API wy_texture wy_texture_create(wy_context* ctx, const wy_texture_desc* desc);", false},
     {"wy_texture_release", "C ABI · Text & Images", "wy_texture_release",
@@ -2043,6 +2047,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      false},
     {"wenyi::client::TextAlign", "C++ Client · Values", "TextAlign",
      "Horizontal text alignment enum.", "水平文本对齐枚举。", "kStart\nkCenter\nkEnd", false},
+    {"wenyi::client::FontStyle", "C++ Client · Values", "FontStyle",
+     "Requested font slant for family/weight face selection.",
+     "用于字体家族/字重选择的字体倾斜样式。", "kNormal\nkItalic\nkOblique", false},
     {"wenyi::client::A11yRole", "C++ Client · Values", "A11yRole",
      "Accessibility role published by components.", "组件发布的无障碍角色。",
      "kNone\nkGeneric\nkButton\nkCheckbox\nkRadio\nkSwitch\nkTextInput\nkSlider\nkList\nkListItem\n"
@@ -2063,10 +2070,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "\nfrom_wy()\nmin_height()\nmin_width()\nshadow()\nwy_mutable()",
      false},
     {"wenyi::client::TextStyle", "C++ Client · Values", "TextStyle",
-     "Text style: size, line height, color, alignment and wrapping.",
-     "文本样式：字号、行高、颜色、对齐与换行。",
-     "size(), line_height(), color()\nalign(), "
-     "wrap()\nwy()\nTextStyle()\nfont()\nfrom_wy()\nletter_spacing()\nwy_mutable()",
+     "Text style: size, line height, color, alignment, wrapping and family/weight face selection.",
+     "文本样式：字号、行高、颜色、对齐、换行以及字体家族/字重选择。",
+     "size(), line_height(), color()\nalign(), wrap()\nfamily(), weight(), "
+     "style()\nwy()\nTextStyle()\nfont()\nfrom_wy()\nletter_spacing()\nwy_mutable()",
      false},
     {"wenyi::client::Status", "C++ Client · Values", "Status",
      "Status code wrapper. Result-returning client calls carry this value.",
@@ -2922,6 +2929,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 544;
+inline constexpr unsigned kApiEntryCount = 545;
 
 }  // namespace wenyi_demo

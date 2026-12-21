@@ -585,6 +585,29 @@ class TextStyle {
     value_.letter_spacing = value;
     return *this;
   }
+  TextStyle& font(wy_font value) {
+    value_.font = value;
+    return *this;
+  }
+  TextStyle& family(std::string_view value) {
+    const size_t length =
+        value.size() < WY_FONT_FAMILY_MAX - 1 ? value.size() : WY_FONT_FAMILY_MAX - 1;
+    for (char& slot : value_.font_family) {
+      slot = '\0';
+    }
+    for (size_t index = 0; index < length; ++index) {
+      value_.font_family[index] = value.data()[index];
+    }
+    return *this;
+  }
+  TextStyle& weight(int32_t value) {
+    value_.font_weight = value;
+    return *this;
+  }
+  TextStyle& style(wy_font_style value) {
+    value_.font_style = static_cast<int32_t>(value);
+    return *this;
+  }
 
   const wy_text_style& raw() const { return value_; }
   wy_text_style& raw() { return value_; }

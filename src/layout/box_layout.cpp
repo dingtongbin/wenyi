@@ -180,11 +180,14 @@ float IntrinsicContentHeight(wy_context* ctx, Node* node, float available_w, boo
 thread_local wy_context* g_layout_font_ctx = nullptr;
 thread_local const Font* g_layout_default_font = nullptr;
 
-const Font* ResolveLayoutFont(wy_context* ctx, wy_font handle) {
-  if (handle == 0 && ctx == g_layout_font_ctx && g_layout_default_font != nullptr) {
+const Font* ResolveLayoutFont(wy_context* ctx, const wy_text_style& style) {
+  const bool legacy_default = style.font == 0 && style.font_family[0] == '\0' &&
+                              style.font_style == WY_FONT_STYLE_NORMAL &&
+                              (style.font_weight == 0 || style.font_weight == 400);
+  if (legacy_default && ctx == g_layout_font_ctx && g_layout_default_font != nullptr) {
     return g_layout_default_font;
   }
-  return ResolveContextFont(ctx, handle);
+  return ResolveTextStyleFont(ctx, style);
 }
 
 struct TextMeasure {
@@ -218,7 +221,8 @@ TextMeasure MeasureText(wy_context* ctx, Node& node, float max_width, int32_t wr
   if (node.text.empty()) {
     return result;
   }
-  const Font* font = ResolveLayoutFont(ctx, node.text_style.font);
+  const wy_text_style node_style = ToPublicTextStyle(node);
+  const Font* font = ResolveLayoutFont(ctx, node_style);
   if (font == nullptr || !font->valid()) {
     return result;
   }

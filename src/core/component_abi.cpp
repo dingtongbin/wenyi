@@ -233,7 +233,7 @@ void SyncTextStyle(Lookup& lookup) {
     if (text_node == nullptr || text_node == lookup.node) {
       continue;
     }
-    text_node->text_style = lookup.node->text_style;
+    wenyi::CopyNodeTextStyle(*text_node, *lookup.node);
     if (lookup.type == WY_TYPE_BUTTON) {
       if (text_node->text_style.size <= 0.0f) {
         text_node->text_style.size = 16.0f;
@@ -1286,7 +1286,7 @@ void FillTextStyle(Lookup& lookup, wy_node node, float size, wy_color color) {
   if (text == nullptr) {
     return;
   }
-  text->text_style = lookup.node->text_style;
+  wenyi::CopyNodeTextStyle(*text, *lookup.node);
   if (text->text_style.size <= 0.0f) {
     text->text_style.size = size;
   }
@@ -3006,7 +3006,7 @@ void RefreshList(Lookup& lookup) {
         node->text = ListItemText(lookup, row);
         node->a11y_role = WY_A11Y_ROLE_LIST_ITEM;
         node->a11y_value_now = static_cast<float>(row);
-        node->text_style = lookup.node->text_style;
+        wenyi::CopyNodeTextStyle(*node, *lookup.node);
         // Rows are single-line fixed-height items; give the line box the row
         // height so the baseline lands on the row's vertical center.
         node->text_style.line_height = static_cast<float>(height);
@@ -5381,8 +5381,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   lookup.node->a11y_role = desc->a11y_role;
   lookup.node->a11y_flags = desc->a11y_flags;
   if (desc->text_style != nullptr) {
-    lookup.node->text_style = *desc->text_style;
-    lookup.node->text_style.struct_size = sizeof(wy_text_style);
+    wenyi::AssignNodeTextStyle(*lookup.node, *desc->text_style);
   } else if (desc->type_id == WY_TYPE_BUTTON) {
     lookup.node->text_style.align = 1;
   }
@@ -5553,7 +5552,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     }
     Node* text = wenyi::FindNode(ctx, child);
     if (text != nullptr) {
-      text->text_style = lookup.node->text_style;
+      wenyi::CopyNodeTextStyle(*text, *lookup.node);
       if (text->text_style.size <= 0.0f) {
         text->text_style.size = size;
       }
@@ -7210,7 +7209,8 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
                                       : wenyi::ResolveInputTextBox(ctx, *lookup.node, *lookup.data);
       const wy_rect text_content =
           lookup.type == WY_TYPE_TEXT ? wenyi::TextContentViewport(*lookup.node) : wy_rect{};
-      const wy_text_style* text_style = box.valid ? &box.style : &lookup.node->text_style;
+      const wy_text_style node_text_style = wenyi::ToPublicTextStyle(*lookup.node);
+      const wy_text_style* text_style = box.valid ? &box.style : &node_text_style;
       const float origin_x = box.valid ? box.origin.x : text_content.x;
       const float origin_y = box.valid ? box.origin.y : text_content.y;
       const float max_width = box.valid ? box.width : text_content.w;
@@ -7283,9 +7283,9 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       const wenyi::InputTextBox box =
           text_component ? wenyi::InputTextBox{}
                          : wenyi::ResolveInputTextBox(ctx, *lookup.node, *lookup.data);
-      const wy_text_style* text_style = box.valid ? &box.style : &lookup.node->text_style;
+      text_component_style = wenyi::ToPublicTextStyle(*lookup.node);
+      const wy_text_style* text_style = box.valid ? &box.style : &text_component_style;
       if (text_component) {
-        text_component_style = lookup.node->text_style;
         if (text_component_style.size <= 0.0f) {
           text_component_style.size = 16.0f;
         }
@@ -7787,7 +7787,7 @@ wy_status WY_CALL wy_component_set_text_style(wy_context* ctx, wy_component comp
     next = *style;
     next.struct_size = sizeof(wy_text_style);
   }
-  lookup.node->text_style = next;
+  wenyi::AssignNodeTextStyle(*lookup.node, next);
   SyncTextStyle(lookup);
   wenyi::MarkDirty(ctx, component);
   return WY_OK;
@@ -7804,8 +7804,10 @@ wy_status WY_CALL wy_component_get_text_style(wy_context* ctx, wy_component comp
     return Fail(ctx, WY_ERR_ABI_STRUCT_TOO_SMALL, "text style output is too small", 75,
                 "component.get_text_style");
   }
+  wy_text_style current = wenyi::ToPublicTextStyle(*lookup.node);
+  current.struct_size = sizeof(wy_text_style);
   const uint32_t written = std::min<uint32_t>(out->struct_size, sizeof(wy_text_style));
-  std::memcpy(out, &lookup.node->text_style, written);
+  std::memcpy(out, &current, written);
   out->struct_size = written;
   return WY_OK;
 }

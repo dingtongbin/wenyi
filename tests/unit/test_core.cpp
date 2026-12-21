@@ -2868,6 +2868,199 @@ void TestListInitialMaterialization() {
   wy_context_destroy(ctx);
 }
 
+struct TemplateListModel {
+  uint32_t count = 5;
+  bool variable_height = true;
+  uint32_t builder_calls = 0;
+  uint32_t last_index = 0;
+  std::vector<uint32_t> built_indices;
+};
+
+wy_status WY_CALL TemplateListCountThunk(void* user, uint32_t* out_count) {
+  if (user == nullptr || out_count == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_count = static_cast<TemplateListModel*>(user)->count;
+  return WY_OK;
+}
+
+wy_status WY_CALL TemplateListItemThunk(void* user, uint32_t index, wy_data_item* out) {
+  if (user == nullptr || out == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  TemplateListModel* model = static_cast<TemplateListModel*>(user);
+  if (index >= model->count) {
+    return WY_ERR_NOT_FOUND;
+  }
+  out->struct_size = WY_DATA_ITEM_MIN_SIZE;
+  out->height = model->variable_height ? 20.0f + static_cast<float>((index % 3u) * 10u) : 20.0f;
+  return WY_OK;
+}
+
+wy_status WY_CALL TemplateListRowBuilder(void* user, wy_context* ctx, uint32_t index,
+                                         wy_node host) {
+  TemplateListModel* model = static_cast<TemplateListModel*>(user);
+  if (model == nullptr || ctx == nullptr || host == 0) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  model->builder_calls++;
+  model->last_index = index;
+  model->built_indices.push_back(index);
+  wy_style icon_style = {};
+  wy_style_init(&icon_style);
+  icon_style.width.kind = WY_LENGTH_PX;
+  icon_style.width.value = 12.0f;
+  icon_style.height.kind = WY_LENGTH_PX;
+  icon_style.height.value = 12.0f;
+  icon_style.background = (index % 2u) == 0 ? wy_color{255, 0, 0, 255} : wy_color{0, 255, 0, 255};
+  wy_node icon = wy_box_create(ctx, host, &icon_style);
+  if (icon == 0) {
+    return WY_ERR_OUT_OF_MEMORY;
+  }
+  wy_text_style text_style = {};
+  wy_text_style_init(&text_style);
+  text_style.size = 14.0f;
+  text_style.color = wy_color{255, 255, 255, 255};
+  text_style.wrap = 0;
+  const std::string label = "Row " + std::to_string(index);
+  return wy_text_create(ctx, host, label.data(), static_cast<uint32_t>(label.size()),
+                        &text_style) != 0
+             ? WY_OK
+             : WY_ERR_OUT_OF_MEMORY;
+}
+
+void TestListRowTemplates() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 260;
+  config.height = 180;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{0, 0, 0, 255};
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.position = WY_POSITION_ABSOLUTE;
+  list_style.left.kind = WY_LENGTH_PX;
+  list_style.left.value = 0.0f;
+  list_style.top.kind = WY_LENGTH_PX;
+  list_style.top.value = 0.0f;
+  list_style.width.kind = WY_LENGTH_PX;
+  list_style.width.value = 200.0f;
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  list_style.background = wy_color{12, 12, 16, 255};
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_LIST;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &list_style;
+  wy_component list = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &list), WY_OK);
+  if (list == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  TemplateListModel model;
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.user = &model;
+  provider.count = &TemplateListCountThunk;
+  provider.item = &TemplateListItemThunk;
+  provider.row_builder = &TemplateListRowBuilder;
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_VARIABLE_HEIGHT, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_RECYCLE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wenyi::ComponentData* data = wenyi::DataFor(ctx, list);
+  WY_TEST_CHECK(data != nullptr);
+  if (data == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(data->item_count, 5);
+  WY_TEST_CHECK_EQ(data->first_materialized, 0);
+  WY_TEST_CHECK(data->item_nodes.size() >= 3u);
+  WY_TEST_CHECK(model.builder_calls >= static_cast<uint32_t>(data->item_nodes.size()));
+  WY_TEST_CHECK(!model.built_indices.empty() &&
+                model.built_indices.back() == static_cast<uint32_t>(data->last_materialized));
+  for (size_t index = 0; index < data->item_nodes.size(); ++index) {
+    const wenyi::Node* row = wenyi::FindNode(ctx, data->item_nodes[index]);
+    WY_TEST_CHECK(row != nullptr && row->kind == WY_NODE_BOX);
+    if (row != nullptr) {
+      WY_TEST_CHECK_EQ(row->children.size(), 2u);
+      WY_TEST_CHECK_EQ(row->a11y_role, static_cast<int32_t>(WY_A11Y_ROLE_LIST_ITEM));
+    }
+  }
+  const wy_value item_index = wy_value_index(1);
+  wy_rect row_rect = {};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, list, WY_QUERY_ITEM_RECT, &item_index, 1,
+                                      CopyRectQueryThunk, &row_rect),
+                   WY_OK);
+  WY_TEST_CHECK(std::fabs(row_rect.h - 30.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(row_rect.y - 20.0f) < 0.01f);
+  wy_image* image = nullptr;
+  WY_TEST_CHECK(wy_context_capture(ctx, &image) == WY_OK && image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(pixels != nullptr);
+    if (pixels != nullptr) {
+      const uint8_t* first_icon = pixels + 10 * stride + 12 * 4;
+      WY_TEST_CHECK(first_icon[0] > 200 && first_icon[1] < 40 && first_icon[2] < 40);
+      const uint8_t* second_icon = pixels + 35 * stride + 12 * 4;
+      WY_TEST_CHECK(second_icon[1] > 200 && second_icon[0] < 40 && second_icon[2] < 40);
+    }
+    wy_image_release(image);
+  }
+
+  // Selection targets the row index when the pointer lands on custom children.
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 12.0f, 35.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 12.0f, 35.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, true);
+  data = wenyi::DataFor(ctx, list);
+  WY_TEST_CHECK(data != nullptr && data->selected_index == 1);
+
+  // Variable-height rows keep their cumulative vertical positions and
+  // recycling reuses only the materialized visible row hosts.
+  const std::vector<wy_node> initial_nodes = data->item_nodes;
+  model.count = 100;
+  model.variable_height = false;
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_OFFSET, 200.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  data = wenyi::DataFor(ctx, list);
+  WY_TEST_CHECK(data != nullptr);
+  if (data != nullptr) {
+    WY_TEST_CHECK_EQ(data->first_materialized, 10);
+    WY_TEST_CHECK_EQ(data->last_materialized, 14);
+    WY_TEST_CHECK_EQ(data->item_nodes.size(), 5u);
+    std::vector<wy_node> sorted_old = initial_nodes;
+    std::vector<wy_node> sorted_new = data->item_nodes;
+    std::sort(sorted_old.begin(), sorted_old.end());
+    std::sort(sorted_new.begin(), sorted_new.end());
+    WY_TEST_CHECK(
+        std::includes(sorted_new.begin(), sorted_new.end(), sorted_old.begin(), sorted_old.end()));
+    for (wy_node row_id : data->item_nodes) {
+      const wenyi::Node* row = wenyi::FindNode(ctx, row_id);
+      WY_TEST_CHECK(row != nullptr && row->kind == WY_NODE_BOX && row->children.size() == 2u);
+    }
+    WY_TEST_CHECK(data->selected_index == 1);
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestInputHorizontalScroll() {
   wy_config config = {};
   wy_config_init(&config);
@@ -6994,6 +7187,7 @@ int main() {
   TestTextInputCaretAndSelection();
   TestInputCaretBlink();
   TestListInitialMaterialization();
+  TestListRowTemplates();
   TestInputHorizontalScroll();
   TestTextAreaVerticalScrollAndSelection();
   TestCoreScrollableAndTextAreaRegressions();

@@ -133,6 +133,18 @@ providers). Selection changes emit `WY_EVENT_SELECTION_CHANGED` and
 into view. Empty or disabled lists leave selection unchanged and retain the
 generic scroll-key behavior.
 
+`wy_data_provider.row_builder` is an optional List row-template builder. When
+set, each materialized row is a public Box host node instead of a text-only
+row; the builder receives `(user, ctx, row_index, host)` and may create child
+nodes or components under that host (icons, text rows, badges, trailing
+controls). The host stays owned by the List and keeps its absolute row
+position, width and row height. With `WY_PROP_RECYCLE` enabled, scrolling reuses
+the materialized row host pool, clears previous children and rebinds each host
+to its new row index; providers with `WY_PROP_VARIABLE_HEIGHT` keep cumulative
+row heights and selection/activation still target the row index even when the
+pointer lands on a custom child. Existing text providers and append-item list
+APIs continue to create plain text rows when `row_builder` is null.
+
 ## View3D component and 3D resource tier
 
 `View3D` (type 26) is a retained component backed by an internal

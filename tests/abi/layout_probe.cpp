@@ -694,7 +694,8 @@ int main() {
   std::printf("\"count\":%zu,", offsetof(wy_data_provider, count));
   std::printf("\"item\":%zu,", offsetof(wy_data_provider, item));
   std::printf("\"text\":%zu,", offsetof(wy_data_provider, text));
-  std::printf("\"reserved\":%zu", offsetof(wy_data_provider, reserved));
+  std::printf("\"reserved\":%zu,", offsetof(wy_data_provider, reserved));
+  std::printf("\"row_builder\":%zu", offsetof(wy_data_provider, row_builder));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;

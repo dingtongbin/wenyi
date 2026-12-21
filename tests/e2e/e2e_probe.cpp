@@ -133,7 +133,8 @@ int main(int argc, char** argv) {
   wy_context* ctx = nullptr;
   const wy_status context_status = wy_context_create_ex(&config, &ctx);
   if (context_status != WY_OK || ctx == nullptr) {
-    std::fprintf(stderr, "e2e: context create failed status=%d\n", static_cast<int>(context_status));
+    std::fprintf(stderr, "e2e: context create failed status=%d\n",
+                 static_cast<int>(context_status));
     if (desktop_log.file != nullptr) {
       std::fclose(desktop_log.file);
     }
@@ -143,8 +144,8 @@ int main(int argc, char** argv) {
   wenyi_e2e::ProbeState probe;
   probe.ctx = ctx;
   wenyi_e2e::ProbeSetLog(&probe, &DesktopLogLine, &desktop_log);
-  wenyi_e2e::ProbeLog(&probe, "mode=%s renderer=%d gpu_driver=%s",
-                      headless ? "headless" : "window", static_cast<int>(renderer),
+  wenyi_e2e::ProbeLog(&probe, "mode=%s renderer=%d gpu_driver=%s", headless ? "headless" : "window",
+                      static_cast<int>(renderer),
                       gpu_driver.empty() ? "default" : gpu_driver.c_str());
 
   wy_window* window = nullptr;
@@ -182,11 +183,11 @@ int main(int argc, char** argv) {
         &probe, !headless, out_dir.empty() ? nullptr : out_dir.c_str(), false);
   }
 
-  wenyi_e2e::ProbeLog(&probe, "RESULT %s unavailable=%d scene_built=%d scene_checked=%d checks=%d failed=%d",
-                      (unavailable_ok && scene_built && scene_checked && probe.failed == 0) ? "PASS"
-                                                                                              : "FAIL",
-                      unavailable_ok ? 1 : 0, scene_built ? 1 : 0, scene_checked ? 1 : 0,
-                      probe.passed, probe.failed);
+  wenyi_e2e::ProbeLog(
+      &probe, "RESULT %s unavailable=%d scene_built=%d scene_checked=%d checks=%d failed=%d",
+      (unavailable_ok && scene_built && scene_checked && probe.failed == 0) ? "PASS" : "FAIL",
+      unavailable_ok ? 1 : 0, scene_built ? 1 : 0, scene_checked ? 1 : 0, probe.passed,
+      probe.failed);
   const bool passed =
       unavailable_ok && scene_built && scene_checked && probe.failed == 0 && probe.passed > 0;
   wenyi_e2e::ProbeDestroyScene(&probe);

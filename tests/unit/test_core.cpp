@@ -2068,8 +2068,7 @@ void TestPointerInjectionEx() {
                                                 WY_POINTER_TYPE_TOUCH, 7, 0.0f),
                    WY_OK);
   // Legacy pointer injection keeps mouse/pointer_id 0/pressure 0 semantics.
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 40.0f, 40.0f, 0),
-                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 40.0f, 40.0f, 0), WY_OK);
 
   wy_buffer* events = nullptr;
   WY_TEST_CHECK_EQ(wy_context_dump_events(ctx, &events), WY_OK);
@@ -2087,9 +2086,9 @@ void TestPointerInjectionEx() {
     wy_buffer_release(events);
   }
 
-  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
-                                                99, 0, 0.0f),
-                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(
+      wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1, 99, 0, 0.0f),
+      WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, 10.0f, 10.0f, 1,
                                                 WY_POINTER_TYPE_TOUCH, -1, 0.0f),
                    WY_ERR_INVALID_ARGUMENT);
@@ -3007,8 +3006,8 @@ void TestInputCaretBlink() {
   style.height.value = 32.0f;
   style.padding[1] = 8.0f;
   style.padding[3] = 8.0f;
-  style.border_width[0] = style.border_width[1] = style.border_width[2] =
-      style.border_width[3] = 1.0f;
+  style.border_width[0] = style.border_width[1] = style.border_width[2] = style.border_width[3] =
+      1.0f;
   style.border_color = wy_color{0x76, 0x76, 0x76, 255};
   style.background = wy_color{255, 255, 255, 255};
   wy_text_style text = {};
@@ -3876,8 +3875,8 @@ void TestCppWrapper() {
     WY_TEST_CHECK(dump_ex->text().find("card") != std::string_view::npos);
   }
   wy_text_metrics measured = {};
-  WY_TEST_CHECK(wy::text_measure(document->context(), "Hello", wy::TextStyle{}, 0.0f, 0,
-                                 &measured) == WY_OK);
+  WY_TEST_CHECK(
+      wy::text_measure(document->context(), "Hello", wy::TextStyle{}, 0.0f, 0, &measured) == WY_OK);
   WY_TEST_CHECK(measured.line_count == 1 && measured.width > 0.0f && measured.height > 0.0f &&
                 measured.ascent > 0.0f);
   auto display = document->dump_display_list();

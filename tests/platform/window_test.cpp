@@ -1597,12 +1597,10 @@ void TestRealImeFontSync() {
       // window opens below the field instead of overlapping it.
       wy_scale_info ime_scale = {};
       WY_TEST_CHECK_EQ(wy_context_get_scale_info(scene, &ime_scale), WY_OK);
-      const LONG expected_height =
-          static_cast<LONG>(std::lround(32.0f * ime_scale.render_scale));
+      const LONG expected_height = static_cast<LONG>(std::lround(32.0f * ime_scale.render_scale));
       WY_TEST_CHECK_EQ(area_height, expected_height);
       WY_TEST_CHECK(composition.ptCurrentPos.y >= composition.rcArea.top - 4);
-      WY_TEST_CHECK(composition.ptCurrentPos.y <=
-                    composition.rcArea.top + area_height / 2);
+      WY_TEST_CHECK(composition.ptCurrentPos.y <= composition.rcArea.top + area_height / 2);
       WY_TEST_CHECK_EQ(candidate.ptCurrentPos.y, composition.rcArea.top);
     } else {
       std::printf("real Windows IME placement check skipped: composition area unavailable\n");

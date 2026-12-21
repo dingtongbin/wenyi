@@ -148,14 +148,11 @@ bool IsClearBlue(wy_color c) {
          static_cast<int>(c.b) >= static_cast<int>(c.g) + 5;
 }
 
-bool IsDark(wy_color c) {
-  return c.r <= 90 && c.g <= 90 && c.b <= 90 && c.a >= 200;
-}
+bool IsDark(wy_color c) { return c.r <= 90 && c.g <= 90 && c.b <= 90 && c.a >= 200; }
 
 void ColorText(wy_color c, char* out, size_t size) {
-  std::snprintf(out, size, "(%u,%u,%u,%u)", static_cast<unsigned>(c.r),
-                static_cast<unsigned>(c.g), static_cast<unsigned>(c.b),
-                static_cast<unsigned>(c.a));
+  std::snprintf(out, size, "(%u,%u,%u,%u)", static_cast<unsigned>(c.r), static_cast<unsigned>(c.g),
+                static_cast<unsigned>(c.b), static_cast<unsigned>(c.a));
 }
 
 bool CaptureFrame(wy_context* ctx, CaptureImage* out) {
@@ -362,17 +359,16 @@ bool StepAndPresent(ProbeState* probe, double dt, bool present, const char* stag
 }
 
 bool InjectClick(ProbeState* probe, float x, float y, const char* name) {
-  const wy_status down =
-      wy_context_inject_pointer(probe->ctx, WY_EVENT_POINTER_DOWN, x, y, 1);
+  const wy_status down = wy_context_inject_pointer(probe->ctx, WY_EVENT_POINTER_DOWN, x, y, 1);
   const wy_status up = wy_context_inject_pointer(probe->ctx, WY_EVENT_POINTER_UP, x, y, 1);
   return ProbeCheckDetail(probe, down == WY_OK && up == WY_OK, "inject_click", name);
 }
 
 bool InjectTouchClick(ProbeState* probe, float x, float y, const char* name) {
-  const wy_status down = wy_context_inject_pointer_ex(
-      probe->ctx, WY_EVENT_POINTER_DOWN, x, y, 0, WY_POINTER_TYPE_TOUCH, 2, 1.0f);
-  const wy_status up = wy_context_inject_pointer_ex(
-      probe->ctx, WY_EVENT_POINTER_UP, x, y, 0, WY_POINTER_TYPE_TOUCH, 2, 0.0f);
+  const wy_status down = wy_context_inject_pointer_ex(probe->ctx, WY_EVENT_POINTER_DOWN, x, y, 0,
+                                                      WY_POINTER_TYPE_TOUCH, 2, 1.0f);
+  const wy_status up = wy_context_inject_pointer_ex(probe->ctx, WY_EVENT_POINTER_UP, x, y, 0,
+                                                    WY_POINTER_TYPE_TOUCH, 2, 0.0f);
   return ProbeCheckDetail(probe, down == WY_OK && up == WY_OK, "inject_touch_click", name);
 }
 
@@ -427,8 +423,8 @@ float VideoAreaHeight(float height) {
 }
 
 bool CaptureAndCheckFrame(ProbeState* probe, const char* tag, const char* out_dir,
-                          bool expect_frame_even, bool expect_frame_odd,
-                          bool expect_view3d, bool expect_dark) {
+                          bool expect_frame_even, bool expect_frame_odd, bool expect_view3d,
+                          bool expect_dark) {
   CaptureImage capture;
   const bool captured = CaptureFrame(probe->ctx, &capture);
   if (!ProbeCheckDetail(probe, captured, "capture", tag)) {
@@ -463,9 +459,8 @@ bool CaptureAndCheckFrame(ProbeState* probe, const char* tag, const char* out_di
     ProbeCheckDetail(probe, IsGreenish(view_center), "view3d_center_color", detail);
   }
   if (expect_frame_even || expect_frame_odd || expect_dark) {
-    const GridStats video =
-        SampleGrid(capture, scale, probe->media_rect.x, probe->media_rect.y, probe->media_rect.w,
-                   video_h, 12, 10);
+    const GridStats video = SampleGrid(capture, scale, probe->media_rect.x, probe->media_rect.y,
+                                       probe->media_rect.w, video_h, 12, 10);
     std::snprintf(detail, sizeof(detail), "tag=%s red=%d blue=%d dark=%d total=%d center=%s", tag,
                   video.red, video.blue, video.dark, video.total, media_text);
     if (expect_frame_even) {
@@ -608,15 +603,13 @@ bool ProbeRunUnavailableCoreChecks(ProbeState* probe) {
                              &OnMediaEvent, probe, &subscription);
   ProbeCheckDetail(probe, sub_status == WY_OK && subscription != 0, "unavailable_subscribe",
                    nullptr);
-  const wy_status source_status =
-      wy_component_media_set_source(probe->ctx, view, "test:video", 10);
+  const wy_status source_status = wy_component_media_set_source(probe->ctx, view, "test:video", 10);
   ProbeCheckDetail(probe, source_status == WY_OK, "unavailable_set_source_status", nullptr);
-  ProbeCheckDetail(probe, probe->media_backend_unavailable_events == 1,
-                   "unavailable_event_emitted", nullptr);
-  ProbeCheckDetail(probe,
-                   probe->media_last_backend_unavailable ==
-                       static_cast<int64_t>(WY_ERR_UNSUPPORTED),
-                   "unavailable_event_payload", nullptr);
+  ProbeCheckDetail(probe, probe->media_backend_unavailable_events == 1, "unavailable_event_emitted",
+                   nullptr);
+  ProbeCheckDetail(
+      probe, probe->media_last_backend_unavailable == static_cast<int64_t>(WY_ERR_UNSUPPORTED),
+      "unavailable_event_payload", nullptr);
   int64_t state_after = -1;
   ReadI64(probe->ctx, view, WY_PROP_MEDIA_STATE, &state_after);
   ProbeCheckDetail(probe, state_after == WY_MEDIA_STATE_ERROR, "unavailable_source_state_error",
@@ -694,8 +687,9 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   probe->view3d_rect = view_rect;
   probe->media_rect = media_rect;
   probe->status_rect = status_rect;
-  ProbeLog(probe, "layout viewport=%.2fx%.2f view3d=[%.2f,%.2f,%.2f,%.2f] "
-                  "media=[%.2f,%.2f,%.2f,%.2f]",
+  ProbeLog(probe,
+           "layout viewport=%.2fx%.2f view3d=[%.2f,%.2f,%.2f,%.2f] "
+           "media=[%.2f,%.2f,%.2f,%.2f]",
            static_cast<double>(width), static_cast<double>(height),
            static_cast<double>(view_rect.x), static_cast<double>(view_rect.y),
            static_cast<double>(view_rect.w), static_cast<double>(view_rect.h),
@@ -726,8 +720,8 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   std::vector<uint32_t> indices;
   wy_mesh_desc mesh_desc = {};
   MakeCubeMesh(&mesh_desc, &vertices, &indices);
-  ProbeCheckDetail(probe, wy3d_mesh_create(ctx, &mesh_desc, &probe->mesh) == WY_OK &&
-                              probe->mesh != 0,
+  ProbeCheckDetail(probe,
+                   wy3d_mesh_create(ctx, &mesh_desc, &probe->mesh) == WY_OK && probe->mesh != 0,
                    "scene_create_mesh", nullptr);
 
   wy_material_desc material_desc = {};
@@ -735,9 +729,10 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   material_desc.model = WY_MATERIAL_UNLIT;
   material_desc.base_color = KViewGreen();
   material_desc.cull_backfaces = 0;
-  ProbeCheckDetail(probe, wy3d_material_create(ctx, &material_desc, &probe->material) == WY_OK &&
-                              probe->material != 0,
-                   "scene_create_material", nullptr);
+  ProbeCheckDetail(
+      probe,
+      wy3d_material_create(ctx, &material_desc, &probe->material) == WY_OK && probe->material != 0,
+      "scene_create_material", nullptr);
 
   wy_instance_desc instance_desc = {};
   wy3d_instance_desc_init(&instance_desc);
@@ -748,9 +743,10 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
       instance_desc.transform[column * 4 + row] = MatrixElement(28.0f, -18.0f, column, row);
     }
   }
-  ProbeCheckDetail(probe, wy3d_instance_create(ctx, &instance_desc, &probe->instance) == WY_OK &&
-                              probe->instance != 0,
-                   "scene_create_instance", nullptr);
+  ProbeCheckDetail(
+      probe,
+      wy3d_instance_create(ctx, &instance_desc, &probe->instance) == WY_OK && probe->instance != 0,
+      "scene_create_instance", nullptr);
   if (probe->view3d == 0 || probe->instance == 0) {
     return false;
   }
@@ -761,13 +757,13 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   wy3d_camera_init(&camera);
   (void)wy_component_view3d_set_camera(ctx, probe->view3d, &camera);
   (void)wy_component_set_color(ctx, probe->view3d, WY_PROP_VIEW3D_CLEAR_COLOR, KViewClear());
-  ProbeCheckDetail(probe,
-                   wy_component_subscribe(ctx, probe->view3d,
-                                          WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
-                                          WY_COMPONENT_EVENT_PICKED, &OnPickedEvent, probe,
-                                          &probe->picked_subscription) == WY_OK &&
-                       probe->picked_subscription != 0,
-                   "scene_subscribe_picked", nullptr);
+  ProbeCheckDetail(
+      probe,
+      wy_component_subscribe(ctx, probe->view3d, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                             WY_COMPONENT_EVENT_PICKED, &OnPickedEvent, probe,
+                             &probe->picked_subscription) == WY_OK &&
+          probe->picked_subscription != 0,
+      "scene_subscribe_picked", nullptr);
 
   wy_style media_style = AbsoluteStyle(media_rect.x, media_rect.y, media_rect.w, media_rect.h);
   wy_component_desc media_desc = wy_component_desc_zero();
@@ -786,18 +782,18 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   probe->media_banner.clear();
   probe->picked_events = 0;
   probe->last_picked_instance = 0;
-  ProbeCheckDetail(probe,
-                   wy_component_subscribe(ctx, probe->media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
-                                          0, &OnMediaEvent, probe, &probe->media_subscription) ==
-                           WY_OK &&
-                       probe->media_subscription != 0,
-                   "scene_subscribe_media", nullptr);
+  ProbeCheckDetail(
+      probe,
+      wy_component_subscribe(ctx, probe->media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA), 0,
+                             &OnMediaEvent, probe, &probe->media_subscription) == WY_OK &&
+          probe->media_subscription != 0,
+      "scene_subscribe_media", nullptr);
   bool available = false;
   ReadBool(ctx, probe->media, WY_PROP_MEDIA_BACKEND_AVAILABLE, &available);
   const std::string backend_name = ReadString(ctx, probe->media, WY_PROP_MEDIA_BACKEND_NAME);
   char backend_detail[128];
-  std::snprintf(backend_detail, sizeof(backend_detail), "available=%d name=%s",
-                available ? 1 : 0, backend_name.c_str());
+  std::snprintf(backend_detail, sizeof(backend_detail), "available=%d name=%s", available ? 1 : 0,
+                backend_name.c_str());
   ProbeCheckDetail(probe, available, "scene_media_backend_available", backend_detail);
   ProbeCheckDetail(probe, backend_name == "wenyi-media-test-core", "scene_media_backend_name",
                    backend_detail);
@@ -814,16 +810,16 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   ReadI64(ctx, probe->media, WY_PROP_MEDIA_VIDEO_HEIGHT, &video_h);
   const std::string title = ReadString(ctx, probe->media, WY_PROP_MEDIA_TITLE);
   char media_detail[160];
-  std::snprintf(media_detail, sizeof(media_detail), "state=%lld duration=%lld video=%lldx%lld title=%s",
-                static_cast<long long>(state), static_cast<long long>(duration),
-                static_cast<long long>(video_w), static_cast<long long>(video_h), title.c_str());
+  std::snprintf(media_detail, sizeof(media_detail),
+                "state=%lld duration=%lld video=%lldx%lld title=%s", static_cast<long long>(state),
+                static_cast<long long>(duration), static_cast<long long>(video_w),
+                static_cast<long long>(video_h), title.c_str());
   ProbeCheckDetail(probe, state == WY_MEDIA_STATE_PAUSED, "scene_media_paused", media_detail);
   ProbeCheckDetail(probe, duration == 4000, "scene_media_duration", media_detail);
   ProbeCheckDetail(probe, video_w == 64 && video_h == 48, "scene_media_video_size", media_detail);
   ProbeCheckDetail(probe, title == "Test Clip", "scene_media_title", media_detail);
   ProbeCheckDetail(probe, probe->media_state_events >= 1, "scene_media_state_event", media_detail);
-  ProbeCheckDetail(probe, probe->media_metadata_events >= 1 &&
-                              probe->media_banner == "Test Clip",
+  ProbeCheckDetail(probe, probe->media_metadata_events >= 1 && probe->media_banner == "Test Clip",
                    "scene_media_metadata_event", probe->media_banner.c_str());
 
   if (reserve_status_strip) {
@@ -832,8 +828,8 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
     text_style.size = 14.0f;
     text_style.color = wy_color{230, 232, 238, 255};
     const char initial[] = "pointer 0  key 0  text 0";
-    probe->status_text = wy_text_create(ctx, root, initial,
-                                        static_cast<uint32_t>(sizeof(initial) - 1), &text_style);
+    probe->status_text =
+        wy_text_create(ctx, root, initial, static_cast<uint32_t>(sizeof(initial) - 1), &text_style);
     if (probe->status_text != 0) {
       wy_style status_style =
           AbsoluteStyle(status_rect.x, status_rect.y, status_rect.w, status_rect.h);
@@ -857,8 +853,7 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   return probe->failed == failed_before;
 }
 
-bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
-                         bool log_full_tree) {
+bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir, bool log_full_tree) {
   if (probe == nullptr || probe->ctx == nullptr || probe->view3d == 0 || probe->media == 0) {
     return false;
   }
@@ -897,22 +892,21 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
                    "view3d_pick_query", pick_detail);
 
   uint64_t caps = 0;
-  ProbeCheckDetail(probe, wy_component_view3d_get_caps(ctx, probe->view3d, &caps) == WY_OK &&
-                              (caps & WY_VIEW3D_CAP_VIEW3D_COMPONENT) != 0 &&
-                              (caps & WY_VIEW3D_CAP_RAY_PICK) != 0,
+  ProbeCheckDetail(probe,
+                   wy_component_view3d_get_caps(ctx, probe->view3d, &caps) == WY_OK &&
+                       (caps & WY_VIEW3D_CAP_VIEW3D_COMPONENT) != 0 &&
+                       (caps & WY_VIEW3D_CAP_RAY_PICK) != 0,
                    "view3d_caps", nullptr);
 
   const int picked_before = probe->picked_events;
   const float view_center_x = view_layout.x + view_layout.w * 0.5f;
   const float view_center_y = view_layout.y + view_layout.h * 0.5f;
-  const wy_status down_status =
-      wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, view_center_x, view_center_y, 0,
-                                   WY_POINTER_TYPE_TOUCH, 2, 1.0f);
-  const wy_status up_status =
-      wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, view_center_x, view_center_y, 0,
-                                   WY_POINTER_TYPE_TOUCH, 2, 0.0f);
-  ProbeCheckDetail(probe, down_status == WY_OK && up_status == WY_OK,
-                   "view3d_pointer_inject", "touch primary pointer");
+  const wy_status down_status = wy_context_inject_pointer_ex(
+      ctx, WY_EVENT_POINTER_DOWN, view_center_x, view_center_y, 0, WY_POINTER_TYPE_TOUCH, 2, 1.0f);
+  const wy_status up_status = wy_context_inject_pointer_ex(
+      ctx, WY_EVENT_POINTER_UP, view_center_x, view_center_y, 0, WY_POINTER_TYPE_TOUCH, 2, 0.0f);
+  ProbeCheckDetail(probe, down_status == WY_OK && up_status == WY_OK, "view3d_pointer_inject",
+                   "touch primary pointer");
   ProbeCheckDetail(probe, probe->picked_events == picked_before + 1, "view3d_pointer_picked",
                    "event through normal input path");
   ProbeCheckDetail(probe, probe->last_picked_instance == probe->instance,
@@ -958,16 +952,15 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
   int64_t queried_state = -1;
   int64_t queried_position = -1;
   int64_t queried_duration = -1;
-  ProbeCheckDetail(probe,
-                   wy_component_media_get_state(ctx, probe->media, &queried_state) == WY_OK &&
-                       queried_state == WY_MEDIA_STATE_PAUSED &&
-                       wy_component_media_get_position(ctx, probe->media, &queried_position) ==
-                           WY_OK &&
-                       queried_position == 1000 &&
-                       wy_component_media_get_duration(ctx, probe->media, &queried_duration) ==
-                           WY_OK &&
-                       queried_duration == 4000,
-                   "media_queries", nullptr);
+  ProbeCheckDetail(
+      probe,
+      wy_component_media_get_state(ctx, probe->media, &queried_state) == WY_OK &&
+          queried_state == WY_MEDIA_STATE_PAUSED &&
+          wy_component_media_get_position(ctx, probe->media, &queried_position) == WY_OK &&
+          queried_position == 1000 &&
+          wy_component_media_get_duration(ctx, probe->media, &queried_duration) == WY_OK &&
+          queried_duration == 4000,
+      "media_queries", nullptr);
   wy_component_media_backend backend = {};
   const wy_status backend_status = wy_component_media_get_backend(ctx, probe->media, &backend);
   const std::string backend_name = StrToString(backend.backend_name);
@@ -975,8 +968,8 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
   std::snprintf(backend_detail, sizeof(backend_detail),
                 "available=%u state=%u duration=%lld video=%ux%u audio=%u title=%s backend=%s",
                 backend.available, backend.state, static_cast<long long>(backend.duration_ms),
-                backend.video_width, backend.video_height, backend.has_audio,
-                "Test Clip", backend_name.c_str());
+                backend.video_width, backend.video_height, backend.has_audio, "Test Clip",
+                backend_name.c_str());
   ProbeCheckDetail(probe,
                    backend_status == WY_OK && backend.available == 1 &&
                        backend.state == WY_MEDIA_STATE_PAUSED && backend.duration_ms == 4000 &&
@@ -1023,10 +1016,9 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
                 static_cast<long long>(position));
   ProbeCheckDetail(probe, std::llabs(position - 3000) <= 25, "media_progress_seek", pos_detail);
 
-  ProbeCheckDetail(probe,
-                   wy_component_invoke(ctx, probe->media, WY_ACTION_FOCUS, nullptr, 0, nullptr) ==
-                       WY_OK,
-                   "media_focus_action", nullptr);
+  ProbeCheckDetail(
+      probe, wy_component_invoke(ctx, probe->media, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+      "media_focus_action", nullptr);
   bool media_focused = false;
   ReadBool(ctx, probe->media, WY_PROP_FOCUSED, &media_focused);
   ProbeCheckDetail(probe, media_focused, "media_focused_prop", nullptr);
@@ -1058,15 +1050,16 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
   CaptureAndCheckFrame(probe, "stopped", out_dir, false, false, true, true);
 
   // Leave the scene on a visible odd video frame for the interactive shell.
-  ProbeCheckDetail(probe, wy_component_media_set_source(ctx, probe->media, "test:video", 10) == WY_OK,
+  ProbeCheckDetail(probe,
+                   wy_component_media_set_source(ctx, probe->media, "test:video", 10) == WY_OK,
                    "media_final_set_source", nullptr);
-  ProbeCheckDetail(probe, wy_component_media_play(ctx, probe->media) == WY_OK,
-                   "media_final_play", nullptr);
+  ProbeCheckDetail(probe, wy_component_media_play(ctx, probe->media) == WY_OK, "media_final_play",
+                   nullptr);
   if (!StepAndPresent(probe, 0.1, present, "media_final_step")) {
     return false;
   }
-  ProbeCheckDetail(probe, wy_component_media_pause(ctx, probe->media) == WY_OK,
-                   "media_final_pause", nullptr);
+  ProbeCheckDetail(probe, wy_component_media_pause(ctx, probe->media) == WY_OK, "media_final_pause",
+                   nullptr);
   if (!CommitAndPresent(probe, present, "media_final_frame")) {
     return false;
   }
@@ -1090,9 +1083,10 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
   char tree_detail[128];
   std::snprintf(tree_detail, sizeof(tree_detail), "bytes=%zu view3d=%d instances_1=%d",
                 tree_text.size(), tree_has_view3d ? 1 : 0, tree_has_instances ? 1 : 0);
-  ProbeCheckDetail(probe, tree_status == WY_OK && tree_has_view3d && tree_has_instances &&
-                              tree_text.size() > 200,
-                   "tree_dump", tree_detail);
+  ProbeCheckDetail(
+      probe,
+      tree_status == WY_OK && tree_has_view3d && tree_has_instances && tree_text.size() > 200,
+      "tree_dump", tree_detail);
   if (!tree_text.empty()) {
     if (out_dir != nullptr && out_dir[0] != '\0') {
       const std::string path = std::string(out_dir) + "/tree.json";
@@ -1127,10 +1121,9 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
   metrics.struct_size = sizeof(metrics);
   const bool metrics_ok =
       probe->window != nullptr && wy_window_get_metrics(probe->window, &metrics) == WY_OK;
-  const uint32_t present_delta =
-      present_stats.present_frames >= probe->present_frames_before
-          ? present_stats.present_frames - probe->present_frames_before
-          : 0u;
+  const uint32_t present_delta = present_stats.present_frames >= probe->present_frames_before
+                                     ? present_stats.present_frames - probe->present_frames_before
+                                     : 0u;
   const uint32_t software_delta =
       present_stats.software_presents >= probe->software_presents_before
           ? present_stats.software_presents - probe->software_presents_before
@@ -1171,12 +1164,13 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
       ProbeLog(probe, "stats_file %s", path.c_str());
     }
   }
-  ProbeCheckDetail(probe, info_ok && info.platform_id != nullptr && info.backend_id != nullptr &&
-                              info.platform_id[0] != '\0' && info.backend_id[0] != '\0',
+  ProbeCheckDetail(probe,
+                   info_ok && info.platform_id != nullptr && info.backend_id != nullptr &&
+                       info.platform_id[0] != '\0' && info.backend_id[0] != '\0',
                    "stats_info", nullptr);
   if (present) {
-    ProbeCheckDetail(probe, present_ok && present_delta >= probe->present_requests &&
-                                  present_delta >= 1,
+    ProbeCheckDetail(probe,
+                     present_ok && present_delta >= probe->present_requests && present_delta >= 1,
                      "stats_presents", nullptr);
     ProbeCheckDetail(probe, readbacks_delta == 0, "stats_no_present_readback", nullptr);
   } else {
@@ -1224,9 +1218,8 @@ void ProbeLogInputHints(ProbeState* probe) {
   ProbeLog(probe,
            "input_hint pixel_scale=%.3fx%.3f view3d_center=%.0f,%.0f play=%.0f,%.0f mute=%.0f,%.0f "
            "media_rect_px=[%.0f,%.0f,%.0f,%.0f]",
-           static_cast<double>(scale_x), static_cast<double>(scale_y),
-           static_cast<double>(view_x), static_cast<double>(view_y),
-           static_cast<double>(play_x), static_cast<double>(play_y),
+           static_cast<double>(scale_x), static_cast<double>(scale_y), static_cast<double>(view_x),
+           static_cast<double>(view_y), static_cast<double>(play_x), static_cast<double>(play_y),
            static_cast<double>(mute_x), static_cast<double>(mute_y),
            static_cast<double>(media.x * scale_x), static_cast<double>(media.y * scale_y),
            static_cast<double>(media.w * scale_x), static_cast<double>(media.h * scale_y));

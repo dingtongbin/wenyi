@@ -108,8 +108,8 @@ WY_API wy_status wy_context_inject_pointer(wy_context* ctx, int32_t event_type, 
  * TOUCH or PEN), pointer_id must be non-negative for multi-pointer tests, and
  * pressure is normalized 0..1. The legacy wy_context_inject_pointer call is
  * equivalent to mouse pointer_type, pointer_id 0, pressure 0. */
-WY_API wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x,
-                                              float y, uint32_t button, int32_t pointer_type,
+WY_API wy_status wy_context_inject_pointer_ex(wy_context* ctx, int32_t event_type, float x, float y,
+                                              uint32_t button, int32_t pointer_type,
                                               int32_t pointer_id, float pressure);
 WY_API wy_status wy_context_inject_key(wy_context* ctx, int32_t event_type, int32_t key,
                                        uint32_t modifiers);

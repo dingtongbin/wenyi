@@ -66,8 +66,7 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip);
 // Runs the deterministic scripted checks: initial render, View3D pick/input,
 // MediaView playback/frame/seek/controls/keyboard/stop, final frame, tree and
 // stats. When present is true calls wy_context_present after every commit.
-bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir,
-                         bool log_full_tree);
+bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir, bool log_full_tree);
 
 // Writes one BMP capture into out_dir (when non-null) and logs a deterministic
 // capture summary line.

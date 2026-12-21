@@ -1421,10 +1421,10 @@ wy_status DebugSubmitInput(wy_context* ctx, DebugInput&& input) {
     return WY_ERR_INVALID_HANDLE;
   }
   if (input.kind == DebugInputKind::kPointer) {
-    const bool valid_type =
-        input.pointer_type == WY_POINTER_TYPE_UNKNOWN ||
-        input.pointer_type == WY_POINTER_TYPE_MOUSE || input.pointer_type == WY_POINTER_TYPE_TOUCH ||
-        input.pointer_type == WY_POINTER_TYPE_PEN;
+    const bool valid_type = input.pointer_type == WY_POINTER_TYPE_UNKNOWN ||
+                            input.pointer_type == WY_POINTER_TYPE_MOUSE ||
+                            input.pointer_type == WY_POINTER_TYPE_TOUCH ||
+                            input.pointer_type == WY_POINTER_TYPE_PEN;
     if (!valid_type || input.pointer_id < 0 || !std::isfinite(input.pressure) ||
         input.pressure < 0.0f || input.pressure > 1.0f) {
       SetError(ctx, WY_ERR_INVALID_ARGUMENT, "pointer input parameters are invalid");

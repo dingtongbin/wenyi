@@ -107,6 +107,15 @@ transparent track and neutral pill thumb; explicit thickness and style
 overrides remain authoritative. `ProgressBar` indeterminate segments advance
 along the active axis.
 
+A focused `List` handles Up/Down/Home/End/PageUp/PageDown as selection
+navigation: Down from no selection selects the first row, Up selects the last,
+Home/End select the first/last row, and PageUp/PageDown move by a viewport page
+computed from the effective row heights (including variable-height data
+providers). Selection changes emit `WY_EVENT_SELECTION_CHANGED` and
+`WY_EVENT_ITEM_SELECTED` with the new index, and the selected row is scrolled
+into view. Empty or disabled lists leave selection unchanged and retain the
+generic scroll-key behavior.
+
 ## View3D component and 3D resource tier
 
 `View3D` (type 26) is a retained component backed by an internal

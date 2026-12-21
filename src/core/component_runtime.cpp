@@ -2224,7 +2224,15 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
     ScrollTextAreaBy(ctx, ctx->focused, event.key == WY_KEY_PAGE_DOWN ? page : -page);
     return;
   }
-  const wy_node scrollable = NearestScrollableNode(ctx, ctx->focused);
+  const wy_node selected_scrollable = NearestScrollableNode(ctx, ctx->focused);
+  if (!stopped && selected_scrollable != 0) {
+    const ComponentData* scroll_data = DataFor(ctx, selected_scrollable);
+    if (scroll_data != nullptr && scroll_data->type_id == WY_TYPE_LIST &&
+        HandleListKeyboardSelection(ctx, selected_scrollable, event.key)) {
+      return;
+    }
+  }
+  const wy_node scrollable = selected_scrollable;
   if (scrollable != 0) {
     double delta = 0.0;
     const double page = data->viewport_extent > 0.0 ? data->viewport_extent : 100.0;

@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "78140016268aa893d141418417bd0efc2c60b794b662922c5616d0e66d62a09c";
+inline constexpr char kSchemaSha256[] = "2021ceb3a48367708b09a0ce68b8e73ab524752f6831fef9915192a68768caee";
 
 struct TypeDef {
   uint32_t id;
@@ -1217,7 +1217,7 @@ inline constexpr MemberDef kTypeProps[828] = {
     {29u, 3609u, 32u},
 };
 
-inline constexpr MemberDef kTypeEvents[765] = {
+inline constexpr MemberDef kTypeEvents[766] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1579,6 +1579,7 @@ inline constexpr MemberDef kTypeEvents[765] = {
     {14u, 274u, 0u},
     {14u, 280u, 0u},
     {14u, 281u, 0u},
+    {14u, 282u, 32u},
     {15u, 32u, 0u},
     {15u, 33u, 0u},
     {15u, 34u, 0u},

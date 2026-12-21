@@ -325,11 +325,20 @@ Widgets with an internal action model should expose semantic activation where
 possible. Pointer handling remains available for applications that need custom
 behavior.
 
-`WY_PROP_INDETERMINATE` changes on `Checkbox` emit
-`WY_EVENT_INDETERMINATE_CHANGED` (class `VALUE`) with a boolean payload holding
-the new state; setting the same value emits no event. A checkbox that is
-unchecked and indeterminate reports `0.5` as its accessibility `value_now`
-(mixed state), `0` when unchecked and clear, and `1` when checked.
+`WY_PROP_INDETERMINATE` changes on `Checkbox` and `ProgressBar` emit
+`WY_EVENT_INDETERMINATE_CHANGED` (class `VALUE`) with a boolean `payload`
+holding the new state and `event.index` holding the previous state (0 or 1);
+setting the same value emits no event. A checkbox that is unchecked and
+indeterminate reports `0.5` as its accessibility `value_now` (mixed state),
+`0` when unchecked and clear, and `1` when checked.
+
+While a `ProgressBar` is indeterminate, `WY_ACTION_TICK` advances its
+deterministic 1200ms travel cycle by the argument in milliseconds (default
+16ms) and emits `WY_EVENT_VALUE_CHANGED` with an `f64` phase in `[0, 1)`
+whenever the normalized phase changes. Zero-delta ticks, whole-cycle wraps
+that leave the phase unchanged and determinate ticks emit no value event.
+Entering indeterminate mode resets the phase to zero before emitting the
+indeterminate-state event.
 
 ## Layout and style
 

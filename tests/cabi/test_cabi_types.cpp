@@ -43,6 +43,7 @@ struct EventCounter {
   int total = 0;
   uint32_t last_event = 0;
   uint32_t last_class = 0;
+  int32_t last_index = 0;
   int64_t last_i64 = 0;
   uint64_t last_u64 = 0;
   double last_f64 = 0.0;
@@ -126,6 +127,7 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   ++counter->total;
   counter->last_event = event->event_id;
   counter->last_class = event->event_class;
+  counter->last_index = event->index;
   counter->last_i64 = event->payload.i64;
   counter->last_u64 = event->payload.u64;
   counter->last_f64 = event->payload.f64;
@@ -583,6 +585,7 @@ void TestCheckboxIndeterminateEventsAndA11y() {
   WY_TEST_CHECK_EQ(ind_events.total, 1);
   WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
   WY_TEST_CHECK_EQ(ind_events.last_u64, 1u);
+  WY_TEST_CHECK_EQ(ind_events.last_index, 0);
   WY_TEST_CHECK(std::fabs(a11y_value() - 0.5f) < 1e-3f);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 1), WY_OK);
   WY_TEST_CHECK_EQ(ind_events.total, 1);
@@ -617,11 +620,103 @@ void TestCheckboxIndeterminateEventsAndA11y() {
   WY_TEST_CHECK_EQ(ind_events.total, 2);
   WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
   WY_TEST_CHECK_EQ(ind_events.last_u64, 0u);
+  WY_TEST_CHECK_EQ(ind_events.last_index, 1);
   WY_TEST_CHECK(std::fabs(a11y_value()) < 1e-3f);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 0), WY_OK);
   WY_TEST_CHECK_EQ(ind_events.total, 2);
 
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, ind_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestProgressBarIndeterminateEvents() {
+  wy_context* ctx = MakeContext(260, 120);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style bar_style = {};
+  wy_style_init(&bar_style);
+  bar_style.position = WY_POSITION_ABSOLUTE;
+  bar_style.left.kind = WY_LENGTH_PX;
+  bar_style.left.value = 20.0f;
+  bar_style.top.kind = WY_LENGTH_PX;
+  bar_style.top.value = 20.0f;
+  bar_style.width.kind = WY_LENGTH_PX;
+  bar_style.width.value = 200.0f;
+  bar_style.height.kind = WY_LENGTH_PX;
+  bar_style.height.value = 12.0f;
+  const wy_component bar = CreateType(ctx, WY_TYPE_PROGRESS_BAR, root, &bar_style);
+  WY_TEST_CHECK(bar != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  EventCounter ind_events;
+  EventCounter value_events;
+  wy_subscription ind_sub = 0;
+  wy_subscription value_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, bar, WY_EVENT_INDETERMINATE_CHANGED,
+                                                CountEvent, &ind_events, &ind_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, bar, WY_EVENT_VALUE_CHANGED, CountEvent,
+                                                &value_events, &value_sub),
+                   WY_OK);
+  auto tick = [&](double delta_ms) {
+    wy_value argument = wy_value_f64(delta_ms);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bar, WY_ACTION_TICK, &argument, 1, nullptr), WY_OK);
+  };
+
+  /* Determinate ticks and unchanged indeterminate assignments stay silent. */
+  tick(500.0);
+  WY_TEST_CHECK_EQ(ind_events.total, 0);
+  WY_TEST_CHECK_EQ(value_events.total, 0);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+  WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
+  WY_TEST_CHECK_EQ(ind_events.last_u64, 1u);
+  WY_TEST_CHECK_EQ(ind_events.last_index, 0);
+  WY_TEST_CHECK_EQ(value_events.total, 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+
+  /* Indeterminate ticks emit the normalized phase only when it changes. */
+  tick(300.0);
+  WY_TEST_CHECK_EQ(value_events.total, 1);
+  WY_TEST_CHECK_EQ(value_events.last_event, static_cast<uint32_t>(WY_EVENT_VALUE_CHANGED));
+  WY_TEST_CHECK(std::fabs(value_events.last_f64 - 0.25) < 1e-9);
+  tick(0.0);
+  WY_TEST_CHECK_EQ(value_events.total, 1);
+  tick(900.0);
+  WY_TEST_CHECK_EQ(value_events.total, 2);
+  WY_TEST_CHECK(std::fabs(value_events.last_f64) < 1e-9);
+  tick(1200.0);
+  WY_TEST_CHECK_EQ(value_events.total, 2);
+  tick(16.0);
+  WY_TEST_CHECK_EQ(value_events.total, 3);
+  WY_TEST_CHECK(std::fabs(value_events.last_f64 - (16.0 / 1200.0)) < 1e-9);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_INDETERMINATE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 2);
+  WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
+  WY_TEST_CHECK_EQ(ind_events.last_u64, 0u);
+  WY_TEST_CHECK_EQ(ind_events.last_index, 1);
+  WY_TEST_CHECK_EQ(value_events.total, 3);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_INDETERMINATE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 2);
+  tick(16.0);
+  WY_TEST_CHECK_EQ(value_events.total, 3);
+
+  /* Re-entering indeterminate resets the phase to zero and emits deterministically. */
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, bar, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 3);
+  WY_TEST_CHECK_EQ(ind_events.last_index, 0);
+  tick(600.0);
+  WY_TEST_CHECK_EQ(value_events.total, 4);
+  WY_TEST_CHECK(std::fabs(value_events.last_f64 - 0.5) < 1e-9);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, ind_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, value_sub), WY_OK);
   wy_context_destroy(ctx);
 }
 
@@ -1963,6 +2058,7 @@ int main() {
   TestButtonExplicitGap();
   TestForms();
   TestCheckboxIndeterminateEventsAndA11y();
+  TestProgressBarIndeterminateEvents();
   TestScrollAndList();
   TestListProvider();
   TestFeedbackAndUtility();

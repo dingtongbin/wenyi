@@ -1557,6 +1557,18 @@ std::string BadgeShownText(const ComponentData& data) {
 
 }  // namespace
 
+namespace {
+
+constexpr double kProgressIndeterminateCycleMs = 1200.0;
+
+// Normalized 0..1 phase of the deterministic 1200ms indeterminate travel.
+double ProgressIndeterminatePhase(double accum_ms) {
+  return std::fmod(std::max(0.0, accum_ms), kProgressIndeterminateCycleMs) /
+         kProgressIndeterminateCycleMs;
+}
+
+}  // namespace
+
 void UpdateFeedbackVisuals(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (data == nullptr) {
@@ -1575,8 +1587,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
         // remaining 70% along the active axis as WY_ACTION_TICK advances
         // tick_accum_ms. The initial state is a valid static segment at the
         // start of the track.
-        const double cycle_ms = 1200.0;
-        const double phase = std::fmod(std::max(0.0, data->tick_accum_ms), cycle_ms) / cycle_ms;
+        const double phase = ProgressIndeterminatePhase(data->tick_accum_ms);
         style.position = WY_POSITION_ABSOLUTE;
         if (data->vertical) {
           style.width.kind = WY_LENGTH_PERCENT;
@@ -2137,13 +2148,14 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       if (data->indeterminate == parsed) {
         return WY_OK;
       }
+      const bool previous = data->indeterminate;
       data->indeterminate = parsed;
       UpdateChoiceA11yValue(lookup);
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
       UpdateChoiceVisuals(lookup);
       wy_value payload = MakeBool(parsed);
       wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_INDETERMINATE_CHANGED, &payload,
-                                    nullptr, nullptr, 0, 0);
+                                    nullptr, nullptr, previous ? 1 : 0, 0);
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
     }
@@ -2853,11 +2865,15 @@ wy_status SetFeedbackProperty(Lookup& lookup, uint32_t prop, const wy_value& val
                     operation);
       }
       if (data->indeterminate != parsed) {
+        const bool previous = data->indeterminate;
         data->indeterminate = parsed;
         if (parsed) {
           data->tick_accum_ms = 0.0;
         }
         UpdateFeedbackVisuals(lookup);
+        wy_value payload = MakeBool(parsed);
+        wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_INDETERMINATE_CHANGED,
+                                      &payload, nullptr, nullptr, previous ? 1 : 0, 0);
       }
       return WY_OK;
     }
@@ -5911,8 +5927,15 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       if (lookup.type == WY_TYPE_PROGRESS_BAR) {
         if (lookup.data->indeterminate) {
+          const double previous_phase = ProgressIndeterminatePhase(lookup.data->tick_accum_ms);
           lookup.data->tick_accum_ms += delta_ms;
+          const double phase = ProgressIndeterminatePhase(lookup.data->tick_accum_ms);
           UpdateFeedbackVisuals(lookup);
+          if (phase != previous_phase) {
+            wy_value payload = MakeF64(phase);
+            wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_VALUE_CHANGED, &payload, nullptr,
+                                          nullptr, 0, 0);
+          }
         }
         return WY_OK;
       }

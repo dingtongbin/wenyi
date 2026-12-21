@@ -1371,6 +1371,217 @@ void TestLayoutChangedEvents() {
   wy_context_destroy(ctx);
 }
 
+void TestChoiceIndicatorTheming() {
+  wy_context* ctx = MakeContext(260, 260);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto style_at = [](float top, float width, float height) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.position = WY_POSITION_ABSOLUTE;
+    style.left.kind = WY_LENGTH_PX;
+    style.left.value = 10.0f;
+    style.top.kind = WY_LENGTH_PX;
+    style.top.value = top;
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = width;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = height;
+    return style;
+  };
+  auto data_for = [&](wy_component component) -> wenyi::ComponentData* {
+    wenyi::Node* host = wenyi::FindNode(ctx, component);
+    return host != nullptr && host->extras != nullptr ? host->extras->component.get() : nullptr;
+  };
+  auto node_for = [&](wy_component component, wy_node id) -> wenyi::Node* {
+    wenyi::ComponentData* data = data_for(component);
+    return data == nullptr ? nullptr : wenyi::FindNode(ctx, id);
+  };
+  wy_style checkbox_style = style_at(10.0f, 120.0f, 30.0f);
+  wy_style radio_style = style_at(60.0f, 120.0f, 30.0f);
+  wy_style toggle_style = style_at(110.0f, 120.0f, 30.0f);
+  wy_style range_style = style_at(160.0f, 140.0f, 24.0f);
+  const wy_component checkbox = CreateType(ctx, WY_TYPE_CHECKBOX, root, &checkbox_style);
+  const wy_component radio = CreateType(ctx, WY_TYPE_RADIO, root, &radio_style);
+  const wy_component toggle = CreateType(ctx, WY_TYPE_TOGGLE, root, &toggle_style);
+  const wy_component range = CreateType(ctx, WY_TYPE_RANGE, root, &range_style);
+  WY_TEST_CHECK(checkbox != 0 && radio != 0 && toggle != 0 && range != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  /* Default geometry and colors stay identical when no new property is set. */
+  wenyi::ComponentData* checkbox_data = data_for(checkbox);
+  wenyi::Node* checkbox_indicator = node_for(checkbox, checkbox_data->indicator_node);
+  wenyi::Node* checkbox_mark = node_for(checkbox, checkbox_data->mark_node);
+  wenyi::Node* checkbox_dash = node_for(checkbox, checkbox_data->mark_alt_node);
+  WY_TEST_CHECK(checkbox_indicator != nullptr && checkbox_mark != nullptr &&
+                checkbox_dash != nullptr);
+  WY_TEST_CHECK(std::fabs(checkbox_indicator->style.width.value - 16.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(checkbox_indicator->style.height.value - 16.0f) < 0.01f);
+  WY_TEST_CHECK(checkbox_indicator->style.background.a == 0xFF &&
+                checkbox_indicator->style.border_color.r == 0x76);
+  WY_TEST_CHECK(std::fabs(checkbox_mark->style.width.value - 10.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(checkbox_dash->style.width.value - 8.0f) < 0.01f &&
+                std::fabs(checkbox_dash->style.height.value - 2.0f) < 0.01f);
+  wenyi::ComponentData* radio_data = data_for(radio);
+  wenyi::Node* radio_indicator = node_for(radio, radio_data->indicator_node);
+  wenyi::Node* radio_face = node_for(radio, radio_data->face_node);
+  wenyi::Node* radio_dot = node_for(radio, radio_data->mark_node);
+  WY_TEST_CHECK(radio_indicator != nullptr && radio_face != nullptr && radio_dot != nullptr);
+  WY_TEST_CHECK(std::fabs(radio_indicator->style.width.value - 16.0f) < 0.01f &&
+                std::fabs(radio_face->style.width.value - 14.0f) < 0.01f &&
+                std::fabs(radio_dot->style.width.value - 6.0f) < 0.01f);
+  wenyi::ComponentData* toggle_data = data_for(toggle);
+  wenyi::Node* toggle_track = node_for(toggle, toggle_data->track_node);
+  wenyi::Node* toggle_thumb = node_for(toggle, toggle_data->thumb_node);
+  WY_TEST_CHECK(toggle_track != nullptr && toggle_thumb != nullptr);
+  WY_TEST_CHECK(std::fabs(toggle_track->style.width.value - 34.0f) < 0.01f &&
+                std::fabs(toggle_track->style.height.value - 18.0f) < 0.01f &&
+                std::fabs(toggle_thumb->style.width.value - 12.0f) < 0.01f);
+  wenyi::ComponentData* range_data = data_for(range);
+  wenyi::Node* range_track = node_for(range, range_data->track_node);
+  wenyi::Node* range_thumb = node_for(range, range_data->thumb_node);
+  WY_TEST_CHECK(range_track != nullptr && range_thumb != nullptr);
+  WY_TEST_CHECK(std::fabs(range_track->style.height.value - 4.0f) < 0.01f &&
+                std::fabs(range_thumb->style.width.value - 14.0f) < 0.01f);
+
+  /* Checkbox colors, large preset, hit testing, focus and keyboard. */
+  const wy_color brand{0x12, 0x34, 0x56, 0xFF};
+  const wy_color border_color{0x44, 0x55, 0x66, 0xFF};
+  const wy_color face_color{0xEE, 0xDD, 0xCC, 0xFF};
+  const wy_color mark_color{0xFA, 0xFB, 0xFC, 0xFF};
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, checkbox, WY_PROP_INDICATOR_COLOR, brand), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_color(ctx, checkbox, WY_PROP_INDICATOR_BORDER_COLOR, border_color), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_color(ctx, checkbox, WY_PROP_INDICATOR_BACKGROUND_COLOR, face_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, checkbox, WY_PROP_MARK_COLOR, mark_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, checkbox, WY_PROP_CONTROL_SIZE, 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, checkbox, WY_PROP_CONTROL_SIZE, 4),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, checkbox, WY_PROP_INDICATOR_SIZE, -1.0),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, checkbox, WY_PROP_INDICATOR_SIZE, 20.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  checkbox_indicator = node_for(checkbox, checkbox_data->indicator_node);
+  checkbox_mark = node_for(checkbox, checkbox_data->mark_node);
+  checkbox_dash = node_for(checkbox, checkbox_data->mark_alt_node);
+  WY_TEST_CHECK(std::fabs(checkbox_indicator->style.width.value - 20.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(checkbox_mark->style.width.value - 12.5f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(checkbox_dash->style.width.value - 10.0f) < 0.01f);
+  WY_TEST_CHECK(checkbox_indicator->style.border_color.r == border_color.r &&
+                checkbox_indicator->style.background.r == face_color.r);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_CHECKED, 1), WY_OK);
+  checkbox_indicator = node_for(checkbox, checkbox_data->indicator_node);
+  WY_TEST_CHECK(checkbox_indicator->style.background.r == brand.r &&
+                checkbox_indicator->style.background.g == brand.g &&
+                checkbox_indicator->style.background.b == brand.b);
+  const auto& mark_commands = checkbox_mark->Extras().canvas;
+  WY_TEST_CHECK(mark_commands.size() == 4 && mark_commands[3].stroke.color.r == mark_color.r &&
+                mark_commands[3].stroke.color.g == mark_color.g);
+  WY_TEST_CHECK_EQ(wy_component_reset(ctx, checkbox, WY_PROP_INDICATOR_COLOR), WY_OK);
+  checkbox_indicator = node_for(checkbox, checkbox_data->indicator_node);
+  WY_TEST_CHECK(checkbox_indicator->style.background.r == 0x20);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_CHECKED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, checkbox, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  wy_component_info checkbox_info = {};
+  checkbox_info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_component_get_info(ctx, checkbox, &checkbox_info), WY_OK);
+  WY_TEST_CHECK((checkbox_info.state & WY_COMPONENT_STATE_FOCUSED) != 0);
+  WY_TEST_CHECK((checkbox_info.state & WY_COMPONENT_STATE_FOCUS_VISIBLE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  wy_value checked = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+  const wy_rect checkbox_rect = wy_node_get_layout(ctx, checkbox);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE,
+                                             checkbox_rect.x + checkbox_rect.w * 0.5f,
+                                             checkbox_rect.y + checkbox_rect.h * 0.5f, 0),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN,
+                                             checkbox_rect.x + checkbox_rect.w * 0.5f,
+                                             checkbox_rect.y + checkbox_rect.h * 0.5f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, checkbox_rect.x + checkbox_rect.w * 0.5f,
+                                checkbox_rect.y + checkbox_rect.h * 0.5f, 1),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 0u);
+
+  /* Radio ring, face and dot colors with medium preset. */
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, radio, WY_PROP_INDICATOR_COLOR, brand), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, radio, WY_PROP_INDICATOR_BORDER_COLOR, border_color),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_color(ctx, radio, WY_PROP_INDICATOR_BACKGROUND_COLOR, face_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, radio, WY_PROP_MARK_COLOR, mark_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, radio, WY_PROP_CONTROL_SIZE, 2), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, radio, WY_PROP_CHECKED, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  radio_indicator = node_for(radio, radio_data->indicator_node);
+  radio_face = node_for(radio, radio_data->face_node);
+  radio_dot = node_for(radio, radio_data->mark_node);
+  WY_TEST_CHECK(std::fabs(radio_indicator->style.width.value - 20.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(radio_face->style.width.value - 18.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(radio_dot->style.width.value - 7.5f) < 0.01f);
+  WY_TEST_CHECK(radio_indicator->style.background.r == brand.r &&
+                radio_face->style.background.r == face_color.r &&
+                radio_dot->style.background.r == mark_color.r && radio_dot->visible);
+
+  /* Toggle track/thumb colors, medium preset and pointer/keyboard toggles. */
+  const wy_color off_color{0x30, 0x40, 0x50, 0xFF};
+  const wy_color on_color{0x60, 0x70, 0x80, 0xFF};
+  const wy_color thumb_color{0x90, 0xA0, 0xB0, 0xFF};
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, toggle, WY_PROP_TRACK_COLOR, off_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, toggle, WY_PROP_TRACK_ACTIVE_COLOR, on_color),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, toggle, WY_PROP_THUMB_COLOR, thumb_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, toggle, WY_PROP_CONTROL_SIZE, 2), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  toggle_track = node_for(toggle, toggle_data->track_node);
+  toggle_thumb = node_for(toggle, toggle_data->thumb_node);
+  WY_TEST_CHECK(std::fabs(toggle_track->style.width.value - 40.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(toggle_track->style.height.value - 20.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(toggle_thumb->style.width.value - 18.0f) < 0.01f);
+  WY_TEST_CHECK(toggle_track->style.background.r == off_color.r &&
+                toggle_thumb->style.background.r == thumb_color.r);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, toggle, WY_ACTION_TOGGLE, nullptr, 0, nullptr), WY_OK);
+  toggle_track = node_for(toggle, toggle_data->track_node);
+  WY_TEST_CHECK(toggle_track->style.background.r == on_color.r &&
+                toggle_track->style.justify_content == WY_JUSTIFY_END);
+
+  /* Range track/fill/thumb colors and explicit sizes; keyboard increments. */
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, range, WY_PROP_TRACK_COLOR, off_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, range, WY_PROP_TRACK_ACTIVE_COLOR, on_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_color(ctx, range, WY_PROP_THUMB_COLOR, thumb_color), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_TRACK_SIZE, 8.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_THUMB_SIZE, 22.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MIN, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_MAX, 10.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 1.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke_set_value_f64(ctx, range, 5.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  range_track = node_for(range, range_data->track_node);
+  wenyi::Node* range_fill = node_for(range, range_data->fill_node);
+  range_thumb = node_for(range, range_data->thumb_node);
+  WY_TEST_CHECK(std::fabs(range_track->style.height.value - 8.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(range_track->style.border_radius[0] - 4.0f) < 0.01f);
+  WY_TEST_CHECK(range_track->style.background.r == off_color.r &&
+                range_fill->style.background.r == on_color.r &&
+                range_thumb->style.background.r == thumb_color.r);
+  WY_TEST_CHECK(std::fabs(range_thumb->style.width.value - 22.0f) < 0.01f &&
+                std::fabs(range_thumb->style.transform[4] + 11.0f) < 0.01f);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, range, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, 0), WY_OK);
+  wy_value range_value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, range, WY_PROP_VALUE, &range_value), WY_OK);
+  WY_TEST_CHECK(std::fabs(range_value.f64 - 6.0) < 1e-9);
+  wy_context_destroy(ctx);
+}
+
 void TestScrollbarStylingProperties() {
   wy_context* ctx = MakeContext(200, 160);
   WY_TEST_CHECK(ctx != nullptr);
@@ -2748,6 +2959,7 @@ int main() {
   TestListKeyboardSelection();
   TestListRowStateStyles();
   TestLayoutChangedEvents();
+  TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();
   TestDividerExplicitSizing();

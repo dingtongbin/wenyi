@@ -421,6 +421,12 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_COLOR));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 11, WY_PROP_SCROLLBAR_RADIUS, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_F64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 4, WY_PROP_INDICATOR_COLOR, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_COLOR));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 7, WY_PROP_THUMB_SIZE, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_F64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 6, WY_PROP_CONTROL_SIZE, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_I64));
 
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 2, WY_ACTION_ACTIVATE, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.value_kind, static_cast<uint32_t>(WY_VALUE_NONE));

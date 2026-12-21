@@ -231,6 +231,17 @@
     "0x021D": "scrollbar_thumb_hover_color",
     "0x021E": "scrollbar_thumb_pressed_color",
     "0x021F": "scrollbar_radius",
+    "0x0220": "control_size",
+    "0x0221": "indicator_size",
+    "0x0222": "indicator_color",
+    "0x0223": "indicator_border_color",
+    "0x0224": "indicator_background_color",
+    "0x0225": "mark_color",
+    "0x0226": "track_color",
+    "0x0227": "track_active_color",
+    "0x0228": "thumb_color",
+    "0x0229": "track_size",
+    "0x022A": "thumb_size",
     "0x0301": "checked",
     "0x0302": "selected",
     "0x0303": "pressed",
@@ -874,6 +885,17 @@
     "0x021D": {"name": "scrollbar_thumb_hover_color", "value_kind": "color", "default": 0},
     "0x021E": {"name": "scrollbar_thumb_pressed_color", "value_kind": "color", "default": 0},
     "0x021F": {"name": "scrollbar_radius", "value_kind": "f64", "default": -1.0, "min": -1.0},
+    "0x0220": {"name": "control_size", "value_kind": "i64", "default": 0, "min": 0, "max": 3},
+    "0x0221": {"name": "indicator_size", "value_kind": "f64", "default": 0.0, "min": 0.0},
+    "0x0222": {"name": "indicator_color", "value_kind": "color", "default": 0},
+    "0x0223": {"name": "indicator_border_color", "value_kind": "color", "default": 0},
+    "0x0224": {"name": "indicator_background_color", "value_kind": "color", "default": 0},
+    "0x0225": {"name": "mark_color", "value_kind": "color", "default": 0},
+    "0x0226": {"name": "track_color", "value_kind": "color", "default": 0},
+    "0x0227": {"name": "track_active_color", "value_kind": "color", "default": 0},
+    "0x0228": {"name": "thumb_color", "value_kind": "color", "default": 0},
+    "0x0229": {"name": "track_size", "value_kind": "f64", "default": 0.0, "min": 0.0},
+    "0x022A": {"name": "thumb_size", "value_kind": "f64", "default": 0.0, "min": 0.0},
     "0x0301": {"name": "checked", "value_kind": "bool", "default": false},
     "0x0302": {"name": "selected", "value_kind": "bool", "default": false},
     "0x0303": {"name": "pressed", "value_kind": "bool", "default": false, "read_only": true},
@@ -1416,7 +1438,13 @@
         267,
         769,
         775,
-        776
+        776,
+        544,
+        545,
+        546,
+        547,
+        548,
+        549
       ],
       "extra_events": [
         257,
@@ -1434,7 +1462,13 @@
       "extra_props": [
         267,
         769,
-        777
+        777,
+        544,
+        545,
+        546,
+        547,
+        548,
+        549
       ],
       "extra_events": [
         258,
@@ -1449,7 +1483,14 @@
     "6": {
       "extra_props": [
         267,
-        769
+        769,
+        544,
+        546,
+        550,
+        551,
+        552,
+        553,
+        554
       ],
       "extra_events": [
         258
@@ -1464,7 +1505,14 @@
         513,
         514,
         515,
-        516
+        516,
+        544,
+        546,
+        550,
+        551,
+        552,
+        553,
+        554
       ],
       "extra_events": [
         259

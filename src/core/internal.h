@@ -366,6 +366,19 @@ struct ComponentData {
   std::string cancel_label;
   uint64_t icon_handle = 0;
   double gap = 0.0;
+  /* Choice/range intrinsic indicator overrides; zero/transparent means the
+   * component keeps its legacy neutral default for that part. */
+  int32_t control_size = 0;
+  double indicator_size = 0.0;
+  double track_size = 0.0;
+  double thumb_size = 0.0;
+  wy_color indicator_color = {};
+  wy_color indicator_border_color = {};
+  wy_color indicator_background_color = {};
+  wy_color mark_color = {};
+  wy_color track_color = {};
+  wy_color track_active_color = {};
+  wy_color thumb_color = {};
   wy_insets padding = {};
   wy_insets margin = {};
   wy_color background = {};

@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "846a7183a3bbe93e3f20955b8715065bfe9c3a4e16fdfa68e10552babf604c8d";
+inline constexpr char kSchemaSha256[] = "e352aa2ccd4bc7e024bb5d05a635f161beb121923ee88b63214ac8b212a2544e";
 
 struct TypeDef {
   uint32_t id;
@@ -123,7 +123,7 @@ inline constexpr TypeDef kReservedTypes[1] = {
     {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[265] = {
+inline constexpr PropertyDef kProperties[276] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -202,6 +202,17 @@ inline constexpr PropertyDef kProperties[265] = {
     {541u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_thumb_hover_color", 0, 0.0, "", 0.0, 0.0},
     {542u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_thumb_pressed_color", 0, 0.0, "", 0.0, 0.0},
     {543u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "scrollbar_radius", 0, -1.0, "", -1.0, 0.0},
+    {544u, 1u, 0u, 0u, 0u, 1u, 1u, 0u, "control_size", 0, 0.0, "", 0.0, 3.0},
+    {545u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "indicator_size", 0, 0.0, "", 0.0, 0.0},
+    {546u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "indicator_color", 0, 0.0, "", 0.0, 0.0},
+    {547u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "indicator_border_color", 0, 0.0, "", 0.0, 0.0},
+    {548u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "indicator_background_color", 0, 0.0, "", 0.0, 0.0},
+    {549u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "mark_color", 0, 0.0, "", 0.0, 0.0},
+    {550u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "track_color", 0, 0.0, "", 0.0, 0.0},
+    {551u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "track_active_color", 0, 0.0, "", 0.0, 0.0},
+    {552u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "thumb_color", 0, 0.0, "", 0.0, 0.0},
+    {553u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "track_size", 0, 0.0, "", 0.0, 0.0},
+    {554u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "thumb_size", 0, 0.0, "", 0.0, 0.0},
     {769u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "checked", 0, 0.0, "", 0.0, 0.0},
     {770u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "selected", 0, 0.0, "", 0.0, 0.0},
     {771u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "pressed", 0, 0.0, "", 0.0, 0.0},
@@ -391,7 +402,7 @@ inline constexpr PropertyDef kProperties[265] = {
     {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[838] = {
+inline constexpr MemberDef kTypeProps[864] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -475,6 +486,12 @@ inline constexpr MemberDef kTypeProps[838] = {
     {4u, 17u, 2u},
     {4u, 18u, 2u},
     {4u, 267u, 32u},
+    {4u, 544u, 32u},
+    {4u, 545u, 32u},
+    {4u, 546u, 32u},
+    {4u, 547u, 32u},
+    {4u, 548u, 32u},
+    {4u, 549u, 32u},
     {4u, 769u, 32u},
     {4u, 774u, 0u},
     {4u, 775u, 32u},
@@ -499,6 +516,12 @@ inline constexpr MemberDef kTypeProps[838] = {
     {5u, 17u, 2u},
     {5u, 18u, 2u},
     {5u, 267u, 32u},
+    {5u, 544u, 32u},
+    {5u, 545u, 32u},
+    {5u, 546u, 32u},
+    {5u, 547u, 32u},
+    {5u, 548u, 32u},
+    {5u, 549u, 32u},
     {5u, 769u, 32u},
     {5u, 774u, 0u},
     {5u, 777u, 32u},
@@ -522,6 +545,13 @@ inline constexpr MemberDef kTypeProps[838] = {
     {6u, 17u, 2u},
     {6u, 18u, 2u},
     {6u, 267u, 32u},
+    {6u, 544u, 32u},
+    {6u, 546u, 32u},
+    {6u, 550u, 32u},
+    {6u, 551u, 32u},
+    {6u, 552u, 32u},
+    {6u, 553u, 32u},
+    {6u, 554u, 32u},
     {6u, 769u, 32u},
     {6u, 774u, 0u},
     {6u, 786u, 0u},
@@ -547,6 +577,13 @@ inline constexpr MemberDef kTypeProps[838] = {
     {7u, 514u, 32u},
     {7u, 515u, 32u},
     {7u, 516u, 32u},
+    {7u, 544u, 32u},
+    {7u, 546u, 32u},
+    {7u, 550u, 32u},
+    {7u, 551u, 32u},
+    {7u, 552u, 32u},
+    {7u, 553u, 32u},
+    {7u, 554u, 32u},
     {7u, 774u, 0u},
     {7u, 786u, 0u},
     {7u, 2817u, 0u},

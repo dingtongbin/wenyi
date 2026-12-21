@@ -1298,12 +1298,162 @@ void FillTextStyle(Lookup& lookup, wy_node node, float size, wy_color color) {
 /* Neutral control geometry shared by the intrinsic indicators. */
 constexpr wy_color kControlBorderColor = {0x76, 0x76, 0x76, 0xFF};
 constexpr wy_color kControlInk = {0x20, 0x20, 0x20, 0xFF};
+constexpr wy_color kControlFace = {0xFF, 0xFF, 0xFF, 0xFF};
 constexpr wy_color kControlDisabledBorder = {0xB0, 0xB0, 0xB0, 0xFF};
 constexpr wy_color kControlTrack = {0xD9, 0xD9, 0xD9, 0xFF};
 constexpr wy_color kControlTrackFill = {0x76, 0x76, 0x76, 0xFF};
+constexpr wy_color kControlToggleOff = {0xC9, 0xC9, 0xC9, 0xFF};
+constexpr wy_color kControlToggleOffDisabled = {0xE5, 0xE5, 0xE5, 0xFF};
 constexpr float kRangeTrackRadius = 2.0f;
 constexpr float kRangeThumbSize = 14.0f;
 constexpr float kListRowHorizontalPadding = 8.0f;
+
+bool SameControlColor(const wy_color& a, const wy_color& b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+wy_color ChoiceActiveColor(const ComponentData& data, wy_color fallback = kControlInk) {
+  return data.indicator_color.a != 0 ? data.indicator_color : fallback;
+}
+
+wy_color ChoiceBorderColor(const ComponentData& data) {
+  return data.indicator_border_color.a != 0 ? data.indicator_border_color : kControlBorderColor;
+}
+
+wy_color ChoiceBackgroundColor(const ComponentData& data) {
+  return data.indicator_background_color.a != 0 ? data.indicator_background_color : kControlFace;
+}
+
+wy_color ChoiceMarkColor(const ComponentData& data) {
+  return data.mark_color.a != 0 ? data.mark_color : kControlFace;
+}
+
+wy_color ChoiceTrackColor(const ComponentData& data, wy_color fallback) {
+  return data.track_color.a != 0 ? data.track_color : fallback;
+}
+
+wy_color ChoiceTrackActiveColor(const ComponentData& data, wy_color fallback) {
+  if (data.track_active_color.a != 0) {
+    return data.track_active_color;
+  }
+  if (data.indicator_color.a != 0) {
+    return data.indicator_color;
+  }
+  return fallback;
+}
+
+wy_color ChoiceThumbColor(const ComponentData& data, wy_color fallback) {
+  return data.thumb_color.a != 0 ? data.thumb_color : fallback;
+}
+
+float ChoiceIndicatorSize(const ComponentData& data) {
+  if (data.indicator_size > 0.0) {
+    return static_cast<float>(std::clamp(data.indicator_size, 8.0, 64.0));
+  }
+  switch (data.control_size) {
+    case 1:
+      return 16.0f;
+    case 2:
+      return 20.0f;
+    case 3:
+      return 24.0f;
+    default:
+      return 16.0f;
+  }
+}
+
+bool ChoiceUsesLegacyGeometry(const ComponentData& data) {
+  return data.control_size == 0 && data.indicator_size <= 0.0 && data.track_size <= 0.0 &&
+         data.thumb_size <= 0.0;
+}
+
+float ChoiceToggleTrackHeight(const ComponentData& data) {
+  if (data.track_size > 0.0) {
+    return static_cast<float>(std::clamp(data.track_size, 8.0, 96.0));
+  }
+  switch (data.control_size) {
+    case 1:
+      return 16.0f;
+    case 2:
+      return 20.0f;
+    case 3:
+      return 24.0f;
+    default:
+      return 18.0f;
+  }
+}
+
+float ChoiceToggleTrackWidth(const ComponentData& data) {
+  if (data.track_size > 0.0) {
+    return static_cast<float>(std::clamp(data.track_size * 2.0, 16.0, 192.0));
+  }
+  switch (data.control_size) {
+    case 1:
+      return 32.0f;
+    case 2:
+      return 40.0f;
+    case 3:
+      return 48.0f;
+    default:
+      return 34.0f;
+  }
+}
+
+float ChoiceToggleThumbSize(const ComponentData& data) {
+  const float track_height = ChoiceToggleTrackHeight(data);
+  float thumb = 12.0f;
+  if (data.thumb_size > 0.0) {
+    thumb = static_cast<float>(std::clamp(data.thumb_size, 4.0, 64.0));
+  } else {
+    switch (data.control_size) {
+      case 1:
+        thumb = 14.0f;
+        break;
+      case 2:
+        thumb = 18.0f;
+        break;
+      case 3:
+        thumb = 22.0f;
+        break;
+      default:
+        thumb = 12.0f;
+        break;
+    }
+  }
+  return std::min(thumb, track_height);
+}
+
+float ChoiceRangeTrackThickness(const ComponentData& data) {
+  if (data.track_size > 0.0) {
+    return static_cast<float>(std::clamp(data.track_size, 2.0, 32.0));
+  }
+  switch (data.control_size) {
+    case 1:
+      return 4.0f;
+    case 2:
+      return 6.0f;
+    case 3:
+      return 8.0f;
+    default:
+      return 4.0f;
+  }
+}
+
+float ChoiceRangeThumbSize(const ComponentData& data) {
+  if (data.thumb_size > 0.0) {
+    return static_cast<float>(std::clamp(data.thumb_size, 6.0, 64.0));
+  }
+  switch (data.control_size) {
+    case 1:
+      return 14.0f;
+    case 2:
+      return 18.0f;
+    case 3:
+      return 22.0f;
+    default:
+      return kRangeThumbSize;
+  }
+}
 
 float InnerCornerRadius(const wy_style& host, int corner) {
   const float radius = host.border_radius[corner];
@@ -1366,34 +1516,50 @@ wy_node CreateIconChild(Lookup& lookup) {
   return id;
 }
 
-void PushCheckMark(Node* canvas) {
+bool SetCheckMarkCommands(Node* canvas, float mark_size, wy_color color) {
   if (canvas == nullptr) {
-    return;
+    return false;
+  }
+  const float scale = std::max(0.1f, mark_size / 10.0f);
+  const float width = 1.6f * scale;
+  std::vector<wenyi::CanvasCommand>& commands = canvas->Extras().canvas;
+  if (commands.size() == 4 && commands[0].type == wenyi::CanvasCommandType::kMoveTo &&
+      commands[1].type == wenyi::CanvasCommandType::kLineTo &&
+      commands[2].type == wenyi::CanvasCommandType::kLineTo &&
+      commands[3].type == wenyi::CanvasCommandType::kStroke && commands[0].x[0] == 1.5f * scale &&
+      commands[0].x[1] == 5.0f * scale && commands[1].x[0] == 4.0f * scale &&
+      commands[1].x[1] == 7.5f * scale && commands[2].x[0] == 8.5f * scale &&
+      commands[2].x[1] == 2.5f * scale && commands[3].stroke.width == width &&
+      SameControlColor(commands[3].stroke.color, color)) {
+    return false;
   }
   wenyi::CanvasCommand move;
   move.type = wenyi::CanvasCommandType::kMoveTo;
-  move.x[0] = 1.5f;
-  move.x[1] = 5.0f;
+  move.x[0] = 1.5f * scale;
+  move.x[1] = 5.0f * scale;
   wenyi::CanvasCommand line_a;
   line_a.type = wenyi::CanvasCommandType::kLineTo;
-  line_a.x[0] = 4.0f;
-  line_a.x[1] = 7.5f;
+  line_a.x[0] = 4.0f * scale;
+  line_a.x[1] = 7.5f * scale;
   wenyi::CanvasCommand line_b;
   line_b.type = wenyi::CanvasCommandType::kLineTo;
-  line_b.x[0] = 8.5f;
-  line_b.x[1] = 2.5f;
+  line_b.x[0] = 8.5f * scale;
+  line_b.x[1] = 2.5f * scale;
   wenyi::CanvasCommand stroke;
   stroke.type = wenyi::CanvasCommandType::kStroke;
-  stroke.stroke.width = 1.6f;
-  stroke.stroke.color = wy_color{0xFF, 0xFF, 0xFF, 0xFF};
+  stroke.stroke.width = width;
+  stroke.stroke.color = color;
   stroke.stroke.cap = WY_CAP_ROUND;
   stroke.stroke.join = WY_JOIN_ROUND;
-  std::vector<wenyi::CanvasCommand>& commands = canvas->Extras().canvas;
+  commands.clear();
   commands.push_back(std::move(move));
   commands.push_back(std::move(line_a));
   commands.push_back(std::move(line_b));
   commands.push_back(std::move(stroke));
+  return true;
 }
+
+void PushCheckMark(Node* canvas) { (void)SetCheckMarkCommands(canvas, 10.0f, kControlFace); }
 
 /* Creates the intrinsic indicator nodes for the choice/range family. They are
  * plain internal nodes updated from checked/value state; the component ABI and
@@ -1736,7 +1902,6 @@ void UpdateChoiceVisuals(Lookup& lookup) {
     return;
   }
   const bool enabled = host->enabled;
-  const wy_color border = enabled ? kControlBorderColor : kControlDisabledBorder;
   switch (lookup.type) {
     case WY_TYPE_CHECKBOX: {
       Node* indicator = wenyi::FindNode(lookup.ctx, data->indicator_node);
@@ -1746,18 +1911,37 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       }
       const bool checked = data->checked;
       const bool mixed = data->indeterminate && !checked;
-      wy_color face = wy_color{0xFF, 0xFF, 0xFF, 0xFF};
-      wy_color edge = border;
+      const bool legacy_geometry = ChoiceUsesLegacyGeometry(*data);
+      const float size = ChoiceIndicatorSize(*data);
+      const float scale = size / 16.0f;
+      const wy_color active = ChoiceActiveColor(*data);
+      const wy_color border_color = ChoiceBorderColor(*data);
+      const wy_color background = ChoiceBackgroundColor(*data);
+      const wy_color mark_color = ChoiceMarkColor(*data);
+      wy_color face = background;
+      wy_color edge =
+          enabled ? border_color
+                  : (data->indicator_border_color.a != 0 ? border_color : kControlDisabledBorder);
       if (checked) {
-        face = enabled ? kControlInk : kControlDisabledBorder;
+        face = enabled ? active : (data->indicator_color.a != 0 ? active : kControlDisabledBorder);
         edge = face;
       } else if (mixed) {
-        face = enabled ? wy_color{0x76, 0x76, 0x76, 0xFF} : kControlDisabledBorder;
+        face = enabled ? (data->indicator_color.a != 0 ? active : border_color)
+                       : (data->indicator_color.a != 0 ? active : kControlDisabledBorder);
         edge = face;
       }
-      if (indicator->style.background.r != face.r || indicator->style.background.g != face.g ||
-          indicator->style.background.b != face.b || indicator->style.border_color.r != edge.r ||
-          indicator->style.border_color.g != edge.g || indicator->style.border_color.b != edge.b) {
+      bool indicator_layout_changed = false;
+      auto set_indicator_length = [&](wy_length& length, float value) {
+        if (length.kind != WY_LENGTH_PX || length.value != value) {
+          length.kind = WY_LENGTH_PX;
+          length.value = value;
+          indicator_layout_changed = true;
+        }
+      };
+      set_indicator_length(indicator->style.width, size);
+      set_indicator_length(indicator->style.height, size);
+      if (!SameControlColor(indicator->style.background, face) ||
+          !SameControlColor(indicator->style.border_color, edge)) {
         indicator->style.background = face;
         indicator->style.border_color = edge;
         indicator->style.border_width[0] = indicator->style.border_width[1] =
@@ -1765,44 +1949,155 @@ void UpdateChoiceVisuals(Lookup& lookup) {
         wenyi::RefreshPaintFlags(*indicator);
         wenyi::MarkPaintDirty(lookup.ctx, data->indicator_node);
       }
-      if (mark != nullptr && mark->visible != (checked && !mixed)) {
-        mark->visible = checked && !mixed;
-        wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
+      if (indicator_layout_changed) {
+        wenyi::RefreshPaintFlags(*indicator);
+        wenyi::MarkDirty(lookup.ctx, data->indicator_node);
       }
+      const float mark_size = legacy_geometry ? 10.0f : 10.0f * scale;
+      const float mark_left = legacy_geometry ? 2.0f : (size - mark_size) * 0.5f;
       Node* dash = wenyi::FindNode(lookup.ctx, data->mark_alt_node);
-      if (dash != nullptr && dash->visible != mixed) {
-        dash->visible = mixed;
-        wenyi::MarkPaintDirty(lookup.ctx, data->mark_alt_node);
+      if (mark != nullptr) {
+        bool mark_layout_changed = false;
+        auto set_mark_length = [&](wy_length& length, float value) {
+          if (length.kind != WY_LENGTH_PX || length.value != value) {
+            length.kind = WY_LENGTH_PX;
+            length.value = value;
+            mark_layout_changed = true;
+          }
+        };
+        set_mark_length(mark->style.width, mark_size);
+        set_mark_length(mark->style.height, mark_size);
+        set_mark_length(mark->style.left, mark_left);
+        set_mark_length(mark->style.top, mark_left);
+        const bool commands_changed = SetCheckMarkCommands(mark, mark_size, mark_color);
+        if (mark_layout_changed || commands_changed) {
+          wenyi::RefreshPaintFlags(*mark);
+          if (mark_layout_changed) {
+            wenyi::MarkDirty(lookup.ctx, data->mark_node);
+          } else {
+            wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
+          }
+        }
+        if (mark->visible != (checked && !mixed)) {
+          mark->visible = checked && !mixed;
+          wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
+        }
+      }
+      if (dash != nullptr) {
+        const float dash_width = legacy_geometry ? 8.0f : 8.0f * scale;
+        const float dash_height = legacy_geometry ? 2.0f : std::max(1.5f, 2.0f * scale);
+        const float dash_left = legacy_geometry ? 3.0f : (size - dash_width) * 0.5f;
+        const float dash_top = legacy_geometry ? 6.0f : (size - dash_height) * 0.5f;
+        const float dash_radius = std::min(dash_width, dash_height) * 0.5f;
+        bool dash_layout_changed = false;
+        auto set_dash_length = [&](wy_length& length, float value) {
+          if (length.kind != WY_LENGTH_PX || length.value != value) {
+            length.kind = WY_LENGTH_PX;
+            length.value = value;
+            dash_layout_changed = true;
+          }
+        };
+        set_dash_length(dash->style.width, dash_width);
+        set_dash_length(dash->style.height, dash_height);
+        set_dash_length(dash->style.left, dash_left);
+        set_dash_length(dash->style.top, dash_top);
+        bool dash_paint_changed = false;
+        if (!SameControlColor(dash->style.background, mark_color)) {
+          dash->style.background = mark_color;
+          dash_paint_changed = true;
+        }
+        for (int corner = 0; corner < 4; ++corner) {
+          if (dash->style.border_radius[corner] != dash_radius) {
+            dash->style.border_radius[corner] = dash_radius;
+            dash_paint_changed = true;
+          }
+        }
+        if (dash_layout_changed) {
+          wenyi::RefreshPaintFlags(*dash);
+          wenyi::MarkDirty(lookup.ctx, data->mark_alt_node);
+        } else if (dash_paint_changed) {
+          wenyi::RefreshPaintFlags(*dash);
+          wenyi::MarkPaintDirty(lookup.ctx, data->mark_alt_node);
+        }
+        if (dash->visible != mixed) {
+          dash->visible = mixed;
+          wenyi::MarkPaintDirty(lookup.ctx, data->mark_alt_node);
+        }
       }
       return;
     }
     case WY_TYPE_RADIO: {
       Node* indicator = wenyi::FindNode(lookup.ctx, data->indicator_node);
+      Node* face = wenyi::FindNode(lookup.ctx, data->face_node);
       Node* dot = wenyi::FindNode(lookup.ctx, data->mark_node);
       if (indicator == nullptr) {
         return;
       }
+      const float size = ChoiceIndicatorSize(*data);
+      const float dot_size = std::max(4.0f, 6.0f * size / 16.0f);
+      const float face_size = std::max(2.0f, size - 2.0f);
+      const wy_color active = ChoiceActiveColor(*data);
+      const wy_color border_color = ChoiceBorderColor(*data);
+      const wy_color background = ChoiceBackgroundColor(*data);
       const wy_color ring =
-          data->checked ? (enabled ? kControlInk : kControlDisabledBorder) : border;
-      if (indicator->style.background.r != ring.r || indicator->style.background.g != ring.g ||
-          indicator->style.background.b != ring.b) {
-        indicator->style.background = ring;
-        wenyi::RefreshPaintFlags(*indicator);
-        wenyi::MarkPaintDirty(lookup.ctx, data->indicator_node);
-      }
-      if (dot != nullptr) {
-        const bool show = data->checked;
-        if (dot->visible != show) {
-          dot->visible = show;
-          wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
+          data->checked
+              ? (enabled ? active
+                         : (data->indicator_color.a != 0 ? active : kControlDisabledBorder))
+              : (enabled ? border_color
+                         : (data->indicator_border_color.a != 0 ? border_color
+                                                                : kControlDisabledBorder));
+      auto update_box = [&](Node* box, wy_node node_id, float width, float height, wy_color color,
+                            bool is_circle, float left, float top) {
+        if (box == nullptr) {
+          return;
         }
-        const wy_color ink = enabled ? kControlInk : kControlDisabledBorder;
-        if (dot->style.background.r != ink.r || dot->style.background.g != ink.g ||
-            dot->style.background.b != ink.b) {
-          dot->style.background = ink;
-          wenyi::RefreshPaintFlags(*dot);
-          wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
+        bool layout_changed = false;
+        auto set_px = [&](wy_length& length, float value) {
+          if (length.kind != WY_LENGTH_PX || length.value != value) {
+            length.kind = WY_LENGTH_PX;
+            length.value = value;
+            layout_changed = true;
+          }
+        };
+        set_px(box->style.width, width);
+        set_px(box->style.height, height);
+        if (left >= 0.0f && top >= 0.0f) {
+          set_px(box->style.left, left);
+          set_px(box->style.top, top);
         }
+        bool paint_changed = false;
+        if (!SameControlColor(box->style.background, color)) {
+          box->style.background = color;
+          paint_changed = true;
+        }
+        if (is_circle) {
+          for (int corner = 0; corner < 4; ++corner) {
+            if (box->style.border_radius[corner] != 999.0f) {
+              box->style.border_radius[corner] = 999.0f;
+              paint_changed = true;
+            }
+          }
+        }
+        if (layout_changed) {
+          wenyi::RefreshPaintFlags(*box);
+          wenyi::MarkDirty(lookup.ctx, node_id);
+        } else if (paint_changed) {
+          wenyi::RefreshPaintFlags(*box);
+          wenyi::MarkPaintDirty(lookup.ctx, node_id);
+        }
+      };
+      update_box(indicator, data->indicator_node, size, size, ring, true, -1.0f, -1.0f);
+      update_box(face, data->face_node, face_size, face_size, background, true, 1.0f, 1.0f);
+      const wy_color dot_color =
+          data->mark_color.a != 0
+              ? data->mark_color
+              : (enabled ? active
+                         : (data->indicator_color.a != 0 ? active : kControlDisabledBorder));
+      update_box(dot, data->mark_node, dot_size, dot_size, dot_color, true,
+                 (size - dot_size) * 0.5f, (size - dot_size) * 0.5f);
+      if (dot != nullptr && dot->visible != data->checked) {
+        dot->visible = data->checked;
+        wenyi::MarkPaintDirty(lookup.ctx, data->mark_node);
       }
       return;
     }
@@ -1811,23 +2106,80 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       if (track == nullptr) {
         return;
       }
-      const wy_color face = data->checked ? (enabled ? kControlInk : kControlDisabledBorder)
-                                          : (enabled ? wy_color{0xC9, 0xC9, 0xC9, 0xFF}
-                                                     : wy_color{0xE5, 0xE5, 0xE5, 0xFF});
+      const bool legacy_geometry = ChoiceUsesLegacyGeometry(*data);
+      const float track_height = ChoiceToggleTrackHeight(*data);
+      const float track_width = ChoiceToggleTrackWidth(*data);
+      const float thumb_size = ChoiceToggleThumbSize(*data);
+      const float padding =
+          legacy_geometry ? 2.0f : std::max(0.0f, (track_height - thumb_size) * 0.5f);
+      const wy_color active = ChoiceTrackActiveColor(*data, kControlInk);
+      const wy_color off =
+          ChoiceTrackColor(*data, enabled ? kControlToggleOff : kControlToggleOffDisabled);
+      const wy_color face =
+          data->checked
+              ? (enabled ? active
+                         : (data->track_active_color.a != 0 || data->indicator_color.a != 0
+                                ? active
+                                : kControlDisabledBorder))
+              : off;
+      const wy_color thumb_color = ChoiceThumbColor(*data, kControlFace);
       const int32_t justify = data->checked ? WY_JUSTIFY_END : WY_JUSTIFY_START;
       bool changed = false;
-      if (track->style.background.r != face.r || track->style.background.g != face.g ||
-          track->style.background.b != face.b) {
+      bool layout_changed = false;
+      auto set_px = [&](wy_length& length, float value) {
+        if (length.kind != WY_LENGTH_PX || length.value != value) {
+          length.kind = WY_LENGTH_PX;
+          length.value = value;
+          layout_changed = true;
+        }
+      };
+      set_px(track->style.width, track_width);
+      set_px(track->style.height, track_height);
+      for (int corner = 0; corner < 4; ++corner) {
+        if (track->style.padding[corner] != padding) {
+          track->style.padding[corner] = padding;
+          layout_changed = true;
+        }
+      }
+      if (!SameControlColor(track->style.background, face)) {
         track->style.background = face;
         changed = true;
       }
       if (track->style.justify_content != justify) {
         track->style.justify_content = justify;
-        changed = true;
+        layout_changed = true;
       }
-      if (changed) {
+      if (layout_changed) {
         wenyi::RefreshPaintFlags(*track);
         wenyi::MarkDirty(lookup.ctx, data->track_node);
+      } else if (changed) {
+        wenyi::RefreshPaintFlags(*track);
+        wenyi::MarkPaintDirty(lookup.ctx, data->track_node);
+      }
+      Node* thumb = wenyi::FindNode(lookup.ctx, data->thumb_node);
+      if (thumb != nullptr) {
+        bool thumb_layout = false;
+        auto set_thumb_px = [&](wy_length& length, float value) {
+          if (length.kind != WY_LENGTH_PX || length.value != value) {
+            length.kind = WY_LENGTH_PX;
+            length.value = value;
+            thumb_layout = true;
+          }
+        };
+        set_thumb_px(thumb->style.width, thumb_size);
+        set_thumb_px(thumb->style.height, thumb_size);
+        bool thumb_paint = false;
+        if (!SameControlColor(thumb->style.background, thumb_color)) {
+          thumb->style.background = thumb_color;
+          thumb_paint = true;
+        }
+        if (thumb_layout) {
+          wenyi::RefreshPaintFlags(*thumb);
+          wenyi::MarkDirty(lookup.ctx, data->thumb_node);
+        } else if (thumb_paint) {
+          wenyi::RefreshPaintFlags(*thumb);
+          wenyi::MarkPaintDirty(lookup.ctx, data->thumb_node);
+        }
       }
       return;
     }
@@ -1838,38 +2190,79 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       if (fill == nullptr || track == nullptr) {
         return;
       }
+      const float track_thickness = ChoiceRangeTrackThickness(*data);
+      const float track_radius = track_thickness * 0.5f;
+      const float thumb_size = ChoiceRangeThumbSize(*data);
+      const wy_color track_color = ChoiceTrackColor(*data, kControlTrack);
+      const wy_color active = ChoiceTrackActiveColor(*data, kControlTrackFill);
+      const bool has_active_override =
+          data->track_active_color.a != 0 || data->indicator_color.a != 0;
+      const wy_color fill_color =
+          enabled ? active : (has_active_override ? active : kControlDisabledBorder);
+      const wy_color thumb_color =
+          ChoiceThumbColor(*data, enabled ? kControlInk : kControlDisabledBorder);
       double fraction = 0.0;
       if (data->max_value > data->min_value) {
         fraction = std::clamp((data->value - data->min_value) / (data->max_value - data->min_value),
                               0.0, 1.0);
+      }
+      auto set_vertical_metrics = [&](Node* node, wy_node node_id, bool is_track) {
+        bool layout_changed = false;
+        if (is_track && (node->style.height.kind != WY_LENGTH_PX ||
+                         node->style.height.value != track_thickness)) {
+          SetBoxLength(&node->style.height, WY_LENGTH_PX, track_thickness);
+          layout_changed = true;
+        }
+        for (int corner = 0; corner < 4; ++corner) {
+          if (node->style.border_radius[corner] != track_radius) {
+            node->style.border_radius[corner] = track_radius;
+            layout_changed = true;
+          }
+        }
+        if (layout_changed) {
+          wenyi::RefreshPaintFlags(*node);
+          wenyi::MarkDirty(lookup.ctx, node_id);
+        }
+      };
+      set_vertical_metrics(track, data->track_node, true);
+      set_vertical_metrics(fill, data->fill_node, false);
+      if (!SameControlColor(track->style.background, track_color)) {
+        track->style.background = track_color;
+        wenyi::RefreshPaintFlags(*track);
+        wenyi::MarkPaintDirty(lookup.ctx, data->track_node);
       }
       const float percent = static_cast<float>(fraction * 100.0);
       if (fill->style.width.value != percent) {
         fill->style.width.value = percent;
         wenyi::MarkDirty(lookup.ctx, data->fill_node);
       }
-      const wy_color fill_color = enabled ? kControlTrackFill : wy_color{0xB0, 0xB0, 0xB0, 0xFF};
-      if (fill->style.background.r != fill_color.r || fill->style.background.g != fill_color.g ||
-          fill->style.background.b != fill_color.b) {
+      if (!SameControlColor(fill->style.background, fill_color)) {
         fill->style.background = fill_color;
         wenyi::RefreshPaintFlags(*fill);
         wenyi::MarkPaintDirty(lookup.ctx, data->fill_node);
       }
       if (thumb != nullptr) {
-        const wy_color ink = enabled ? kControlInk : wy_color{0xB0, 0xB0, 0xB0, 0xFF};
         bool paint_changed = false;
-        if (thumb->style.background.r != ink.r || thumb->style.background.g != ink.g ||
-            thumb->style.background.b != ink.b) {
-          thumb->style.background = ink;
+        bool geometry_changed = false;
+        if (!SameControlColor(thumb->style.background, thumb_color)) {
+          thumb->style.background = thumb_color;
           paint_changed = true;
+        }
+        if (thumb->style.width.kind != WY_LENGTH_PX || thumb->style.width.value != thumb_size) {
+          SetBoxLength(&thumb->style.width, WY_LENGTH_PX, thumb_size);
+          geometry_changed = true;
+        }
+        if (thumb->style.height.kind != WY_LENGTH_PX || thumb->style.height.value != thumb_size) {
+          SetBoxLength(&thumb->style.height, WY_LENGTH_PX, thumb_size);
+          geometry_changed = true;
         }
         // The thumb center travels from one track end to the other while the
         // thumb stays inside the track width: center = left + r + f * (w - 2r).
         // Absolute percentage positions at f*w and the transform subtracts 2r*f.
         const float left_percent = static_cast<float>(fraction * 100.0);
-        const float tx = -kRangeThumbSize * static_cast<float>(fraction);
-        const float ty = -kRangeThumbSize * 0.5f;
-        bool layout_changed = false;
+        const float tx = -thumb_size * static_cast<float>(fraction);
+        const float ty = -thumb_size * 0.5f;
+        bool layout_changed = geometry_changed;
         if (thumb->style.position != WY_POSITION_ABSOLUTE) {
           thumb->style.position = WY_POSITION_ABSOLUTE;
           layout_changed = true;
@@ -2105,11 +2498,89 @@ void SetProgressValue(Lookup& lookup, double progress) {
                                 nullptr, 0, 0);
 }
 
+wy_status SetChoiceStyleProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
+                                 std::string_view operation) {
+  ComponentData* data = lookup.data;
+  if (data == nullptr) {
+    return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+  }
+  bool size_changed = false;
+  switch (prop) {
+    case WY_PROP_CONTROL_SIZE: {
+      int64_t number = 0;
+      if (!IntegerValue(value, &number) || number < 0 || number > 3) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "control_size must be 0..3", 39,
+                    operation);
+      }
+      data->control_size = static_cast<int32_t>(number);
+      size_changed = true;
+      break;
+    }
+    case WY_PROP_INDICATOR_SIZE:
+    case WY_PROP_TRACK_SIZE:
+    case WY_PROP_THUMB_SIZE: {
+      double number = 0.0;
+      if (!NumericValue(value, &number) || !std::isfinite(number) || number < 0.0) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "control size must be non-negative", 33,
+                    operation);
+      }
+      if (prop == WY_PROP_INDICATOR_SIZE) {
+        data->indicator_size = number;
+      } else if (prop == WY_PROP_TRACK_SIZE) {
+        data->track_size = number;
+      } else {
+        data->thumb_size = number;
+      }
+      size_changed = true;
+      break;
+    }
+    case WY_PROP_INDICATOR_COLOR:
+    case WY_PROP_INDICATOR_BORDER_COLOR:
+    case WY_PROP_INDICATOR_BACKGROUND_COLOR:
+    case WY_PROP_MARK_COLOR:
+    case WY_PROP_TRACK_COLOR:
+    case WY_PROP_TRACK_ACTIVE_COLOR:
+    case WY_PROP_THUMB_COLOR: {
+      if (value.kind != WY_VALUE_COLOR) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "control color expects a color", 14,
+                    operation);
+      }
+      if (prop == WY_PROP_INDICATOR_COLOR) {
+        data->indicator_color = value.color;
+      } else if (prop == WY_PROP_INDICATOR_BORDER_COLOR) {
+        data->indicator_border_color = value.color;
+      } else if (prop == WY_PROP_INDICATOR_BACKGROUND_COLOR) {
+        data->indicator_background_color = value.color;
+      } else if (prop == WY_PROP_MARK_COLOR) {
+        data->mark_color = value.color;
+      } else if (prop == WY_PROP_TRACK_COLOR) {
+        data->track_color = value.color;
+      } else if (prop == WY_PROP_TRACK_ACTIVE_COLOR) {
+        data->track_active_color = value.color;
+      } else {
+        data->thumb_color = value.color;
+      }
+      break;
+    }
+    default:
+      return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not implemented for this type", 22,
+                  operation);
+  }
+  if (size_changed) {
+    wenyi::InvalidateLayout(lookup.ctx);
+  }
+  UpdateChoiceVisuals(lookup);
+  return WY_OK;
+}
+
 wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                             std::string_view operation) {
   ComponentData* data = lookup.data;
   if (data == nullptr) {
     return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+  }
+  if (prop >= WY_PROP_CONTROL_SIZE && prop <= WY_PROP_THUMB_SIZE) {
+    return SetChoiceStyleProperty(lookup, prop, value, operation);
   }
   switch (prop) {
     case WY_PROP_LABEL: {
@@ -2206,6 +2677,9 @@ wy_status SetRangeProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                            std::string_view operation) {
   if (lookup.data == nullptr) {
     return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+  }
+  if (prop >= WY_PROP_CONTROL_SIZE && prop <= WY_PROP_THUMB_SIZE) {
+    return SetChoiceStyleProperty(lookup, prop, value, operation);
   }
   double number = 0.0;
   if (!NumericValue(value, &number) || !std::isfinite(number)) {
@@ -3921,6 +4395,39 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_SCROLLBAR_RADIUS:
       result = MakeF64(data == nullptr ? -1.0 : data->scrollbar_radius);
+      break;
+    case WY_PROP_CONTROL_SIZE:
+      result = MakeI64(data == nullptr ? 0 : data->control_size);
+      break;
+    case WY_PROP_INDICATOR_SIZE:
+      result = MakeF64(data == nullptr ? 0.0 : data->indicator_size);
+      break;
+    case WY_PROP_TRACK_SIZE:
+      result = MakeF64(data == nullptr ? 0.0 : data->track_size);
+      break;
+    case WY_PROP_THUMB_SIZE:
+      result = MakeF64(data == nullptr ? 0.0 : data->thumb_size);
+      break;
+    case WY_PROP_INDICATOR_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->indicator_color);
+      break;
+    case WY_PROP_INDICATOR_BORDER_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->indicator_border_color);
+      break;
+    case WY_PROP_INDICATOR_BACKGROUND_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->indicator_background_color);
+      break;
+    case WY_PROP_MARK_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->mark_color);
+      break;
+    case WY_PROP_TRACK_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->track_color);
+      break;
+    case WY_PROP_TRACK_ACTIVE_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->track_active_color);
+      break;
+    case WY_PROP_THUMB_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->thumb_color);
       break;
     case WY_PROP_CHECKED:
       result = MakeBool(data != nullptr && data->checked);

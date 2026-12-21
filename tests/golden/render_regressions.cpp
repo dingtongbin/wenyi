@@ -1331,6 +1331,84 @@ bool TestSnappedCanvasRectFill() {
   return ok;
 }
 
+bool TestChoiceIndicatorThemingColors() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kPale = {230, 220, 210, 255};
+  constexpr wy_color kPurple = {160, 40, 200, 255};
+  constexpr wy_color kOrange = {250, 160, 20, 255};
+  constexpr wy_color kTeal = {20, 120, 130, 255};
+  constexpr wy_color kMagenta = {200, 40, 160, 255};
+  constexpr wy_color kYellow = {240, 220, 40, 255};
+  constexpr wy_color kGray = {80, 90, 100, 255};
+  constexpr wy_color kCyan = {20, 180, 210, 255};
+  constexpr wy_color kThumb = {250, 140, 30, 255};
+  wy_context* ctx = CreateContext(240, 180, kBackground);
+  if (ctx == nullptr) {
+    return false;
+  }
+  auto make = [&](uint32_t type, float y, float width, float height) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, 10.0f, y, width, height);
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type;
+    desc.parent = wy_context_root(ctx);
+    desc.style = &style;
+    wy_component component = 0;
+    if (wy_component_create(ctx, &desc, &component) != WY_OK) {
+      return wy_component{0};
+    }
+    return component;
+  };
+  const wy_component checkbox = make(WY_TYPE_CHECKBOX, 10.0f, 120.0f, 32.0f);
+  const wy_component radio = make(WY_TYPE_RADIO, 50.0f, 120.0f, 32.0f);
+  const wy_component toggle = make(WY_TYPE_TOGGLE, 90.0f, 120.0f, 32.0f);
+  const wy_component range = make(WY_TYPE_RANGE, 130.0f, 140.0f, 24.0f);
+  bool ok = Check(checkbox != 0 && radio != 0 && toggle != 0 && range != 0,
+                  "themed choice controls create");
+  ok = Check(wy_component_set_color(ctx, checkbox, WY_PROP_INDICATOR_BACKGROUND_COLOR, kPale) ==
+                     WY_OK &&
+                 wy_component_set_color(ctx, checkbox, WY_PROP_INDICATOR_BORDER_COLOR,
+                                        wy_color{40, 50, 60, 255}) == WY_OK,
+             "checkbox colors set") &&
+       ok;
+  ok = Check(wy_component_set_color(ctx, radio, WY_PROP_INDICATOR_COLOR, kPurple) == WY_OK &&
+                 wy_component_set_color(ctx, radio, WY_PROP_INDICATOR_BACKGROUND_COLOR, kPale) ==
+                     WY_OK &&
+                 wy_component_set_color(ctx, radio, WY_PROP_MARK_COLOR, kOrange) == WY_OK &&
+                 wy_component_set_bool(ctx, radio, WY_PROP_CHECKED, 1) == WY_OK,
+             "radio colors set") &&
+       ok;
+  ok = Check(
+           wy_component_set_color(ctx, toggle, WY_PROP_TRACK_COLOR, kTeal) == WY_OK &&
+               wy_component_set_color(ctx, toggle, WY_PROP_TRACK_ACTIVE_COLOR, kMagenta) == WY_OK &&
+               wy_component_set_color(ctx, toggle, WY_PROP_THUMB_COLOR, kYellow) == WY_OK &&
+               wy_component_set_bool(ctx, toggle, WY_PROP_CHECKED, 1) == WY_OK,
+           "toggle colors set") &&
+       ok;
+  ok = Check(wy_component_set_color(ctx, range, WY_PROP_TRACK_COLOR, kGray) == WY_OK &&
+                 wy_component_set_color(ctx, range, WY_PROP_TRACK_ACTIVE_COLOR, kCyan) == WY_OK &&
+                 wy_component_set_color(ctx, range, WY_PROP_THUMB_COLOR, kThumb) == WY_OK &&
+                 wy_component_invoke_set_value_f64(ctx, range, 0.5) == WY_OK,
+             "range colors set") &&
+       ok;
+  Raster raster;
+  ok = Check(Capture(ctx, &raster), "themed choice capture") && ok;
+  wy_context_destroy(ctx);
+  if (!ok) {
+    return false;
+  }
+  ok = Check(NearColor(Pixel(raster, 18, 26), kPale), "checkbox indicator background color") && ok;
+  ok = Check(NearColor(Pixel(raster, 18, 66), kOrange), "radio dot mark color") && ok;
+  ok = Check(NearColor(Pixel(raster, 13, 66), kPale), "radio indicator background color") && ok;
+  ok = Check(NearColor(Pixel(raster, 25, 106), kMagenta), "toggle active track color") && ok;
+  ok = Check(NearColor(Pixel(raster, 36, 106), kYellow), "toggle thumb color") && ok;
+  ok = Check(NearColor(Pixel(raster, 30, 142), kCyan), "range active fill color") && ok;
+  ok = Check(NearColor(Pixel(raster, 130, 142), kGray), "range track color") && ok;
+  ok = Check(NearColor(Pixel(raster, 80, 142), kThumb), "range thumb color") && ok;
+  return ok;
+}
+
 bool TestScrollbarTheming() {
   constexpr wy_color kBackground = {6, 8, 12, 255};
   constexpr wy_color kTrack = {20, 30, 40, 255};
@@ -1687,6 +1765,7 @@ int main() {
   ok = Check(TestTransformedRoundedOverflowClip(), "transformed rounded overflow clips") && ok;
   ok = Check(TestSnappedCanvasRectFill(), "device-pixel snapped canvas rect fills") && ok;
   ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
+  ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "

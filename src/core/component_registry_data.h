@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "a1131c45fc20f407a99c272ab54cae998542cab3d505f06f0df7f7af039e11a6";
+inline constexpr char kSchemaSha256[] = "78140016268aa893d141418417bd0efc2c60b794b662922c5616d0e66d62a09c";
 
 struct TypeDef {
   uint32_t id;
@@ -1217,7 +1217,7 @@ inline constexpr MemberDef kTypeProps[828] = {
     {29u, 3609u, 32u},
 };
 
-inline constexpr MemberDef kTypeEvents[764] = {
+inline constexpr MemberDef kTypeEvents[765] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1319,6 +1319,7 @@ inline constexpr MemberDef kTypeEvents[764] = {
     {4u, 274u, 0u},
     {4u, 280u, 0u},
     {4u, 281u, 0u},
+    {4u, 282u, 32u},
     {5u, 32u, 0u},
     {5u, 33u, 0u},
     {5u, 34u, 0u},
@@ -2589,7 +2590,7 @@ inline constexpr MemberDef kTypeQueries[375] = {
     {29u, 2308u, 32u},
 };
 
-inline constexpr EventDef kEvents[77] = {
+inline constexpr EventDef kEvents[78] = {
     {1u, 13u, 0u, "quit"},
     {2u, 13u, 0u, "close_requested"},
     {3u, 13u, 0u, "window_resized"},
@@ -2648,6 +2649,7 @@ inline constexpr EventDef kEvents[77] = {
     {279u, 13u, 0u, "hidden"},
     {280u, 13u, 0u, "animation_completed"},
     {281u, 6u, 0u, "expanded_changed"},
+    {282u, 6u, 0u, "indeterminate_changed"},
     {1537u, 16u, 0u, "camera_changed"},
     {1538u, 16u, 0u, "transform_changed"},
     {1539u, 16u, 0u, "picked"},

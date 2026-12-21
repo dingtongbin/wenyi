@@ -1944,6 +1944,22 @@ void UpdateOverlayVisuals(Lookup& lookup) {
   }
 }
 
+// Keeps the checkbox/radio/switch accessibility value in sync with checked and
+// indeterminate state. Checkbox reports 0.5 for the mixed (unchecked and
+// indeterminate) state.
+void UpdateChoiceA11yValue(Lookup& lookup) {
+  if (lookup.data == nullptr || lookup.node == nullptr) {
+    return;
+  }
+  const int32_t role = lookup.node->a11y_role;
+  if (role == WY_A11Y_ROLE_CHECKBOX) {
+    lookup.node->a11y_value_now =
+        lookup.data->checked ? 1.0f : (lookup.data->indeterminate ? 0.5f : 0.0f);
+  } else if (role == WY_A11Y_ROLE_RADIO || role == WY_A11Y_ROLE_SWITCH) {
+    lookup.node->a11y_value_now = lookup.data->checked ? 1.0f : 0.0f;
+  }
+}
+
 void SetCheckedState(Lookup& lookup, bool checked) {
   if (lookup.data == nullptr || lookup.data->checked == checked) {
     return;
@@ -1978,11 +1994,7 @@ void SetCheckedState(Lookup& lookup, bool checked) {
     }
   }
   lookup.data->checked = checked;
-  if (lookup.node->a11y_role == WY_A11Y_ROLE_CHECKBOX ||
-      lookup.node->a11y_role == WY_A11Y_ROLE_RADIO ||
-      lookup.node->a11y_role == WY_A11Y_ROLE_SWITCH) {
-    lookup.node->a11y_value_now = checked ? 1.0f : 0.0f;
-  }
+  UpdateChoiceA11yValue(lookup);
   wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *lookup.data);
   UpdateChoiceVisuals(lookup);
   wy_value payload = MakeBool(checked);
@@ -2122,9 +2134,17 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "indeterminate expects bool", 10,
                     operation);
       }
+      if (data->indeterminate == parsed) {
+        return WY_OK;
+      }
       data->indeterminate = parsed;
+      UpdateChoiceA11yValue(lookup);
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
       UpdateChoiceVisuals(lookup);
+      wy_value payload = MakeBool(parsed);
+      wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_INDETERMINATE_CHANGED, &payload,
+                                    nullptr, nullptr, 0, 0);
+      wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
     }
 

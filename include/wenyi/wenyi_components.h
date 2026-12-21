@@ -347,7 +347,11 @@ enum {
   WY_EVENT_SHOWN = 0x0116,
   WY_EVENT_HIDDEN = 0x0117,
   WY_COMPONENT_EVENT_ANIMATION_COMPLETED = 0x0118,
-  WY_EVENT_EXPANDED_CHANGED = 0x0119
+  WY_EVENT_EXPANDED_CHANGED = 0x0119,
+  /* Emitted when WY_PROP_INDETERMINATE actually changes. Payload is a bool
+   * with the new state, and the component's accessibility value reports the
+   * mixed state for Checkbox (0.5 when unchecked and indeterminate). */
+  WY_EVENT_INDETERMINATE_CHANGED = 0x011A
 };
 
 /* Flags carried by wy_component_event.flags. */

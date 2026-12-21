@@ -325,6 +325,12 @@ Widgets with an internal action model should expose semantic activation where
 possible. Pointer handling remains available for applications that need custom
 behavior.
 
+`WY_PROP_INDETERMINATE` changes on `Checkbox` emit
+`WY_EVENT_INDETERMINATE_CHANGED` (class `VALUE`) with a boolean payload holding
+the new state; setting the same value emits no event. A checkbox that is
+unchecked and indeterminate reports `0.5` as its accessibility `value_now`
+(mixed state), `0` when unchecked and clear, and `1` when checked.
+
 ## Layout and style
 
 Components inherit a box layout model (size, display, flow, align, padding,

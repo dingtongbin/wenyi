@@ -104,8 +104,14 @@ horizontal overflow with clipping, wheel scrolling and scrollbar dragging.
 Native scrollbars (including internal `TextArea`, `List`, `ScrollArea` and
 standalone `Scrollbar` indicators) share the plain default 4px thickness,
 transparent track and neutral pill thumb; explicit thickness and style
-overrides remain authoritative. `ProgressBar` indeterminate segments advance
-along the active axis.
+overrides remain authoritative. `ScrollArea` and standalone `Scrollbar`
+expose additive indicator properties:
+`WY_PROP_SCROLLBAR_TRACK_COLOR`, `WY_PROP_SCROLLBAR_THUMB_COLOR`,
+`WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR`, `WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR`
+and `WY_PROP_SCROLLBAR_RADIUS` (`-1` selects the automatic pill radius). Track
+transparent and neutral thumb defaults stay unchanged when unset; hover and
+pressed thumb colors apply to the thumb under the pointer while enabled.
+`ProgressBar` indeterminate segments advance along the active axis.
 
 A focused `List` handles Up/Down/Home/End/PageUp/PageDown as selection
 navigation: Down from no selection selects the first row, Up selects the last,

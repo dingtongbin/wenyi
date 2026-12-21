@@ -225,6 +225,11 @@
     "0x0218": "orientation",
     "0x0219": "remaining_ms",
     "0x021A": "queue_count",
+    "0x021B": "scrollbar_track_color",
+    "0x021C": "scrollbar_thumb_color",
+    "0x021D": "scrollbar_thumb_hover_color",
+    "0x021E": "scrollbar_thumb_pressed_color",
+    "0x021F": "scrollbar_radius",
     "0x0301": "checked",
     "0x0302": "selected",
     "0x0303": "pressed",
@@ -862,6 +867,11 @@
     "0x0218": {"name": "orientation", "value_kind": "i64", "default": 0},
     "0x0219": {"name": "remaining_ms", "value_kind": "duration_ms", "default": 0, "read_only": true},
     "0x021A": {"name": "queue_count", "value_kind": "i64", "default": 0, "read_only": true},
+    "0x021B": {"name": "scrollbar_track_color", "value_kind": "color", "default": 0},
+    "0x021C": {"name": "scrollbar_thumb_color", "value_kind": "color", "default": 0},
+    "0x021D": {"name": "scrollbar_thumb_hover_color", "value_kind": "color", "default": 0},
+    "0x021E": {"name": "scrollbar_thumb_pressed_color", "value_kind": "color", "default": 0},
+    "0x021F": {"name": "scrollbar_radius", "value_kind": "f64", "default": -1.0, "min": -1.0},
     "0x0301": {"name": "checked", "value_kind": "bool", "default": false},
     "0x0302": {"name": "selected", "value_kind": "bool", "default": false},
     "0x0303": {"name": "pressed", "value_kind": "bool", "default": false, "read_only": true},
@@ -1591,7 +1601,12 @@
         528,
         529,
         523,
-        524
+        524,
+        539,
+        540,
+        541,
+        542,
+        543
       ],
       "extra_events": [
         269
@@ -1615,7 +1630,12 @@
         528,
         529,
         772,
-        784
+        784,
+        539,
+        540,
+        541,
+        542,
+        543
       ],
       "extra_events": [
         259,

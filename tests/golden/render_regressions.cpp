@@ -1331,6 +1331,158 @@ bool TestSnappedCanvasRectFill() {
   return ok;
 }
 
+bool TestScrollbarTheming() {
+  constexpr wy_color kBackground = {6, 8, 12, 255};
+  constexpr wy_color kTrack = {20, 30, 40, 255};
+  constexpr wy_color kThumb = {200, 40, 40, 255};
+  constexpr wy_color kHover = {40, 200, 40, 255};
+  constexpr wy_color kPressed = {40, 40, 200, 255};
+  auto create_area = [&](wy_context* ctx, float x, float y, float width, float height,
+                         bool vertical, float content_width, float content_height) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, x, y, width, height);
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_SCROLL_AREA;
+    desc.parent = wy_context_root(ctx);
+    desc.style = &style;
+    wy_component area = 0;
+    if (wy_component_create(ctx, &desc, &area) != WY_OK) {
+      return wy_component{0};
+    }
+    wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, vertical ? 1 : 0);
+    wy_component_set_f64(ctx, area, WY_PROP_THICKNESS, 8.0);
+    wy_component_set_f64(ctx, area, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, kHover);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, kPressed);
+    wy_style content_style = {};
+    wy_style_init(&content_style);
+    SetAbsoluteStyle(&content_style, 0.0f, 0.0f, content_width, content_height);
+    wy_component_desc content_desc = wy_component_desc_zero();
+    content_desc.type_id = WY_TYPE_CONTAINER;
+    content_desc.parent = area;
+    content_desc.style = &content_style;
+    wy_component content = 0;
+    if (wy_component_create(ctx, &content_desc, &content) != WY_OK) {
+      return wy_component{0};
+    }
+    return area;
+  };
+
+  wy_context* ctx = CreateContext(120, 220, kBackground);
+  if (ctx == nullptr) {
+    return false;
+  }
+  const wy_component area = create_area(ctx, 0.0f, 0.0f, 100.0f, 80.0f, true, 100.0f, 300.0f);
+  bool ok = Check(area != 0, "themed vertical scroll area creates");
+  Raster raster;
+  ok = Check(Capture(ctx, &raster), "themed vertical scroll area capture") && ok;
+  if (ok) {
+    ok = Check(NearColor(Pixel(raster, 95, 10), kThumb), "vertical scrollbar thumb color") && ok;
+    ok = Check(NearColor(Pixel(raster, 95, 50), kTrack), "vertical scrollbar track color") && ok;
+  }
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 95.0f, 10.0f, 0);
+  ok = Check(Capture(ctx, &raster), "scrollbar hover capture") && ok;
+  if (ok) {
+    ok = Check(NearColor(Pixel(raster, 95, 10), kHover), "scrollbar thumb hover color") && ok;
+  }
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 95.0f, 10.0f, 1);
+  ok = Check(Capture(ctx, &raster), "scrollbar press capture") && ok;
+  if (ok) {
+    ok = Check(NearColor(Pixel(raster, 95, 10), kPressed), "scrollbar thumb pressed color") && ok;
+  }
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 95.0f, 10.0f, 1);
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 5.0f, 5.0f, 0);
+  ok = Check(Capture(ctx, &raster), "scrollbar release capture") && ok;
+  if (ok) {
+    ok = Check(NearColor(Pixel(raster, 95, 10), kThumb), "scrollbar thumb restores base color") &&
+         ok;
+  }
+  wy_component_set_bool(ctx, area, WY_PROP_ENABLED, 0);
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 95.0f, 10.0f, 0);
+  ok = Check(Capture(ctx, &raster), "scrollbar disabled capture") && ok;
+  if (ok) {
+    ok =
+        Check(NearColor(Pixel(raster, 95, 10), kThumb), "scrollbar disabled uses base thumb") && ok;
+  }
+  wy_component_set_bool(ctx, area, WY_PROP_ENABLED, 1);
+
+  const wy_component horizontal =
+      create_area(ctx, 0.0f, 110.0f, 100.0f, 80.0f, false, 300.0f, 80.0f);
+  ok = Check(horizontal != 0, "themed horizontal scroll area creates") && ok;
+  ok = Check(Capture(ctx, &raster), "themed horizontal scroll area capture") && ok;
+  if (ok) {
+    ok = Check(NearColor(Pixel(raster, 10, 185), kThumb), "horizontal scrollbar thumb color") && ok;
+    ok = Check(NearColor(Pixel(raster, 50, 185), kTrack), "horizontal scrollbar track color") && ok;
+  }
+  wy_context_destroy(ctx);
+
+  ctx = CreateScaledContext(120, 100, 2.0f, kBackground);
+  ok = Check(ctx != nullptr, "high-DPI scroll area context creates") && ok;
+  if (ctx != nullptr) {
+    const wy_component scaled_area =
+        create_area(ctx, 0.0f, 0.0f, 100.0f, 80.0f, true, 100.0f, 300.0f);
+    ok = Check(scaled_area != 0, "high-DPI scroll area creates") && ok;
+    ok = Check(Capture(ctx, &raster), "high-DPI scroll area capture") && ok;
+    if (ok) {
+      ok = Check(NearColor(Pixel(raster, 190, 20), kThumb), "high-DPI scrollbar thumb color") && ok;
+      ok =
+          Check(NearColor(Pixel(raster, 190, 100), kTrack), "high-DPI scrollbar track color") && ok;
+    }
+    wy_context_destroy(ctx);
+  }
+
+  ctx = CreateContext(120, 100, kBackground);
+  ok = Check(ctx != nullptr, "standalone scrollbar context creates") && ok;
+  if (ctx != nullptr) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, 10.0f, 0.0f, 8.0f, 100.0f);
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_SCROLLBAR;
+    desc.parent = wy_context_root(ctx);
+    desc.style = &style;
+    wy_component bar = 0;
+    ok = Check(wy_component_create(ctx, &desc, &bar) == WY_OK && bar != 0,
+               "standalone scrollbar creates") &&
+         ok;
+    if (bar != 0) {
+      wy_component_set_bool(ctx, bar, WY_PROP_VERTICAL, 1);
+      wy_component_set_f64(ctx, bar, WY_PROP_THICKNESS, 8.0);
+      wy_component_set_f64(ctx, bar, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+      wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+      wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+      wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, kHover);
+      wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, kPressed);
+      ok = Check(Capture(ctx, &raster), "standalone scrollbar capture") && ok;
+      if (ok) {
+        ok = Check(NearColor(Pixel(raster, 14, 10), kThumb), "standalone scrollbar thumb color") &&
+             ok;
+        ok = Check(NearColor(Pixel(raster, 14, 50), kTrack), "standalone scrollbar track color") &&
+             ok;
+      }
+      wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 14.0f, 10.0f, 0);
+      ok = Check(Capture(ctx, &raster), "standalone scrollbar hover capture") && ok;
+      if (ok) {
+        ok = Check(NearColor(Pixel(raster, 14, 10), kHover), "standalone scrollbar hover color") &&
+             ok;
+      }
+      wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 14.0f, 10.0f, 1);
+      ok = Check(Capture(ctx, &raster), "standalone scrollbar press capture") && ok;
+      if (ok) {
+        ok = Check(NearColor(Pixel(raster, 14, 10), kPressed),
+                   "standalone scrollbar pressed color") &&
+             ok;
+      }
+      wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 14.0f, 10.0f, 1);
+    }
+    wy_context_destroy(ctx);
+  }
+  return ok;
+}
+
 bool TestIconButtonNativeTexture() {
   wy_context* ctx = CreateContext(96, 64, wy_color{0, 0, 0, 255});
   if (ctx == nullptr) {
@@ -1534,6 +1686,7 @@ int main() {
   ok = Check(TestNestedRoundedOverflowClip(), "nested rounded overflow clips") && ok;
   ok = Check(TestTransformedRoundedOverflowClip(), "transformed rounded overflow clips") && ok;
   ok = Check(TestSnappedCanvasRectFill(), "device-pixel snapped canvas rect fills") && ok;
+  ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "

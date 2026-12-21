@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HEADERS = [
     ROOT / "include" / "wenyi" / "wenyi.h",
     ROOT / "include" / "wenyi" / "wenyi_3d.h",
+    ROOT / "include" / "wenyi" / "wenyi_media_core.h",
     ROOT / "include" / "wenyi" / "wenyi_components.h",
     ROOT / "include" / "wenyi" / "wenyi_diagnostics.h",
     ROOT / "include" / "wenyi" / "wenyi_backend.h",
@@ -44,7 +45,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    26: "View3D", 27: "Term", 28: "ContextMenu",
+    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -173,9 +174,9 @@ def check_schema(schema: dict, errors: list[str]) -> None:
             errors.append(f"value_kinds is missing {kind}")
 
     classes = schema.get("event_class_indices", {})
-    if (len(classes) < 19 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17 or
-            classes.get("TERM") != 18):
-        errors.append("event_class_indices must define the 19 current class indices")
+    if (len(classes) < 20 or classes.get("3D") != 16 or classes.get("CUSTOM") != 17 or
+            classes.get("TERM") != 18 or classes.get("MEDIA") != 19):
+        errors.append("event_class_indices must define the 20 current class indices")
 
     properties = set(schema.get("properties", {}))
     property_contract = set(schema.get("property_contract", {}))
@@ -260,10 +261,23 @@ def check_schema(schema: dict, errors: list[str]) -> None:
 def check_headers(errors: list[str]) -> None:
     app_header = ROOT / "include" / "wenyi" / "wenyi.h"
     tier_3d_header = ROOT / "include" / "wenyi" / "wenyi_3d.h"
+    media_header = ROOT / "include" / "wenyi" / "wenyi_media_core.h"
     components_header = ROOT / "include" / "wenyi" / "wenyi_components.h"
     if not app_header.is_file() or not components_header.is_file() or not tier_3d_header.is_file():
         errors.append("public component or 3D headers are missing")
         return
+    if not media_header.is_file():
+        errors.append("optional external media-core plugin header is missing")
+    else:
+        media_text = strip_comments(media_header.read_text(encoding="utf-8"))
+        if "WY_MEDIA_CORE_ABI_VERSION 1u" not in media_text:
+            errors.append("wenyi_media_core.h must define WY_MEDIA_CORE_ABI_VERSION 1u")
+        if "wy_media_core_get_api" not in media_text:
+            errors.append("wenyi_media_core.h must declare wy_media_core_get_api")
+        for forbidden in ("avcodec_", "avformat_", "ffmpeg", "SDL_", "VkDevice",
+                          "ID3D12Device", "MTLDevice"):
+            if forbidden in media_text:
+                errors.append(f"wenyi_media_core.h leaks forbidden codec/device type {forbidden}")
     installed = {path.name for path in HEADERS}
     if "wenyi_3d.h" not in installed:
         errors.append("wenyi_3d.h must be installed as the separate 3D tier")
@@ -384,6 +398,13 @@ def check_lock(lock: dict, errors: list[str]) -> None:
     headers = lock.get("headers", {})
     if "include/wenyi/wenyi_3d.h" not in headers:
         errors.append("3D lock must include include/wenyi/wenyi_3d.h")
+    if "include/wenyi/wenyi_media_core.h" not in headers:
+        errors.append("media-core plugin lock must include include/wenyi/wenyi_media_core.h")
+    tier_media = c_api.get("media_core", [])
+    if len(tier_media) != 1 or "wy_media_core_get_api" not in tier_media[0]:
+        errors.append("media_core plugin tier must contain the single wy_media_core_get_api entry point")
+    if set(tier_media) & (set(app) | set(diagnostics) | set(tier_3d)):
+        errors.append("media_core plugin tier must not leak into the app/3D/diagnostics locks")
 
 
 def check_acceptance(acceptance: dict, errors: list[str]) -> None:
@@ -449,6 +470,8 @@ def check_cmake(errors: list[str]) -> None:
         errors.append("wenyi_diagnostics.h must be installed as a separate tier")
     if "include/wenyi/wenyi_3d.h" not in text:
         errors.append("wenyi_3d.h must be installed as the separate 3D tier")
+    if "include/wenyi/wenyi_media_core.h" not in text:
+        errors.append("wenyi_media_core.h must be installed as the optional plugin tier")
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped.startswith("include/wenyi/"):
@@ -483,9 +506,9 @@ def main() -> int:
         for error in errors:
             print(f"  {error}")
         return 1
-    print("CABI contract static gate ok: one 201 app export line, separate 3D/diagnostics tiers, "
+    print("CABI contract static gate ok: one 201 app export line, separate 3D/diagnostics/media plugin tiers, "
           "no theme/IR/QML/TS/Qt-signal/term/legacy-3D surface, "
-          f"{len(EXPECTED_TYPES)} live types including View3D type 26, schema metadata complete")
+          f"{len(EXPECTED_TYPES)} live types including View3D 26 and MediaView 29, schema metadata complete")
     return 0
 
 

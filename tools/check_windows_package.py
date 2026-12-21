@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_FILES = (
     "include/wenyi/wenyi.h",
     "include/wenyi/wenyi_3d.h",
+    "include/wenyi/wenyi_media_core.h",
     "include/wenyi/wenyi_platform.h",
     "include/wenyi/wenyi_backend.h",
     "include/wenyi/wenyi.hpp",

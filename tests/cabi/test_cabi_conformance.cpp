@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
-// CABI-001 29-card / 250-interaction C ABI conformance matrix.
+// CABI-001 30-card / 260-interaction C ABI conformance matrix.
 // Executes every historical card interaction through the current public
 // component C ABI, generic runtime and typed static-inline wrappers. Card 25
 // (legacy Theme demo) is mapped to the generic
 // style/state-style/system-theme/reduced-motion routes because Theme is not an
 // ABI type. Card 28 exercises Term type 27; card 29 exercises View3D type 26
-// and the separate wenyi_3d.h resource tier. A deterministic JSONL trace is
-// written when an output path is given.
+// and the separate wenyi_3d.h resource tier; card 30 exercises MediaView type
+// 29 with the test-only external media-core fixture. A deterministic JSONL
+// trace is written when an output path is given.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -46,6 +48,18 @@ wy_context* MakeContext(int width = 320, int height = 240) {
   config.headless = 1;
   config.renderer = WY_RENDERER_SOFTWARE;
   return wy_context_create(&config);
+}
+
+void SetMediaCoreEnv(const char* path) {
+#if defined(_WIN32)
+  _putenv_s("WENYI_MEDIA_CORE", path == nullptr ? "" : path);
+#else
+  if (path == nullptr) {
+    unsetenv("WENYI_MEDIA_CORE");
+  } else {
+    setenv("WENYI_MEDIA_CORE", path, 1);
+  }
+#endif
 }
 
 wy_style Abs(float x, float y, float w, float h) {
@@ -3369,6 +3383,256 @@ void TestCard29() {
   wy_context_destroy(ctx);
 }
 
+struct MediaCardCapture {
+  int state = 0;
+  int metadata = 0;
+  int position = 0;
+  int ended = 0;
+  int error = 0;
+  int backend_unavailable = 0;
+  int64_t last_i64 = 0;
+  int64_t last_error_status = 0;
+  std::string last_text;
+};
+
+int32_t WY_CALL OnMediaCardEvent(void* user, const wy_component_event* event) {
+  auto* capture = static_cast<MediaCardCapture*>(user);
+  if (capture == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->text.data != nullptr && event->text.len != 0) {
+    capture->last_text.assign(event->text.data, event->text.len);
+  } else {
+    capture->last_text.clear();
+  }
+  capture->last_i64 = event->payload.i64;
+  switch (event->event_id) {
+    case WY_COMPONENT_EVENT_MEDIA_STATE_CHANGED:
+      ++capture->state;
+      break;
+    case WY_COMPONENT_EVENT_MEDIA_METADATA_CHANGED:
+      ++capture->metadata;
+      break;
+    case WY_COMPONENT_EVENT_MEDIA_POSITION_CHANGED:
+      ++capture->position;
+      break;
+    case WY_COMPONENT_EVENT_MEDIA_ENDED:
+      ++capture->ended;
+      break;
+    case WY_COMPONENT_EVENT_MEDIA_ERROR:
+      ++capture->error;
+      capture->last_error_status = event->payload.i64;
+      break;
+    case WY_COMPONENT_EVENT_MEDIA_BACKEND_UNAVAILABLE:
+      ++capture->backend_unavailable;
+      break;
+    default:
+      break;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+void TestCard30() {
+  const int card = 30;
+  SetMediaCoreEnv(WY_MEDIA_TEST_CORE_PATH);
+  wy_context* ctx = MakeContext(320, 200);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component view = Create(ctx, WY_TYPE_MEDIA_VIEW, root, StylePtr(0, 0, 320, 200));
+  WY_TEST_CHECK(view != 0);
+  MediaCardCapture events;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA), 0,
+                                          OnMediaCardEvent, &events, &subscription),
+                   WY_OK);
+
+  Interaction(card, "construction", "WY_TYPE_MEDIA_VIEW create/info/registry/type 29", [&]() {
+    wy_component_info info = {};
+    info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_component_get_info(ctx, view, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.type_id, static_cast<uint32_t>(WY_TYPE_MEDIA_VIEW));
+    WY_TEST_CHECK_EQ(info.type_id, 29u);
+    wy_metadata meta = {};
+    meta.struct_size = WY_METADATA_MIN_SIZE;
+    WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, WY_TYPE_MEDIA_VIEW, &meta), WY_OK);
+    WY_TEST_CHECK(std::string(meta.name.data, meta.name.len) == "MediaView");
+    WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_BACKEND_AVAILABLE), 1u);
+    WY_TEST_CHECK(GetString(ctx, view, WY_PROP_MEDIA_BACKEND_NAME) == "wenyi-media-test-core");
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_IDLE);
+  });
+  Interaction(card, "source and metadata", "source/state/duration/title/video metadata", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_media_set_source(ctx, view, "test:video", 10), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PAUSED);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_DURATION_MS), 4000);
+    WY_TEST_CHECK(GetString(ctx, view, WY_PROP_MEDIA_TITLE) == "Test Clip");
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_HAS_AUDIO), 1u);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_HAS_VIDEO), 1u);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_VIDEO_WIDTH), 64);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_VIDEO_HEIGHT), 48);
+    WY_TEST_CHECK(events.state >= 1);
+    WY_TEST_CHECK(events.metadata >= 1);
+  });
+  Interaction(card, "play pause frame", "play/tick/frame pixel/pause", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_media_play(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PLAYING);
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.1), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS), 100);
+    wy_image* image = nullptr;
+    WY_TEST_CHECK_EQ(wy_context_capture(ctx, &image), WY_OK);
+    if (image != nullptr) {
+      uint32_t width = 0;
+      uint32_t height = 0;
+      uint32_t stride = 0;
+      const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+      WY_TEST_CHECK(pixels != nullptr && width == 320 && height == 200);
+      if (pixels != nullptr) {
+        const uint8_t* p = pixels + static_cast<size_t>(80) * stride + 160u * 4u;
+        WY_TEST_CHECK_EQ(p[0], 60);
+        WY_TEST_CHECK_EQ(p[1], 170);
+        WY_TEST_CHECK_EQ(p[2], 200);
+      }
+      wy_image_release(image);
+    }
+    WY_TEST_CHECK_EQ(wy_component_media_pause(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_PAUSED);
+  });
+  Interaction(card, "seek and rate", "rate property, seek and seek_relative actions", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_MEDIA_PLAYBACK_RATE, 2.0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_media_seek(ctx, view, 1000), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS), 1000);
+    WY_TEST_CHECK_EQ(wy_component_media_seek_relative(ctx, view, -250), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS), 750);
+    WY_TEST_CHECK_EQ(wy_component_media_seek(ctx, view, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_MEDIA_PLAYBACK_RATE, 1.0), WY_OK);
+  });
+  Interaction(card, "volume mute loop autoplay", "volume/mute/loop/autoplay props/actions", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_MEDIA_VOLUME, 0.5), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_MEDIA_VOLUME) - 0.5) < 1e-9);
+    WY_TEST_CHECK_EQ(wy_component_media_set_volume(ctx, view, 0.25), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_MEDIA_VOLUME) - 0.25) < 1e-9);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_MEDIA_MUTE, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_MUTED), 1u);
+    WY_TEST_CHECK_EQ(wy_component_media_toggle_mute(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_MUTED), 0u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_LOOP, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_LOOP), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_AUTOPLAY, 1), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_AUTOPLAY), 1u);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_AUTOPLAY, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, view, WY_PROP_MEDIA_VOLUME), WY_OK);
+    WY_TEST_CHECK(std::fabs(GetF64(ctx, view, WY_PROP_MEDIA_VOLUME) - 1.0) < 1e-9);
+  });
+  Interaction(
+      card, "controls and audio only", "controls visibility and audio-only rendering", [&]() {
+        WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_CONTROLS_VISIBLE, 0),
+                         WY_OK);
+        WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_CONTROLS_VISIBLE), 0u);
+        WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_AUDIO_ONLY, 1), WY_OK);
+        WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_MEDIA_AUDIO_ONLY), 1u);
+        Commit(ctx);
+        wy_image* image = nullptr;
+        WY_TEST_CHECK_EQ(wy_context_capture(ctx, &image), WY_OK);
+        if (image != nullptr) {
+          uint32_t width = 0;
+          uint32_t height = 0;
+          uint32_t stride = 0;
+          const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+          if (pixels != nullptr) {
+            const uint8_t* p = pixels + static_cast<size_t>(80) * stride + 100u * 4u;
+            WY_TEST_CHECK_EQ(p[0], 20);
+            WY_TEST_CHECK_EQ(p[1], 20);
+            WY_TEST_CHECK_EQ(p[2], 24);
+          }
+          wy_image_release(image);
+        }
+        WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_AUDIO_ONLY, 0), WY_OK);
+        WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_CONTROLS_VISIBLE, 1),
+                         WY_OK);
+      });
+  Interaction(card, "queries", "state/position/duration/backend queries", [&]() {
+    int64_t state = -1;
+    WY_TEST_CHECK_EQ(wy_component_media_get_state(ctx, view, &state), WY_OK);
+    WY_TEST_CHECK_EQ(state, static_cast<int64_t>(WY_MEDIA_STATE_PAUSED));
+    int64_t duration = -1;
+    WY_TEST_CHECK_EQ(wy_component_media_get_duration(ctx, view, &duration), WY_OK);
+    WY_TEST_CHECK_EQ(duration, 4000);
+    int64_t position = -1;
+    WY_TEST_CHECK_EQ(wy_component_media_get_position(ctx, view, &position), WY_OK);
+    WY_TEST_CHECK_EQ(position, GetI64(ctx, view, WY_PROP_MEDIA_POSITION_MS));
+    wy_component_media_backend backend = {};
+    WY_TEST_CHECK_EQ(wy_component_media_get_backend(ctx, view, &backend), WY_OK);
+    WY_TEST_CHECK_EQ(backend.available, 1u);
+    WY_TEST_CHECK_EQ(backend.duration_ms, 4000);
+    WY_TEST_CHECK(std::string(backend.backend_name.data, backend.backend_name.len) ==
+                  "wenyi-media-test-core");
+  });
+  Interaction(card, "ended and error events", "loop/ended and error events", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, view, WY_PROP_MEDIA_LOOP, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_media_seek(ctx, view, 3900), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_media_play(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.2), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_ENDED);
+    WY_TEST_CHECK(events.ended >= 1);
+    WY_TEST_CHECK_EQ(wy_component_media_set_source(ctx, view, "test:error", 10), WY_OK);
+    WY_TEST_CHECK_EQ(GetI64(ctx, view, WY_PROP_MEDIA_STATE), WY_MEDIA_STATE_ERROR);
+    WY_TEST_CHECK(GetString(ctx, view, WY_PROP_MEDIA_ERROR) == "test decode error");
+    WY_TEST_CHECK(events.error >= 1);
+    WY_TEST_CHECK_EQ(events.last_error_status, static_cast<int64_t>(WY_ERR_IO));
+  });
+  Interaction(card, "layout focus a11y diagnostics", "layout/focus/a11y/tree/snapshot", [&]() {
+    Commit(ctx);
+    const wy_rect layout = wy_node_get_layout(ctx, view);
+    WY_TEST_CHECK(std::fabs(layout.w - 320.0f) < 0.01f);
+    WY_TEST_CHECK(wy_context_hit_test(ctx, layout.x + 10.0f, layout.y + 10.0f) != 0);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+    WY_TEST_CHECK_EQ(GetBool(ctx, view, WY_PROP_FOCUSED), 1u);
+    wy_a11y_info a11y = {};
+    a11y.struct_size = sizeof(a11y);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, view, &a11y), WY_OK);
+    WY_TEST_CHECK(a11y.name != nullptr && std::string(a11y.name) == "MediaView");
+    WY_TEST_CHECK(a11y.description != nullptr &&
+                  std::string(a11y.description).find("Media player") != std::string::npos);
+    wy_buffer* tree = nullptr;
+    WY_TEST_CHECK_EQ(wy_context_dump_tree(ctx, &tree), WY_OK);
+    if (tree != nullptr) {
+      uint32_t size = 0;
+      const char* data = wy_buffer_data(tree, &size);
+      const std::string dump = data == nullptr ? std::string() : std::string(data, size);
+      WY_TEST_CHECK(dump.find("\"kind\":\"canvas\"") != std::string::npos);
+      wy_buffer_release(tree);
+    }
+    wy_buffer* snapshot = nullptr;
+    WY_TEST_CHECK_EQ(wy_context_snapshot_json(ctx, WY_DIAG_CORE_SCENE, 0, &snapshot), WY_OK);
+    if (snapshot != nullptr) {
+      uint32_t size = 0;
+      const char* data = wy_buffer_data(snapshot, &size);
+      const std::string json = data == nullptr ? std::string() : std::string(data, size);
+      WY_TEST_CHECK(json.find("\"type_id\":29") != std::string::npos);
+      wy_buffer_release(snapshot);
+    }
+  });
+  Interaction(card, "invalid input and destroy", "invalid input, read-only, stale handles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, view, WY_PROP_MEDIA_VOLUME, 2.0),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, view, WY_PROP_MEDIA_STATE, 2), WY_ERR_READ_ONLY);
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, view, WY_ACTION_MEDIA_SEEK, nullptr, 0, nullptr),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, view), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_is_valid(ctx, view), 0);
+    wy_value value = wy_value_zero();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, view, WY_PROP_MEDIA_STATE, &value),
+                     WY_ERR_INVALID_HANDLE);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, view), WY_ERR_INVALID_HANDLE);
+  });
+  wy_context_destroy(ctx);
+}
+
 void TestCoreDefectRegressions() {
   wy_context* ctx = MakeContext(640, 480);
   WY_TEST_CHECK(ctx != nullptr);
@@ -3779,24 +4043,25 @@ int main(int argc, char** argv) {
   TestCard27();
   TestCard28();
   TestCard29();
+  TestCard30();
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
 
-  const int expected[29] = {9, 5, 5, 6,  5,  4,  5,  5, 6,  6,  8, 10, 8,  9, 8,
-                            7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8, 14, 14, 14};
-  std::vector<int> counts(29, 0);
+  const int expected[30] = {9, 5, 5, 6,  5,  4,  5,  5, 6,  6,  8, 10, 8,  9,  8,
+                            7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8, 14, 14, 14, 10};
+  std::vector<int> counts(30, 0);
   for (const MatrixEntry& entry : g_matrix) {
-    if (entry.card >= 1 && entry.card <= 29) {
+    if (entry.card >= 1 && entry.card <= 30) {
       ++counts[static_cast<size_t>(entry.card - 1)];
     }
   }
   int total = 0;
-  for (int card = 0; card < 29; ++card) {
+  for (int card = 0; card < 30; ++card) {
     WY_TEST_CHECK_EQ(counts[static_cast<size_t>(card)], expected[card]);
     total += counts[static_cast<size_t>(card)];
   }
-  WY_TEST_CHECK_EQ(total, 250);
-  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(250));
+  WY_TEST_CHECK_EQ(total, 260);
+  WY_TEST_CHECK_EQ(g_matrix.size(), static_cast<size_t>(260));
 
   if (argc > 1 && argv[1] != nullptr) {
     FILE* trace = std::fopen(argv[1], "wb");
@@ -3807,7 +4072,7 @@ int main(int argc, char** argv) {
         std::fprintf(trace,
                      "{\"index\":%zu,\"card\":\"%02d\",\"interaction\":%zu,"
                      "\"name\":\"%s\",\"route\":\"%s\"}\n",
-                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 250)),
+                     index + 1, entry.card, static_cast<size_t>(index + 1 - (total - 260)),
                      entry.name.c_str(), entry.route.c_str());
       }
       std::fclose(trace);
@@ -3817,6 +4082,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cabi conformance failures: %d\n", wenyi_test::Failures());
     return 1;
   }
-  std::printf("cabi conformance ok: 29 cards, 229 required / 250 interactions executed\n");
+  std::printf("cabi conformance ok: 30 cards, 239 required / 260 interactions executed\n");
   return 0;
 }

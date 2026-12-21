@@ -8,10 +8,12 @@
 #include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
+#include "wenyi/wenyi_media_core.h"
 
 static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   wy_component_desc desc = wy_component_desc_zero();
   wy_component view3d = 0;
+  wy_component media = 0;
   wy_component button = 0;
   wy_component input = 0;
   wy_component text = 0;
@@ -47,6 +49,19 @@ static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   (void)wy_component_view3d_clear_instances(ctx, view3d);
   (void)wy_component_view3d_repaint(ctx, view3d);
   (void)wy_component_view3d_get_caps(ctx, view3d, NULL);
+  (void)wy_component_media_create(ctx, parent, &media);
+  (void)wy_component_media_set_source(ctx, media, "test:video", 10);
+  (void)wy_component_media_play(ctx, media);
+  (void)wy_component_media_pause(ctx, media);
+  (void)wy_component_media_stop(ctx, media);
+  (void)wy_component_media_toggle(ctx, media);
+  (void)wy_component_media_reload(ctx, media);
+  (void)wy_component_media_seek(ctx, media, 1000);
+  (void)wy_component_media_seek_relative(ctx, media, -500);
+  (void)wy_component_media_set_volume(ctx, media, 0.5);
+  (void)wy_component_media_mute(ctx, media, 1);
+  (void)wy_component_media_toggle_mute(ctx, media);
+  (void)wy_component_media_get_backend(ctx, media, NULL);
 
   (void)wy_component_create_type(ctx, parent, WY_TYPE_ROW, &scope);
   (void)wy_component_set_insets(ctx, scope, WY_PROP_PADDING, padding);
@@ -79,6 +94,7 @@ static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   (void)wy_component_destroy(ctx, scope);
   (void)wy_component_destroy(ctx, list);
   (void)wy_component_destroy(ctx, view3d);
+  (void)wy_component_destroy(ctx, media);
   (void)color;
   return WY_OK;
 }
@@ -124,6 +140,9 @@ int main(void) {
     return 1;
   }
   if (wy3d_version() != WY3D_VERSION_PACKED) {
+    return 1;
+  }
+  if (WY_MEDIA_CORE_ABI_VERSION != 1u) {
     return 1;
   }
   {

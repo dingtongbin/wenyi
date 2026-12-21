@@ -1019,6 +1019,13 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         SetLength(&style.height, WY_LENGTH_PX, 432.0f);
       }
       break;
+    case WY_TYPE_MEDIA_VIEW:
+      style.display = WY_DISPLAY_BLOCK;
+      clip_children();
+      if (style.height.kind == WY_LENGTH_AUTO) {
+        SetLength(&style.height, WY_LENGTH_PX, 200.0f);
+      }
+      break;
     case WY_TYPE_TOOLTIP:
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
@@ -1142,6 +1149,7 @@ bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
     case WY_TYPE_NOTIFICATION:
     case WY_TYPE_VIEW3D:
     case WY_TYPE_TERM:
+    case WY_TYPE_MEDIA_VIEW:
     case WY_TYPE_CONTEXT_MENU:
       return false;
     case WY_TYPE_TEXT:
@@ -3965,6 +3973,48 @@ bool View3DHasContinuousMotion(wy_context* ctx) {
   return motion;
 }
 
+bool MediaViewHasMotion(wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components) {
+    return false;
+  }
+  bool motion = false;
+  ctx->nodes.ForEach([&](Node& node) {
+    if (motion || node.extras == nullptr || !node.extras->component) {
+      return;
+    }
+    ComponentData* data = node.extras->component.get();
+    if (data->type_id != WY_TYPE_MEDIA_VIEW || data->extension_ops == nullptr ||
+        data->extension_ops->has_motion == nullptr) {
+      return;
+    }
+    if (data->extension_ops->has_motion(ctx, node.id, *data)) {
+      motion = true;
+    }
+  });
+  return motion;
+}
+
+void AdvanceMediaViews(wy_context* ctx, double dt) {
+  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components) {
+    return;
+  }
+  ctx->nodes.ForEach([&](Node& node) {
+    if (node.extras == nullptr || !node.extras->component) {
+      return;
+    }
+    ComponentData* data = node.extras->component.get();
+    if (data->type_id != WY_TYPE_MEDIA_VIEW || data->extension_ops == nullptr ||
+        data->extension_ops->advance == nullptr) {
+      return;
+    }
+    if (data->extension_ops->has_motion != nullptr &&
+        !data->extension_ops->has_motion(ctx, node.id, *data)) {
+      return;
+    }
+    data->extension_ops->advance(ctx, node.id, *data, dt);
+  });
+}
+
 }  // namespace
 
 bool HasActiveTimeBasedMotion(wy_context* ctx) {
@@ -3972,12 +4022,12 @@ bool HasActiveTimeBasedMotion(wy_context* ctx) {
     return false;
   }
   if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx) ||
-      View3DHasContinuousMotion(ctx)) {
+      View3DHasContinuousMotion(ctx) || MediaViewHasMotion(ctx)) {
     return true;
   }
   const wy_node focused = ctx->focused;
   ComponentData* data = DataFor(ctx, focused);
-  if (data != nullptr && data->extension_ops != nullptr &&
+  if (data != nullptr && data->type_id != WY_TYPE_MEDIA_VIEW && data->extension_ops != nullptr &&
       data->extension_ops->has_motion != nullptr) {
     return data->extension_ops->has_motion(ctx, focused, *data);
   }
@@ -4038,10 +4088,11 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
   if (View3DHasContinuousMotion(ctx)) {
     ctx->dirty = true;
   }
+  AdvanceMediaViews(ctx, dt);
   {
     const wy_node focused = ctx->focused;
     ComponentData* data = DataFor(ctx, focused);
-    if (data != nullptr && data->extension_ops != nullptr &&
+    if (data != nullptr && data->type_id != WY_TYPE_MEDIA_VIEW && data->extension_ops != nullptr &&
         data->extension_ops->advance != nullptr) {
       data->extension_ops->advance(ctx, focused, *data, dt);
     }

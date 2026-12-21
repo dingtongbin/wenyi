@@ -7,12 +7,15 @@ declaration list generated from it.
 The lock records:
 
 - product version (`0.1.0`);
-- public header hashes for `wenyi.h`, `wenyi_3d.h`, `wenyi_components.h`,
-  `wenyi_app.h`, `wenyi_diagnostics.h`, `wenyi_platform.h`, `wenyi_backend.h`
-  and `wenyi.hpp`;
+- public header hashes for `wenyi.h`, `wenyi_3d.h`, `wenyi_media_core.h`,
+  `wenyi_components.h`, `wenyi_app.h`, `wenyi_diagnostics.h`,
+  `wenyi_platform.h`, `wenyi_backend.h` and `wenyi.hpp`;
 - the 201-function app C surface (153 core + 48 component exports);
 - separate application runtime, diagnostics, platform, backend and 3D
   (`wy3d_`) resource tiers;
+- the separate optional external media-core plugin tier (one
+  `wy_media_core_get_api` entry point, dynamically loaded by MediaView type 29
+  and never counted in the 201-symbol app surface);
 - 64-bit and 32-bit public structure layouts.
 
 The machine-readable component contract is `schemas/component.schema.json`.
@@ -33,6 +36,7 @@ CI must not run the lock update command.
 1. Update the owning public header first:
    - app core: `include/wenyi/wenyi.h`
    - 3D resource tier: `include/wenyi/wenyi_3d.h`
+   - optional external media-core plugin tier: `include/wenyi/wenyi_media_core.h`
    - component runtime: `include/wenyi/wenyi_components.h`
    - application runtime: `include/wenyi/wenyi_app.h`
    - diagnostics: `include/wenyi/wenyi_diagnostics.h`

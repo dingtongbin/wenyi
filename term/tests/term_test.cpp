@@ -383,7 +383,7 @@ void TestRegistryAndCreate() {
   }
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 28u);
+  WY_TEST_CHECK_EQ(count, 29u);
   wy_metadata meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, WY_TYPE_TERM, &meta), WY_OK);
@@ -399,7 +399,7 @@ void TestRegistryAndCreate() {
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
 
   wy_component_desc desc = wy_component_desc_zero();
-  desc.type_id = 29;
+  desc.type_id = 30;
   desc.parent = wy_context_root(ctx);
   wy_component reserved = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);

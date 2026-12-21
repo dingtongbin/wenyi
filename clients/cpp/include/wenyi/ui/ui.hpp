@@ -19,6 +19,7 @@
 #include "wenyi/ui/element.hpp"
 #include "wenyi/ui/form.hpp"
 #include "wenyi/ui/layout.hpp"
+#include "wenyi/ui/media.hpp"
 #include "wenyi/ui/options.hpp"
 #include "wenyi/ui/overlays.hpp"
 #include "wenyi/ui/reactive.hpp"

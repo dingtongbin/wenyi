@@ -4713,6 +4713,10 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         lookup.node->a11y_role = WY_A11Y_ROLE_GENERIC;
         lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
         break;
+      case WY_TYPE_MEDIA_VIEW:
+        lookup.node->a11y_role = WY_A11Y_ROLE_GENERIC;
+        lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
+        break;
       case WY_TYPE_LIST:
         lookup.node->a11y_role = WY_A11Y_ROLE_LIST;
         lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;

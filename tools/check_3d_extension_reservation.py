@@ -5,9 +5,10 @@
 
 This is an executable architecture gate, not a prose checklist. It reads the
 canonical component metadata, the installed public headers, the ABI lock and
-the acceptance registry, then checks View3D type 26 activation, the separate
-wenyi_3d.h / wy3d_ tier, reserved ID ranges, capability hooks, the 201-symbol
-app boundary and the honest status of the remaining 3D gates.
+the acceptance registry, then checks View3D type 26 activation, MediaView type
+29 metadata, the separate wenyi_3d.h / wy3d_ tier, the optional media-core
+plugin header/tier, reserved ID ranges, capability hooks, the 201-symbol app
+boundary and the honest status of the remaining 3D gates.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ EXPECTED_TYPES = {
     26: "View3D",
     27: "Term",
     28: "ContextMenu",
+    29: "MediaView",
 }
 EXPECTED_RESOURCES = {
     "mesh", "material", "texture", "camera", "instance", "light", "render_target",
@@ -124,11 +126,11 @@ def main() -> int:
     lock = json.loads(read_text(LOCK_PATH, errors) or "{}")
     registry = json.loads(read_text(REGISTRY_PATH, errors) or "{}")
 
-    # 1. Current public component set matches all 28 live types including View3D.
+    # 1. Current public component set matches all 29 live types including View3D.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     checks += 1
     require(type_ids == EXPECTED_TYPES, errors,
-            "schema type_ids must be exactly the 28 live component types")
+            "schema type_ids must be exactly the 29 live component types")
     reserved = schema.get("reserved_type_ids", {})
     checks += 1
     require(reserved == {}, errors,
@@ -353,8 +355,9 @@ def main() -> int:
     cabi_title = gates.get("CABI-001", {}).get("title", "")
     checks += 1
     require("26" in cabi_title and "27" in cabi_title and "28" in cabi_title and
-            "Term" in cabi_title and "ContextMenu" in cabi_title and "View3D" in cabi_title,
-            errors, "CABI-001 must scope the current runtime to 28 types including View3D 26, Term 27 and ContextMenu 28")
+            "29" in cabi_title and "Term" in cabi_title and "ContextMenu" in cabi_title and
+            "MediaView" in cabi_title and "View3D" in cabi_title,
+            errors, "CABI-001 must scope the current runtime to 29 types including View3D 26, Term 27, ContextMenu 28 and MediaView 29")
     checks += 1
     require(gates.get("REL-005", {}).get("release") is True and
             "3d" in gates.get("REL-005", {}).get("title", "").lower(),
@@ -381,7 +384,7 @@ def main() -> int:
         print(f"EXT-001 error: {error}", file=sys.stderr)
     if errors:
         return 1
-    print("EXT-001 ok: activated additive View3D type 26 / wy3d_ tier preserves the 201-symbol app ABI")
+    print("EXT-001 ok: activated additive View3D type 26 / wy3d_ tier and MediaView type 29 / media plugin tier preserve the 201-symbol app ABI")
     return 0
 
 

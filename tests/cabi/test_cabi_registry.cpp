@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 // CABI-003 runtime content registry/introspection conformance target.
-// Verifies ABI identity/feature negotiation, all registry kinds, all 28 live
-// type metadata records (including View3D type 26, Term type 27 and
-// ContextMenu type 28), metadata at/get parity, membership counts,
+// Verifies ABI identity/feature negotiation, all registry kinds, all 29 live
+// type metadata records (including View3D type 26, Term type 27, ContextMenu
+// type 28 and MediaView type 29), metadata at/get parity, membership counts,
 // capabilities, 2D animation capability metadata and WY_QUERY_SLOTS
 // introspection through public C ABI calls only.
 #include <cstdint>
@@ -232,19 +232,19 @@ void TestAbiIdentity() {
 }
 
 void TestTypesAndReservedMetadata() {
-  const char* expected_names[29] = {
-      "",       "Component", "Button",      "IconButton",   "Checkbox",   "Radio",
-      "Toggle", "Range",     "Input",       "TextArea",     "ScrollArea", "Scrollbar",
-      "List",   "Text",      "ProgressBar", "Spinner",      "Badge",      "Divider",
-      "Spacer", "Tooltip",   "Modal",       "Notification", "FocusScope", "Row",
-      "Column", "Container", "View3D",      "Term",         "ContextMenu"};
-  const uint32_t expected_ids[28] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28};
+  const char* expected_names[30] = {
+      "",       "Component", "Button",      "IconButton",   "Checkbox",    "Radio",
+      "Toggle", "Range",     "Input",       "TextArea",     "ScrollArea",  "Scrollbar",
+      "List",   "Text",      "ProgressBar", "Spinner",      "Badge",       "Divider",
+      "Spacer", "Tooltip",   "Modal",       "Notification", "FocusScope",  "Row",
+      "Column", "Container", "View3D",      "Term",         "ContextMenu", "MediaView"};
+  const uint32_t expected_ids[29] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                                     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29};
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 28u);
+  WY_TEST_CHECK_EQ(count, 29u);
   CheckCatalogParity(WY_REGISTRY_TYPE, 0);
-  for (uint32_t index = 0; index < 28; ++index) {
+  for (uint32_t index = 0; index < 29; ++index) {
     wy_metadata meta = {};
     WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, index, &meta), WY_OK);
     const uint32_t expected_id = expected_ids[index];
@@ -272,11 +272,18 @@ void TestTypesAndReservedMetadata() {
   WY_TEST_CHECK((term.flags & WY_META_FLAG_IMPLEMENTED) != 0);
   WY_TEST_CHECK((term.flags & WY_META_FLAG_RESERVED) == 0);
   WY_TEST_CHECK_EQ(term.base_type, 1u);
+  wy_metadata media = {};
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, WY_TYPE_MEDIA_VIEW, &media), WY_OK);
+  WY_TEST_CHECK_EQ(media.id, 29u);
+  WY_TEST_CHECK(StrText(media.name) == "MediaView");
+  WY_TEST_CHECK((media.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK((media.flags & WY_META_FLAG_RESERVED) == 0);
+  WY_TEST_CHECK_EQ(media.base_type, 1u);
   wy_metadata missing = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 0, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 29, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 0, 30, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_TYPE, 1, 1, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 28, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(AtMeta(WY_REGISTRY_TYPE, 0, 29, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 1, nullptr), WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, nullptr), WY_ERR_INVALID_ARGUMENT);
   wy_metadata too_small = {};
@@ -293,8 +300,8 @@ void TestTypesAndReservedMetadata() {
 }
 
 void TestPropertyEventActionQueryCatalogs() {
-  const uint32_t expected_ids[28] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                                     15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28};
+  const uint32_t expected_ids[29] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                                     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29};
   const uint32_t common_props[] = {
       WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,      WY_PROP_FOCUSED,
       WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,        WY_PROP_CURSOR,
@@ -366,9 +373,13 @@ void TestPropertyEventActionQueryCatalogs() {
     WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, 0xF000, &missing), WY_ERR_NOT_FOUND);
   }
   wy_metadata missing = {};
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 29, WY_PROP_OPACITY, &missing), WY_ERR_NOT_FOUND);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 29, WY_EVENT_FOCUS_CHANGED, &missing),
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_OPACITY, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_FOCUS_CHANGED, &missing),
                    WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 29, WY_PROP_MEDIA_SOURCE, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.owner, 29u);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 29, WY_COMPONENT_EVENT_MEDIA_ERROR, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_MEDIA));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_VALUE, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 26, WY_PROP_MSAA, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.owner, 26u);
@@ -452,7 +463,7 @@ void TestStyleA11yCapabilitiesAndDomains() {
   wy_metadata missing = {};
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_STYLE_PROPERTY, 0, 11, &missing), WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_STYLE_PROPERTY, 26, 1, &missing), WY_OK);
-  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_STYLE_PROPERTY, 29, 1, &missing), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_STYLE_PROPERTY, 30, 1, &missing), WY_ERR_NOT_FOUND);
   CheckCatalogParity(WY_REGISTRY_STYLE_STATE, 0);
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_STYLE_STATE, 0, &count), WY_OK);
   WY_TEST_CHECK_EQ(count, 7u);
@@ -674,7 +685,7 @@ int main() {
     return 1;
   }
   std::printf(
-      "cabi registry ok: ABI identity, 28 live types (View3D 26, Term 27, ContextMenu 28), "
-      "catalogs, slots\n");
+      "cabi registry ok: ABI identity, 29 live types (View3D 26, Term 27, ContextMenu 28, "
+      "MediaView 29), catalogs, slots\n");
   return 0;
 }

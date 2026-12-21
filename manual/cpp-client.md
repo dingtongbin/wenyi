@@ -115,11 +115,11 @@ window->commit(WY_COMMIT_FORCE);
 ```
 
 The official capability browser in `examples/cpp_client_demo` shows live
-wrappers for 27 component types (25 original 2D types plus Term type 27 and
-ContextMenu type 28). View3D type 26 is available through the generic C
-component ABI and the separate `wenyi_3d.h` resource tier rather than a
-dedicated `wenyi::ui` wrapper. It is a plain API browser, not a theme or
-product UI.
+wrappers for 28 component types (25 original 2D types plus Term type 27,
+ContextMenu type 28 and MediaView type 29). View3D type 26 is available
+through the generic C component ABI and the separate `wenyi_3d.h` resource
+tier rather than a dedicated `wenyi::ui` wrapper. It is a plain API browser,
+not a theme or product UI.
 
 ## Reactive state and runtime backing
 

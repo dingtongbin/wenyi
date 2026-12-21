@@ -246,15 +246,15 @@ void TestComponentRaiiAndErrors() {
         "owning Component destroys its handle");
   Check(wy_component_is_valid(context->native_handle(), 0) == 0, "zero handle invalid");
 
-  // The current core creates all 28 public types (25 original 2D types plus
-  // View3D type 26, Term type 27 and ContextMenu type 28). Keep this test tied
-  // to the live library rather than an old slice-1 DLL.
-  for (uint32_t type = 1; type <= 28; ++type) {
+  // The current core creates all 29 public types (25 original 2D types plus
+  // View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29).
+  // Keep this test tied to the live library rather than an old slice-1 DLL.
+  for (uint32_t type = 1; type <= 29; ++type) {
     wy_component_desc create = wy_component_desc_zero();
     create.type_id = type;
     create.parent = root.handle();
     auto component = wenyi::client::Component::create(*context, create);
-    CheckOk(component, "creatable type 1..28");
+    CheckOk(component, "creatable type 1..29");
     if (!component.ok()) {
       std::fprintf(stderr, "  type id %u failed\n", type);
       continue;
@@ -273,14 +273,17 @@ void TestComponentRaiiAndErrors() {
     if (type == WY_TYPE_TERM) {
       Check(component->valid(), "Term is live in the current core");
     }
+    if (type == WY_TYPE_MEDIA_VIEW) {
+      Check(component->valid(), "MediaView is live in the current core");
+    }
     component->destroy();
   }
 
   wy_component_desc reserved = wy_component_desc_zero();
-  reserved.type_id = 29;  // Unknown/future types are not creatable yet.
+  reserved.type_id = 30;  // Unknown/future types are not creatable yet.
   reserved.parent = root.handle();
   auto view3d = wenyi::client::Component::create(*context, reserved);
-  Check(!view3d.ok(), "Unknown type 29 is not creatable");
+  Check(!view3d.ok(), "Unknown type 30 is not creatable");
   Check(view3d.status().is(WY_ERR_INVALID_ARGUMENT), "Unknown type returns invalid argument");
   Check(view3d.error().message.find("not creatable") != std::string::npos,
         "Unknown type error is explicit");
@@ -1057,6 +1060,30 @@ void TestNativeWrappers() {
   term.clear_scrollback();
   term.reset();
   Check(term.title().ok() && term.title().value().empty(), "term reset clears title");
+
+#if defined(WY_MEDIA_TEST_CORE_PATH)
+  _putenv_s("WENYI_MEDIA_CORE", WY_MEDIA_TEST_CORE_PATH);
+  wenyi::ui::MediaView media(card, wenyi::client::Style{}.width(160.0f).height(100.0f));
+  check_type(media, WY_TYPE_MEDIA_VIEW, "media view native type");
+  Check(media.backend_available(), "media view test backend available");
+  media.source("test:video");
+  Check(media.state() == WY_MEDIA_STATE_PAUSED, "media source loads paused");
+  Check(media.duration() == 4000, "media duration");
+  const auto media_title = media.title();
+  Check(media_title.ok() && media_title.value() == "Test Clip", "media title");
+  media.play();
+  Check(media.state() == WY_MEDIA_STATE_PLAYING, "media play state");
+  media.pause();
+  media.volume(0.25).loop(true).controls_visible(true);
+  Check(media.state() == WY_MEDIA_STATE_PAUSED, "media pause state");
+  media.toggle_mute();
+  media.seek(500);
+  Check(media.position() == 500, "media seek position");
+  media.seek_relative(-200);
+  Check(media.position() == 300, "media relative seek position");
+  media.stop();
+  Check(media.state() == WY_MEDIA_STATE_STOPPED, "media stop state");
+#endif
 
   wenyi::ui::Slot slot(card, "test-slot");
   check_type(slot, WY_TYPE_CONTAINER, "slot wraps native Container");

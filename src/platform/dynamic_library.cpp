@@ -41,4 +41,15 @@ void* LoadSymbol(void* library, const char* name) {
 #endif
 }
 
+void CloseDynamicLibrary(void* library) {
+  if (library == nullptr) {
+    return;
+  }
+#if defined(_WIN32)
+  FreeLibrary(static_cast<HMODULE>(library));
+#else
+  dlclose(library);
+#endif
+}
+
 }  // namespace wenyi::platform

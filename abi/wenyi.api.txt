@@ -415,3 +415,6 @@ C ABI functions (3d: include/wenyi/wenyi_3d.h):
   wy_status WY_CALL wy3d_mesh_destroy(wy_context* ctx, wy_mesh mesh)
   wy_status WY_CALL wy3d_mesh_validate(wy_context* ctx, wy_mesh mesh)
 
+C ABI functions (media_core: include/wenyi/wenyi_media_core.h):
+  const wy_media_core_api* WY_CALL wy_media_core_get_api(uint32_t requested_abi_version)
+

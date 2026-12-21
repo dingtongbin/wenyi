@@ -14,9 +14,10 @@ struct ComponentData;
 struct DebugEvent;
 
 // Private extension hook table for built-in component types whose
-// implementation lives outside src/core (View3D type 26 and Term type 27).
-// Core calls these hooks only for components whose ComponentData carries the
-// matching table, so existing component paths are unchanged.
+// implementation lives outside src/core (View3D type 26, Term type 27 and
+// MediaView type 29). Core calls these hooks only for components whose
+// ComponentData carries the matching table, so existing component paths are
+// unchanged.
 struct ComponentExtensionOps {
   wy_status (*create)(wy_context* ctx, wy_node host, ComponentData& data,
                       std::string_view operation);
@@ -47,6 +48,10 @@ struct ComponentExtensionOps {
   bool (*has_motion)(wy_context* ctx, wy_node host, ComponentData& data);
   void (*advance)(wy_context* ctx, wy_node host, ComponentData& data, double dt);
   void (*measure_ime)(wy_context* ctx, wy_node host, ComponentData& data);
+  /* Additive pre-destroy resource release while the owning context and its
+   * resource stores are still alive. MediaView releases its frame texture
+   * here; component destruction without this hook continues to use destroy. */
+  void (*release_resources)(wy_context* ctx, ComponentData& data);
 };
 
 // Defined in term/src/term_component.cpp. Core references this symbol so the
@@ -58,11 +63,18 @@ const ComponentExtensionOps* TermComponentExtensionOps();
 // the View3D object files are retained by static archives.
 const ComponentExtensionOps* View3DComponentExtensionOps();
 
+// Defined in media/src/media_component.cpp. Core references this symbol so
+// the MediaView object files are retained by static archives.
+const ComponentExtensionOps* MediaViewComponentExtensionOps();
+
 inline const ComponentExtensionOps* ComponentExtensionFor(uint32_t type_id) {
   if (type_id == WY_TYPE_VIEW3D) {
     return View3DComponentExtensionOps();
   }
-  return type_id == WY_TYPE_TERM ? TermComponentExtensionOps() : nullptr;
+  if (type_id == WY_TYPE_TERM) {
+    return TermComponentExtensionOps();
+  }
+  return type_id == WY_TYPE_MEDIA_VIEW ? MediaViewComponentExtensionOps() : nullptr;
 }
 
 }  // namespace wenyi

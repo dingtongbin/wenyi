@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 542 entries
+    // 544 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -2751,6 +2751,17 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Applies hover, pressed, focus and disabled state styles to a form control.",
      "为表单控件应用悬停、按下、焦点与禁用状态样式。",
      "void apply_form_state_styles(Element& element, const client::Style& base)", false},
+    {"wenyi::ui::MediaView", "C++ UI · Display", "MediaView",
+     "Native unified audio/video view (type 29) over the optional dynamically loaded external "
+     "media core, with transport controls and explicit local properties.",
+     "原生统一音视频视图（类型 "
+     "29），通过可选动态加载的外部媒体核心工作，提供传输控件与显式本地属性。",
+     "MediaView(parent, "
+     "Style)\nsource(value)\nplay()\npause()\nstop()\ntoggle()\nreload()\nseek(position_ms)\nseek_"
+     "relative(delta_ms)\nvolume(value)\nmute(value)\ntoggle_mute()\nloop(value)\nautoplay(value)"
+     "\nplayback_rate(value)\ncontrols_visible(value)\naudio_only(value)\nstate()\nposition()"
+     "\nduration()\ntitle()\nbackend_available()",
+     false},
     {"wenyi::ui::Badge", "C++ UI · Display", "Badge",
      "Small count or short-text badge with max-count formatting.",
      "带最大计数格式的小型计数或短文本徽标。",
@@ -2909,6 +2920,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 542;
+inline constexpr unsigned kApiEntryCount = 544;
 
 }  // namespace wenyi_demo

@@ -2147,7 +2147,7 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       }
       if (track->style.justify_content != justify) {
         track->style.justify_content = justify;
-        changed = true;
+        layout_changed = true;
       }
       if (layout_changed) {
         wenyi::RefreshPaintFlags(*track);

@@ -113,6 +113,17 @@ transparent and neutral thumb defaults stay unchanged when unset; hover and
 pressed thumb colors apply to the thumb under the pointer while enabled.
 `ProgressBar` indeterminate segments advance along the active axis.
 
+`List` treats its state-style slots as per-row recipes:
+`WY_STYLE_STATE_NORMAL`, `HOVER`, `PRESSED`, `SELECTED`, `DISABLED` and `FOCUS`
+apply background and corner radius only to rows in that state (precedence:
+disabled, selected, pressed, focus, hover, normal). Pointer hover and press
+track the row under the pointer, keyboard/programmatic focus applies the focus
+recipe to the selected row, provider-disabled rows (and all rows while the
+list is disabled) use the disabled recipe and ignore pointer selection, and
+scrolling clears stale hover/press state before rows rematerialize. The list
+host itself keeps its base style instead of painting hover/press across the
+whole list.
+
 A focused `List` handles Up/Down/Home/End/PageUp/PageDown as selection
 navigation: Down from no selection selects the first row, Up selects the last,
 Home/End select the first/last row, and PageUp/PageDown move by a viewport page

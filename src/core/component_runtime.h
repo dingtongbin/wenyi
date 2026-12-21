@@ -233,6 +233,11 @@ void SyncTextEditorViewports(wy_context* ctx);
 // post-layout shifts settle.
 void SyncComponentLayoutEvents(wy_context* ctx);
 
+// Re-applies List row state styles (normal/hover/pressed/selected/disabled/
+// focus) after pointer, focus, selection or scroll state changes.
+void RefreshListRowStyles(wy_context* ctx, wy_node list);
+bool ListItemIsDisabled(wy_context* ctx, wy_node list, int64_t index);
+
 // Creates the hidden internal vertical scrollbar paint nodes for the native
 // scrollable component types (multiline TextArea, List, ScrollArea).
 bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data);

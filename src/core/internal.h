@@ -330,6 +330,8 @@ struct ComponentData {
   double item_height = 0.0;
   int64_t item_count = 0;
   int64_t selected_index = -1;
+  int64_t hovered_row = -1;
+  int64_t pressed_row = -1;
   int64_t overscan = 0;
   bool variable_height = false;
   bool recycle = false;

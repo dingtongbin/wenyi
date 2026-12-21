@@ -2304,6 +2304,20 @@ double ListItemHeight(Lookup& lookup, int64_t index) {
   return std::max(1.0, height);
 }
 
+bool ListItemDisabledInLookup(Lookup& lookup, int64_t index) {
+  ComponentData& data = *lookup.data;
+  if (!data.has_provider || data.provider.item == nullptr || index < 0 ||
+      index >= data.item_count) {
+    return false;
+  }
+  wy_data_item item = {};
+  item.struct_size = WY_DATA_ITEM_MIN_SIZE;
+  if (data.provider.item(data.provider.user, static_cast<uint32_t>(index), &item) != WY_OK) {
+    return false;
+  }
+  return (item.flags & WY_DATA_ITEM_FLAG_DISABLED) != 0;
+}
+
 }  // namespace
 
 void ComputeListVisibleRange(Lookup& lookup, int64_t* first, int64_t* last) {
@@ -2336,15 +2350,20 @@ void ComputeListVisibleRange(Lookup& lookup, int64_t* first, int64_t* last) {
   *last = last_index;
 }
 
-void ApplyListSelectedRowStyles(Lookup& lookup) {
+void ApplyListRowStyles(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (lookup.ctx == nullptr || data == nullptr || lookup.type != WY_TYPE_LIST) {
     return;
   }
-  const wy_style* selected_style = nullptr;
-  if (data->state_styles[WY_STYLE_STATE_SELECTED].has_value()) {
-    selected_style = &*data->state_styles[WY_STYLE_STATE_SELECTED];
-  }
+  Node* host = lookup.node;
+  const bool host_enabled = host != nullptr && host->enabled;
+  const bool host_focused = host != nullptr && host->focused && data->focus_visible;
+  auto pick_style = [&](uint32_t state) -> const wy_style* {
+    if (state < WY_STYLE_STATE_NORMAL || state > WY_STYLE_STATE_ERROR) {
+      return nullptr;
+    }
+    return data->state_styles[state].has_value() ? &*data->state_styles[state] : nullptr;
+  };
   bool changed = false;
   for (size_t index = 0; index < data->item_nodes.size(); ++index) {
     Node* row = wenyi::FindNode(lookup.ctx, data->item_nodes[index]);
@@ -2352,12 +2371,35 @@ void ApplyListSelectedRowStyles(Lookup& lookup) {
       continue;
     }
     const int64_t row_index = data->first_materialized + static_cast<int64_t>(index);
-    const bool selected = row_index >= 0 && row_index == data->selected_index;
-    wy_color background = {};
-    float radius = 0.0f;
-    if (selected && selected_style != nullptr) {
-      background = selected_style->background;
-      radius = selected_style->border_radius[0];
+    const bool row_disabled = !host_enabled || ListItemDisabledInLookup(lookup, row_index);
+    const wy_style* chosen = nullptr;
+    auto pick = [&](uint32_t state) {
+      if (chosen == nullptr) {
+        chosen = pick_style(state);
+      }
+    };
+    if (row_disabled) {
+      pick(WY_STYLE_STATE_DISABLED);
+    }
+    if (row_index >= 0 && row_index == data->selected_index) {
+      pick(WY_STYLE_STATE_SELECTED);
+    }
+    if (row_index >= 0 && row_index == data->pressed_row) {
+      pick(WY_STYLE_STATE_PRESSED);
+    }
+    if (host_focused && row_index >= 0 && row_index == data->selected_index) {
+      pick(WY_STYLE_STATE_FOCUS);
+    }
+    if (row_index >= 0 && row_index == data->hovered_row) {
+      pick(WY_STYLE_STATE_HOVER);
+    }
+    pick(WY_STYLE_STATE_NORMAL);
+    const wy_color background = chosen != nullptr ? chosen->background : wy_color{};
+    float radius[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (chosen != nullptr) {
+      for (int corner = 0; corner < 4; ++corner) {
+        radius[corner] = chosen->border_radius[corner];
+      }
     }
     bool row_changed = false;
     if (row->style.background.r != background.r || row->style.background.g != background.g ||
@@ -2366,8 +2408,8 @@ void ApplyListSelectedRowStyles(Lookup& lookup) {
       row_changed = true;
     }
     for (int corner = 0; corner < 4; ++corner) {
-      if (row->style.border_radius[corner] != radius) {
-        row->style.border_radius[corner] = radius;
+      if (row->style.border_radius[corner] != radius[corner]) {
+        row->style.border_radius[corner] = radius[corner];
         row_changed = true;
       }
     }
@@ -2387,6 +2429,8 @@ void RefreshList(Lookup& lookup) {
   if (data == nullptr) {
     return;
   }
+  data->hovered_row = -1;
+  data->pressed_row = -1;
   int64_t count = data->item_count;
   if (data->has_provider && data->provider.count != nullptr) {
     uint32_t provider_count = 0;
@@ -2497,7 +2541,7 @@ void RefreshList(Lookup& lookup) {
       y += height;
     }
   }
-  ApplyListSelectedRowStyles(lookup);
+  ApplyListRowStyles(lookup);
   wenyi::BringScrollbarNodesToFront(lookup.ctx, lookup.id, *data);
   wenyi::MarkDirty(lookup.ctx, lookup.id);
   wenyi::InvalidateLayout(lookup.ctx);
@@ -2531,7 +2575,7 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                     operation);
       }
       data->selected_index = number;
-      ApplyListSelectedRowStyles(lookup);
+      ApplyListRowStyles(lookup);
       wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
       wy_value payload = MakeI64(number);
       wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SELECTION_CHANGED, &payload,
@@ -4591,6 +4635,24 @@ bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key) {
   return true;
 }
 
+void RefreshListRowStyles(wy_context* ctx, wy_node list) {
+  Lookup lookup;
+  if (LookupComponent(ctx, list, "list.row_style", &lookup) != WY_OK ||
+      lookup.type != WY_TYPE_LIST || lookup.data == nullptr) {
+    return;
+  }
+  ApplyListRowStyles(lookup);
+}
+
+bool ListItemIsDisabled(wy_context* ctx, wy_node list, int64_t index) {
+  Lookup lookup;
+  if (LookupComponent(ctx, list, "list.item_disabled", &lookup) != WY_OK ||
+      lookup.type != WY_TYPE_LIST || lookup.data == nullptr) {
+    return false;
+  }
+  return ListItemDisabledInLookup(lookup, index);
+}
+
 void SyncScrollbarComponent(wy_context* ctx, wy_node component) {
   Lookup lookup;
   if (LookupComponent(ctx, component, "scrollbar.sync", &lookup) != WY_OK ||
@@ -5889,7 +5951,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         wenyi::SyncContextMenuSelectionVisuals(ctx, component);
       } else {
         lookup.data->selected_index = index;
-        ApplyListSelectedRowStyles(lookup);
+        ApplyListRowStyles(lookup);
         wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
       }
       wy_value payload = MakeI64(index);
@@ -7133,8 +7195,8 @@ wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component com
   if (style == nullptr) {
     lookup.data->state_styles[state].reset();
     wenyi::ApplyStateStyle(ctx, component, *lookup.data);
-    if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
-      ApplyListSelectedRowStyles(lookup);
+    if (lookup.type == WY_TYPE_LIST) {
+      ApplyListRowStyles(lookup);
       wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
     }
     return WY_OK;
@@ -7146,8 +7208,8 @@ wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component com
   lookup.data->state_styles[state] = *style;
   lookup.data->state_styles[state]->struct_size = sizeof(wy_style);
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
-  if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
-    ApplyListSelectedRowStyles(lookup);
+  if (lookup.type == WY_TYPE_LIST) {
+    ApplyListRowStyles(lookup);
     wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
   }
   return WY_OK;
@@ -7194,8 +7256,8 @@ wy_status WY_CALL wy_component_clear_state_style(wy_context* ctx, wy_component c
   }
   lookup.data->state_styles[state].reset();
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
-  if (lookup.type == WY_TYPE_LIST && state == WY_STYLE_STATE_SELECTED) {
-    ApplyListSelectedRowStyles(lookup);
+  if (lookup.type == WY_TYPE_LIST) {
+    ApplyListRowStyles(lookup);
     wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
   }
   return WY_OK;

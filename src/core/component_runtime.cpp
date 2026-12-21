@@ -784,11 +784,64 @@ bool DispatchComponentRawEvent(wy_context* ctx, wy_node target, wy_node current_
   return stopped;
 }
 
+wy_node ListHostAndRowForTarget(wy_context* ctx, wy_node target, int64_t* out_row) {
+  if (out_row != nullptr) {
+    *out_row = -1;
+  }
+  if (ctx == nullptr || target == 0) {
+    return 0;
+  }
+  const Node* node = FindNode(ctx, target);
+  if (node == nullptr) {
+    return 0;
+  }
+  if (ComponentData* own = DataFor(ctx, target); own != nullptr && own->type_id == WY_TYPE_LIST) {
+    return target;
+  }
+  if (node->parent == 0) {
+    return 0;
+  }
+  ComponentData* host = DataFor(ctx, node->parent);
+  if (host == nullptr || host->type_id != WY_TYPE_LIST) {
+    return 0;
+  }
+  if (out_row != nullptr) {
+    for (size_t index = 0; index < host->item_nodes.size(); ++index) {
+      if (host->item_nodes[index] == target) {
+        *out_row = host->first_materialized + static_cast<int64_t>(index);
+        break;
+      }
+    }
+  }
+  return node->parent;
+}
+
+void UpdateListHoverRow(wy_context* ctx, wy_node target, bool hovered) {
+  int64_t row = -1;
+  const wy_node host_id = ListHostAndRowForTarget(ctx, target, &row);
+  if (host_id == 0) {
+    return;
+  }
+  ComponentData* host = DataFor(ctx, host_id);
+  if (host == nullptr || host->type_id != WY_TYPE_LIST) {
+    return;
+  }
+  int64_t next = -1;
+  if (hovered && row >= 0) {
+    next = row;
+  }
+  if (host->hovered_row != next) {
+    host->hovered_row = next;
+    RefreshListRowStyles(ctx, host_id);
+  }
+}
+
 void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered) {
   if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx) || ctx->app.components == nullptr ||
       !ctx->app.components->has_components) {
     return;
   }
+  UpdateListHoverRow(ctx, target, hovered);
   // Internal scrollbar thumb hover drives the hover thumb color without making
   // the internal paint node a public component.
   if (const Node* target_node = FindNode(ctx, target);
@@ -830,7 +883,10 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   const wy_style previous = node->style;
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
-  const wy_style* chosen = SelectStateStyle(*node, data);
+  // List state-style slots are per-row recipes applied by the list runtime;
+  // the host node itself keeps its base style instead of painting the whole
+  // list for hover/pressed/focus states.
+  const wy_style* chosen = data.type_id == WY_TYPE_LIST ? nullptr : SelectStateStyle(*node, data);
   if (chosen != nullptr) {
     node->style = *chosen;
     node->style.struct_size = sizeof(node->style);
@@ -853,6 +909,9 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   node->style.cursor = data.cursor;
   ApplyIntrinsicStyle(ctx, id, data);
   RefreshPaintFlags(*node);
+  if (data.type_id == WY_TYPE_LIST) {
+    RefreshListRowStyles(ctx, id);
+  }
   if (SameStyle(previous, node->style)) {
     return;
   }
@@ -2398,6 +2457,9 @@ void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& eve
       const double relative = static_cast<double>(local_y - node->layout.y) + data->offset;
       int64_t index = static_cast<int64_t>(std::floor(relative / data->item_height));
       index = std::clamp<int64_t>(index, 0, data->item_count - 1);
+      if (ListItemIsDisabled(ctx, component, index)) {
+        break;
+      }
       wy_value argument = wy_value_index(index);
       wy_component_invoke(ctx, component, WY_ACTION_SELECT_INDEX, &argument, 1, nullptr);
       break;
@@ -3180,6 +3242,15 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.pressed_pointer_id = event.pointer_id;
         runtime.press_x = event.x;
         runtime.press_y = event.y;
+        if (data->type_id == WY_TYPE_LIST) {
+          int64_t row = -1;
+          const wy_node host_id = ListHostAndRowForTarget(ctx, event.target, &row);
+          const int64_t pressed_row = host_id == component && node->enabled ? row : -1;
+          if (data->pressed_row != pressed_row) {
+            data->pressed_row = pressed_row;
+            RefreshListRowStyles(ctx, component);
+          }
+        }
         SetPressedChain(ctx, event.target, true);
         const bool text_editor = IsTextEditor(*data);
         const bool selectable_text = IsSelectableTextComponent(*data);
@@ -3493,6 +3564,10 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       const bool dragged = data != nullptr && data->dragging;
       SetPressedChain(ctx, runtime.pressed_node, false);
       if (data != nullptr) {
+        if (data->type_id == WY_TYPE_LIST && data->pressed_row != -1) {
+          data->pressed_row = -1;
+          RefreshListRowStyles(ctx, component);
+        }
         data->dragging = false;
       }
       runtime.pressed_component = 0;
@@ -3544,6 +3619,11 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         SetPressedChain(ctx, runtime.pressed_node, false);
       }
       if (ComponentData* data = DataFor(ctx, runtime.pressed_component); data != nullptr) {
+        if (data->type_id == WY_TYPE_LIST && data->pressed_row != -1) {
+          const wy_node list_component = runtime.pressed_component;
+          data->pressed_row = -1;
+          RefreshListRowStyles(ctx, list_component);
+        }
         data->dragging = false;
       }
       runtime.pressed_component = 0;

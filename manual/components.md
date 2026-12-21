@@ -369,7 +369,9 @@ theme singleton. `Button` and `IconButton` default to a 6px content gap when
 created without an explicit style; once an explicit style is supplied its
 `gap` value is authoritative, including an explicit zero. `Divider` fills its
 main axis and uses `WY_PROP_THICKNESS` only for axes left `AUTO`; explicit
-width/height and flex shrink/grow values remain authoritative.
+width/height and flex shrink/grow values remain authoritative. `IconButton`
+accepts only texture resource handles in `WY_PROP_ICON`; passing a font handle
+fails with `WY_ERR_INVALID_ARGUMENT` and leaves the current icon unchanged.
 
 There is no built-in global theme system. A design system should be a separate
 component kit with its own components and local style values.

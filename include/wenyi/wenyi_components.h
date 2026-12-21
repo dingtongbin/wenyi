@@ -471,6 +471,8 @@ enum {
   WY_PROP_TITLE = 0x010C,
   WY_PROP_MESSAGE = 0x010D,
   WY_PROP_DESCRIPTION = 0x010E,
+  /* IconButton icon resource handle. Only texture handles are accepted; font
+   * handles are rejected with WY_ERR_INVALID_ARGUMENT. */
   WY_PROP_ICON = 0x010F,
   WY_PROP_VALUE_TEXT = 0x0110,
   WY_PROP_DISPLAY_TEXT = 0x0111,

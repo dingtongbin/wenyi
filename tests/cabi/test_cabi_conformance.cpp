@@ -1266,9 +1266,10 @@ void TestCard14() {
     WY_TEST_CHECK_EQ(events.total, 1);
     WY_TEST_CHECK_EQ(events.i64, static_cast<int64_t>(WY_ACTIVATION_POINTER));
   });
-  Interaction(card, "second icon", "WY_PROP_ICON handle set/get", [&]() {
-    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
-    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, font);
+  Interaction(card, "second icon", "WY_PROP_ICON rejects font handles", [&]() {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, 0u);
   });
   Interaction(card, "reset", "WY_PROP_ICON reset", [&]() {
     WY_TEST_CHECK_EQ(wy_component_reset(ctx, icon, WY_PROP_ICON), WY_OK);
@@ -1310,8 +1311,10 @@ void TestCard14() {
   });
   Interaction(card, "icon setter", "icon/size property", [&]() {
     WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 36.0), WY_OK);
-    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_OK);
-    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, font);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, 0), WY_OK);
+    WY_TEST_CHECK_EQ(Get(ctx, icon, WY_PROP_ICON).handle, 0u);
   });
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
   wy_context_destroy(ctx);

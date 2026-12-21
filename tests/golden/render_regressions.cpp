@@ -1380,9 +1380,8 @@ bool TestIconButtonNativeTexture() {
              "icon re-enabled property") &&
        ok;
 
-  // Reset clears the native texture image; a font handle is still accepted by
-  // the frozen property contract but cannot paint a glyph without a text
-  // carrier, so the internal texture image stays hidden for it.
+  // Reset clears the native texture image; a font handle is rejected
+  // explicitly because IconButton has no font glyph payload for WY_PROP_ICON.
   ok = Check(wy_component_reset(ctx, icon, WY_PROP_ICON) == WY_OK &&
                  wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
                  icon_value.handle == 0,
@@ -1393,14 +1392,16 @@ bool TestIconButtonNativeTexture() {
              "icon reset removes native texture paint") &&
        ok;
   const wy_font font = wy_font_default(ctx);
-  ok = Check(font != 0 && wy_component_set_handle(ctx, icon, WY_PROP_ICON, font) == WY_OK &&
-                 wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
-                 icon_value.handle == font,
-             "font icon handle remains accepted") &&
-       ok;
+  ok =
+      Check(font != 0 &&
+                wy_component_set_handle(ctx, icon, WY_PROP_ICON, font) == WY_ERR_INVALID_ARGUMENT &&
+                wy_component_get(ctx, icon, WY_PROP_ICON, &icon_value) == WY_OK &&
+                icon_value.handle == 0,
+            "font icon handle is rejected") &&
+      ok;
   ok = Check(Capture(ctx, &raster), "font icon capture") && ok;
   ok = Check(NearColor(Pixel(raster, 36, 32), focus.background),
-             "font icon handle does not paint texture image") &&
+             "rejected font icon handle does not paint texture image") &&
        ok;
 
   wy_texture_release(ctx, texture);

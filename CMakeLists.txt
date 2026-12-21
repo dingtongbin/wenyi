@@ -336,6 +336,7 @@ function(wenyi_configure_object target)
 endfunction()
 
 add_subdirectory(term)
+add_subdirectory(view3d)
 
 add_library(wenyi_core OBJECT
   src/core/a11y.cpp
@@ -484,6 +485,7 @@ endif()
 
 target_sources(wenyi PRIVATE
   $<TARGET_OBJECTS:wenyi_core>
+  $<TARGET_OBJECTS:wenyi_view3d>
   $<TARGET_OBJECTS:wenyi_term>
   $<TARGET_OBJECTS:wenyi_term_vterm>
   $<TARGET_OBJECTS:wenyi_text>
@@ -636,6 +638,30 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_term_fuzz_smoke_tests PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_term_fuzz_smoke COMMAND wenyi_term_fuzz_smoke_tests)
+
+  add_executable(wenyi_view3d_tests view3d/tests/view3d_test.cpp)
+  target_link_libraries(wenyi_view3d_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_view3d_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_view3d_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_view3d_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_view3d COMMAND wenyi_view3d_tests)
+
+  add_executable(wenyi_view3d_golden_tests view3d/tests/view3d_golden.cpp)
+  target_link_libraries(wenyi_view3d_golden_tests PRIVATE wenyi::wenyi)
+  if(MSVC)
+    target_compile_options(wenyi_view3d_golden_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_view3d_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_view3d_golden
+    COMMAND wenyi_view3d_golden_tests
+      "${CMAKE_CURRENT_SOURCE_DIR}/view3d/tests/baseline/view3d_320x240.rgba")
+  set_tests_properties(wenyi_view3d_golden PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
   add_executable(wenyi_backend_tests tests/unit/test_backend.cpp)
   target_link_libraries(wenyi_backend_tests PRIVATE wenyi::wenyi)
@@ -2013,6 +2039,7 @@ if(WY_GPU_ENABLED)
 endif()
 install(FILES
   include/wenyi/wenyi.h
+  include/wenyi/wenyi_3d.h
   include/wenyi/wenyi_app.h
   include/wenyi/wenyi_components.h
   include/wenyi/wenyi_diagnostics.h

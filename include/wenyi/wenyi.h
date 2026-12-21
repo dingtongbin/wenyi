@@ -81,6 +81,8 @@ typedef struct wy_window wy_window;
 
 typedef uint64_t wy_node;
 typedef uint64_t wy_texture;
+/* Opaque 3D resource handles. Their create/destroy/validation lifecycle lives
+ * in the separately versioned wenyi/wenyi_3d.h tier. */
 typedef uint64_t wy_mesh;
 typedef uint64_t wy_material;
 typedef uint64_t wy_instance;

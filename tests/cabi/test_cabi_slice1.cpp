@@ -87,7 +87,7 @@ void TestAbiIdentity() {
   WY_TEST_CHECK_EQ(identity.lock_hash.len, 64u);
   WY_TEST_CHECK_EQ(wy_abi_supports(WY_FEATURE_COMPONENT_RUNTIME), 1);
   WY_TEST_CHECK_EQ(wy_abi_supports(WY_FEATURE_2D_ANIMATION), 1);
-  WY_TEST_CHECK_EQ(wy_abi_supports(WY_FEATURE_3D), 0);
+  WY_TEST_CHECK_EQ(wy_abi_supports(WY_FEATURE_3D), 1);
   WY_TEST_CHECK_EQ(wy_abi_supports(255), 0);
 
   wy_abi_request request = {};
@@ -118,7 +118,7 @@ void TestAbiIdentity() {
 void TestRegistry() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 27u);
+  WY_TEST_CHECK_EQ(count, 28u);
   wy_metadata meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &meta), WY_OK);
@@ -126,15 +126,17 @@ void TestRegistry() {
   WY_TEST_CHECK_EQ(meta.base_type, 0u);
   WY_TEST_CHECK(meta.name.len == 9 && std::memcmp(meta.name.data, "Component", 9) == 0);
 
+  meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_registry_get(WY_REGISTRY_TYPE, 0, 26, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 25, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.id, 26u);
-  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) != 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_RESERVED) == 0);
   WY_TEST_CHECK(meta.name.len == 6 && std::memcmp(meta.name.data, "View3D", 6) == 0);
 
   meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
-  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 25, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 26, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.id, 27u);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
   WY_TEST_CHECK(meta.name.len == 4 && std::memcmp(meta.name.data, "Term", 4) == 0);
@@ -208,7 +210,7 @@ void TestComponentRootAndCreate() {
   wy_component reserved = 0;
   wy_component_desc desc = {};
   desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
-  desc.type_id = 26;
+  desc.type_id = 29;
   desc.parent = root;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
   desc.type_id = 12; /* List is creatable in the family slice. */

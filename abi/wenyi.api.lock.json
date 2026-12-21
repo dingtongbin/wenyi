@@ -1,5 +1,25 @@
 {
   "c_api": {
+    "3d": [
+      "uint32_t WY_CALL wy3d_version(void)",
+      "uint64_t WY_CALL wy3d_capabilities(void)",
+      "void WY_CALL wy3d_camera_init(wy_camera* camera)",
+      "void WY_CALL wy3d_instance_desc_init(wy_instance_desc* desc)",
+      "void WY_CALL wy3d_material_desc_init(wy_material_desc* desc)",
+      "void WY_CALL wy3d_mesh_desc_init(wy_mesh_desc* desc)",
+      "void WY_CALL wy3d_view3d_desc_init(wy_view3d_desc* desc)",
+      "wy_status WY_CALL wy3d_instance_create(wy_context* ctx, const wy_instance_desc* desc, wy_instance* out)",
+      "wy_status WY_CALL wy3d_instance_destroy(wy_context* ctx, wy_instance instance)",
+      "wy_status WY_CALL wy3d_instance_get_transform(wy_context* ctx, wy_instance instance, float out_transform[16])",
+      "wy_status WY_CALL wy3d_instance_set_transform(wy_context* ctx, wy_instance instance, const float transform[16])",
+      "wy_status WY_CALL wy3d_instance_validate(wy_context* ctx, wy_instance instance)",
+      "wy_status WY_CALL wy3d_material_create(wy_context* ctx, const wy_material_desc* desc, wy_material* out)",
+      "wy_status WY_CALL wy3d_material_destroy(wy_context* ctx, wy_material material)",
+      "wy_status WY_CALL wy3d_material_validate(wy_context* ctx, wy_material material)",
+      "wy_status WY_CALL wy3d_mesh_create(wy_context* ctx, const wy_mesh_desc* desc, wy_mesh* out)",
+      "wy_status WY_CALL wy3d_mesh_destroy(wy_context* ctx, wy_mesh mesh)",
+      "wy_status WY_CALL wy3d_mesh_validate(wy_context* ctx, wy_mesh mesh)"
+    ],
     "app": [
       "const char* wy_buffer_data(wy_buffer* buffer, uint32_t* size)",
       "const char* wy_context_last_error(wy_context* ctx)",
@@ -600,9 +620,10 @@
   "headers": {
     "include/wenyi/wenyi.h": "4fb5aa52722d6e78ab4cb0b24f5684c56d4556e77d776dbac4d99acaf5bbe3a4",
     "include/wenyi/wenyi.hpp": "9f64144978419b8df18b8e78c34854dd719675f3a36acc6c707d2c7f93124bcd",
+    "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
-    "include/wenyi/wenyi_components.h": "bc28adf9b26c4e6f64b16a286259f5376fc1c6a90a2fd120799bd634031c8545",
+    "include/wenyi/wenyi_components.h": "5187efd37625c3c524ccd197830755ce6f54af49e7742e893b7538a47df39139",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
   },
@@ -1601,6 +1622,23 @@
         "struct_size": 0
       },
       "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_view3d_pick",
+      "offsets": {
+        "depth": 32,
+        "distance": 36,
+        "flags": 4,
+        "hit": 40,
+        "instance": 8,
+        "instance_id": 24,
+        "instance_index": 16,
+        "reserved": 56,
+        "reserved0": 28,
+        "struct_size": 0
+      },
+      "size": 72
     },
     {
       "align": 8,
@@ -3823,6 +3861,23 @@
         "struct_size": 0
       },
       "size": 48
+    },
+    {
+      "align": 8,
+      "name": "wy_component_view3d_pick",
+      "offsets": {
+        "depth": 32,
+        "distance": 36,
+        "flags": 4,
+        "hit": 40,
+        "instance": 8,
+        "instance_id": 24,
+        "instance_index": 16,
+        "reserved": 56,
+        "reserved0": 28,
+        "struct_size": 0
+      },
+      "size": 72
     },
     {
       "align": 8,

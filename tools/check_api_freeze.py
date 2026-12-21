@@ -38,6 +38,7 @@ from pathlib import Path
 
 HEADERS = [
     "include/wenyi/wenyi.h",
+    "include/wenyi/wenyi_3d.h",
     "include/wenyi/wenyi_app.h",
     "include/wenyi/wenyi_components.h",
     "include/wenyi/wenyi_diagnostics.h",
@@ -52,6 +53,7 @@ C_TIERS = {
     "diagnostics": "include/wenyi/wenyi_diagnostics.h",
     "platform": "include/wenyi/wenyi_platform.h",
     "backend": "include/wenyi/wenyi_backend.h",
+    "3d": "include/wenyi/wenyi_3d.h",
 }
 
 # The one final application surface is exactly 201 exports. The 48 component
@@ -107,7 +109,7 @@ def c_functions(header_text: str) -> list[str]:
     declarations: list[str] = []
     for match in re.finditer(r"\bWY_API\s+(.*?);", text, flags=re.DOTALL):
         declaration = re.sub(r"\s+", " ", match.group(1)).strip()
-        if re.search(r"\bwy_[A-Za-z0-9_]+\s*\(", declaration):
+        if re.search(r"\b(?:wy|wy3d)_[A-Za-z0-9_]+\s*\(", declaration):
             declarations.append(declaration)
     return sorted(declarations)
 
@@ -159,6 +161,7 @@ def build_state(root: Path, probe: Path | None, probe32: Path | None) -> dict[st
         "diagnostics": parsed["diagnostics"],
         "platform": parsed["platform"],
         "backend": parsed["backend"],
+        "3d": parsed["3d"],
     }
     version = c_version((root / C_TIERS["app_core"]).read_text(encoding="utf-8"))
     state: dict[str, object] = {
@@ -192,7 +195,7 @@ def write_text_surface(root: Path, state: dict[str, object]) -> None:
         f"{len(state['c_api']['components'])} component):")
     lines.extend(f"  {declaration}" for declaration in state["c_api"]["app"])
     lines.append("")
-    for tier in ("app_runtime", "diagnostics", "platform", "backend"):
+    for tier in ("app_runtime", "diagnostics", "platform", "backend", "3d"):
         lines.append(f"C ABI functions ({tier}: {C_TIERS[tier]}):")
         lines.extend(f"  {declaration}" for declaration in state["c_api"][tier])
         lines.append("")
@@ -229,6 +232,7 @@ def main() -> int:
     app = set(state["c_api"]["app"])
     app_runtime = set(state["c_api"]["app_runtime"])
     diagnostics = set(state["c_api"]["diagnostics"])
+    tier_3d = set(state["c_api"]["3d"])
     problems: list[str] = []
     if len(app) != FINAL_APP_EXPORTS:
         problems.append(
@@ -243,6 +247,15 @@ def main() -> int:
     if leaked_3d:
         problems.append("legacy 3D symbols leaked into the app surface: " +
                         ", ".join(leaked_3d))
+    if not tier_3d:
+        problems.append("separate 3D tier must contain the wy3d_ resource functions")
+    if any(not symbol.split("(")[0].strip().split()[-1].startswith("wy3d_")
+           for symbol in tier_3d):
+        problems.append("the separate 3D tier may contain only wy3d_ symbols")
+    if app & tier_3d or diagnostics & tier_3d or app_runtime & tier_3d:
+        problems.append("3D tier symbols must not leak into other ABI tiers")
+    if any("wy3d_" in symbol for symbol in app | diagnostics | app_runtime):
+        problems.append("wy3d_ symbols must stay in the separate 3D tier")
     if problems:
         for problem in problems:
             print(f"API FREEZE FAILURE: {problem}")
@@ -288,11 +301,13 @@ def main() -> int:
     diagnostics_count = len(state["c_api"]["diagnostics"])
     platform_count = len(state["c_api"]["platform"])
     backend_count = len(state["c_api"]["backend"])
+    tier_3d_count = len(state["c_api"]["3d"])
     print(
         f"API freeze ok: {app_count} app C functions ({core_count} core + "
         f"{components_count} component), {runtime_count} app-runtime, "
         f"{diagnostics_count} diagnostics, {platform_count} platform, "
-        f"{backend_count} backend, {len(state['headers'])} headers"
+        f"{backend_count} backend, {tier_3d_count} 3d, "
+        f"{len(state['headers'])} headers"
     )
     return 0
 

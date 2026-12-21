@@ -14,8 +14,17 @@ All notable user-visible changes are documented here.
   bracketed paste/focus events, OSC title/hyperlinks/colors/clipboard,
   keyboard encoding modes, IME composition, accessibility metadata and
   deterministic cell/row/metrics queries through the generic component C ABI.
-  Type 26 remains reserved for future View3D; existing component behavior is
-  unchanged.
+- Activate View3D as live component type 26 (`WY_TYPE_VIEW3D`) and add the
+  separately versioned `wenyi_3d.h` standard-C resource tier (`wy3d_`
+  namespace) with mesh/material/instance create/destroy/validate, stale-handle
+  rejection, descriptor initializers and instance transform updates. View3D
+  exposes camera, clear color, MSAA, depth, render scale, continuous/repaint,
+  instance add/remove/clear/count, ray-pick query/actions and
+  camera/transform/picked events through the reserved 3D ID ranges, backed by
+  the existing `PaintView3D` software/GPU renderer paths. The app C ABI stays
+  201 exports; the separate 3D tier is locked in its own ABI tier. Existing
+  component behavior is unchanged; 3D animation, Metal 3D and cross-platform/
+  real-device GPU 3D remain partial/deferred.
 - Add framework-owned text selection and context menus: press-drag selection
   through the real pointer path (including Fluent-like child overlays), fixed
   Shift+Arrow/Home/End/Up/Down and word navigation, selection collapse after

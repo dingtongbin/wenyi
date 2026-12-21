@@ -136,6 +136,20 @@ RULES = {
         "includes": {"<stdint.h>", "<string.h>", '"wenyi/wenyi.h"'},
         "cxx_constructs": False,
     },
+    "include/wenyi/wenyi_3d.h": {
+        "includes": {"<stdint.h>", '"wenyi/wenyi.h"'},
+        "cxx_constructs": False,
+        "forbidden_symbols": {
+            "wy_platform_adapter",
+            "wy_native_surface",
+            "wy_render_backend_adapter",
+            "wy_backend_frame",
+            "wy_backend_command",
+            "wy_backend_surface",
+            "wy_backend_resources",
+        },
+        "forbidden_patterns": (r"\bWY_PLATFORM_[A-Z0-9_]*\b", r"\bWY_BACKEND_[A-Z0-9_]*\b"),
+    },
     "include/wenyi/wenyi_app.h": {
         "includes": {
             "<stdint.h>", '"wenyi/wenyi.h"', '"wenyi/wenyi_components.h"',

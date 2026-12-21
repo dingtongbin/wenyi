@@ -10,11 +10,14 @@
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
  * layer or Qt signal/slot semantics.
  *
- * The current public component set has 27 live 2D types: the original 25 plus
- * the Term terminal component as type 27 and the additive ContextMenu as type
- * 28. All have a live generic runtime. The List data-provider, Term,
- * context-menu items and 2D property animation APIs are additive sub-slices.
- * View3D type 26 is reserved metadata only and is never creatable.
+ * The current public component set has 28 live types: the original 25 2D
+ * types plus View3D as type 26, the Term terminal component as type 27 and
+ * the additive ContextMenu as type 28. All have a live generic runtime. The
+ * List data-provider, View3D (with its separately versioned wenyi_3d.h
+ * resource tier), Term, context-menu items and 2D property animation APIs are
+ * additive sub-slices. View3D software/headless rendering, resources, picking
+ * and integration are live; 3D animation and cross-platform/GPU real-device
+ * 3D remain partial/not claimed.
  *
  * Conventions follow the ABI rules: every record starts with uint32_t
  * struct_size, input records must be at least their minimum size, outputs write
@@ -97,6 +100,12 @@ enum {
 enum {
   /* Maximum byte length accepted for one WY_VALUE_OPAQUE payload. */
   WY_VALUE_OPAQUE_MAX_BYTES = 16 * 1024 * 1024
+};
+
+/* Stable opaque payload type identifiers used by View3D component values. */
+enum {
+  WY_VIEW3D_VALUE_TYPE_CAMERA = 0x33564341,   /* wy_camera */
+  WY_VIEW3D_VALUE_TYPE_TRANSFORM = 0x33565452 /* float[16], column-major */
 };
 
 enum {
@@ -284,8 +293,16 @@ enum {
   WY_COMPONENT_EVENT_TERM_CLIPBOARD = 0x0704,
   WY_COMPONENT_EVENT_TERM_RESIZE = 0x0705,
   WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED = 0x0706,
-  WY_COMPONENT_EVENT_TERM_SEARCH_CHANGED = 0x0707
+  WY_COMPONENT_EVENT_TERM_SEARCH_CHANGED = 0x0707,
+  WY_COMPONENT_EVENT_CAMERA_CHANGED = 0x0601,
+  WY_COMPONENT_EVENT_TRANSFORM_CHANGED = 0x0602,
+  WY_COMPONENT_EVENT_PICKED = 0x0603
 };
+
+/* Explicit View3D-prefixed aliases for the generic 3D event IDs above. */
+#define WY_COMPONENT_EVENT_VIEW3D_CAMERA_CHANGED WY_COMPONENT_EVENT_CAMERA_CHANGED
+#define WY_COMPONENT_EVENT_VIEW3D_TRANSFORM_CHANGED WY_COMPONENT_EVENT_TRANSFORM_CHANGED
+#define WY_COMPONENT_EVENT_VIEW3D_PICKED WY_COMPONENT_EVENT_PICKED
 
 enum {
   WY_EVENT_ACTIVATED = 0x0101,
@@ -351,7 +368,8 @@ enum {
   WY_TYPE_ROW = 23,
   WY_TYPE_COLUMN = 24,
   WY_TYPE_CONTAINER = 25,
-  /* Type 26 is reserved for the deferred future View3D extension. */
+  /* View3D viewport component backed by the separate wenyi_3d.h tier. */
+  WY_TYPE_VIEW3D = 26,
   WY_TYPE_TERM = 27,
   /* Additive plain popup menu used by the framework text context menu and by
    * applications that attach business menu items to a component. */
@@ -512,6 +530,15 @@ enum {
   WY_PROP_A11Y_DESCRIPTION = 0x0B03,
   WY_PROP_A11Y_FLAGS = 0x0B04,
   WY_PROP_A11Y_VALUE_NOW = 0x0B05,
+  WY_PROP_CAMERA = 0x0C01,
+  WY_PROP_INSTANCE = 0x0C05,
+  WY_PROP_PICKING = 0x0C08,
+  WY_PROP_CLEAR_COLOR = 0x0C0B,
+  WY_PROP_MSAA = 0x0C0C,
+  WY_PROP_DEPTH = 0x0C0D,
+  WY_PROP_RENDER_SCALE = 0x0C0E,
+  WY_PROP_CONTINUOUS = 0x0C0F,
+  WY_PROP_INSTANCE_COUNT = 0x0C10,
   WY_PROP_TERM_COLS = 0x0D01,
   WY_PROP_TERM_ROWS = 0x0D02,
   WY_PROP_TERM_FONT = 0x0D03,
@@ -560,6 +587,16 @@ enum {
   WY_PROP_TERM_SELECTION_MODE = 0x0D2E,
   WY_PROP_TERM_IME_ACTIVE = 0x0D2F
 };
+
+#define WY_PROP_VIEW3D_CAMERA WY_PROP_CAMERA
+#define WY_PROP_VIEW3D_INSTANCE WY_PROP_INSTANCE
+#define WY_PROP_VIEW3D_PICKING WY_PROP_PICKING
+#define WY_PROP_VIEW3D_CLEAR_COLOR WY_PROP_CLEAR_COLOR
+#define WY_PROP_VIEW3D_MSAA WY_PROP_MSAA
+#define WY_PROP_VIEW3D_DEPTH WY_PROP_DEPTH
+#define WY_PROP_VIEW3D_RENDER_SCALE WY_PROP_RENDER_SCALE
+#define WY_PROP_VIEW3D_CONTINUOUS WY_PROP_CONTINUOUS
+#define WY_PROP_VIEW3D_INSTANCE_COUNT WY_PROP_INSTANCE_COUNT
 
 enum {
   WY_ACTION_FOCUS = 0x0001,
@@ -614,6 +651,13 @@ enum {
   WY_ACTION_ADVANCE = 0x0037,
   /* Opens a ContextMenu at an explicit scene-space point (args: x, y). */
   WY_ACTION_OPEN_AT = 0x0038,
+  WY_ACTION_CAMERA_SET = 0x0301,
+  WY_ACTION_TRANSFORM_SET = 0x0302,
+  WY_ACTION_PICK_AT = 0x0305,
+  WY_ACTION_INSTANCE_ADD = 0x0306,
+  WY_ACTION_INSTANCE_REMOVE = 0x0307,
+  WY_ACTION_INSTANCE_CLEAR = 0x0308,
+  WY_ACTION_REPAINT = 0x0309,
   WY_ACTION_TERM_WRITE = 0x0401,
   WY_ACTION_TERM_RESIZE = 0x0402,
   WY_ACTION_TERM_FIT = 0x0403,
@@ -641,6 +685,14 @@ enum {
   WY_ACTION_TERM_REFRESH_A11Y = 0x0419,
   WY_ACTION_TERM_TAKE_OUTPUT = 0x041A
 };
+
+#define WY_ACTION_VIEW3D_CAMERA_SET WY_ACTION_CAMERA_SET
+#define WY_ACTION_VIEW3D_TRANSFORM_SET WY_ACTION_TRANSFORM_SET
+#define WY_ACTION_VIEW3D_PICK_AT WY_ACTION_PICK_AT
+#define WY_ACTION_VIEW3D_INSTANCE_ADD WY_ACTION_INSTANCE_ADD
+#define WY_ACTION_VIEW3D_INSTANCE_REMOVE WY_ACTION_INSTANCE_REMOVE
+#define WY_ACTION_VIEW3D_INSTANCE_CLEAR WY_ACTION_INSTANCE_CLEAR
+#define WY_ACTION_VIEW3D_REPAINT WY_ACTION_REPAINT
 
 enum {
   WY_QUERY_INFO = 0x0001,
@@ -672,6 +724,10 @@ enum {
   WY_QUERY_IME_AREA = 0x0303,
   WY_QUERY_TEXT_INPUT_STATE = 0x0304,
   WY_QUERY_STYLE_STATE = 0x0503,
+  WY_QUERY_RAY_PICK = 0x0701,
+  WY_QUERY_CAMERA = 0x0702,
+  WY_QUERY_VIEW_BOUNDS = 0x0703,
+  WY_QUERY_3D_CAPS = 0x0705,
   WY_QUERY_TERM_CELL_AT = 0x0801,
   WY_QUERY_TERM_ROW_TEXT = 0x0802,
   WY_QUERY_TERM_METRICS = 0x0803,
@@ -684,6 +740,11 @@ enum {
   WY_QUERY_TERM_ACCESSIBILITY_CELLS = 0x080A,
   WY_QUERY_TERM_PALETTE_COLOR = 0x080B
 };
+
+#define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK
+#define WY_QUERY_VIEW3D_CAMERA WY_QUERY_CAMERA
+#define WY_QUERY_VIEW3D_VIEW_BOUNDS WY_QUERY_VIEW_BOUNDS
+#define WY_QUERY_VIEW3D_3D_CAPS WY_QUERY_3D_CAPS
 
 enum {
   WY_STYLE_PROPERTY_COLOR = 1,
@@ -984,6 +1045,46 @@ typedef struct wy_component_term_link {
 } wy_component_term_link;
 
 #define WY_COMPONENT_TERM_LINK_MIN_SIZE ((uint32_t)sizeof(wy_component_term_link))
+
+/* View3D capability bits returned by WY_QUERY_3D_CAPS. Bits follow the
+ * schema 3d_capabilities ids (bit = id - 1). Only implemented capabilities
+ * are advertised. */
+enum {
+  WY_VIEW3D_CAP_VIEW3D_COMPONENT = 1u << 0,
+  WY_VIEW3D_CAP_SCENE_GRAPH = 1u << 1,
+  WY_VIEW3D_CAP_PBR_MATERIAL = 1u << 2,
+  WY_VIEW3D_CAP_TEXTURE_SAMPLING = 1u << 3,
+  WY_VIEW3D_CAP_CAMERA = 1u << 4,
+  WY_VIEW3D_CAP_TRANSFORM_ANIMATION = 1u << 5,
+  WY_VIEW3D_CAP_MATERIAL_ANIMATION = 1u << 6,
+  WY_VIEW3D_CAP_CAMERA_ANIMATION = 1u << 7,
+  WY_VIEW3D_CAP_RAY_PICK = 1u << 8,
+  WY_VIEW3D_CAP_DPI_RESIZE = 1u << 9,
+  WY_VIEW3D_CAP_MULTI_WINDOW = 1u << 10
+};
+
+/* View3D ray-pick query record and WY_COMPONENT_EVENT_PICKED payload detail
+ * delivered through WY_QUERY_RAY_PICK item.data. Coordinates are component
+ * layout-local logical units with the origin at the View3D viewport top-left.
+ * The event payload itself carries the hit instance handle (handle kind, 0
+ * when missed) and event.index carries the zero-based instance index (-1 when
+ * missed). */
+enum { WY_COMPONENT_VIEW3D_PICK_HIT = 1u << 0 };
+
+typedef struct wy_component_view3d_pick {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_COMPONENT_VIEW3D_PICK_HIT when a triangle was hit */
+  wy_instance instance;
+  uint64_t instance_index; /* zero-based view instance slot */
+  uint32_t instance_id;    /* 1-based renderer id, 0 on miss */
+  uint32_t reserved0;
+  float depth;    /* normalized device depth in [0, 1], 0 nearest */
+  float distance; /* world-space eye distance to the hit point */
+  float hit[3];   /* world-space hit point */
+  uint64_t reserved[2];
+} wy_component_view3d_pick;
+
+#define WY_COMPONENT_VIEW3D_PICK_MIN_SIZE ((uint32_t)sizeof(wy_component_view3d_pick))
 
 typedef struct wy_slot {
   uint32_t struct_size;
@@ -1873,6 +1974,168 @@ static inline wy_status wy_component_term_on_link_activated(wy_context* ctx, wy_
                                                             wy_subscription* out) {
   return wy_component_subscribe(ctx, term, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_TERM),
                                 WY_COMPONENT_EVENT_TERM_LINK_ACTIVATED, fn, user, out);
+}
+
+/* ------------------------------------------------------------------------- */
+/* View3D component (type 26) static-inline convenience wrappers.            */
+/* ------------------------------------------------------------------------- */
+
+static inline wy_status wy_component_view3d_create(wy_context* ctx, wy_component parent,
+                                                   wy_component* out) {
+  return wy_component_create_type(ctx, parent, WY_TYPE_VIEW3D, out);
+}
+
+static inline wy_status wy_component_view3d_set_camera(wy_context* ctx, wy_component view,
+                                                       const wy_camera* camera) {
+  wy_value argument;
+  if (camera == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  argument = wy_value_opaque(WY_VIEW3D_VALUE_TYPE_CAMERA, camera, sizeof(*camera));
+  return wy_component_invoke(ctx, view, WY_ACTION_CAMERA_SET, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_view3d_get_camera(wy_context* ctx, wy_component view,
+                                                       wy_camera* out) {
+  wy_value value = wy_value_zero();
+  wy_status status;
+  if (out == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  status = wy_component_get(ctx, view, WY_PROP_CAMERA, &value);
+  if (status != WY_OK) {
+    return status;
+  }
+  if (value.kind != WY_VALUE_OPAQUE || value.handle != WY_VIEW3D_VALUE_TYPE_CAMERA ||
+      value.u64 != sizeof(*out) || value.ptr == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  memcpy(out, value.ptr, sizeof(*out));
+  return WY_OK;
+}
+
+static inline wy_status wy_component_view3d_set_transform(wy_context* ctx, wy_component view,
+                                                          wy_instance instance,
+                                                          const float transform[16]) {
+  wy_value arguments[2];
+  if (transform == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  arguments[0] = wy_value_handle(instance);
+  arguments[1] = wy_value_opaque(WY_VIEW3D_VALUE_TYPE_TRANSFORM, transform, 16u * sizeof(float));
+  return wy_component_invoke(ctx, view, WY_ACTION_TRANSFORM_SET, arguments, 2, NULL);
+}
+
+static inline wy_status wy_component_view3d_add_instance(wy_context* ctx, wy_component view,
+                                                         wy_instance instance) {
+  wy_value argument = wy_value_handle(instance);
+  return wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_ADD, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_view3d_remove_instance(wy_context* ctx, wy_component view,
+                                                            wy_instance instance) {
+  wy_value argument = wy_value_handle(instance);
+  return wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_REMOVE, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_view3d_clear_instances(wy_context* ctx, wy_component view) {
+  return wy_component_invoke(ctx, view, WY_ACTION_INSTANCE_CLEAR, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_view3d_repaint(wy_context* ctx, wy_component view) {
+  return wy_component_invoke(ctx, view, WY_ACTION_REPAINT, NULL, 0, NULL);
+}
+
+static inline wy_status WY_CALL wy_component_view3d_pick_callback(void* user,
+                                                                  const wy_query_item* item) {
+  wy_component_view3d_pick* out = (wy_component_view3d_pick*)user;
+  if (out == NULL || item == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->data != NULL && item->data_size >= sizeof(wy_component_view3d_pick)) {
+    memcpy(out, item->data, sizeof(*out));
+    out->struct_size = WY_COMPONENT_VIEW3D_PICK_MIN_SIZE;
+  }
+  return WY_QUERY_STOP;
+}
+
+static inline wy_status wy_component_view3d_pick_at(wy_context* ctx, wy_component view, float x,
+                                                    float y, wy_component_view3d_pick* out) {
+  wy_value arguments[2];
+  if (out == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  memset(out, 0, sizeof(*out));
+  out->struct_size = WY_COMPONENT_VIEW3D_PICK_MIN_SIZE;
+  arguments[0] = wy_value_f64((double)x);
+  arguments[1] = wy_value_f64((double)y);
+  return wy_component_query(ctx, view, WY_QUERY_RAY_PICK, arguments, 2,
+                            wy_component_view3d_pick_callback, out);
+}
+
+static inline wy_status WY_CALL wy_component_view3d_u64_callback(void* user,
+                                                                 const wy_query_item* item) {
+  uint64_t* out = (uint64_t*)user;
+  if (out == NULL || item == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->value.kind == WY_VALUE_U64) {
+    *out = item->value.u64;
+  }
+  return WY_QUERY_STOP;
+}
+
+static inline wy_status wy_component_view3d_get_caps(wy_context* ctx, wy_component view,
+                                                     uint64_t* out_caps) {
+  if (out_caps == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out_caps = 0;
+  return wy_component_query(ctx, view, WY_QUERY_3D_CAPS, NULL, 0, wy_component_view3d_u64_callback,
+                            out_caps);
+}
+
+static inline wy_status WY_CALL wy_component_view3d_rect_callback(void* user,
+                                                                  const wy_query_item* item) {
+  wy_rect* out = (wy_rect*)user;
+  if (out == NULL || item == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if (item->value.kind == WY_VALUE_RECT) {
+    *out = item->value.rect;
+  }
+  return WY_QUERY_STOP;
+}
+
+static inline wy_status wy_component_view3d_get_view_bounds(wy_context* ctx, wy_component view,
+                                                            wy_rect* out_bounds) {
+  if (out_bounds == NULL) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  memset(out_bounds, 0, sizeof(*out_bounds));
+  return wy_component_query(ctx, view, WY_QUERY_VIEW_BOUNDS, NULL, 0,
+                            wy_component_view3d_rect_callback, out_bounds);
+}
+
+static inline wy_status wy_component_view3d_on_camera_changed(wy_context* ctx, wy_component view,
+                                                              wy_component_event_fn fn, void* user,
+                                                              wy_subscription* out) {
+  return wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                                WY_COMPONENT_EVENT_CAMERA_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_view3d_on_transform_changed(wy_context* ctx, wy_component view,
+                                                                 wy_component_event_fn fn,
+                                                                 void* user, wy_subscription* out) {
+  return wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                                WY_COMPONENT_EVENT_TRANSFORM_CHANGED, fn, user, out);
+}
+
+static inline wy_status wy_component_view3d_on_picked(wy_context* ctx, wy_component view,
+                                                      wy_component_event_fn fn, void* user,
+                                                      wy_subscription* out) {
+  return wy_component_subscribe(ctx, view, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_3D),
+                                WY_COMPONENT_EVENT_PICKED, fn, user, out);
 }
 
 #ifdef __cplusplus

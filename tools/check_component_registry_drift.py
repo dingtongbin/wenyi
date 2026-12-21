@@ -31,7 +31,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    27: "Term", 28: "ContextMenu",
+    26: "View3D", 27: "Term", 28: "ContextMenu",
 }
 EXPECTED_STYLE_PROPERTIES = {
     1: "color", 2: "background", 3: "border", 4: "radius", 5: "shadow",
@@ -71,7 +71,7 @@ EXPECTED_DOMAINS = {
 
 
 def c_constant_name(prefix: str, name: str) -> str:
-    snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    snake = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name)
     snake = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", snake)
     return prefix + re.sub(r"[^A-Za-z0-9]+", "_", snake).upper()
 
@@ -98,26 +98,38 @@ def main() -> int:
     if type_ids != EXPECTED_TYPES:
         errors.append("schema type_ids drift from the current live component types")
     reserved = {int(key): value for key, value in schema.get("reserved_type_ids", {}).items()}
-    if reserved != {26: "View3D"}:
-        errors.append("schema reserved_type_ids must contain only type 26 View3D")
-    if 26 in type_ids or "26" in schema.get("type_contract", {}):
-        errors.append("reserved type 26 must not be generated in the current type contract")
+    if reserved:
+        errors.append("schema reserved_type_ids must be empty after View3D activation")
+    if 26 not in type_ids or "26" not in schema.get("type_contract", {}):
+        errors.append("View3D type 26 must be generated in the current type contract")
     implemented = {int(value) for value in schema.get("implemented_types", [])}
     if implemented != set(EXPECTED_TYPES):
         errors.append("implemented_types must be exactly the current live types")
     future = schema.get("future_3d", {})
-    if future.get("status") != "deferred_future_enterprise_target":
-        errors.append("future_3d must stay deferred")
-    if future.get("current_release") is not False or future.get("support_claim") != "none":
-        errors.append("future_3d must not claim current release support")
-    if future.get("header_installed") is not False:
-        errors.append("future_3d.header_installed must be false")
-    if future.get("reserved_type_ids") != [26]:
-        errors.append("future_3d.reserved_type_ids must be exactly [26]")
+    if future.get("status") != "activated_view3d_tier_software_partial":
+        errors.append("future_3d must record the activated software/headless partial tier")
+    if future.get("current_release") is not True or "not claimed" not in future.get(
+            "support_claim", ""):
+        errors.append("future_3d must record honest partial support and unclaimed 3D scope")
+    if future.get("header_installed") is not True:
+        errors.append("future_3d.header_installed must be true")
+    if future.get("reserved_type_ids") != []:
+        errors.append("future_3d.reserved_type_ids must be empty")
     if future.get("reserved_type_range") != "0x001A..0x001A":
-        errors.append("future_3d.reserved_type_range must be exactly type 26 (0x001A..0x001A)")
-    if int(future.get("type_contract", {}).get("extra_props", [0])[0] or 0) != 0x0C01:
-        errors.append("future_3d.type_contract must preserve the 3D property metadata")
+        errors.append("future_3d.reserved_type_range must record type 26 (0x001A..0x001A)")
+    view3d_contract = schema.get("type_contract", {}).get("26", {})
+    expected_view3d_props = {
+        0x0C01, 0x0C05, 0x0C08, 0x0C0B, 0x0C0C, 0x0C0D, 0x0C0E, 0x0C0F, 0x0C10,
+    }
+    if set(view3d_contract.get("extra_props", [])) != expected_view3d_props:
+        errors.append("type 26 property contract must match the live View3D properties")
+    if set(view3d_contract.get("extra_actions", [])) != {
+            0x0301, 0x0302, 0x0305, 0x0306, 0x0307, 0x0308, 0x0309}:
+        errors.append("type 26 action contract must match the live View3D actions")
+    if set(view3d_contract.get("extra_queries", [])) != {0x0701, 0x0702, 0x0703, 0x0705}:
+        errors.append("type 26 query contract must match the live View3D queries")
+    if set(view3d_contract.get("extra_events", [])) != {0x0601, 0x0602, 0x0603}:
+        errors.append("type 26 event contract must match the live View3D events")
 
     # 2. ID catalogs and contract membership.
     catalogs = {
@@ -192,7 +204,7 @@ def main() -> int:
     features = {int(entry.get("bit", -1)): entry for entry in schema.get("features", [])}
     if {bit: entry.get("name") for bit, entry in features.items()} != EXPECTED_FEATURES:
         errors.append("schema feature bits/names drift")
-    supported_expected = {0, 1, 2, 3, 4, 5}
+    supported_expected = {0, 1, 2, 3, 4, 5, 7}
     for bit, entry in features.items():
         supported = bool(entry.get("supported"))
         if supported != (bit in supported_expected):
@@ -200,17 +212,17 @@ def main() -> int:
     if set(schema.get("animation_capabilities_current", [])) != EXPECTED_ANIMATION_CURRENT:
         errors.append("animation_capabilities_current drift")
 
-    # 4. Selfcheck matrix: 28 cards / 236 observed interactions.
+    # 4. Selfcheck matrix: 29 cards / 250 observed interactions.
     cards = schema.get("selfcheck_cards", [])
     totals = schema.get("selfcheck_totals", {})
-    if len(cards) != 28:
-        errors.append(f"selfcheck_cards must have 28 cards, got {len(cards)}")
+    if len(cards) != 29:
+        errors.append(f"selfcheck_cards must have 29 cards, got {len(cards)}")
     observed = sum(int(card.get("observed", 0)) for card in cards)
     required = sum(int(card.get("required", 0)) for card in cards)
-    if observed != 236 or required != 215:
-        errors.append(f"selfcheck matrix totals must be 215 required / 236 observed, got {required}/{observed}")
-    if totals != {"cards": 28, "required": 215, "observed": 236}:
-        errors.append("selfcheck_totals must record 28 cards / 215 required / 236 observed")
+    if observed != 250 or required != 229:
+        errors.append(f"selfcheck matrix totals must be 229 required / 250 observed, got {required}/{observed}")
+    if totals != {"cards": 29, "required": 229, "observed": 250}:
+        errors.append("selfcheck_totals must record 29 cards / 229 required / 250 observed")
 
     # 5. Generated registry table is byte-stable and pinned to this schema hash.
     sys.path.insert(0, str(ROOT / "tools"))
@@ -250,8 +262,8 @@ def main() -> int:
         expected_constant = c_constant_name("WY_TYPE_", name)
         if header_constants.get(expected_constant) != type_id:
             errors.append(f"header missing {expected_constant} = {type_id}")
-    if "WY_TYPE_VIEW3D" in header_constants:
-        errors.append("header must not expose a live WY_TYPE_VIEW3D")
+    if header_constants.get("WY_TYPE_VIEW3D") != 26:
+        errors.append("header must expose live WY_TYPE_VIEW3D = 26")
     for prefix, catalog_key in (
             ("WY_PROP_", "property"),
             ("WY_ACTION_", "action"),
@@ -325,6 +337,13 @@ def main() -> int:
             errors.append("lock app_runtime tier must remain 123")
         if len(c_api.get("diagnostics", [])) != 54:
             errors.append("lock diagnostics tier must remain 54")
+        tier_3d = c_api.get("3d", [])
+        if len(tier_3d) != 18:
+            errors.append("lock 3D tier must contain 18 wy3d_ resource functions")
+        if any("wy3d_" not in symbol for symbol in tier_3d):
+            errors.append("lock 3D tier must contain only wy3d_ symbols")
+        if "include/wenyi/wenyi_3d.h" not in lock.get("headers", {}):
+            errors.append("lock headers must include include/wenyi/wenyi_3d.h")
 
     if errors:
         print("component registry drift gate failed:")
@@ -332,7 +351,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("component registry drift gate ok: schema/generated/header/selfcheck/lock consistent "
-          f"({len(type_ids)} live types + reserved 26, 215/236 matrix, sha256 {schema_hash[:12]})")
+          f"({len(type_ids)} live types including View3D 26, 229/250 matrix, sha256 {schema_hash[:12]})")
     return 0
 
 

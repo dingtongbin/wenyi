@@ -8,6 +8,7 @@
 #include "wenyi/wenyi_diagnostics.h"
 #include "wenyi/wenyi_platform.h"
 #include "wenyi/wenyi_backend.h"
+#include "wenyi/wenyi_3d.h"
 
 int main() {
   auto* wy_buffer_data_fn = &wy_buffer_data;
@@ -770,5 +771,41 @@ int main() {
   (void)wy_register_platform_adapter_fn;
   auto* wy_register_render_backend_adapter_fn = &wy_register_render_backend_adapter;
   (void)wy_register_render_backend_adapter_fn;
+  auto* wy3d_version_fn = &wy3d_version;
+  (void)wy3d_version_fn;
+  auto* wy3d_capabilities_fn = &wy3d_capabilities;
+  (void)wy3d_capabilities_fn;
+  auto* wy3d_camera_init_fn = &wy3d_camera_init;
+  (void)wy3d_camera_init_fn;
+  auto* wy3d_instance_desc_init_fn = &wy3d_instance_desc_init;
+  (void)wy3d_instance_desc_init_fn;
+  auto* wy3d_material_desc_init_fn = &wy3d_material_desc_init;
+  (void)wy3d_material_desc_init_fn;
+  auto* wy3d_mesh_desc_init_fn = &wy3d_mesh_desc_init;
+  (void)wy3d_mesh_desc_init_fn;
+  auto* wy3d_view3d_desc_init_fn = &wy3d_view3d_desc_init;
+  (void)wy3d_view3d_desc_init_fn;
+  auto* wy3d_instance_create_fn = &wy3d_instance_create;
+  (void)wy3d_instance_create_fn;
+  auto* wy3d_instance_destroy_fn = &wy3d_instance_destroy;
+  (void)wy3d_instance_destroy_fn;
+  auto* wy3d_instance_get_transform_fn = &wy3d_instance_get_transform;
+  (void)wy3d_instance_get_transform_fn;
+  auto* wy3d_instance_set_transform_fn = &wy3d_instance_set_transform;
+  (void)wy3d_instance_set_transform_fn;
+  auto* wy3d_instance_validate_fn = &wy3d_instance_validate;
+  (void)wy3d_instance_validate_fn;
+  auto* wy3d_material_create_fn = &wy3d_material_create;
+  (void)wy3d_material_create_fn;
+  auto* wy3d_material_destroy_fn = &wy3d_material_destroy;
+  (void)wy3d_material_destroy_fn;
+  auto* wy3d_material_validate_fn = &wy3d_material_validate;
+  (void)wy3d_material_validate_fn;
+  auto* wy3d_mesh_create_fn = &wy3d_mesh_create;
+  (void)wy3d_mesh_create_fn;
+  auto* wy3d_mesh_destroy_fn = &wy3d_mesh_destroy;
+  (void)wy3d_mesh_destroy_fn;
+  auto* wy3d_mesh_validate_fn = &wy3d_mesh_validate;
+  (void)wy3d_mesh_validate_fn;
   return 0;
 }

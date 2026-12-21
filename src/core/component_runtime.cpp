@@ -1004,6 +1004,13 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       SetLength(&style.height, WY_LENGTH_PX,
                 static_cast<float>(data.size > 0.0 ? data.size : 28.0));
       break;
+    case WY_TYPE_VIEW3D:
+      style.display = WY_DISPLAY_BLOCK;
+      clip_children();
+      if (style.height.kind == WY_LENGTH_AUTO) {
+        SetLength(&style.height, WY_LENGTH_PX, 240.0f);
+      }
+      break;
     case WY_TYPE_TERM:
       style.display = WY_DISPLAY_BLOCK;
       clip_children();
@@ -1133,6 +1140,7 @@ bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
     case WY_TYPE_TOOLTIP:
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
+    case WY_TYPE_VIEW3D:
     case WY_TYPE_TERM:
     case WY_TYPE_CONTEXT_MENU:
       return false;
@@ -3936,13 +3944,35 @@ bool FocusedInputBlinksCaret(wy_context* ctx) {
   return data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA;
 }
 
+bool View3DHasContinuousMotion(wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components) {
+    return false;
+  }
+  bool motion = false;
+  ctx->nodes.ForEach([&](Node& node) {
+    if (motion || node.extras == nullptr || !node.extras->component) {
+      return;
+    }
+    ComponentData* data = node.extras->component.get();
+    if (data->type_id != WY_TYPE_VIEW3D || data->extension_ops == nullptr ||
+        data->extension_ops->has_motion == nullptr) {
+      return;
+    }
+    if (data->extension_ops->has_motion(ctx, node.id, *data)) {
+      motion = true;
+    }
+  });
+  return motion;
+}
+
 }  // namespace
 
 bool HasActiveTimeBasedMotion(wy_context* ctx) {
   if (ctx == nullptr || ctx->app.components == nullptr) {
     return false;
   }
-  if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx)) {
+  if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx) ||
+      View3DHasContinuousMotion(ctx)) {
     return true;
   }
   const wy_node focused = ctx->focused;
@@ -4005,6 +4035,9 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
     return;
   }
   AdvanceScrollFling(ctx, dt);
+  if (View3DHasContinuousMotion(ctx)) {
+    ctx->dirty = true;
+  }
   {
     const wy_node focused = ctx->focused;
     ComponentData* data = DataFor(ctx, focused);

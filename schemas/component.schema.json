@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "status": "proposed_not_frozen",
   "canonical_metadata_source": "component.schema.json",
   "source_of_numeric_constants": "component.schema.json",
@@ -330,6 +330,12 @@
     "0x0C08": "picking",
     "0x0C09": "render_target",
     "0x0C0A": "animation",
+    "0x0C0B": "clear_color",
+    "0x0C0C": "msaa",
+    "0x0C0D": "depth",
+    "0x0C0E": "render_scale",
+    "0x0C0F": "continuous",
+    "0x0C10": "instance_count",
     "0x0D01": "term_cols",
     "0x0D02": "term_rows",
     "0x0D03": "term_font",
@@ -528,6 +534,10 @@
     "0x0303": "animation_play",
     "0x0304": "animation_stop",
     "0x0305": "pick_at",
+    "0x0306": "instance_add",
+    "0x0307": "instance_remove",
+    "0x0308": "instance_clear",
+    "0x0309": "repaint",
     "0x0401": "term_write",
     "0x0402": "term_resize",
     "0x0403": "term_fit",
@@ -631,8 +641,8 @@
     "0x080A": "term_accessibility_cells",
     "0x080B": "term_palette_color"
   },
-  "implementation_status": "slice2_all_25_types_plus_term_type27_and_contextmenu_type28_live; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 28-card/236-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.0 runtime tier provides post/pump/wake/subscriptions; 3D reserved; full ABI freeze remains partial",
-  "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28],
+  "implementation_status": "slice2_all_28_types_including_view3d_type26_live_software_partial; View3D type 26 and the separate wy3d_ resource tier are live with software/headless rendering, mesh/material/instance resources, picking, layout/focus/input/a11y integration and existing PaintView3D software/GPU renderer paths; 3D animation and cross-platform/GPU real-device 3D remain deferred/partial; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 29-card/250-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.5 runtime tier provides post/pump/wake/subscriptions; full ABI freeze remains partial",
+  "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
   "value_kinds": {
     "none": 0,
     "i64": 1,
@@ -709,7 +719,7 @@
     {"bit": 4, "name": "component_subscriptions", "supported": true},
     {"bit": 5, "name": "2d_animation", "supported": true, "reason": "2D property animation core is live including frame advance, reduced motion and WY_COMPONENT_EVENT_ANIMATION_COMPLETED"},
     {"bit": 6, "name": "diagnostics", "supported": false, "reason": "component-tier feature bit stays reserved; the separate 53-function diagnostics tier is outside the app 201"},
-    {"bit": 7, "name": "3d", "supported": false, "reason": "3D is deferred and reserved"},
+    {"bit": 7, "name": "3d", "supported": true, "reason": "View3D type 26, the separately versioned wy3d_ resource tier, software/headless rendering, picking and integration are live; 3D animation and cross-platform/GPU real-device 3D remain partial/deferred"},
     {"bit": 8, "name": "context_post", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides post/pump/wake/tasks"},
     {"bit": 9, "name": "app_subscriptions", "supported": false, "reason": "component-tier bit stays reserved; the wenyi_app.h 0.1.0 runtime tier provides message/store subscriptions and component subscriptions cover the context root"},
     {"bit": 10, "name": "app_defined_types", "supported": false, "reason": "runtime type registration is reserved"}
@@ -900,16 +910,22 @@
     "0x0B03": {"name": "a11y_description", "value_kind": "str", "default": ""},
     "0x0B04": {"name": "a11y_flags", "value_kind": "u64", "default": 0},
     "0x0B05": {"name": "a11y_value_now", "value_kind": "f64", "default": 0.0},
-    "0x0C01": {"name": "camera", "value_kind": "unknown", "reserved": true, "default": 0},
+    "0x0C01": {"name": "camera", "value_kind": "opaque", "default": 0},
     "0x0C02": {"name": "mesh", "value_kind": "unknown", "reserved": true, "default": 0},
     "0x0C03": {"name": "material", "value_kind": "unknown", "reserved": true, "default": 0},
     "0x0C04": {"name": "texture", "value_kind": "unknown", "reserved": true, "default": 0},
-    "0x0C05": {"name": "instance", "value_kind": "unknown", "reserved": true, "default": 0},
+    "0x0C05": {"name": "instance", "value_kind": "handle", "default": 0},
     "0x0C06": {"name": "lighting", "value_kind": "unknown", "reserved": true, "default": 0},
     "0x0C07": {"name": "transform", "value_kind": "unknown", "reserved": true, "default": 0},
-    "0x0C08": {"name": "picking", "value_kind": "unknown", "reserved": true, "default": 0},
+    "0x0C08": {"name": "picking", "value_kind": "bool", "default": true},
     "0x0C09": {"name": "render_target", "value_kind": "unknown", "reserved": true, "default": 0},
     "0x0C0A": {"name": "animation", "value_kind": "unknown", "reserved": true, "default": 0},
+    "0x0C0B": {"name": "clear_color", "value_kind": "color", "default": 0},
+    "0x0C0C": {"name": "msaa", "value_kind": "i64", "default": 4, "min": 1, "max": 4},
+    "0x0C0D": {"name": "depth", "value_kind": "bool", "default": true},
+    "0x0C0E": {"name": "render_scale", "value_kind": "f64", "default": 1.0, "min": 0.1, "max": 4.0},
+    "0x0C0F": {"name": "continuous", "value_kind": "bool", "default": false},
+    "0x0C10": {"name": "instance_count", "value_kind": "i64", "default": 0, "read_only": true},
     "0x0D01": {"name": "term_cols", "value_kind": "i64", "read_only": true},
     "0x0D02": {"name": "term_rows", "value_kind": "i64", "read_only": true},
     "0x0D03": {"name": "term_font", "value_kind": "handle", "default": 0},
@@ -1017,9 +1033,9 @@
     "0x0117": {"name": "hidden", "event_class": "LIFECYCLE"},
     "0x0118": {"name": "animation_completed", "event_class": "LIFECYCLE"},
     "0x0119": {"name": "expanded_changed", "event_class": "VALUE"},
-    "0x0601": {"name": "camera_changed", "event_class": "3D", "reserved": true, "default": 0},
-    "0x0602": {"name": "transform_changed", "event_class": "3D", "reserved": true, "default": 0},
-    "0x0603": {"name": "picked", "event_class": "3D", "reserved": true, "default": 0},
+    "0x0601": {"name": "camera_changed", "event_class": "3D"},
+    "0x0602": {"name": "transform_changed", "event_class": "3D"},
+    "0x0603": {"name": "picked", "event_class": "3D"},
     "0x0604": {"name": "asset_ready", "event_class": "3D", "reserved": true, "default": 0},
     "0x0605": {"name": "animation_completed", "event_class": "3D", "reserved": true, "default": 0},
     "0x0701": {"name": "term_output", "event_class": "TERM"},
@@ -1103,11 +1119,15 @@
     "0x0205": {"name": "app_recover_device", "args": ["u64"], "min_args": 0, "max_args": 1, "result_kind": "none"},
     "0x0206": {"name": "app_suspend", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0207": {"name": "app_resume", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
-    "0x0301": {"name": "camera_set", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none", "reserved": true, "default": 0},
-    "0x0302": {"name": "transform_set", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none", "reserved": true, "default": 0},
+    "0x0301": {"name": "camera_set", "args": ["opaque"], "min_args": 1, "max_args": 1, "result_kind": "none"},
+    "0x0302": {"name": "transform_set", "args": ["handle", "opaque"], "min_args": 2, "max_args": 2, "result_kind": "none"},
     "0x0303": {"name": "animation_play", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none", "reserved": true, "default": 0},
     "0x0304": {"name": "animation_stop", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none", "reserved": true, "default": 0},
-    "0x0305": {"name": "pick_at", "args": ["f64", "f64"], "min_args": 2, "max_args": 2, "result_kind": "none", "reserved": true, "default": 0},
+    "0x0305": {"name": "pick_at", "args": ["f64", "f64"], "min_args": 2, "max_args": 2, "result_kind": "handle"},
+    "0x0306": {"name": "instance_add", "args": ["handle"], "min_args": 1, "max_args": 1, "result_kind": "none"},
+    "0x0307": {"name": "instance_remove", "args": ["handle"], "min_args": 1, "max_args": 1, "result_kind": "none"},
+    "0x0308": {"name": "instance_clear", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
+    "0x0309": {"name": "repaint", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0401": {"name": "term_write", "args": ["str"], "min_args": 1, "max_args": 1, "result_kind": "none"},
     "0x0402": {"name": "term_resize", "args": ["i64", "i64"], "min_args": 2, "max_args": 2, "result_kind": "none"},
     "0x0403": {"name": "term_fit", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
@@ -1194,11 +1214,11 @@
     "0x0608": {"name": "window_at", "result_kind": "handle"},
     "0x0609": {"name": "focused_component", "result_kind": "handle"},
     "0x060A": {"name": "root", "result_kind": "handle"},
-    "0x0701": {"name": "ray_pick", "result_kind": "unknown", "reserved": true, "default": 0},
-    "0x0702": {"name": "camera", "result_kind": "unknown", "reserved": true, "default": 0},
-    "0x0703": {"name": "view_bounds", "result_kind": "unknown", "reserved": true, "default": 0},
+    "0x0701": {"name": "ray_pick", "result_kind": "record", "args": ["f64", "f64"], "min_args": 2, "max_args": 2},
+    "0x0702": {"name": "camera", "result_kind": "record"},
+    "0x0703": {"name": "view_bounds", "result_kind": "rect"},
     "0x0704": {"name": "animation_state", "result_kind": "unknown", "reserved": true, "default": 0},
-    "0x0705": {"name": "3d_caps", "result_kind": "unknown", "reserved": true, "default": 0},
+    "0x0705": {"name": "3d_caps", "result_kind": "u64"},
     "0x0801": {"name": "term_cell_at", "result_kind": "record"},
     "0x0802": {"name": "term_row_text", "result_kind": "str"},
     "0x0803": {"name": "term_metrics", "result_kind": "record"},
@@ -1237,6 +1257,7 @@
     "23": "Row",
     "24": "Column",
     "25": "Container",
+    "26": "View3D",
     "27": "Term",
     "28": "ContextMenu"
   },
@@ -1825,6 +1846,39 @@
         3
       ]
     },
+    "26": {
+      "extra_props": [
+        3073,
+        3077,
+        3080,
+        3083,
+        3084,
+        3085,
+        3086,
+        3087,
+        3088
+      ],
+      "extra_events": [
+        1537,
+        1538,
+        1539
+      ],
+      "extra_actions": [
+        769,
+        770,
+        773,
+        774,
+        775,
+        776,
+        777
+      ],
+      "extra_queries": [
+        1793,
+        1794,
+        1795,
+        1797
+      ]
+    },
     "27": {
       "extra_props": [
         3329,
@@ -2008,6 +2062,7 @@
     "6": "light",
     "7": "render_target"
   },
+  "3d_resources_implemented": [1, 2, 3, 4, 5],
   "3d_capabilities": {
     "1": "view3d_component",
     "2": "scene_graph",
@@ -2021,6 +2076,7 @@
     "10": "dpi_resize",
     "11": "multi_window"
   },
+  "3d_capabilities_implemented": [1, 4, 5, 9, 10, 11],
   "animation_capabilities": {
     "1": "transform",
     "2": "camera",
@@ -2219,35 +2275,37 @@
       "component": "Term",
       "required": 12,
       "observed": 14
+    },
+    {
+      "id": "29",
+      "component": "View3D",
+      "required": 14,
+      "observed": 14
     }
   ],
   "selfcheck_totals": {
-    "cards": 28,
-    "required": 215,
-    "observed": 236
+    "cards": 29,
+    "required": 229,
+    "observed": 250
   },
   "decision_notes": {
-    "source_of_truth": "This file is the canonical machine-readable metadata source for current component types, properties, events, actions, queries, style property/state IDs, animation metadata, reserved future 3D metadata and a11y roles. The current public component set has 27 live 2D types: the original 25 plus Term type 27 and additive ContextMenu type 28. View3D type 26 is a reserved future extension and is not live or generated for the current release. DRAFT_wenyi.h and DRAFT_wenyi_components.h are historical pre-decision artifacts and are not generation inputs or sources of truth.",
+    "source_of_truth": "This file is the canonical machine-readable metadata source for current component types, properties, events, actions, queries, style property/state IDs, animation metadata, View3D/3D metadata and a11y roles. The current public component set has 28 live types: the original 25 plus View3D type 26, Term type 27 and additive ContextMenu type 28. View3D type 26 is live and routed through the separately versioned wenyi_3d.h resource tier; 3D animation and cross-platform/GPU real-device 3D remain partial/not claimed. DRAFT_wenyi.h and DRAFT_wenyi_components.h are historical pre-decision artifacts and are not generation inputs or sources of truth.",
     "theme_abi": "Removed 2026-12-12. No Theme component/value/theme-token API; style_properties/style_states replace theme_tokens. The legacy Theme selfcheck card is mapped to generic style/state-style/system-theme/reduced-motion routes because Theme is not an ABI type.",
-    "3d": "DEFERRED, NOT CURRENT PRODUCT SUPPORT. View3D is reserved as component type 26 for the future enterprise 3D tier after 2D excellence. wenyi_3d.h is a future separate public standard-C header in the same permanent additive-only ABI lineage; it is not installed and no current release may claim 3D support. The 2D architecture must preserve the reserved type/range IDs, header/symbol namespace, backend/platform capability hooks, opaque mesh/material/texture/camera/instance/light/render-target resource model and scene extension paths, and additive schema/version rules now (EXT-001). The existing Windows Vulkan/D3D12 View3D subset is legacy 2D-scene regression evidence only, not current product 3D.",
-    "budget": "190/230 is pre-decision and provisional. Removing the theme ABI retires at least six draft functions. The current app ABI lock is 201 functions. Future 3D and animation symbols in wenyi_3d.h are outside the current 2D release budget and must be regenerated only when the deferred 3D tier is activated; no final count is frozen.",
-    "selfcheck": "The 28-card/236-interaction inventory is executed by wenyi_cabi_conformance through the current C ABI; card numbers are display order, not type IDs (card 26 is FocusScope, card 28 is Term, reserved future type 26 is View3D). It is not the current 27-type component count."
+    "3d": "ACTIVATED SOFTWARE/HEADLESS PARTIAL. View3D is live component type 26 with the separately versioned wenyi_3d.h standard-C resource tier (mesh/material/instance lifecycle), software/headless rendering through the existing PaintView3D software/GPU renderer paths, picking, camera/clear color/MSAA/depth/render scale/continuous properties and layout/focus/input/a11y integration. 3D animation (ANIM-002), Metal 3D (METAL-002), the full cross-backend/platform real-device matrix (D3-002) and remaining enterprise 3D resources (texture binding metadata beyond the existing texture handle, lighting, render targets using the reserved 3D IDs) remain deferred/partial and are not claimed. The app ABI keeps exactly 201 core/component exports; wenyi_3d.h is locked as its own tier with wy3d_ symbols only.",
+    "budget": "190/230 is pre-decision and provisional. Removing the theme ABI retires at least six draft functions. The current app ABI lock is 201 functions; the separately versioned 3D tier in wenyi_3d.h is additive and counted in its own lock tier, not in the 201 app surface. No final count is frozen.",
+    "selfcheck": "The 29-card/250-interaction inventory is executed by wenyi_cabi_conformance through the current C ABI; card numbers are display order, not type IDs (card 26 is FocusScope, card 28 is Term, card 29 is View3D). It is not the type count; the live component type count is 28."
   },
-  "reserved_type_ids": {
-    "26": "View3D"
-  },
+  "reserved_type_ids": {},
   "future_3d": {
-    "status": "deferred_future_enterprise_target",
-    "current_release": false,
-    "support_claim": "none",
-    "activation_condition": "Reactivate only after 2D reaches an excellent production state across the release matrix; then implement the future enterprise 3D gates D3-001, D3-002, ANIM-002 and METAL-002.",
+    "status": "activated_view3d_tier_software_partial",
+    "current_release": true,
+    "support_claim": "Windows headless software rendering, resource lifecycle, picking and component integration verified; 3D animation, cross-platform and real-device GPU 3D not claimed",
+    "activation_condition": "View3D type 26 and the separate wenyi_3d.h tier are activated for the software/headless subset; 3D animation, Metal 3D and the full cross-backend/platform real-device matrix remain partial/deferred under ANIM-002, METAL-002 and D3-002 until executed evidence exists across the release matrix.",
     "header": "include/wenyi/wenyi_3d.h",
-    "header_installed": false,
+    "header_installed": true,
     "symbol_prefix": "wy3d_",
-    "abi_lineage": "same permanent additive-only C ABI lineage: additive header and symbols only, never a breaking change or renumbering of wenyi.h",
-    "reserved_type_ids": [
-      26
-    ],
+    "abi_lineage": "same permanent additive-only C ABI lineage: additive header and symbols only, never a breaking change or renumbering of wenyi.h or wenyi_components.h",
+    "reserved_type_ids": [],
     "reserved_type_range": "0x001A..0x001A",
     "property_range": "0x0C00..0x0CFF",
     "event_range": "0x0600..0x06FF",
@@ -2271,44 +2329,9 @@
     "schema_version_rule": "Bump schema_version for additive metadata changes. Published type/property/event/action/query IDs are never reused or renumbered; new 3D IDs only occupy the reserved 3D ranges.",
     "no_2d_only_assumptions": [
       "The 2D scene node kind enum keeps the View3D region kind as an append-only extension point.",
-      "Render backends keep a capability bit and an append-only View3D display-list command for future 3D.",
-      "The app ABI lock contains exactly the current 201 2D/app symbols and no future wy3d_ symbols.",
-      "Current component generation covers all 27 live 2D types (the original 25 plus Term type 27 and ContextMenu type 28) and leaves type 26 ungenerated and reserved."
-    ],
-    "type_contract": {
-      "extra_props": [
-        3073,
-        3074,
-        3075,
-        3076,
-        3077,
-        3078,
-        3079,
-        3080,
-        3081,
-        3082
-      ],
-      "extra_events": [
-        1537,
-        1538,
-        1539,
-        1540,
-        1541
-      ],
-      "extra_actions": [
-        769,
-        770,
-        771,
-        772,
-        773
-      ],
-      "extra_queries": [
-        1793,
-        1794,
-        1795,
-        1796,
-        1797
-      ]
-    }
+      "Render backends keep a capability bit and an append-only View3D display-list command.",
+      "The app ABI lock contains exactly the current 201 2D/app symbols and no wy3d_ or legacy 3D symbols; the separate 3D lock tier contains wy3d_ symbols only.",
+      "Current component generation covers all 28 live types including View3D type 26; remaining reserved 3D metadata IDs stay unused and unrenumbered."
+    ]
   }
 }

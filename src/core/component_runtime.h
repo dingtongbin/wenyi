@@ -131,10 +131,12 @@ struct ComponentRuntime {
   int32_t context_menu_pointer_id = -1;
 };
 
-// True for the live public component type IDs (the original 25 plus Term type
-// 27 and the additive ContextMenu type 28; reserved IDs are rejected).
+// True for the live public component type IDs (the original 25 plus View3D
+// type 26, Term type 27 and the additive ContextMenu type 28; unknown IDs are
+// rejected).
 inline bool IsLiveComponentType(uint32_t type) {
-  return (type >= 1 && type <= 25) || type == WY_TYPE_TERM || type == WY_TYPE_CONTEXT_MENU;
+  return (type >= 1 && type <= 25) || type == WY_TYPE_VIEW3D || type == WY_TYPE_TERM ||
+         type == WY_TYPE_CONTEXT_MENU;
 }
 
 ComponentRuntime& Runtime(wy_context* ctx);

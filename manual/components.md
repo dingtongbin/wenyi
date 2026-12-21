@@ -2,11 +2,12 @@
 
 Release version: **0.1.0**.
 
-wenyi provides 27 live built-in 2D component types (the original 25 plus Term
-type 27 and the additive `ContextMenu` type 28). The component runtime is
-exposed through `wenyi/wenyi_components.h`; metadata and type IDs are available
-through the public registry/introspection API and
-`schemas/component.schema.json`.
+wenyi provides 28 live built-in component types (the original 25 plus View3D
+type 26, Term type 27 and the additive `ContextMenu` type 28). The component
+runtime is exposed through `wenyi/wenyi_components.h`; the additive 3D
+resource lifecycle lives in the separately versioned `wenyi/wenyi_3d.h` tier.
+Metadata and type IDs are available through the public registry/introspection
+API and `schemas/component.schema.json`.
 
 ## Component types
 
@@ -37,11 +38,13 @@ through the public registry/introspection API and
 | 23 | Row | Layout |
 | 24 | Column | Layout |
 | 25 | Container | Layout/composition |
+| 26 | View3D | 3D viewport |
 | 27 | Term | Terminal |
 | 28 | ContextMenu | Overlay |
 
-Type 26 (`View3D`) is reserved for a future extension and is not a current
-creatable 2D component.
+`View3D` type 26 is live through the generic component runtime and the
+additive `wy3d_` resource tier; its behavior and scope are documented below.
+Remaining reserved 3D metadata IDs in the schema stay additive and unused.
 
 ## Generic component contract
 
@@ -98,6 +101,78 @@ standalone `Scrollbar` indicators) share the plain default 4px thickness,
 transparent track and neutral pill thumb; explicit thickness and style
 overrides remain authoritative. `ProgressBar` indeterminate segments advance
 along the active axis.
+
+## View3D component and 3D resource tier
+
+`View3D` (type 26) is a retained component backed by an internal
+`WY_NODE_VIEW3D` child node and the existing `PaintView3D` software/GPU
+renderer paths. Applications create app-shared resources through the separate
+`wenyi/wenyi_3d.h` C ABI tier and attach instances to the view:
+
+```c
+wy_mesh mesh = 0;
+wy_material material = 0;
+wy_instance instance = 0;
+wy_mesh_desc mesh_desc;
+wy_material_desc material_desc;
+wy_instance_desc instance_desc;
+wy3d_mesh_desc_init(&mesh_desc);
+/* fill vertices/indices */
+wy3d_mesh_create(ctx, &mesh_desc, &mesh);
+wy3d_material_desc_init(&material_desc);
+wy3d_material_create(ctx, &material_desc, &material);
+wy3d_instance_desc_init(&instance_desc);
+instance_desc.mesh = mesh;
+instance_desc.material = material;
+wy3d_instance_create(ctx, &instance_desc, &instance);
+wy_component desc = 0;
+wy_component_view3d_create(ctx, parent, &desc);
+wy_component_view3d_add_instance(ctx, desc, instance);
+```
+
+`wenyi_3d.h` (ABI tier version `WY3D_VERSION_*`, `wy3d_` namespace) exposes
+mesh, material and instance create/destroy/validate functions plus
+`wy3d_instance_set_transform`/`wy3d_instance_get_transform` and descriptor
+initializers. Handles are 64-bit generational IDs; destroyed/stale handles
+return `WY_ERR_INVALID_HANDLE`. Descriptors validate struct sizes, finite
+transforms/vertices, vertex/index bounds, material models, live texture
+references and mesh/material references. There are no raw GPU commands, shader
+bytecode or asset DSLs.
+
+View3D exposes these generic component operations within the reserved 3D ID
+ranges (`0x0C00..0x0CFF` properties, `0x0600..0x06FF` events,
+`0x0300..0x03FF` actions, `0x0700..0x07FF` queries):
+
+- Properties: `WY_PROP_CAMERA` (opaque `wy_camera`, type id
+  `WY_VIEW3D_VALUE_TYPE_CAMERA`), `WY_PROP_INSTANCE` (handle add/last),
+  `WY_PROP_PICKING`, `WY_PROP_CLEAR_COLOR`, `WY_PROP_MSAA` (1 or 4),
+  `WY_PROP_DEPTH`, `WY_PROP_RENDER_SCALE` (`0.1..4.0`),
+  `WY_PROP_CONTINUOUS` and read-only `WY_PROP_INSTANCE_COUNT`.
+- Actions: `WY_ACTION_CAMERA_SET` (opaque camera),
+  `WY_ACTION_TRANSFORM_SET` (instance handle + opaque 16-float transform),
+  `WY_ACTION_PICK_AT` (viewport-local x/y, returns hit instance handle),
+  `WY_ACTION_INSTANCE_ADD`, `WY_ACTION_INSTANCE_REMOVE`,
+  `WY_ACTION_INSTANCE_CLEAR` and `WY_ACTION_REPAINT`.
+- Queries: `WY_QUERY_RAY_PICK` (borrowed `wy_component_view3d_pick` record),
+  `WY_QUERY_CAMERA` (borrowed `wy_camera`), `WY_QUERY_VIEW_BOUNDS` (rect) and
+  `WY_QUERY_3D_CAPS` (u64 capability mask).
+- Events: `WY_COMPONENT_EVENT_CAMERA_CHANGED`,
+  `WY_COMPONENT_EVENT_TRANSFORM_CHANGED` and `WY_COMPONENT_EVENT_PICKED`
+  (payload is the hit instance handle; `event.index` is the zero-based view
+  instance slot, or -1 on a miss).
+
+The static-inline helpers in `wenyi_components.h` (`wy_component_view3d_*`)
+call only the generic component API and add no exported symbols. View3D
+participates in layout, focus, pointer input/hit-testing, accessibility,
+resize/DPI mapping, per-window scenes and diagnostics tree/snapshot dumps. A
+continuous view requests frames through the normal context/window frame loop;
+`WY_ACTION_REPAINT` marks the view dirty for the next commit.
+
+Current evidence is deterministic Windows headless software rendering with a
+committed golden and pixel assertions, resource lifecycle/stale-handle tests,
+picking and integration tests. 3D animation, cross-platform adapters, GPU
+real-device 3D and remaining enterprise 3D resources are not claimed and stay
+partial/deferred in the acceptance registry.
 
 ## Terminal component
 

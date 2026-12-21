@@ -11,6 +11,7 @@
 #include "wenyi/wenyi_diagnostics.h"
 #include "wenyi/wenyi_backend.h"
 #include "wenyi/wenyi_platform.h"
+#include "wenyi/wenyi_3d.h"
 
 int main() {
   std::printf("{\"structs\":[");
@@ -835,6 +836,20 @@ int main() {
   std::printf("\"end_col\":%zu,", offsetof(wy_component_term_link, end_col));
   std::printf("\"reserved0\":%zu,", offsetof(wy_component_term_link, reserved0));
   std::printf("\"reserved\":%zu", offsetof(wy_component_term_link, reserved));
+  std::printf("}}");
+  if (!first_struct) std::printf(",");
+  first_struct = false;
+  std::printf("{\"name\":\"wy_component_view3d_pick\",\"size\":%zu,\"align\":%zu,\"offsets\":{", sizeof(wy_component_view3d_pick), alignof(wy_component_view3d_pick));
+  std::printf("\"struct_size\":%zu,", offsetof(wy_component_view3d_pick, struct_size));
+  std::printf("\"flags\":%zu,", offsetof(wy_component_view3d_pick, flags));
+  std::printf("\"instance\":%zu,", offsetof(wy_component_view3d_pick, instance));
+  std::printf("\"instance_index\":%zu,", offsetof(wy_component_view3d_pick, instance_index));
+  std::printf("\"instance_id\":%zu,", offsetof(wy_component_view3d_pick, instance_id));
+  std::printf("\"reserved0\":%zu,", offsetof(wy_component_view3d_pick, reserved0));
+  std::printf("\"depth\":%zu,", offsetof(wy_component_view3d_pick, depth));
+  std::printf("\"distance\":%zu,", offsetof(wy_component_view3d_pick, distance));
+  std::printf("\"hit\":%zu,", offsetof(wy_component_view3d_pick, hit));
+  std::printf("\"reserved\":%zu", offsetof(wy_component_view3d_pick, reserved));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;

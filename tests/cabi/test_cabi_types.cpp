@@ -48,6 +48,7 @@ struct EventCounter {
   int64_t last_i64 = 0;
   uint64_t last_u64 = 0;
   double last_f64 = 0.0;
+  wy_rect last_rect = {};
   std::string text;
 };
 
@@ -133,6 +134,9 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   counter->last_i64 = event->payload.i64;
   counter->last_u64 = event->payload.u64;
   counter->last_f64 = event->payload.f64;
+  if (event->payload.kind == WY_VALUE_RECT) {
+    counter->last_rect = event->payload.rect;
+  }
   if (event->text.len != 0 && event->text.data != nullptr) {
     counter->text.assign(event->text.data, event->text.len);
   }
@@ -1042,6 +1046,140 @@ void TestListKeyboardSelection() {
 
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, selection_sub), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, item_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestLayoutChangedEvents() {
+  wy_context* ctx = MakeContext(240, 180);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto same_rect = [](const wy_rect& a, const wy_rect& b) {
+    return std::fabs(a.x - b.x) < 1e-3f && std::fabs(a.y - b.y) < 1e-3f &&
+           std::fabs(a.w - b.w) < 1e-3f && std::fabs(a.h - b.h) < 1e-3f;
+  };
+  wy_style target_style = {};
+  wy_style_init(&target_style);
+  target_style.position = WY_POSITION_ABSOLUTE;
+  target_style.left.kind = WY_LENGTH_PX;
+  target_style.left.value = 10.0f;
+  target_style.top.kind = WY_LENGTH_PX;
+  target_style.top.value = 10.0f;
+  target_style.width.kind = WY_LENGTH_PX;
+  target_style.width.value = 80.0f;
+  target_style.height.kind = WY_LENGTH_PX;
+  target_style.height.value = 30.0f;
+  const wy_component target = CreateType(ctx, WY_TYPE_BUTTON, root, &target_style);
+  wy_style sibling_style = target_style;
+  sibling_style.left.value = 120.0f;
+  sibling_style.width.value = 40.0f;
+  const wy_component sibling = CreateType(ctx, WY_TYPE_CONTAINER, root, &sibling_style);
+  WY_TEST_CHECK(target != 0 && sibling != 0);
+
+  EventCounter events;
+  wy_subscription sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, target, WY_EVENT_LAYOUT_CHANGED, CountEvent, &events, &sub),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(events.total, 1);
+  WY_TEST_CHECK_EQ(events.last_event, static_cast<uint32_t>(WY_EVENT_LAYOUT_CHANGED));
+  WY_TEST_CHECK(same_rect(events.last_rect, wy_node_get_layout(ctx, target)));
+  WY_TEST_CHECK(same_rect(events.last_rect, wy_rect{10.0f, 10.0f, 80.0f, 30.0f}));
+
+  /* Forced commits and sibling-only layout passes do not re-emit for an
+   * unchanged rect. */
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(events.total, 1);
+  wy_style wider_sibling = sibling_style;
+  wider_sibling.width.value = 70.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, sibling, &wider_sibling), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(events.total, 1);
+
+  wy_style wider_target = target_style;
+  wider_target.width.value = 100.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, target, &wider_target), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(events.total, 2);
+  WY_TEST_CHECK(std::fabs(events.last_rect.w - 100.0f) < 1e-3f);
+
+  /* Window resize reflows percent-sized geometry and reports the new rect. */
+  wy_style percent_style = {};
+  wy_style_init(&percent_style);
+  percent_style.position = WY_POSITION_ABSOLUTE;
+  percent_style.left.kind = WY_LENGTH_PX;
+  percent_style.left.value = 0.0f;
+  percent_style.top.kind = WY_LENGTH_PX;
+  percent_style.top.value = 60.0f;
+  percent_style.width.kind = WY_LENGTH_PERCENT;
+  percent_style.width.value = 50.0f;
+  percent_style.height.kind = WY_LENGTH_PX;
+  percent_style.height.value = 10.0f;
+  const wy_component percentile = CreateType(ctx, WY_TYPE_CONTAINER, root, &percent_style);
+  EventCounter resize_events;
+  wy_subscription resize_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, percentile, WY_EVENT_LAYOUT_CHANGED,
+                                                CountEvent, &resize_events, &resize_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(resize_events.total, 1);
+  WY_TEST_CHECK(std::fabs(resize_events.last_rect.w - 120.0f) < 1e-3f);
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 320, 180, 320, 180, 1.0f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(resize_events.total, 2);
+  WY_TEST_CHECK(std::fabs(resize_events.last_rect.w - 160.0f) < 1e-3f);
+
+  /* Scrolling an ancestor shifts descendant rects and emits only on change. */
+  wy_style viewport_style = {};
+  wy_style_init(&viewport_style);
+  viewport_style.position = WY_POSITION_ABSOLUTE;
+  viewport_style.left.kind = WY_LENGTH_PX;
+  viewport_style.left.value = 0.0f;
+  viewport_style.top.kind = WY_LENGTH_PX;
+  viewport_style.top.value = 90.0f;
+  viewport_style.width.kind = WY_LENGTH_PX;
+  viewport_style.width.value = 100.0f;
+  viewport_style.height.kind = WY_LENGTH_PX;
+  viewport_style.height.value = 50.0f;
+  const wy_component area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &viewport_style);
+  wy_style content_style = {};
+  wy_style_init(&content_style);
+  content_style.position = WY_POSITION_ABSOLUTE;
+  content_style.left.kind = WY_LENGTH_PX;
+  content_style.left.value = 0.0f;
+  content_style.top.kind = WY_LENGTH_PX;
+  content_style.top.value = 0.0f;
+  content_style.width.kind = WY_LENGTH_PX;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 200.0f;
+  const wy_component child = CreateType(ctx, WY_TYPE_CONTAINER, area, &content_style);
+  EventCounter scroll_events;
+  wy_subscription scroll_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, child, WY_EVENT_LAYOUT_CHANGED, CountEvent,
+                                                &scroll_events, &scroll_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(scroll_events.total, 1);
+  const wy_rect before_scroll = wy_node_get_layout(ctx, child);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 40.0), WY_OK);
+  WY_TEST_CHECK_EQ(scroll_events.total, 2);
+  WY_TEST_CHECK(same_rect(scroll_events.last_rect, wy_node_get_layout(ctx, child)));
+  WY_TEST_CHECK(std::fabs(scroll_events.last_rect.y - (before_scroll.y - 40.0f)) < 1e-3f);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 40.0), WY_OK);
+  WY_TEST_CHECK_EQ(scroll_events.total, 2);
+
+  /* Destroyed/detached nodes emit nothing further and leave no stale entries. */
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, area, WY_PROP_OFFSET, 0.0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(scroll_events.total, 2);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, resize_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, scroll_sub), WY_ERR_NOT_FOUND);
   wy_context_destroy(ctx);
 }
 
@@ -2420,6 +2558,7 @@ int main() {
   TestScrollAndList();
   TestListProvider();
   TestListKeyboardSelection();
+  TestLayoutChangedEvents();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();
   TestDividerExplicitSizing();

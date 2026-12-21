@@ -411,6 +411,8 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_TERM));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 4, WY_EVENT_INDETERMINATE_CHANGED, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_VALUE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 2, WY_EVENT_LAYOUT_CHANGED, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 14, WY_EVENT_INDETERMINATE_CHANGED, &meta), WY_OK);
   WY_TEST_CHECK_EQ(meta.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_VALUE));
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 12, WY_EVENT_SELECTION_CHANGED, &meta), WY_OK);

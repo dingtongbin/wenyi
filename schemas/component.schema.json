@@ -131,7 +131,8 @@
       273,
       274,
       280,
-      281
+      281,
+      283
     ],
     "actions": [
       1,
@@ -483,6 +484,7 @@
     "0x0118": "animation_completed",
     "0x0119": "expanded_changed",
     "0x011A": "indeterminate_changed",
+    "0x011B": "layout_changed",
     "0x0701": "term_output",
     "0x0702": "term_title_changed",
     "0x0703": "term_bell",
@@ -1120,6 +1122,7 @@
     "0x0118": {"name": "animation_completed", "event_class": "LIFECYCLE"},
     "0x0119": {"name": "expanded_changed", "event_class": "VALUE"},
     "0x011A": {"name": "indeterminate_changed", "event_class": "VALUE"},
+    "0x011B": {"name": "layout_changed", "event_class": "LIFECYCLE"},
     "0x0601": {"name": "camera_changed", "event_class": "3D"},
     "0x0602": {"name": "transform_changed", "event_class": "3D"},
     "0x0603": {"name": "picked", "event_class": "3D"},

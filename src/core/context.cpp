@@ -147,6 +147,7 @@ uint32_t RunLayoutPass(wy_context* ctx) {
       wenyi::SyncScrollIndicators(ctx);
     }
   }
+  wenyi::SyncComponentLayoutEvents(ctx);
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 

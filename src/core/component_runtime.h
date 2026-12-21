@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/component_registry_data.h"
@@ -66,6 +67,9 @@ struct ComponentAnimation {
 struct ComponentRuntime {
   std::vector<ComponentSubscription> subscriptions;
   std::vector<ComponentAnimation> animations;
+  /* Last rect reported to WY_EVENT_LAYOUT_CHANGED subscribers. Baseline entries
+   * are recorded at subscription time so unchanged geometry stays silent. */
+  std::vector<std::pair<wy_node, wy_rect>> layout_reported;
   uint64_t next_subscription = 1;
   uint64_t next_animation = 1;
   uint64_t next_stable_id = 1;
@@ -223,6 +227,11 @@ bool SyncListMaterializations(wy_context* ctx);
 // Applies the retained internal scroll of every Input/TextArea text child after
 // layout so long content and its caret stay clipped to the field viewport.
 void SyncTextEditorViewports(wy_context* ctx);
+
+// Emits WY_EVENT_LAYOUT_CHANGED once for each subscribed node whose committed
+// layout rect differs from the last reported rect. Call after layout and all
+// post-layout shifts settle.
+void SyncComponentLayoutEvents(wy_context* ctx);
 
 // Creates the hidden internal vertical scrollbar paint nodes for the native
 // scrollable component types (multiline TextArea, List, ScrollArea).

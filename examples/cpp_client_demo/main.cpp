@@ -6226,9 +6226,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "unknown renderer: %s\n", options.renderer.c_str());
     return 1;
   }
-  if (!headless && options.renderer == "auto") {
-    app_options.renderer = WY_RENDERER_GPU;
-  }
 
   auto app = wenyi::ui::Application::create(app_options);
   if (!app) {

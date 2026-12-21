@@ -82,7 +82,10 @@ void TestCanvasShapeDamageBounds() {
 }
 
 void TestTreeAndCommit() {
-  wy_context* ctx = wy_context_create(nullptr);
+  wy_config config = {};
+  wy_config_init(&config);
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx == nullptr) {
     return;

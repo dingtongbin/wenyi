@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "adapters/platform_registry.h"
+#include "core/backend_selection.h"
 #include "core/events_internal.h"
 #include "layout/box_layout.h"
 #include "render/render_backend.h"
@@ -597,10 +598,17 @@ wy_status wy_context_create_ex(const wy_config* config, wy_context** out) {
         ctx->backend_id = "software";
       }
     } else if (ctx->config.renderer == WY_RENDERER_AUTO) {
-      ctx->backend = backends.CreateAuto();
-      ctx->gpu = ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kGpu;
-      ctx->gpu_requested = ctx->gpu;
-      ctx->backend_id = ctx->gpu ? "gpu" : "software";
+      wenyi::AutoRenderBackendSelection selection = wenyi::SelectAutoRenderBackend(
+          backends, ctx->config.headless != 0, ctx->config.gpu_driver,
+          ctx->config.allow_software_fallback != 0);
+      if (selection.status != WY_OK) {
+        return selection.status;
+      }
+      ctx->backend = std::move(selection.backend);
+      ctx->fallback_backend = std::move(selection.fallback_backend);
+      ctx->gpu = selection.gpu;
+      ctx->gpu_requested = selection.gpu_requested;
+      ctx->backend_id = selection.backend_id != nullptr ? selection.backend_id : "";
     } else if (ctx->config.renderer == WY_RENDERER_NULL) {
       ctx->backend = backends.Create("software");
       ctx->gpu = false;

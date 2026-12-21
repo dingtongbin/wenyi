@@ -146,7 +146,15 @@ A typical core flow is:
    through wenyi's normal input path.
 
 For headless tests and tools, create a headless context/window and use the
-diagnostics data plane rather than private renderer hooks.
+diagnostics data plane rather than private renderer hooks. `wy_config.headless`
+also makes `WY_RENDERER_AUTO` deterministically select the software backend.
+Non-headless `WY_RENDERER_AUTO` contexts prefer the GPU backend when it is
+available for `wy_config.gpu_driver`, install software as the frame fallback
+backend, and report `wy_info.software_fallback` when that fallback is active.
+When GPU is unavailable, AUTO selects software if `allow_software_fallback` is
+nonzero and returns `WY_ERR_UNSUPPORTED` otherwise, matching explicit GPU mode.
+Explicit `WY_RENDERER_SOFTWARE`, `WY_RENDERER_GPU`, `WY_RENDERER_NULL` and
+`backend_id` selections keep their own semantics.
 
 The core scene also exposes retained nodes, style/layout, text/images, canvas
 and animation APIs. Most applications should use the component API instead of

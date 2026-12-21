@@ -121,6 +121,13 @@ enum {
   WY_ERR_QUERY = -25
 };
 
+/* Renderer selection. AUTO uses deterministic software for headless contexts.
+ * For non-headless contexts AUTO prefers the GPU backend when it is available
+ * for gpu_driver and installs software as the frame fallback backend; when GPU
+ * is unavailable, AUTO selects software if allow_software_fallback is nonzero
+ * and fails with WY_ERR_UNSUPPORTED otherwise, matching explicit GPU mode.
+ * Explicit GPU/SOFTWARE/NULL requests are not silently replaced except for the
+ * documented GPU software fallback. */
 typedef enum wy_renderer {
   WY_RENDERER_AUTO = 0,
   WY_RENDERER_GPU = 1,
@@ -731,6 +738,8 @@ typedef struct wy_config {
   /* Default present mode for framework windows and surfaces. An explicit
    * window/surface present_mode overrides this value. */
   int32_t present_mode; /* wy_present_mode */
+  /* When nonzero, a requested or AUTO GPU path may use the software backend
+   * when the GPU backend is unavailable or cannot draw a frame. */
   uint8_t allow_software_fallback;
   uint8_t headless;
   const char* gpu_driver;
@@ -747,8 +756,8 @@ typedef struct wy_config {
    * flight; MAILBOX/IMMEDIATE use this configured bound for throughput. */
   uint8_t max_frames_in_flight;
   const char* font_dir;
-  /* Optional adapter selection. NULL or "auto" uses the documented AUTO order.
-   * An explicit unknown ID fails with WY_ERR_UNSUPPORTED. */
+  /* Optional adapter selection. NULL or "auto" uses the normal AUTO selection
+   * order for the tier. An explicit unknown ID fails with WY_ERR_UNSUPPORTED. */
   const char* platform_id;
   const char* backend_id;
   /* wy_output_color_space; AUTO keeps SDR sRGB. */
@@ -1018,6 +1027,8 @@ typedef struct wy_info {
   int32_t pixel_height;
   float display_scale;
   uint8_t hdr;
+  /* Nonzero when acceleration was requested but software is serving frames
+   * (GPU unavailable or a frame fell back to software). */
   uint8_t software_fallback;
   /* Selected adapter identifiers. Never NULL; "auto" is resolved before this
    * struct is filled. */

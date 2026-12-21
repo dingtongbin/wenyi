@@ -29,6 +29,8 @@ struct ApplicationOptions {
   int height = 820;
   bool headless = false;
   float content_scale = 0.0f;
+  /* AUTO prefers GPU with software fallback for windowed contexts and stays on
+   * deterministic software for headless contexts. */
   wy_renderer renderer = WY_RENDERER_AUTO;
   uint32_t max_fps = 0;
   std::string gpu_driver;

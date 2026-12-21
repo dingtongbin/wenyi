@@ -6,6 +6,14 @@ All notable user-visible changes are documented here.
 
 ### Framework
 
+- Make `WY_RENDERER_AUTO` prefer the GPU backend for non-headless contexts
+  using the same `gpu_driver` availability check as explicit GPU mode, with the
+  software backend installed as frame fallback and reported through
+  `wy_info.software_fallback`. When GPU is unavailable, non-headless AUTO falls
+  back to software only when `allow_software_fallback` is enabled and otherwise
+  returns `WY_ERR_UNSUPPORTED`; headless AUTO remains deterministic software.
+  Explicit renderer and `backend_id` selections are unchanged, and the C++
+  demo no longer needs its interactive AUTO-to-GPU override.
 - Fix primary touch/pen pointer handling for View3D type 26 and MediaView type
   29: real Android touch/pen pointer-down events carry button 0, so both
   components rejected them as non-left-button input; they now accept touch/pen

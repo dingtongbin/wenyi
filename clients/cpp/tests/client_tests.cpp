@@ -207,6 +207,14 @@ void TestContextAndResult() {
   Check(client_style.wy().font_style == WY_FONT_STYLE_ITALIC, "client text style slant");
   auto styled_metrics = context->text_measure("Hello", client_style.wy(), 0.0f, 0);
   CheckOk(styled_metrics, "styled text measure");
+  wenyi::client::Style ambient_style;
+  ambient_style.ambient_shadow(wenyi::client::Color(1, 2, 3, 4), 5.0f, 6.0f, 7.0f);
+  Check(ambient_style.wy().shadow_ambient_color.r == 1 &&
+            ambient_style.wy().shadow_ambient_color.g == 2 &&
+            ambient_style.wy().shadow_ambient_offset_x == 5.0f &&
+            ambient_style.wy().shadow_ambient_offset_y == 6.0f &&
+            ambient_style.wy().shadow_ambient_blur == 7.0f,
+        "ambient shadow style wrapper");
 }
 
 void TestComponentRaiiAndErrors() {

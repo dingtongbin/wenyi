@@ -538,6 +538,13 @@ class Style {
     value_.shadow_color = Color(rgba);
     return *this;
   }
+  Style& ambient_shadow(float offset_x, float offset_y, float blur, uint32_t rgba) {
+    value_.shadow_ambient_offset_x = offset_x;
+    value_.shadow_ambient_offset_y = offset_y;
+    value_.shadow_ambient_blur = blur;
+    value_.shadow_ambient_color = Color(rgba);
+    return *this;
+  }
   Style& transform(const float transform[6]) {
     for (int index = 0; index < 6; ++index) {
       value_.transform[index] = transform[index];

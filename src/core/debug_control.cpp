@@ -2238,6 +2238,15 @@ void AppendCheckpointStyle(JsonWriter& out, const wy_style& style) {
   out.EndArray();
   out.Key("shadow_blur");
   out.Double(style.shadow_blur);
+  out.Key("shadow_ambient_color");
+  diag::AppendColorJson(out, style.shadow_ambient_color);
+  out.Key("shadow_ambient_offset");
+  out.BeginArray();
+  out.Double(style.shadow_ambient_offset_x);
+  out.Double(style.shadow_ambient_offset_y);
+  out.EndArray();
+  out.Key("shadow_ambient_blur");
+  out.Double(style.shadow_ambient_blur);
   out.EndObject();
 }
 
@@ -2565,6 +2574,19 @@ bool ParseCheckpointStyle(const JsonValue& value, wy_style* out) {
   style.shadow_offset_y = static_cast<float>(offset[1]);
   if (!ReadDouble(value, "shadow_blur", &scalar)) return false;
   style.shadow_blur = static_cast<float>(scalar);
+  if (value.Find("shadow_ambient_color") != nullptr &&
+      !ReadCheckpointColorMember(value, "shadow_ambient_color", &style.shadow_ambient_color)) {
+    return false;
+  }
+  if (value.Find("shadow_ambient_offset") != nullptr) {
+    if (!ReadCheckpointDoubleArray(value, "shadow_ambient_offset", offset, 2)) return false;
+    style.shadow_ambient_offset_x = static_cast<float>(offset[0]);
+    style.shadow_ambient_offset_y = static_cast<float>(offset[1]);
+  }
+  if (value.Find("shadow_ambient_blur") != nullptr) {
+    if (!ReadDouble(value, "shadow_ambient_blur", &scalar)) return false;
+    style.shadow_ambient_blur = static_cast<float>(scalar);
+  }
   style.struct_size = sizeof(style);
   if (!ValidateStyle(style)) {
     return false;

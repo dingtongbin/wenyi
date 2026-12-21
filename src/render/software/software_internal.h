@@ -359,6 +359,11 @@ float RoundedRectDistance(float x, float y, const wy_rect& rect, const float rad
 void BlurImage(Image* image, float radius);
 void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
                     int32_t blend, const std::vector<Clip>& clips);
+bool PaintHasShadow(const PaintState& state);
+float PaintShadowPadding(const PaintState& state);
+void CompositeShadowLayer(Surface& surface, const Image& layer, const wy_color& color,
+                          float offset_x, float offset_y, float blur, float opacity, int32_t blend,
+                          const std::vector<Clip>& clips, int origin_x, int origin_y);
 void DrawPath(Surface& surface, const PaintPath& path, const PaintState& state,
               const std::vector<Clip>& clips);
 bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState& state,

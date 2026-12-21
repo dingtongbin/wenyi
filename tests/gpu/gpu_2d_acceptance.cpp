@@ -415,6 +415,103 @@ RegionMetrics ReferenceError(const uint8_t* reference, uint32_t reference_width,
   return metrics;
 }
 
+void BuildAmbientShadowScene(wy_context* ctx) {
+  wy_style root_style = {};
+  wy_style_init(&root_style);
+  root_style.background = wy_color{12, 16, 24, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_style style = {};
+  wy_style_init(&style);
+  style.position = WY_POSITION_ABSOLUTE;
+  style.left.kind = WY_LENGTH_PX;
+  style.left.value = 64.0f;
+  style.top.kind = WY_LENGTH_PX;
+  style.top.value = 48.0f;
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 96.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 64.0f;
+  style.background = wy_color{240, 240, 240, 255};
+  style.shadow_color = wy_color{255, 40, 30, 200};
+  style.shadow_offset_x = 18.0f;
+  style.shadow_offset_y = 12.0f;
+  style.shadow_blur = 6.0f;
+  style.shadow_ambient_color = wy_color{20, 120, 255, 180};
+  style.shadow_ambient_offset_x = -15.0f;
+  style.shadow_ambient_offset_y = 10.0f;
+  style.shadow_ambient_blur = 10.0f;
+  wy_box_create(ctx, wy_context_root(ctx), &style);
+}
+
+int RunAmbientShadowParity(const char* driver) {
+  wy_config gpu_config = {};
+  wy_config_init(&gpu_config);
+  gpu_config.width = 240;
+  gpu_config.height = 160;
+  gpu_config.headless = 1;
+  gpu_config.renderer = WY_RENDERER_GPU;
+  gpu_config.allow_software_fallback = 0;
+  gpu_config.gpu_driver = driver;
+  wy_context* gpu = wy_context_create(&gpu_config);
+  if (gpu == nullptr) {
+    std::printf("gpu unavailable; ambient shadow parity skipped\n");
+    return 77;
+  }
+  BuildAmbientShadowScene(gpu);
+  Captured gpu_image;
+  const bool gpu_ok = Capture(gpu, &gpu_image);
+  wy_context_destroy(gpu);
+  if (!gpu_ok) {
+    return 1;
+  }
+  wy_config cpu_config = {};
+  wy_config_init(&cpu_config);
+  cpu_config.width = 240;
+  cpu_config.height = 160;
+  cpu_config.headless = 1;
+  cpu_config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* cpu = wy_context_create(&cpu_config);
+  if (cpu == nullptr) {
+    return 1;
+  }
+  BuildAmbientShadowScene(cpu);
+  Captured cpu_image;
+  const bool cpu_ok = Capture(cpu, &cpu_image);
+  wy_context_destroy(cpu);
+  if (!cpu_ok) {
+    return 1;
+  }
+  if (gpu_image.width != cpu_image.width || gpu_image.height != cpu_image.height) {
+    return 1;
+  }
+  uint64_t total = 0;
+  uint64_t large = 0;
+  uint32_t maximum = 0;
+  const uint64_t samples = static_cast<uint64_t>(gpu_image.width) * gpu_image.height * 4;
+  for (uint32_t y = 0; y < gpu_image.height; ++y) {
+    const uint8_t* a = gpu_image.rgba.data() + static_cast<size_t>(y) * gpu_image.stride;
+    const uint8_t* b = cpu_image.rgba.data() + static_cast<size_t>(y) * cpu_image.stride;
+    for (uint32_t x = 0; x < gpu_image.width * 4; ++x) {
+      const uint32_t diff =
+          static_cast<uint32_t>(std::abs(static_cast<int>(a[x]) - static_cast<int>(b[x])));
+      total += diff;
+      maximum = std::max(maximum, diff);
+      if (diff > 32) {
+        ++large;
+      }
+    }
+  }
+  const double mean = static_cast<double>(total) / static_cast<double>(samples);
+  const double mismatch = static_cast<double>(large) / static_cast<double>(samples);
+  std::printf("gpu2d ambient shadow parity mean=%.3f max=%u mismatch=%.4f\n", mean, maximum,
+              mismatch);
+  if (mean > 6.0 || mismatch > 0.02) {
+    std::fprintf(stderr, "GPU ambient shadow parity exceeded tolerance\n");
+    return 1;
+  }
+  return 0;
+}
+
 int RunCase(const char* driver, int width, int height, bool write_reference) {
   wy_config gpu_config = {};
   wy_config_init(&gpu_config);
@@ -657,6 +754,10 @@ int main(int argc, char** argv) {
     } else {
       driver = argv[index];
     }
+  }
+  const int parity = RunAmbientShadowParity(driver);
+  if (parity != 0) {
+    return parity;
   }
   const int resolutions[][2] = {{640, 480}, {1280, 720}, {1920, 1080}};
   for (const auto& resolution : resolutions) {

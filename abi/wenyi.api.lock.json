@@ -621,11 +621,11 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "777aead62a10f98a855506a1e8b104b0b69f0829fd7e841ea4ac4eed56abb55e",
-    "include/wenyi/wenyi.hpp": "866def9d44c4ec1eba3809159341129bc7b745e3cb97cfa730d217f56bcd5f96",
+    "include/wenyi/wenyi.h": "4a6821ea0ea398d45dc8acbff2cfb2a67e5d3d8bf60a59e773f29ef044ac2663",
+    "include/wenyi/wenyi.hpp": "99581cb5d87cc06b59a3e483e8b8f6fe09d002615bb3af56e5f2f916bbfc1a34",
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
-    "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
+    "include/wenyi/wenyi_backend.h": "a584a5281e17fe5f2b2d43a6004ea99ccf6c89cd42f00c775724b192b318e659",
     "include/wenyi/wenyi_components.h": "2df87f97703ab4571a7c4c082b7605b42c375631cf914db84a142043cb5ba413",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
@@ -810,6 +810,10 @@
         "padding": 112,
         "position": 8,
         "right": 48,
+        "shadow_ambient_blur": 296,
+        "shadow_ambient_color": 284,
+        "shadow_ambient_offset_x": 288,
+        "shadow_ambient_offset_y": 292,
         "shadow_blur": 264,
         "shadow_color": 252,
         "shadow_offset_x": 256,
@@ -820,7 +824,7 @@
         "width": 16,
         "z_index": 212
       },
-      "size": 284
+      "size": 300
     },
     {
       "align": 8,
@@ -1198,11 +1202,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 288,
+        "antialias": 304,
         "struct_size": 0,
         "style": 4
       },
-      "size": 292
+      "size": 308
     },
     {
       "align": 4,
@@ -1282,16 +1286,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 288,
-        "clear_color": 348,
-        "continuous": 354,
-        "depth": 353,
-        "msaa": 352,
-        "render_scale": 356,
+        "camera": 304,
+        "clear_color": 364,
+        "continuous": 370,
+        "depth": 369,
+        "msaa": 368,
+        "render_scale": 372,
         "struct_size": 0,
         "style": 4
       },
-      "size": 360
+      "size": 376
     },
     {
       "align": 8,
@@ -2370,13 +2374,17 @@
         "blur": 36,
         "opacity": 24,
         "reserved": 33,
+        "shadow_ambient_blur": 68,
+        "shadow_ambient_color": 56,
+        "shadow_ambient_offset_x": 60,
+        "shadow_ambient_offset_y": 64,
         "shadow_blur": 52,
         "shadow_color": 40,
         "shadow_offset_x": 44,
         "shadow_offset_y": 48,
         "transform": 0
       },
-      "size": 56
+      "size": 72
     },
     {
       "align": 8,
@@ -2415,7 +2423,7 @@
         "rect": 0,
         "state": 36
       },
-      "size": 92
+      "size": 108
     },
     {
       "align": 8,
@@ -2443,7 +2451,7 @@
         "verb_count": 176,
         "verbs": 168
       },
-      "size": 240
+      "size": 256
     },
     {
       "align": 8,
@@ -2457,7 +2465,7 @@
         "texture": 0,
         "tint": 40
       },
-      "size": 112
+      "size": 128
     },
     {
       "align": 8,
@@ -2472,7 +2480,7 @@
         "text_len": 8,
         "wrap_width": 140
       },
-      "size": 200
+      "size": 216
     },
     {
       "align": 8,
@@ -2495,12 +2503,16 @@
         "blend": 4,
         "blur": 8,
         "opacity": 0,
+        "shadow_ambient_blur": 40,
+        "shadow_ambient_color": 28,
+        "shadow_ambient_offset_x": 32,
+        "shadow_ambient_offset_y": 36,
         "shadow_blur": 24,
         "shadow_color": 12,
         "shadow_offset_x": 16,
         "shadow_offset_y": 20
       },
-      "size": 28
+      "size": 44
     },
     {
       "align": 8,
@@ -2518,33 +2530,33 @@
       "offsets": {
         "camera": 16,
         "clear_color": 76,
-        "depth": 153,
+        "depth": 169,
         "instance_count": 88,
         "instances": 80,
-        "msaa": 152,
+        "msaa": 168,
         "rect": 0,
-        "render_scale": 156,
+        "render_scale": 172,
         "reserved": 92,
-        "reserved2": 154,
+        "reserved2": 170,
         "state": 96
       },
-      "size": 160
+      "size": 176
     },
     {
       "align": 8,
       "name": "wy_backend_command",
       "offsets": {
-        "clip": 656,
-        "image": 344,
+        "clip": 720,
+        "image": 376,
         "kind": 0,
-        "layer": 720,
-        "path": 104,
+        "layer": 784,
+        "path": 120,
         "rect": 8,
         "reserved": 4,
-        "text": 456,
-        "view3d": 752
+        "text": 504,
+        "view3d": 832
       },
-      "size": 912
+      "size": 1008
     },
     {
       "align": 8,
@@ -3077,6 +3089,10 @@
         "padding": 112,
         "position": 8,
         "right": 48,
+        "shadow_ambient_blur": 296,
+        "shadow_ambient_color": 284,
+        "shadow_ambient_offset_x": 288,
+        "shadow_ambient_offset_y": 292,
         "shadow_blur": 264,
         "shadow_color": 252,
         "shadow_offset_x": 256,
@@ -3087,7 +3103,7 @@
         "width": 16,
         "z_index": 212
       },
-      "size": 284
+      "size": 300
     },
     {
       "align": 8,
@@ -3465,11 +3481,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 288,
+        "antialias": 304,
         "struct_size": 0,
         "style": 4
       },
-      "size": 292
+      "size": 308
     },
     {
       "align": 4,
@@ -3549,16 +3565,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 288,
-        "clear_color": 348,
-        "continuous": 354,
-        "depth": 353,
-        "msaa": 352,
-        "render_scale": 356,
+        "camera": 304,
+        "clear_color": 364,
+        "continuous": 370,
+        "depth": 369,
+        "msaa": 368,
+        "render_scale": 372,
         "struct_size": 0,
         "style": 4
       },
-      "size": 360
+      "size": 376
     },
     {
       "align": 4,
@@ -4637,13 +4653,17 @@
         "blur": 36,
         "opacity": 24,
         "reserved": 33,
+        "shadow_ambient_blur": 68,
+        "shadow_ambient_color": 56,
+        "shadow_ambient_offset_x": 60,
+        "shadow_ambient_offset_y": 64,
         "shadow_blur": 52,
         "shadow_color": 40,
         "shadow_offset_x": 44,
         "shadow_offset_y": 48,
         "transform": 0
       },
-      "size": 56
+      "size": 72
     },
     {
       "align": 4,
@@ -4682,7 +4702,7 @@
         "rect": 0,
         "state": 36
       },
-      "size": 92
+      "size": 108
     },
     {
       "align": 4,
@@ -4710,7 +4730,7 @@
         "verb_count": 152,
         "verbs": 148
       },
-      "size": 216
+      "size": 232
     },
     {
       "align": 8,
@@ -4724,7 +4744,7 @@
         "texture": 0,
         "tint": 40
       },
-      "size": 112
+      "size": 128
     },
     {
       "align": 8,
@@ -4739,7 +4759,7 @@
         "text_len": 4,
         "wrap_width": 140
       },
-      "size": 200
+      "size": 216
     },
     {
       "align": 4,
@@ -4762,12 +4782,16 @@
         "blend": 4,
         "blur": 8,
         "opacity": 0,
+        "shadow_ambient_blur": 40,
+        "shadow_ambient_color": 28,
+        "shadow_ambient_offset_x": 32,
+        "shadow_ambient_offset_y": 36,
         "shadow_blur": 24,
         "shadow_color": 12,
         "shadow_offset_x": 16,
         "shadow_offset_y": 20
       },
-      "size": 28
+      "size": 44
     },
     {
       "align": 8,
@@ -4785,33 +4809,33 @@
       "offsets": {
         "camera": 16,
         "clear_color": 76,
-        "depth": 149,
+        "depth": 165,
         "instance_count": 84,
         "instances": 80,
-        "msaa": 148,
+        "msaa": 164,
         "rect": 0,
-        "render_scale": 152,
+        "render_scale": 168,
         "reserved": 88,
-        "reserved2": 150,
+        "reserved2": 166,
         "state": 92
       },
-      "size": 156
+      "size": 172
     },
     {
       "align": 8,
       "name": "wy_backend_command",
       "offsets": {
-        "clip": 632,
-        "image": 320,
+        "clip": 696,
+        "image": 352,
         "kind": 0,
-        "layer": 692,
-        "path": 100,
+        "layer": 756,
+        "path": 116,
         "rect": 8,
         "reserved": 4,
-        "text": 432,
-        "view3d": 720
+        "text": 480,
+        "view3d": 800
       },
-      "size": 880
+      "size": 976
     },
     {
       "align": 4,

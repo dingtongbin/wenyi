@@ -137,21 +137,18 @@ void RenderSequence(wy_context* ctx, const Sequence& sequence, size_t begin, siz
                               static_cast<int>(layer.stride)};
         RenderSequence(ctx, sequence, position + 1, match, layer_surface, clips, translate_x,
                        translate_y);
+        if (command.layer.shadow_ambient_color.a != 0) {
+          CompositeShadowLayer(surface, layer, command.layer.shadow_ambient_color,
+                               command.layer.shadow_ambient_offset_x,
+                               command.layer.shadow_ambient_offset_y,
+                               command.layer.shadow_ambient_blur, command.layer.opacity,
+                               command.layer.blend, {}, 0, 0);
+        }
         if (command.layer.shadow_color.a != 0) {
-          Image shadow = layer;
-          for (size_t pixel = 0; pixel + 3 < shadow.rgba.size(); pixel += 4) {
-            shadow.rgba[pixel] = command.layer.shadow_color.r;
-            shadow.rgba[pixel + 1] = command.layer.shadow_color.g;
-            shadow.rgba[pixel + 2] = command.layer.shadow_color.b;
-            shadow.rgba[pixel + 3] =
-                static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[pixel + 3]) *
-                                     command.layer.shadow_color.a / 255u);
-          }
-          BlurImage(&shadow, command.layer.shadow_blur);
-          CompositeImage(surface, shadow,
-                         static_cast<int>(std::lround(command.layer.shadow_offset_x)),
-                         static_cast<int>(std::lround(command.layer.shadow_offset_y)),
-                         command.layer.opacity, command.layer.blend, {});
+          CompositeShadowLayer(surface, layer, command.layer.shadow_color,
+                               command.layer.shadow_offset_x, command.layer.shadow_offset_y,
+                               command.layer.shadow_blur, command.layer.opacity,
+                               command.layer.blend, {}, 0, 0);
         }
         BlurImage(&layer, command.layer.blur);
         CompositeImage(surface, layer, 0, 0, command.layer.opacity, command.layer.blend, {});

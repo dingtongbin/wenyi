@@ -171,7 +171,11 @@ int main() {
   std::printf("\"shadow_offset_x\":%zu,", offsetof(wy_style, shadow_offset_x));
   std::printf("\"shadow_offset_y\":%zu,", offsetof(wy_style, shadow_offset_y));
   std::printf("\"shadow_blur\":%zu,", offsetof(wy_style, shadow_blur));
-  std::printf("\"border_colors\":%zu", offsetof(wy_style, border_colors));
+  std::printf("\"border_colors\":%zu,", offsetof(wy_style, border_colors));
+  std::printf("\"shadow_ambient_color\":%zu,", offsetof(wy_style, shadow_ambient_color));
+  std::printf("\"shadow_ambient_offset_x\":%zu,", offsetof(wy_style, shadow_ambient_offset_x));
+  std::printf("\"shadow_ambient_offset_y\":%zu,", offsetof(wy_style, shadow_ambient_offset_y));
+  std::printf("\"shadow_ambient_blur\":%zu", offsetof(wy_style, shadow_ambient_blur));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;
@@ -1451,7 +1455,11 @@ int main() {
   std::printf("\"shadow_color\":%zu,", offsetof(wy_backend_paint_state, shadow_color));
   std::printf("\"shadow_offset_x\":%zu,", offsetof(wy_backend_paint_state, shadow_offset_x));
   std::printf("\"shadow_offset_y\":%zu,", offsetof(wy_backend_paint_state, shadow_offset_y));
-  std::printf("\"shadow_blur\":%zu", offsetof(wy_backend_paint_state, shadow_blur));
+  std::printf("\"shadow_blur\":%zu,", offsetof(wy_backend_paint_state, shadow_blur));
+  std::printf("\"shadow_ambient_color\":%zu,", offsetof(wy_backend_paint_state, shadow_ambient_color));
+  std::printf("\"shadow_ambient_offset_x\":%zu,", offsetof(wy_backend_paint_state, shadow_ambient_offset_x));
+  std::printf("\"shadow_ambient_offset_y\":%zu,", offsetof(wy_backend_paint_state, shadow_ambient_offset_y));
+  std::printf("\"shadow_ambient_blur\":%zu", offsetof(wy_backend_paint_state, shadow_ambient_blur));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;
@@ -1551,7 +1559,11 @@ int main() {
   std::printf("\"shadow_color\":%zu,", offsetof(wy_backend_layer, shadow_color));
   std::printf("\"shadow_offset_x\":%zu,", offsetof(wy_backend_layer, shadow_offset_x));
   std::printf("\"shadow_offset_y\":%zu,", offsetof(wy_backend_layer, shadow_offset_y));
-  std::printf("\"shadow_blur\":%zu", offsetof(wy_backend_layer, shadow_blur));
+  std::printf("\"shadow_blur\":%zu,", offsetof(wy_backend_layer, shadow_blur));
+  std::printf("\"shadow_ambient_color\":%zu,", offsetof(wy_backend_layer, shadow_ambient_color));
+  std::printf("\"shadow_ambient_offset_x\":%zu,", offsetof(wy_backend_layer, shadow_ambient_offset_x));
+  std::printf("\"shadow_ambient_offset_y\":%zu,", offsetof(wy_backend_layer, shadow_ambient_offset_y));
+  std::printf("\"shadow_ambient_blur\":%zu", offsetof(wy_backend_layer, shadow_ambient_blur));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;

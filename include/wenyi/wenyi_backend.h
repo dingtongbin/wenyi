@@ -87,6 +87,10 @@ typedef struct wy_backend_paint_state {
   float shadow_offset_x;
   float shadow_offset_y;
   float shadow_blur;
+  wy_color shadow_ambient_color;
+  float shadow_ambient_offset_x;
+  float shadow_ambient_offset_y;
+  float shadow_ambient_blur;
 } wy_backend_paint_state;
 
 /* Gradient payload. `stops` is valid only during the callback that owns the
@@ -187,6 +191,10 @@ typedef struct wy_backend_layer {
   float shadow_offset_x;
   float shadow_offset_y;
   float shadow_blur;
+  wy_color shadow_ambient_color;
+  float shadow_ambient_offset_x;
+  float shadow_ambient_offset_y;
+  float shadow_ambient_blur;
 } wy_backend_layer;
 
 typedef struct wy_backend_instance {

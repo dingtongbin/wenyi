@@ -463,6 +463,7 @@ struct NodeExtras {
   std::string a11y_name;
   std::string a11y_description;
   std::string font_family;
+  wy_rect image_src = {};
 };
 
 // Compact per-node text style. The public wy_text_style carries a fixed
@@ -532,7 +533,6 @@ struct Node {
   float estimated_height = 0.0f;
 
   wy_texture texture = 0;
-  wy_rect image_src = {};
   uint8_t image_fit = 0;
 
   NodeExtras& Extras() {
@@ -640,6 +640,10 @@ inline bool StyleHasIdentityTransform(const wy_style& style) {
          t[5] == 0.0f;
 }
 
+inline bool StyleHasAnyShadow(const wy_style& style) {
+  return style.shadow_color.a != 0 || style.shadow_ambient_color.a != 0;
+}
+
 // True when this node is a Modal whose default viewport centering is active on
 // at least one axis: identity transform and that axis has no explicit edge
 // inset. Explicit left/right/top/bottom or transform overrides disable
@@ -711,7 +715,7 @@ inline void RefreshPaintFlags(Node& node) {
   if (style.z_index != 0) {
     flags |= kNodePaintHasZIndex;
   }
-  if (style.opacity < 0.999f || style.blur_radius > 0.0f || style.shadow_color.a != 0 ||
+  if (style.opacity < 0.999f || style.blur_radius > 0.0f || StyleHasAnyShadow(style) ||
       style.blend_mode != WY_BLEND_SRC_OVER) {
     flags |= kNodePaintLayer;
   }
@@ -728,7 +732,10 @@ inline void RefreshPaintFlags(Node& node) {
   if (style.opacity == 1.0f && style.blur_radius == 0.0f && style.shadow_color.r == 0 &&
       style.shadow_color.g == 0 && style.shadow_color.b == 0 && style.shadow_color.a == 0 &&
       style.shadow_offset_x == 0.0f && style.shadow_offset_y == 0.0f && style.shadow_blur == 0.0f &&
-      style.blend_mode == WY_BLEND_SRC_OVER) {
+      style.shadow_ambient_color.r == 0 && style.shadow_ambient_color.g == 0 &&
+      style.shadow_ambient_color.b == 0 && style.shadow_ambient_color.a == 0 &&
+      style.shadow_ambient_offset_x == 0.0f && style.shadow_ambient_offset_y == 0.0f &&
+      style.shadow_ambient_blur == 0.0f && style.blend_mode == WY_BLEND_SRC_OVER) {
     flags |= kNodePaintStateClean;
   }
   if (style.transform[0] == 1.0f && style.transform[1] == 0.0f && style.transform[2] == 0.0f &&

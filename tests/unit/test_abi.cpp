@@ -146,6 +146,13 @@ static_assert(offsetof(wy_style, shadow_blur) < offsetof(wy_style, border_colors
 static_assert(offsetof(wy_text_style, letter_spacing) < offsetof(wy_text_style, font_family));
 static_assert(offsetof(wy_text_style, font_family) < offsetof(wy_text_style, font_weight));
 static_assert(offsetof(wy_text_style, font_weight) < offsetof(wy_text_style, font_style));
+static_assert(offsetof(wy_style, border_colors) < offsetof(wy_style, shadow_ambient_color));
+static_assert(offsetof(wy_style, shadow_ambient_color) <
+              offsetof(wy_style, shadow_ambient_offset_x));
+static_assert(offsetof(wy_style, shadow_ambient_offset_x) <
+              offsetof(wy_style, shadow_ambient_offset_y));
+static_assert(offsetof(wy_style, shadow_ambient_offset_y) <
+              offsetof(wy_style, shadow_ambient_blur));
 static_assert(offsetof(wy_gradient, struct_size) == 0);
 static_assert(offsetof(wy_gradient, stops) < offsetof(wy_gradient, stop_count));
 static_assert(offsetof(wy_config, width) < offsetof(wy_config, height));
@@ -378,6 +385,16 @@ int main() {
   wy_style style = {};
   wy_style_init(&style);
   WY_TEST_CHECK_EQ(style.struct_size, sizeof(style));
+  WY_TEST_CHECK_EQ(style.shadow_ambient_color.a, 0);
+  WY_TEST_CHECK_EQ(style.shadow_ambient_offset_x, 0.0f);
+  WY_TEST_CHECK_EQ(style.shadow_ambient_offset_y, 0.0f);
+  WY_TEST_CHECK_EQ(style.shadow_ambient_blur, 0.0f);
+  wy::Style cpp_ambient;
+  cpp_ambient.ambient_shadow(1.0f, 2.0f, 3.0f, 0x00FF0080u);
+  WY_TEST_CHECK_EQ(cpp_ambient.raw().shadow_ambient_offset_x, 1.0f);
+  WY_TEST_CHECK_EQ(cpp_ambient.raw().shadow_ambient_offset_y, 2.0f);
+  WY_TEST_CHECK_EQ(cpp_ambient.raw().shadow_ambient_blur, 3.0f);
+  WY_TEST_CHECK_EQ(cpp_ambient.raw().shadow_ambient_color.g, 255);
 
   wy_text_style text_style = {};
   wy_text_style_init(&text_style);

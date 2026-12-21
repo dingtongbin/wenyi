@@ -262,6 +262,13 @@ class Style {
     style_.shadow_blur = blur;
     return *this;
   }
+  Style& ambient_shadow(Color color, float offset_x, float offset_y, float blur) {
+    style_.shadow_ambient_color = color.to_wy();
+    style_.shadow_ambient_offset_x = offset_x;
+    style_.shadow_ambient_offset_y = offset_y;
+    style_.shadow_ambient_blur = blur;
+    return *this;
+  }
   Style& blur(float radius) {
     style_.blur_radius = radius;
     return *this;

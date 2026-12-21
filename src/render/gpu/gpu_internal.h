@@ -22,6 +22,19 @@ struct wy_context;
 
 namespace wenyi::gpu {
 
+// Blur/shadow margin around a layer or paint command: the effect rectangle
+// grows by this amount on every side.
+inline float ShadowEffectMargin(float blur, float shadow_blur, float shadow_offset_x,
+                                float shadow_offset_y, float ambient_blur, float ambient_offset_x,
+                                float ambient_offset_y) {
+  const float layer_blur = std::max(0.0f, blur);
+  return std::max({layer_blur + 2.0f,
+                   std::max(std::fabs(shadow_offset_x), std::fabs(shadow_offset_y)) +
+                       std::max(0.0f, shadow_blur) + layer_blur + 2.0f,
+                   std::max(std::fabs(ambient_offset_x), std::fabs(ambient_offset_y)) +
+                       std::max(0.0f, ambient_blur) + layer_blur + 2.0f});
+}
+
 struct Vertex {
   float x;
   float y;
@@ -386,6 +399,10 @@ struct LayerKeyMemoEntry {
   float shadow_offset_x = 0.0f;
   float shadow_offset_y = 0.0f;
   float shadow_blur = 0.0f;
+  wy_color shadow_ambient_color = {};
+  float shadow_ambient_offset_x = 0.0f;
+  float shadow_ambient_offset_y = 0.0f;
+  float shadow_ambient_blur = 0.0f;
   float render_scale = 1.0f;
   uint64_t scale_epoch = 0;
   uint32_t frame_width = 0;

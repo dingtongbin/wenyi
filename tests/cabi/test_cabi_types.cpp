@@ -356,6 +356,101 @@ void TestContainerExplicitDisplay() {
   wy_context_destroy(ctx);
 }
 
+void TestButtonExplicitGap() {
+  wy_context* ctx = MakeContext(360, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  wy_style button_style = {};
+  wy_style_init(&button_style);
+  button_style.position = WY_POSITION_ABSOLUTE;
+  button_style.left.kind = WY_LENGTH_PX;
+  button_style.left.value = 10.0f;
+  button_style.top.kind = WY_LENGTH_PX;
+  button_style.top.value = 10.0f;
+  button_style.width.kind = WY_LENGTH_PX;
+  button_style.width.value = 160.0f;
+  button_style.height.kind = WY_LENGTH_PX;
+  button_style.height.value = 32.0f;
+
+  wy_style child_style = {};
+  wy_style_init(&child_style);
+  child_style.width.kind = WY_LENGTH_PX;
+  child_style.width.value = 20.0f;
+  child_style.height.kind = WY_LENGTH_PX;
+  child_style.height.value = 16.0f;
+  child_style.flex_shrink = 0.0f;
+
+  auto child_gap = [&](wy_component first, wy_component second) {
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const wy_rect first_rect = wy_node_get_layout(ctx, first);
+    const wy_rect second_rect = wy_node_get_layout(ctx, second);
+    return second_rect.x - (first_rect.x + first_rect.w);
+  };
+
+  /* A default-created Button keeps the intrinsic 6px content gap. */
+  const wy_component default_button = CreateType(ctx, WY_TYPE_BUTTON, root);
+  const wy_component default_first =
+      CreateType(ctx, WY_TYPE_CONTAINER, default_button, &child_style);
+  const wy_component default_second =
+      CreateType(ctx, WY_TYPE_CONTAINER, default_button, &child_style);
+  WY_TEST_CHECK(std::fabs(child_gap(default_first, default_second) - 6.0f) < 0.01f);
+
+  /* A creation style with gap 0 keeps a zero content gap. */
+  wy_style zero_style = button_style;
+  zero_style.gap = 0.0f;
+  const wy_component zero_button = CreateType(ctx, WY_TYPE_BUTTON, root, &zero_style);
+  const wy_component zero_first = CreateType(ctx, WY_TYPE_CONTAINER, zero_button, &child_style);
+  const wy_component zero_second = CreateType(ctx, WY_TYPE_CONTAINER, zero_button, &child_style);
+  WY_TEST_CHECK(std::fabs(child_gap(zero_first, zero_second)) < 0.01f);
+
+  /* Explicit non-zero style gaps and set_style updates stay authoritative. */
+  wy_style wide_style = button_style;
+  wide_style.gap = 12.0f;
+  wide_style.top.value = 60.0f;
+  const wy_component wide_button = CreateType(ctx, WY_TYPE_BUTTON, root, &wide_style);
+  const wy_component wide_first = CreateType(ctx, WY_TYPE_CONTAINER, wide_button, &child_style);
+  const wy_component wide_second = CreateType(ctx, WY_TYPE_CONTAINER, wide_button, &child_style);
+  WY_TEST_CHECK(std::fabs(child_gap(wide_first, wide_second) - 12.0f) < 0.01f);
+
+  wy_style updated_style = wide_style;
+  updated_style.gap = 0.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, wide_button, &updated_style), WY_OK);
+  WY_TEST_CHECK(std::fabs(child_gap(wide_first, wide_second)) < 0.01f);
+  updated_style.gap = 8.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, wide_button, &updated_style), WY_OK);
+  WY_TEST_CHECK(std::fabs(child_gap(wide_first, wide_second) - 8.0f) < 0.01f);
+
+  /* State styles that leave gap unset inherit the explicit base gap, while a
+   * default button keeps its 6px intrinsic gap through state changes. */
+  wy_style hover_style = {};
+  wy_style_init(&hover_style);
+  hover_style.background = wy_color{0xDD, 0xEE, 0xFF, 0xFF};
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, wide_button, WY_STYLE_STATE_HOVER, &hover_style), WY_OK);
+  WY_TEST_CHECK(std::fabs(child_gap(wide_first, wide_second) - 8.0f) < 0.01f);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, default_button, WY_STYLE_STATE_HOVER, &hover_style), WY_OK);
+  WY_TEST_CHECK(std::fabs(child_gap(default_first, default_second) - 6.0f) < 0.01f);
+
+  /* IconButton shares the same explicit-gap contract. */
+  const wy_component icon = CreateType(ctx, WY_TYPE_ICON_BUTTON, root, &zero_style);
+  wy_style icon_child_style = child_style;
+  icon_child_style.width.value = 8.0f;
+  icon_child_style.height.value = 8.0f;
+  const wy_component icon_first = CreateType(ctx, WY_TYPE_CONTAINER, icon, &icon_child_style);
+  const wy_component icon_second = CreateType(ctx, WY_TYPE_CONTAINER, icon, &icon_child_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect icon_first_rect = wy_node_get_layout(ctx, icon_first);
+  const wy_rect icon_second_rect = wy_node_get_layout(ctx, icon_second);
+  WY_TEST_CHECK(std::fabs(icon_second_rect.x - (icon_first_rect.x + icon_first_rect.w)) < 0.01f);
+
+  wy_context_destroy(ctx);
+}
+
 void TestForms() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1625,6 +1720,7 @@ int main() {
   TestAllTypesCreate();
   TestCompositionAndSlots();
   TestContainerExplicitDisplay();
+  TestButtonExplicitGap();
   TestForms();
   TestScrollAndList();
   TestListProvider();

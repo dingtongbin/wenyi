@@ -536,6 +536,95 @@ void TestForms() {
   wy_context_destroy(ctx);
 }
 
+void TestCheckboxIndeterminateEventsAndA11y() {
+  wy_context* ctx = MakeContext(240, 180);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style checkbox_style = {};
+  wy_style_init(&checkbox_style);
+  checkbox_style.position = WY_POSITION_ABSOLUTE;
+  checkbox_style.left.kind = WY_LENGTH_PX;
+  checkbox_style.left.value = 20.0f;
+  checkbox_style.top.kind = WY_LENGTH_PX;
+  checkbox_style.top.value = 20.0f;
+  checkbox_style.width.kind = WY_LENGTH_PX;
+  checkbox_style.width.value = 120.0f;
+  checkbox_style.height.kind = WY_LENGTH_PX;
+  checkbox_style.height.value = 30.0f;
+  const wy_component checkbox = CreateType(ctx, WY_TYPE_CHECKBOX, root, &checkbox_style);
+  WY_TEST_CHECK(checkbox != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  auto a11y_value = [&]() {
+    wy_a11y_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, checkbox, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.role, WY_A11Y_ROLE_CHECKBOX);
+    return info.value_now;
+  };
+  auto click = [&]() {
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 80.0f, 35.0f, 0), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 80.0f, 35.0f, 1), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 80.0f, 35.0f, 1), WY_OK);
+  };
+
+  EventCounter ind_events;
+  wy_subscription ind_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, checkbox, WY_EVENT_INDETERMINATE_CHANGED,
+                                                CountEvent, &ind_events, &ind_sub),
+                   WY_OK);
+  WY_TEST_CHECK(std::fabs(a11y_value()) < 1e-3f);
+
+  /* Programmatic changes emit once per actual value change. */
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+  WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
+  WY_TEST_CHECK_EQ(ind_events.last_u64, 1u);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 0.5f) < 1e-3f);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 0.5f) < 1e-3f);
+
+  /* Pointer and keyboard toggles keep the mixed state visible until checked
+   * becomes true, and do not fabricate indeterminate events. */
+  click();
+  wy_value checked = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 1.0f) < 1e-3f);
+  click();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 0u);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 0.5f) < 1e-3f);
+
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, checkbox, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 1u);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 1.0f) < 1e-3f);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK_EQ(checked.u64, 0u);
+  WY_TEST_CHECK(std::fabs(a11y_value() - 0.5f) < 1e-3f);
+  WY_TEST_CHECK_EQ(ind_events.total, 1);
+
+  /* Clearing indeterminate emits payload 0 once and restores the a11y value. */
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 2);
+  WY_TEST_CHECK_EQ(ind_events.last_event, static_cast<uint32_t>(WY_EVENT_INDETERMINATE_CHANGED));
+  WY_TEST_CHECK_EQ(ind_events.last_u64, 0u);
+  WY_TEST_CHECK(std::fabs(a11y_value()) < 1e-3f);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, checkbox, WY_PROP_INDETERMINATE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ind_events.total, 2);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, ind_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestScrollAndList() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1873,6 +1962,7 @@ int main() {
   TestContainerExplicitDisplay();
   TestButtonExplicitGap();
   TestForms();
+  TestCheckboxIndeterminateEventsAndA11y();
   TestScrollAndList();
   TestListProvider();
   TestFeedbackAndUtility();

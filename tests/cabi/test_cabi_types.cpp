@@ -353,6 +353,7 @@ void TestContainerExplicitDisplay() {
   WY_TEST_CHECK(column_node != nullptr && column_node->style.display == WY_DISPLAY_COLUMN);
 
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column_container, nullptr), WY_OK);
+  wy_context_destroy(ctx);
 }
 
 void TestForms() {

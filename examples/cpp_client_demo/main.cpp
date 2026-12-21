@@ -564,12 +564,12 @@ class ApiBrowser {
     const auto click_page = [&click_page_at](ui::Element& element) -> bool {
       return click_page_at(element, 0.5f, 0.5f);
     };
-    const auto click_scene = [this, ctx](wy_component handle) -> bool {
-      if (handle == 0) {
+    const auto click_scene = [this, ctx, &commit](wy_component handle) -> bool {
+      if (handle == 0 || !commit()) {
         return false;
       }
       const auto rect = client::Component::view(root_->ui().context(), handle).layout();
-      if (!rect.ok()) {
+      if (!rect.ok() || rect.value().w <= 0.0f || rect.value().h <= 0.0f) {
         return false;
       }
       const float x = rect.value().x + rect.value().w * 0.5f;

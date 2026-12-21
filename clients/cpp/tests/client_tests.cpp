@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -1062,7 +1063,11 @@ void TestNativeWrappers() {
   Check(term.title().ok() && term.title().value().empty(), "term reset clears title");
 
 #if defined(WY_MEDIA_TEST_CORE_PATH)
+#if defined(_WIN32)
   _putenv_s("WENYI_MEDIA_CORE", WY_MEDIA_TEST_CORE_PATH);
+#else
+  setenv("WENYI_MEDIA_CORE", WY_MEDIA_TEST_CORE_PATH, 1);
+#endif
   wenyi::ui::MediaView media(card, wenyi::client::Style{}.width(160.0f).height(100.0f));
   check_type(media, WY_TYPE_MEDIA_VIEW, "media view native type");
   Check(media.backend_available(), "media view test backend available");

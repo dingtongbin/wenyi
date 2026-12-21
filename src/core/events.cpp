@@ -1585,9 +1585,9 @@ wy_status wy_context_replay_events(wy_context* ctx, const char* path) {
           !std::isfinite(pointer_id) || pointer_id < 0.0 || pointer_id > 2147483647.0 ||
           !std::isfinite(pressure) || pressure < 0.0 || pressure > 1.0 || !std::isfinite(x) ||
           !std::isfinite(y)) {
-        wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT,
-                        "event replay line " + std::to_string(line_number) +
-                            " has invalid pointer parameters");
+        wenyi::SetError(
+            ctx, WY_ERR_INVALID_ARGUMENT,
+            "event replay line " + std::to_string(line_number) + " has invalid pointer parameters");
         return WY_ERR_INVALID_ARGUMENT;
       }
       const wy_status status = wy_context_inject_pointer_ex(

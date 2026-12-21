@@ -27,8 +27,7 @@ inline std::string Sdl3DialogFilterPattern(std::string_view pattern) {
       ++begin;
     }
     size_t finish = token.size();
-    while (finish > begin &&
-           std::isspace(static_cast<unsigned char>(token[finish - 1])) != 0) {
+    while (finish > begin && std::isspace(static_cast<unsigned char>(token[finish - 1])) != 0) {
       --finish;
     }
     token = token.substr(begin, finish - begin);

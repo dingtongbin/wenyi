@@ -626,7 +626,7 @@
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "1d0e2dfe9e1067c17c947209c626f22b8872b7dd9680a0085ccd097af8199643",
-    "include/wenyi/wenyi_components.h": "29d03bec038df3c404f18cde33f766c28e6a6a539300610a6fa12da823de14ee",
+    "include/wenyi/wenyi_components.h": "2df87f97703ab4571a7c4c082b7605b42c375631cf914db84a142043cb5ba413",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
     "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"

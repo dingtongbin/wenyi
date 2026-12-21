@@ -351,6 +351,19 @@ Widgets with an internal action model should expose semantic activation where
 possible. Pointer handling remains available for applications that need custom
 behavior.
 
+`Checkbox`, `Radio`, `Toggle` and `Range` expose additive theming properties for
+their intrinsic indicators: `WY_PROP_CONTROL_SIZE` selects shared presets
+(`0` legacy default, `1` small, `2` medium, `3` large), and explicit sizes use
+`WY_PROP_INDICATOR_SIZE` (Checkbox/Radio), `WY_PROP_TRACK_SIZE` (Toggle track
+height / Range track thickness) and `WY_PROP_THUMB_SIZE` (Toggle/Range thumb);
+zero keeps the legacy geometry. Colors use `WY_PROP_INDICATOR_COLOR` (active
+fill/ring/dot, also an accent fallback for Toggle/Range),
+`WY_PROP_INDICATOR_BORDER_COLOR`, `WY_PROP_INDICATOR_BACKGROUND_COLOR`,
+`WY_PROP_MARK_COLOR`, `WY_PROP_TRACK_COLOR`, `WY_PROP_TRACK_ACTIVE_COLOR` and
+`WY_PROP_THUMB_COLOR`; a transparent/unset color keeps the neutral default.
+Legacy default geometry and colors remain unchanged when these properties are
+unset, and hit testing, focus and keyboard behavior stay on the component host.
+
 `WY_EVENT_LAYOUT_CHANGED` (class `LIFECYCLE`, available on every component)
 fires on the owner thread after layout when a subscribed node's committed
 layout rect differs from the last reported rect. Its `payload` is a

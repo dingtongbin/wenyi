@@ -248,6 +248,12 @@ bool HasActiveTimeBasedMotion(wy_context* ctx);
 // true when consumed so outer/ancestor scrolling stays untouched.
 bool HandleWheelDefault(wy_context* ctx, wy_node target, const DebugEvent& event);
 
+// Moves a focused List's selection for Up/Down/Home/End/PageUp/PageDown,
+// reveals the selected row in the viewport and emits the selection events.
+// Returns false when selection is not applicable (empty/disabled List or
+// another key) so generic scroll handling remains authoritative.
+bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key);
+
 // Scrolls a multiline TextArea by a wheel/key delta without moving the caret.
 // Returns true when the target belongs to a TextArea that can scroll.
 bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta);

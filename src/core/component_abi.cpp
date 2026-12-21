@@ -4418,6 +4418,102 @@ bool SyncListMaterializations(wy_context* ctx) {
   return relayout;
 }
 
+bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key) {
+  Lookup lookup;
+  if (LookupComponent(ctx, list, "list.keyboard_selection", &lookup) != WY_OK ||
+      lookup.type != WY_TYPE_LIST || lookup.data == nullptr || lookup.node == nullptr) {
+    return false;
+  }
+  ComponentData& data = *lookup.data;
+  if (data.item_count <= 0 || !lookup.node->enabled) {
+    return false;
+  }
+  const int64_t count = data.item_count;
+  const int64_t current = data.selected_index;
+  const double viewport = data.viewport_extent > 0.0 ? data.viewport_extent
+                                                     : static_cast<double>(lookup.node->layout.h);
+  auto page_rows = [&]() {
+    if (!(viewport > 0.0) || count <= 0) {
+      return int64_t{1};
+    }
+    if (!data.variable_height) {
+      const double row_height = ListItemHeight(lookup, 0);
+      return std::max<int64_t>(1, static_cast<int64_t>(std::floor(viewport / row_height)));
+    }
+    double consumed = 0.0;
+    int64_t rows = 0;
+    for (int64_t index = 0; index < count; ++index) {
+      consumed += ListItemHeight(lookup, index);
+      ++rows;
+      if (consumed >= viewport - 1.0e-6) {
+        break;
+      }
+    }
+    return std::max<int64_t>(1, rows);
+  };
+  int64_t target = current;
+  switch (key) {
+    case WY_KEY_UP:
+      target = current < 0 ? count - 1 : current - 1;
+      break;
+    case WY_KEY_DOWN:
+      target = current < 0 ? 0 : current + 1;
+      break;
+    case WY_KEY_HOME:
+      target = 0;
+      break;
+    case WY_KEY_END:
+      target = count - 1;
+      break;
+    case WY_KEY_PAGE_UP: {
+      const int64_t page = page_rows();
+      target = current < 0 ? 0 : current - page;
+      break;
+    }
+    case WY_KEY_PAGE_DOWN: {
+      const int64_t page = page_rows();
+      target = current < 0 ? page - 1 : current + page;
+      break;
+    }
+    default:
+      return false;
+  }
+  target = std::clamp<int64_t>(target, 0, count - 1);
+  if (target != current) {
+    wy_value argument = wy_value_index(target);
+    if (wy_component_invoke(ctx, list, WY_ACTION_SELECT_INDEX, &argument, 1, nullptr) != WY_OK) {
+      return false;
+    }
+  }
+  ComponentData* refreshed = DataFor(ctx, list);
+  Node* list_node = FindNode(ctx, list);
+  if (refreshed == nullptr || list_node == nullptr) {
+    return true;
+  }
+  double top = 0.0;
+  double height = 0.0;
+  if (!refreshed->variable_height) {
+    height = ListItemHeight(lookup, 0);
+    top = height * static_cast<double>(target);
+  } else {
+    for (int64_t index = 0; index < target; ++index) {
+      top += ListItemHeight(lookup, index);
+    }
+    height = ListItemHeight(lookup, target);
+  }
+  const double reveal_viewport = refreshed->viewport_extent > 0.0
+                                     ? refreshed->viewport_extent
+                                     : static_cast<double>(list_node->layout.h);
+  if (reveal_viewport > 0.0) {
+    if (top < refreshed->offset) {
+      SetListOffset(lookup, top);
+    } else if (top + height > refreshed->offset + reveal_viewport) {
+      SetListOffset(lookup, top + height - reveal_viewport);
+    }
+  }
+  return true;
+}
+
 void AdvanceAnimations(wy_context* ctx, double dt) {
   if (ctx == nullptr || !IsOwnerThread(ctx)) {
     return;

@@ -874,6 +874,177 @@ void TestListProvider() {
   wy_context_destroy(ctx);
 }
 
+int32_t WY_CALL VariableProviderCount(void* user, uint32_t* out_count) {
+  (void)user;
+  *out_count = 4;
+  return WY_OK;
+}
+
+int32_t WY_CALL VariableProviderItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  static const float heights[4] = {30.0f, 20.0f, 50.0f, 10.0f};
+  static std::string text;
+  text = "Row " + std::to_string(index);
+  out->text.len = static_cast<uint32_t>(text.size());
+  out->text.data = text.data();
+  out->text.flags = WY_STR_BORROWED;
+  out->height = index < 4 ? heights[index] : 20.0f;
+  return WY_OK;
+}
+
+void TestListKeyboardSelection() {
+  wy_context* ctx = MakeContext(260, 220);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.position = WY_POSITION_ABSOLUTE;
+  list_style.left.kind = WY_LENGTH_PX;
+  list_style.left.value = 10.0f;
+  list_style.top.kind = WY_LENGTH_PX;
+  list_style.top.value = 10.0f;
+  list_style.width.kind = WY_LENGTH_PX;
+  list_style.width.value = 180.0f;
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
+  WY_TEST_CHECK(list != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  wy_value item_count = wy_value_i64(10);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, list, WY_ACTION_SET_ITEM_COUNT, &item_count, 1, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+
+  EventCounter selection_events;
+  EventCounter item_events;
+  wy_subscription selection_sub = 0;
+  wy_subscription item_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, list, WY_EVENT_SELECTION_CHANGED, CountEvent,
+                                                &selection_events, &selection_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, list, WY_EVENT_ITEM_SELECTED, CountEvent,
+                                                &item_events, &item_sub),
+                   WY_OK);
+  auto selected = [&]() {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, list, WY_PROP_SELECTED_INDEX, &value), WY_OK);
+    return value.i64;
+  };
+  auto offset = [&]() {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, list, WY_PROP_OFFSET, &value), WY_OK);
+    return value.f64;
+  };
+  auto key = [&](int32_t key_code) {
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, key_code, 0), WY_OK);
+  };
+
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected(), 0);
+  WY_TEST_CHECK_EQ(selection_events.total, 1);
+  WY_TEST_CHECK_EQ(item_events.total, 1);
+  WY_TEST_CHECK_EQ(selection_events.last_event, static_cast<uint32_t>(WY_EVENT_SELECTION_CHANGED));
+  WY_TEST_CHECK_EQ(item_events.last_event, static_cast<uint32_t>(WY_EVENT_ITEM_SELECTED));
+  WY_TEST_CHECK_EQ(selection_events.last_i64, 0);
+  WY_TEST_CHECK_EQ(item_events.last_i64, 0);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected(), 1);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected(), 0);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected(), 0);
+  WY_TEST_CHECK_EQ(selection_events.total, 3);
+
+  key(WY_KEY_END);
+  WY_TEST_CHECK_EQ(selected(), 9);
+  WY_TEST_CHECK(std::fabs(offset() - 100.0) < 1e-6);
+  key(WY_KEY_HOME);
+  WY_TEST_CHECK_EQ(selected(), 0);
+  WY_TEST_CHECK(std::fabs(offset()) < 1e-6);
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(selected(), 5);
+  WY_TEST_CHECK(std::fabs(offset() - 20.0) < 1e-6);
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(selected(), 9);
+  WY_TEST_CHECK(std::fabs(offset() - 100.0) < 1e-6);
+  key(WY_KEY_PAGE_UP);
+  WY_TEST_CHECK_EQ(selected(), 4);
+  WY_TEST_CHECK(std::fabs(offset() - 80.0) < 1e-6);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected(), 3);
+  WY_TEST_CHECK(std::fabs(offset() - 60.0) < 1e-6);
+
+  /* Disabled and empty lists do not move selection or emit selection events. */
+  wy_style disabled_style = list_style;
+  disabled_style.left.value = 200.0f;
+  const wy_component disabled = CreateType(ctx, WY_TYPE_LIST, root, &disabled_style);
+  wy_value small_count = wy_value_i64(3);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, disabled, WY_ACTION_SET_ITEM_COUNT, &small_count, 1, nullptr),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, disabled, WY_PROP_SELECTED_INDEX, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, disabled, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, disabled, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  const int before_selection_events = selection_events.total;
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  key(WY_KEY_DOWN);
+  wy_value disabled_selected = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, disabled, WY_PROP_SELECTED_INDEX, &disabled_selected),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(disabled_selected.i64, 1);
+
+  const wy_component empty = CreateType(ctx, WY_TYPE_LIST, root, &disabled_style);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, empty, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  key(WY_KEY_DOWN);
+  wy_value empty_selected = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, empty, WY_PROP_SELECTED_INDEX, &empty_selected), WY_OK);
+  WY_TEST_CHECK_EQ(empty_selected.i64, -1);
+  WY_TEST_CHECK_EQ(selection_events.total, before_selection_events);
+
+  /* Variable-height provider lists use real row heights for page stepping and
+   * reveal offsets. */
+  wy_style variable_style = list_style;
+  variable_style.left.value = 10.0f;
+  variable_style.top.value = 110.0f;
+  const wy_component variable = CreateType(ctx, WY_TYPE_LIST, root, &variable_style);
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.count = VariableProviderCount;
+  provider.item = VariableProviderItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, variable, &provider), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, variable, WY_PROP_VARIABLE_HEIGHT, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, variable, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  auto variable_selected = [&]() {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, variable, WY_PROP_SELECTED_INDEX, &value), WY_OK);
+    return value.i64;
+  };
+  auto variable_offset = [&]() {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, variable, WY_PROP_OFFSET, &value), WY_OK);
+    return value.f64;
+  };
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(variable_selected(), 2);
+  WY_TEST_CHECK(std::fabs(variable_offset()) < 1e-6);
+  key(WY_KEY_END);
+  WY_TEST_CHECK_EQ(variable_selected(), 3);
+  WY_TEST_CHECK(std::fabs(variable_offset() - 10.0) < 1e-6);
+  key(WY_KEY_HOME);
+  WY_TEST_CHECK_EQ(variable_selected(), 0);
+  WY_TEST_CHECK(std::fabs(variable_offset()) < 1e-6);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, selection_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, item_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestFeedbackAndUtility() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -2172,6 +2343,7 @@ int main() {
   TestProgressBarIndeterminateEvents();
   TestScrollAndList();
   TestListProvider();
+  TestListKeyboardSelection();
   TestFeedbackAndUtility();
   TestDividerExplicitSizing();
   TestIconButtonNativeIcon();

@@ -263,6 +263,10 @@ bool ScrollTextAreaBy(wy_context* ctx, wy_node target, double delta);
 // animations.
 void AdvanceTimeBased2D(wy_context* ctx, double dt);
 
+// Re-applies the standalone Scrollbar thumb color/radius after hover or press
+// state transitions.
+void SyncScrollbarComponent(wy_context* ctx, wy_node component);
+
 // Runs post-layout extension hooks (Term auto-fit/repaint). Called once per
 // layout pass before caret/IME and overlay synchronization.
 void SyncComponentExtensions(wy_context* ctx);

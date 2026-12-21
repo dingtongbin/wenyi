@@ -711,6 +711,18 @@ void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered) {
       !ctx->app.components->has_components) {
     return;
   }
+  // Internal scrollbar thumb hover drives the hover thumb color without making
+  // the internal paint node a public component.
+  if (const Node* target_node = FindNode(ctx, target);
+      target_node != nullptr && target_node->parent != 0) {
+    const wy_node host_id = target_node->parent;
+    ComponentData* host_data = DataFor(ctx, host_id);
+    if (host_data != nullptr && target == host_data->scrollbar_thumb_node &&
+        host_data->scrollbar_hovered != hovered) {
+      host_data->scrollbar_hovered = hovered;
+      SyncScrollIndicatorComponent(ctx, host_id);
+    }
+  }
   wy_node cursor = target;
   for (uint32_t depth = 0; cursor != 0 && depth < 4096; ++depth) {
     Node* node = FindNode(ctx, cursor);
@@ -722,6 +734,9 @@ void UpdateComponentHoverChain(wy_context* ctx, wy_node target, bool hovered) {
     if (data != nullptr && data->hovered != hovered) {
       data->hovered = hovered;
       ApplyStateStyle(ctx, cursor, *data);
+      if (data->type_id == WY_TYPE_SCROLLBAR) {
+        SyncScrollbarComponent(ctx, cursor);
+      }
       wy_value payload = wy_value_bool(hovered ? 1 : 0);
       DispatchComponentEvent(ctx, cursor, WY_EVENT_HOVER_CHANGED, &payload, nullptr, nullptr, 0, 0);
     }
@@ -934,13 +949,19 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       // collapse it to zero next to a full-width sibling.
       style.flex_shrink = 0.0f;
       // The default track is transparent; an explicit component/state style
-      // background remains authoritative.
-      if (!data.background_set && !data.has_explicit_style && style.background.a == 0) {
+      // background remains authoritative unless the track-color property is
+      // set.
+      if (data.scrollbar_track_color_set) {
+        style.background = data.scrollbar_track_color;
+      } else if (!data.background_set && !data.has_explicit_style && style.background.a == 0) {
         style.background = kScrollbarTrackColor;
       }
-      if (!data.has_explicit_style && !data.border_set && style.border_radius[0] == 0.0f &&
-          style.border_radius[1] == 0.0f && style.border_radius[2] == 0.0f &&
-          style.border_radius[3] == 0.0f) {
+      if (data.scrollbar_radius >= 0.0) {
+        const float radius = static_cast<float>(std::min(data.scrollbar_radius, thickness * 0.5));
+        SetRadius(style.border_radius, radius);
+      } else if (!data.has_explicit_style && !data.border_set && style.border_radius[0] == 0.0f &&
+                 style.border_radius[1] == 0.0f && style.border_radius[2] == 0.0f &&
+                 style.border_radius[3] == 0.0f) {
         SetRadius(style.border_radius, static_cast<float>(thickness * 0.5));
       }
       break;
@@ -1275,6 +1296,9 @@ void SetPressedChain(wy_context* ctx, wy_node target, bool pressed) {
     if (data != nullptr && data->pressed != pressed) {
       data->pressed = pressed;
       ApplyStateStyle(ctx, target, *data);
+      if (data->type_id == WY_TYPE_SCROLLBAR) {
+        SyncScrollbarComponent(ctx, target);
+      }
       wy_value payload = wy_value_bool(pressed ? 1 : 0);
       DispatchComponentEvent(ctx, target, WY_EVENT_PRESSED_CHANGED, &payload, nullptr, nullptr, 0,
                              0);
@@ -2748,9 +2772,21 @@ void SyncScrollIndicatorNode(wy_context* ctx, Node& node, ComponentData& data) {
     UpdateIndicatorNode(ctx, node, thumb, wy_rect{}, wy_color{}, 0.0f, false);
     return;
   }
-  const float radius = std::min(track_rect.w, track_rect.h) * 0.5f;
-  UpdateIndicatorNode(ctx, node, track, track_rect, kScrollbarTrackColor, radius, true);
-  UpdateIndicatorNode(ctx, node, thumb, thumb_rect, kScrollbarThumbColor, radius, true);
+  const float pill_radius = std::min(track_rect.w, track_rect.h) * 0.5f;
+  const float radius = data.scrollbar_radius >= 0.0
+                           ? std::min(static_cast<float>(data.scrollbar_radius), pill_radius)
+                           : pill_radius;
+  wy_color track_color = data.scrollbar_track_color;
+  wy_color thumb_color = data.scrollbar_thumb_color;
+  if (node.enabled) {
+    if (data.scrollbar_pressed) {
+      thumb_color = data.scrollbar_thumb_pressed_color;
+    } else if (data.scrollbar_hovered) {
+      thumb_color = data.scrollbar_thumb_hover_color;
+    }
+  }
+  UpdateIndicatorNode(ctx, node, track, track_rect, track_color, radius, true);
+  UpdateIndicatorNode(ctx, node, thumb, thumb_rect, thumb_color, radius, true);
 }
 
 }  // namespace
@@ -3029,6 +3065,10 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scrollbar_pointer_id = event.pointer_id;
         runtime.scrollbar_drag_thumb = false;
         runtime.scrollbar_grab_axis = 0.0f;
+        if (data->scrollbar_pressed != node->enabled) {
+          data->scrollbar_pressed = node->enabled;
+          SyncScrollIndicatorComponent(ctx, component);
+        }
         const bool horizontal = data->type_id == WY_TYPE_SCROLL_AREA && !data->vertical;
         if (scrollbar_target == data->scrollbar_thumb_node) {
           const Node* thumb = FindNode(ctx, data->scrollbar_thumb_node);
@@ -3349,10 +3389,16 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         runtime.scroll_last_time = 0.0;
       }
       if (runtime.scrollbar_component != 0) {
+        const wy_node scroll_component = runtime.scrollbar_component;
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
         runtime.scrollbar_drag_thumb = false;
         runtime.scrollbar_grab_axis = 0.0f;
+        if (ComponentData* scroll_data = DataFor(ctx, scroll_component);
+            scroll_data != nullptr && scroll_data->scrollbar_pressed) {
+          scroll_data->scrollbar_pressed = false;
+          SyncScrollIndicatorComponent(ctx, scroll_component);
+        }
         ClearRangeDrag(runtime);
         return;
       }
@@ -3402,10 +3448,16 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       runtime.scroll_velocity = 0.0;
       runtime.scroll_last_time = 0.0;
       if (runtime.scrollbar_component != 0) {
+        const wy_node scroll_component = runtime.scrollbar_component;
         runtime.scrollbar_component = 0;
         runtime.scrollbar_pointer_id = -1;
         runtime.scrollbar_drag_thumb = false;
         runtime.scrollbar_grab_axis = 0.0f;
+        if (ComponentData* scroll_data = DataFor(ctx, scroll_component);
+            scroll_data != nullptr && scroll_data->scrollbar_pressed) {
+          scroll_data->scrollbar_pressed = false;
+          SyncScrollIndicatorComponent(ctx, scroll_component);
+        }
       }
       if (runtime.pressed_node != 0) {
         SetPressedChain(ctx, runtime.pressed_node, false);

@@ -340,6 +340,16 @@ struct ComponentData {
   int64_t delay_ms = 0;
   int64_t remaining_ms = 0;
   double tick_accum_ms = 0.0;
+  /* Native ScrollArea/Scrollbar indicator colors, radius (-1 = auto pill)
+   * and pointer state. Defaults preserve the neutral scrollbar look. */
+  wy_color scrollbar_track_color = {};
+  bool scrollbar_track_color_set = false;
+  wy_color scrollbar_thumb_color = {0x9E, 0x9E, 0x9E, 0xFF};
+  wy_color scrollbar_thumb_hover_color = {0x9E, 0x9E, 0x9E, 0xFF};
+  wy_color scrollbar_thumb_pressed_color = {0x9E, 0x9E, 0x9E, 0xFF};
+  double scrollbar_radius = -1.0;
+  bool scrollbar_hovered = false;
+  bool scrollbar_pressed = false;
   int64_t group_id = 0;
   int64_t radio_group = 0;
 

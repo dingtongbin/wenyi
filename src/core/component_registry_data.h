@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "837817acd886174ab6a0ca260f295a7210a834aa7f4d9158874efbcaa7e91abc";
+inline constexpr char kSchemaSha256[] = "30af9096411cdffb1f25c75a7f15988334ea225c6be0520b9ccc1e1759602414";
 
 struct TypeDef {
   uint32_t id;
@@ -123,7 +123,7 @@ inline constexpr TypeDef kReservedTypes[1] = {
     {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[260] = {
+inline constexpr PropertyDef kProperties[265] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -197,6 +197,11 @@ inline constexpr PropertyDef kProperties[260] = {
     {536u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, "orientation", 0, 0.0, "", 0.0, 0.0},
     {537u, 13u, 2u, 0u, 0u, 0u, 0u, 0u, "remaining_ms", 0, 0.0, "", 0.0, 0.0},
     {538u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "queue_count", 0, 0.0, "", 0.0, 0.0},
+    {539u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_track_color", 0, 0.0, "", 0.0, 0.0},
+    {540u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_thumb_color", 0, 0.0, "", 0.0, 0.0},
+    {541u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_thumb_hover_color", 0, 0.0, "", 0.0, 0.0},
+    {542u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "scrollbar_thumb_pressed_color", 0, 0.0, "", 0.0, 0.0},
+    {543u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "scrollbar_radius", 0, -1.0, "", -1.0, 0.0},
     {769u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "checked", 0, 0.0, "", 0.0, 0.0},
     {770u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "selected", 0, 0.0, "", 0.0, 0.0},
     {771u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "pressed", 0, 0.0, "", 0.0, 0.0},
@@ -386,7 +391,7 @@ inline constexpr PropertyDef kProperties[260] = {
     {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[828] = {
+inline constexpr MemberDef kTypeProps[838] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -649,6 +654,11 @@ inline constexpr MemberDef kTypeProps[828] = {
     {10u, 527u, 32u},
     {10u, 528u, 34u},
     {10u, 529u, 34u},
+    {10u, 539u, 32u},
+    {10u, 540u, 32u},
+    {10u, 541u, 32u},
+    {10u, 542u, 32u},
+    {10u, 543u, 32u},
     {10u, 774u, 0u},
     {10u, 786u, 0u},
     {10u, 2817u, 0u},
@@ -676,6 +686,11 @@ inline constexpr MemberDef kTypeProps[828] = {
     {11u, 524u, 32u},
     {11u, 528u, 34u},
     {11u, 529u, 34u},
+    {11u, 539u, 32u},
+    {11u, 540u, 32u},
+    {11u, 541u, 32u},
+    {11u, 542u, 32u},
+    {11u, 543u, 32u},
     {11u, 772u, 34u},
     {11u, 774u, 0u},
     {11u, 784u, 34u},

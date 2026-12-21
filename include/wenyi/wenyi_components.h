@@ -520,6 +520,13 @@ enum {
   WY_PROP_ORIENTATION = 0x0218,
   WY_PROP_REMAINING_MS = 0x0219,
   WY_PROP_QUEUE_COUNT = 0x021A,
+  /* Native ScrollArea/Scrollbar indicator styling; colors default to the
+   * neutral scrollbar palette and radius -1 selects the automatic pill. */
+  WY_PROP_SCROLLBAR_TRACK_COLOR = 0x021B,
+  WY_PROP_SCROLLBAR_THUMB_COLOR = 0x021C,
+  WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR = 0x021D,
+  WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR = 0x021E,
+  WY_PROP_SCROLLBAR_RADIUS = 0x021F,
   WY_PROP_CHECKED = 0x0301,
   WY_PROP_SELECTED = 0x0302,
   WY_PROP_PRESSED = 0x0303,

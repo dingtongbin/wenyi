@@ -1680,8 +1680,20 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       }
       wy_style style = {};
       wy_style_init(&style);
-      style.background = data->background_set ? data->background : wenyi::kScrollbarThumbColor;
-      const float radius = static_cast<float>(wenyi::EffectiveScrollbarThickness(*data) * 0.5);
+      wy_color thumb_color = data->scrollbar_thumb_color;
+      if (lookup.node != nullptr && lookup.node->enabled) {
+        if (data->pressed) {
+          thumb_color = data->scrollbar_thumb_pressed_color;
+        } else if (data->hovered) {
+          thumb_color = data->scrollbar_thumb_hover_color;
+        }
+      }
+      style.background = data->background_set ? data->background : thumb_color;
+      const double thickness = wenyi::EffectiveScrollbarThickness(*data);
+      const double requested_radius =
+          data->scrollbar_radius >= 0.0 ? data->scrollbar_radius : thickness * 0.5;
+      const float radius =
+          static_cast<float>(std::max(0.0, std::min(requested_radius, thickness * 0.5)));
       for (int corner = 0; corner < 4; ++corner) {
         style.border_radius[corner] = radius;
       }
@@ -2750,6 +2762,46 @@ wy_status SetScrollProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
       }
       return WY_OK;
+    case WY_PROP_SCROLLBAR_TRACK_COLOR:
+    case WY_PROP_SCROLLBAR_THUMB_COLOR:
+    case WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR:
+    case WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR: {
+      if (value.kind != WY_VALUE_COLOR) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "scrollbar color expects a color", 14,
+                    operation);
+      }
+      if (prop == WY_PROP_SCROLLBAR_TRACK_COLOR) {
+        data->scrollbar_track_color = value.color;
+        data->scrollbar_track_color_set = true;
+      } else if (prop == WY_PROP_SCROLLBAR_THUMB_COLOR) {
+        data->scrollbar_thumb_color = value.color;
+      } else if (prop == WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR) {
+        data->scrollbar_thumb_hover_color = value.color;
+      } else {
+        data->scrollbar_thumb_pressed_color = value.color;
+      }
+      if (lookup.type == WY_TYPE_SCROLLBAR) {
+        SyncVisual(lookup);
+        UpdateFeedbackVisuals(lookup);
+      } else if (lookup.type == WY_TYPE_SCROLL_AREA) {
+        wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_SCROLLBAR_RADIUS: {
+      if (!NumericValue(value, &number) || !std::isfinite(number) || number < -1.0) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "scrollbar_radius must be >= -1", 39,
+                    operation);
+      }
+      data->scrollbar_radius = number < 0.0 ? -1.0 : number;
+      if (lookup.type == WY_TYPE_SCROLLBAR) {
+        SyncVisual(lookup);
+        UpdateFeedbackVisuals(lookup);
+      } else if (lookup.type == WY_TYPE_SCROLL_AREA) {
+        wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
     case WY_PROP_VERTICAL: {
       if (lookup.type != WY_TYPE_SCROLL_AREA && lookup.type != WY_TYPE_SCROLLBAR) {
         break;
@@ -3807,6 +3859,24 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       result = MakeI64(data == nullptr ? 0 : data->queue_count);
       result.flags |= WY_VALUE_FLAG_READ_ONLY;
       break;
+    case WY_PROP_SCROLLBAR_TRACK_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{} : data->scrollbar_track_color);
+      break;
+    case WY_PROP_SCROLLBAR_THUMB_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{0x9E, 0x9E, 0x9E, 0xFF}
+                                         : data->scrollbar_thumb_color);
+      break;
+    case WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{0x9E, 0x9E, 0x9E, 0xFF}
+                                         : data->scrollbar_thumb_hover_color);
+      break;
+    case WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR:
+      result = MakeColor(data == nullptr ? wy_color{0x9E, 0x9E, 0x9E, 0xFF}
+                                         : data->scrollbar_thumb_pressed_color);
+      break;
+    case WY_PROP_SCROLLBAR_RADIUS:
+      result = MakeF64(data == nullptr ? -1.0 : data->scrollbar_radius);
+      break;
     case WY_PROP_CHECKED:
       result = MakeBool(data != nullptr && data->checked);
       break;
@@ -4012,6 +4082,12 @@ wy_status ResetProperty(Lookup& lookup, uint32_t prop, std::string_view operatio
     default:
       value = MakeI64(def->default_i64);
       break;
+  }
+  if (def->value_kind == WY_VALUE_COLOR &&
+      (prop == WY_PROP_SCROLLBAR_THUMB_COLOR || prop == WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR ||
+       prop == WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR)) {
+    value.kind = WY_VALUE_COLOR;
+    value.color = wy_color{0x9E, 0x9E, 0x9E, 0xFF};
   }
   return SetProperty(lookup, prop, value, operation);
 }
@@ -4512,6 +4588,15 @@ bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key) {
     }
   }
   return true;
+}
+
+void SyncScrollbarComponent(wy_context* ctx, wy_node component) {
+  Lookup lookup;
+  if (LookupComponent(ctx, component, "scrollbar.sync", &lookup) != WY_OK ||
+      lookup.type != WY_TYPE_SCROLLBAR || lookup.data == nullptr) {
+    return;
+  }
+  UpdateFeedbackVisuals(lookup);
 }
 
 void AdvanceAnimations(wy_context* ctx, double dt) {

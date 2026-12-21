@@ -1045,6 +1045,82 @@ void TestListKeyboardSelection() {
   wy_context_destroy(ctx);
 }
 
+void TestScrollbarStylingProperties() {
+  wy_context* ctx = MakeContext(200, 160);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root);
+  const wy_component scrollbar = CreateType(ctx, WY_TYPE_SCROLLBAR, root);
+  WY_TEST_CHECK(area != 0 && scrollbar != 0);
+  auto color_of = [&](wy_component component, uint32_t prop, wy_color* out) {
+    wy_value value = wy_value_zero();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, prop, &value), WY_OK);
+    WY_TEST_CHECK_EQ(value.kind, WY_VALUE_COLOR);
+    *out = value.color;
+  };
+  auto same = [](const wy_color& a, const wy_color& b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+  };
+  const wy_color default_thumb{0x9E, 0x9E, 0x9E, 0xFF};
+  const wy_color transparent{0, 0, 0, 0};
+  const wy_color track{10, 20, 30, 200};
+  const wy_color thumb{200, 30, 10, 255};
+  const wy_color hover{20, 200, 30, 255};
+  const wy_color pressed{30, 10, 200, 255};
+  for (wy_component component : {area, scrollbar}) {
+    wy_color color = {};
+    color_of(component, WY_PROP_SCROLLBAR_TRACK_COLOR, &color);
+    WY_TEST_CHECK(same(color, transparent));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_COLOR, &color);
+    WY_TEST_CHECK(same(color, default_thumb));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, &color);
+    WY_TEST_CHECK(same(color, default_thumb));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, &color);
+    WY_TEST_CHECK(same(color, default_thumb));
+    wy_value radius = wy_value_zero();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_SCROLLBAR_RADIUS, &radius), WY_OK);
+    WY_TEST_CHECK(std::fabs(radius.f64 + 1.0) < 1e-9);
+
+    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, component, WY_PROP_SCROLLBAR_TRACK_COLOR, track),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_color(ctx, component, WY_PROP_SCROLLBAR_THUMB_COLOR, thumb),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_color(ctx, component, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, hover), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_color(ctx, component, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, pressed),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, component, WY_PROP_SCROLLBAR_RADIUS, 3.5), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, component, WY_PROP_THICKNESS, 9.0), WY_OK);
+    color_of(component, WY_PROP_SCROLLBAR_TRACK_COLOR, &color);
+    WY_TEST_CHECK(same(color, track));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_COLOR, &color);
+    WY_TEST_CHECK(same(color, thumb));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, &color);
+    WY_TEST_CHECK(same(color, hover));
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, &color);
+    WY_TEST_CHECK(same(color, pressed));
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_SCROLLBAR_RADIUS, &radius), WY_OK);
+    WY_TEST_CHECK(std::fabs(radius.f64 - 3.5) < 1e-9);
+
+    WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, component, WY_PROP_SCROLLBAR_RADIUS, -2.0),
+                     WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, component, WY_PROP_SCROLLBAR_THUMB_COLOR), WY_OK);
+    color_of(component, WY_PROP_SCROLLBAR_THUMB_COLOR, &color);
+    WY_TEST_CHECK(same(color, default_thumb));
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, component, WY_PROP_SCROLLBAR_RADIUS), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_SCROLLBAR_RADIUS, &radius), WY_OK);
+    WY_TEST_CHECK(std::fabs(radius.f64 + 1.0) < 1e-9);
+    WY_TEST_CHECK_EQ(wy_component_reset(ctx, component, WY_PROP_SCROLLBAR_TRACK_COLOR), WY_OK);
+    color_of(component, WY_PROP_SCROLLBAR_TRACK_COLOR, &color);
+    WY_TEST_CHECK(same(color, transparent));
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestFeedbackAndUtility() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -2344,6 +2420,7 @@ int main() {
   TestScrollAndList();
   TestListProvider();
   TestListKeyboardSelection();
+  TestScrollbarStylingProperties();
   TestFeedbackAndUtility();
   TestDividerExplicitSizing();
   TestIconButtonNativeIcon();

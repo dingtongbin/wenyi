@@ -190,6 +190,238 @@ bool SameStyle(const wy_style& a, const wy_style& b) {
   return true;
 }
 
+struct StyleTransitionConfig {
+  uint32_t properties = 0;
+  uint32_t duration_ms = 0;
+  uint32_t delay_ms = 0;
+  int32_t easing = 0;
+  uint32_t flags = 0;
+};
+
+StyleTransitionConfig ResolveTransitionConfig(const ComponentData& data, const wy_style* chosen) {
+  const wy_style* source = nullptr;
+  if (chosen != nullptr && chosen->transition_properties != 0) {
+    source = chosen;
+  } else if (data.explicit_style.has_value() && data.explicit_style->transition_properties != 0) {
+    source = &*data.explicit_style;
+  } else if (data.state_styles[WY_STYLE_STATE_NORMAL].has_value() &&
+             data.state_styles[WY_STYLE_STATE_NORMAL]->transition_properties != 0) {
+    source = &*data.state_styles[WY_STYLE_STATE_NORMAL];
+  }
+  if (source == nullptr) {
+    return {};
+  }
+  StyleTransitionConfig config;
+  config.properties = source->transition_properties;
+  config.duration_ms = source->transition_duration_ms;
+  config.delay_ms = source->transition_delay_ms;
+  config.easing = source->transition_easing;
+  config.flags = source->transition_flags;
+  return config;
+}
+
+bool ReducedMotionActive(const wy_context* ctx) {
+  return ctx != nullptr && ctx->system_theme_valid &&
+         (ctx->system_theme.flags & static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION)) != 0;
+}
+
+double TransitionEased(int32_t easing, double t) {
+  t = std::clamp(t, 0.0, 1.0);
+  switch (easing) {
+    case WY_EASING_EASE_IN:
+      return t * t;
+    case WY_EASING_EASE_OUT:
+      return 1.0 - (1.0 - t) * (1.0 - t);
+    case WY_EASING_EASE_IN_OUT:
+      return t < 0.5 ? 2.0 * t * t : 1.0 - 2.0 * (1.0 - t) * (1.0 - t);
+    case WY_EASING_STEP:
+      return t < 1.0 ? 0.0 : 1.0;
+    case WY_EASING_LINEAR:
+    default:
+      return t;
+  }
+}
+
+float LerpFloat(float from, float to, double t) {
+  return static_cast<float>(static_cast<double>(from) + (static_cast<double>(to) - from) * t);
+}
+
+wy_color LerpColor(const wy_color& from, const wy_color& to, double t) {
+  auto channel = [&](uint8_t a, uint8_t b) {
+    const double value = static_cast<double>(a) + (static_cast<double>(b) - a) * t;
+    return static_cast<uint8_t>(std::clamp<long long>(std::llround(value), 0, 255));
+  };
+  return wy_color{channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b),
+                  channel(from.a, to.a)};
+}
+
+wy_length LerpLength(const wy_length& from, const wy_length& to, double t) {
+  if (from.kind == to.kind && (from.kind == WY_LENGTH_PX || from.kind == WY_LENGTH_PERCENT)) {
+    wy_length result;
+    result.kind = to.kind;
+    result.value = LerpFloat(from.value, to.value, t);
+    return result;
+  }
+  return to;
+}
+
+bool TransitionFieldsEqual(const wy_style& a, const wy_style& b, uint32_t properties) {
+  if ((properties & WY_STYLE_TRANSITION_BACKGROUND) != 0 &&
+      !SameStyleColor(a.background, b.background)) {
+    return false;
+  }
+  if ((properties & WY_STYLE_TRANSITION_BORDER) != 0) {
+    if (!SameStyleColor(a.border_color, b.border_color)) {
+      return false;
+    }
+    for (int index = 0; index < 4; ++index) {
+      if (!SameStyleColor(a.border_colors[index], b.border_colors[index]) ||
+          a.border_width[index] != b.border_width[index] ||
+          a.border_radius[index] != b.border_radius[index]) {
+        return false;
+      }
+    }
+  }
+  if ((properties & WY_STYLE_TRANSITION_OPACITY) != 0 && a.opacity != b.opacity) {
+    return false;
+  }
+  if ((properties & WY_STYLE_TRANSITION_TRANSFORM) != 0) {
+    for (int index = 0; index < 6; ++index) {
+      if (a.transform[index] != b.transform[index]) {
+        return false;
+      }
+    }
+  }
+  if ((properties & WY_STYLE_TRANSITION_GEOMETRY) != 0) {
+    if (!SameStyleLength(a.width, b.width) || !SameStyleLength(a.height, b.height) ||
+        !SameStyleLength(a.left, b.left) || !SameStyleLength(a.top, b.top) ||
+        !SameStyleLength(a.right, b.right) || !SameStyleLength(a.bottom, b.bottom) ||
+        !SameStyleLength(a.min_width, b.min_width) ||
+        !SameStyleLength(a.min_height, b.min_height) ||
+        !SameStyleLength(a.max_width, b.max_width) ||
+        !SameStyleLength(a.max_height, b.max_height) ||
+        !SameStyleLength(a.flex_basis, b.flex_basis) || a.gap != b.gap ||
+        a.flex_grow != b.flex_grow || a.flex_shrink != b.flex_shrink) {
+      return false;
+    }
+    for (int index = 0; index < 4; ++index) {
+      if (a.margin[index] != b.margin[index] || a.padding[index] != b.padding[index]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+wy_style ComposeStyleTransition(const wy_style& from, const wy_style& to, uint32_t properties,
+                                double progress) {
+  if (progress >= 1.0) {
+    return to;
+  }
+  const double t = std::clamp(progress, 0.0, 1.0);
+  wy_style result = to;
+  if ((properties & WY_STYLE_TRANSITION_BACKGROUND) != 0) {
+    result.background = LerpColor(from.background, to.background, t);
+  }
+  if ((properties & WY_STYLE_TRANSITION_BORDER) != 0) {
+    result.border_color = LerpColor(from.border_color, to.border_color, t);
+    for (int index = 0; index < 4; ++index) {
+      result.border_colors[index] =
+          LerpColor(from.border_colors[index], to.border_colors[index], t);
+      result.border_width[index] = LerpFloat(from.border_width[index], to.border_width[index], t);
+      result.border_radius[index] =
+          LerpFloat(from.border_radius[index], to.border_radius[index], t);
+    }
+  }
+  if ((properties & WY_STYLE_TRANSITION_OPACITY) != 0) {
+    result.opacity = LerpFloat(from.opacity, to.opacity, t);
+  }
+  if ((properties & WY_STYLE_TRANSITION_TRANSFORM) != 0) {
+    for (int index = 0; index < 6; ++index) {
+      result.transform[index] = LerpFloat(from.transform[index], to.transform[index], t);
+    }
+  }
+  if ((properties & WY_STYLE_TRANSITION_GEOMETRY) != 0) {
+    result.width = LerpLength(from.width, to.width, t);
+    result.height = LerpLength(from.height, to.height, t);
+    result.left = LerpLength(from.left, to.left, t);
+    result.top = LerpLength(from.top, to.top, t);
+    result.right = LerpLength(from.right, to.right, t);
+    result.bottom = LerpLength(from.bottom, to.bottom, t);
+    result.min_width = LerpLength(from.min_width, to.min_width, t);
+    result.min_height = LerpLength(from.min_height, to.min_height, t);
+    result.max_width = LerpLength(from.max_width, to.max_width, t);
+    result.max_height = LerpLength(from.max_height, to.max_height, t);
+    result.flex_basis = LerpLength(from.flex_basis, to.flex_basis, t);
+    for (int index = 0; index < 4; ++index) {
+      result.margin[index] = LerpFloat(from.margin[index], to.margin[index], t);
+      result.padding[index] = LerpFloat(from.padding[index], to.padding[index], t);
+    }
+    result.gap = LerpFloat(from.gap, to.gap, t);
+    result.flex_grow = LerpFloat(from.flex_grow, to.flex_grow, t);
+    result.flex_shrink = LerpFloat(from.flex_shrink, to.flex_shrink, t);
+  }
+  return result;
+}
+
+double ActiveTransitionProgress(const StyleTransitionState& transition) {
+  if (transition.duration_ms == 0) {
+    return 1.0;
+  }
+  const double active = transition.elapsed_ms - static_cast<double>(transition.delay_ms);
+  if (active <= 0.0) {
+    return 0.0;
+  }
+  return std::clamp(active / static_cast<double>(transition.duration_ms), 0.0, 1.0);
+}
+
+void CancelStyleTransition(wy_context* ctx, wy_node id, ComponentData& data) {
+  if (data.style_transition) {
+    data.style_transition->active = false;
+    data.style_transition.reset();
+  }
+  if (ctx != nullptr && ctx->app.components != nullptr) {
+    std::vector<wy_node>& active = Runtime(ctx).style_transitions;
+    active.erase(std::remove(active.begin(), active.end(), id), active.end());
+  }
+}
+
+void CommitStyleChange(wy_context* ctx, wy_node id, Node* node, ComponentData& data,
+                       const wy_style& next) {
+  if (node == nullptr) {
+    return;
+  }
+  const wy_style previous = node->style;
+  node->style = next;
+  node->style.struct_size = sizeof(node->style);
+  RefreshPaintFlags(*node);
+  if (data.type_id == WY_TYPE_LIST) {
+    RefreshListRowStyles(ctx, id);
+  }
+  if (SameStyle(previous, node->style)) {
+    return;
+  }
+  if (LayoutStyleChanged(previous, node->style)) {
+    MarkDirty(ctx, id);
+    return;
+  }
+  MarkPaintDirty(ctx, id);
+  bool transform_changed = false;
+  for (int index = 0; index < 6; ++index) {
+    if (previous.transform[index] != node->style.transform[index]) {
+      transform_changed = true;
+      break;
+    }
+  }
+  if (transform_changed) {
+    SyncOverlayPlacements(ctx);
+    SyncInputCaretMetrics(ctx);
+    if (ctx != nullptr && ctx->layout_valid) {
+      SyncComponentLayoutEvents(ctx);
+    }
+  }
+}
+
 }  // namespace
 
 ComponentData::~ComponentData() {
@@ -333,6 +565,11 @@ void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& no
       animation.active = false;
     }
   }
+  runtime.style_transitions.erase(
+      std::remove_if(
+          runtime.style_transitions.begin(), runtime.style_transitions.end(),
+          [&](wy_node id) { return std::find(nodes.begin(), nodes.end(), id) != nodes.end(); }),
+      runtime.style_transitions.end());
 }
 
 void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
@@ -891,53 +1128,108 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   // the host node itself keeps its base style instead of painting the whole
   // list for hover/pressed/focus states.
   const wy_style* chosen = data.type_id == WY_TYPE_LIST ? nullptr : SelectStateStyle(*node, data);
-  if (chosen != nullptr) {
-    node->style = *chosen;
-    node->style.struct_size = sizeof(node->style);
-  } else if (data.explicit_style.has_value()) {
-    node->style = *data.explicit_style;
-    node->style.struct_size = sizeof(node->style);
-  } else if (data.type_id == 0) {
+  if (chosen == nullptr && !data.explicit_style.has_value() && data.type_id == 0) {
     // A raw Canvas/Image/legacy box keeps its scene style; only the common
     // primitive fields this API owns are updated.
+    CancelStyleTransition(ctx, id, data);
     node->style.opacity = data.opacity;
     node->style.cursor = data.cursor;
     RefreshPaintFlags(*node);
     MarkPaintDirty(ctx, id);
     return;
+  }
+  wy_style desired = {};
+  if (chosen != nullptr) {
+    desired = *chosen;
+  } else if (data.explicit_style.has_value()) {
+    desired = *data.explicit_style;
   } else {
-    wy_style_init(&node->style);
+    wy_style_init(&desired);
   }
-  // Common style primitives are independent of the optional state style.
-  node->style.opacity = data.opacity;
-  node->style.cursor = data.cursor;
+  desired.struct_size = sizeof(desired);
+  // Common style primitives are independent of the optional state style. A
+  // state style whose opacity differs from the base style overrides opacity.
+  float opacity = data.opacity;
+  if (chosen != nullptr) {
+    const float base_opacity =
+        data.explicit_style.has_value() ? data.explicit_style->opacity : 1.0f;
+    if (chosen->opacity != base_opacity) {
+      opacity = chosen->opacity;
+    }
+  }
+  desired.opacity = opacity;
+  desired.cursor = data.cursor;
+  // Resolve intrinsic defaults against the desired style, then restore the
+  // current visual style before committing the transition decision.
+  node->style = desired;
   ApplyIntrinsicStyle(ctx, id, data);
-  RefreshPaintFlags(*node);
-  if (data.type_id == WY_TYPE_LIST) {
-    RefreshListRowStyles(ctx, id);
-  }
-  if (SameStyle(previous, node->style)) {
+  desired = node->style;
+  desired.struct_size = sizeof(desired);
+  node->style = previous;
+
+  const StyleTransitionConfig config = ResolveTransitionConfig(data, chosen);
+  const bool reduced_motion = ReducedMotionActive(ctx) &&
+                              (config.flags & WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION) == 0;
+  const bool allow_transition =
+      data.style_initialized && config.duration_ms > 0 && config.properties != 0 && !reduced_motion;
+  data.style_initialized = true;
+  if (!allow_transition) {
+    CancelStyleTransition(ctx, id, data);
+    CommitStyleChange(ctx, id, node, data, desired);
     return;
   }
-  if (LayoutStyleChanged(previous, node->style)) {
-    MarkDirty(ctx, id);
+  if (data.style_transition && data.style_transition->active &&
+      data.style_transition->properties == config.properties &&
+      data.style_transition->duration_ms == config.duration_ms &&
+      data.style_transition->delay_ms == config.delay_ms &&
+      data.style_transition->easing == config.easing &&
+      TransitionFieldsEqual(data.style_transition->to, desired, config.properties)) {
+    // The visual target is unchanged; keep the timeline and update any
+    // non-transitioned fields that changed in the meantime.
+    StyleTransitionState& transition = *data.style_transition;
+    transition.to = desired;
+    const double progress = ActiveTransitionProgress(transition);
+    const double eased = TransitionEased(transition.easing, progress);
+    const wy_style next =
+        ComposeStyleTransition(transition.from, transition.to, transition.properties, eased);
+    CommitStyleChange(ctx, id, node, data, next);
     return;
   }
-  MarkPaintDirty(ctx, id);
-  bool transform_changed = false;
-  for (int index = 0; index < 6; ++index) {
-    if (previous.transform[index] != node->style.transform[index]) {
-      transform_changed = true;
-      break;
-    }
+  if (TransitionFieldsEqual(previous, desired, config.properties)) {
+    CancelStyleTransition(ctx, id, data);
+    CommitStyleChange(ctx, id, node, data, desired);
+    return;
   }
-  if (transform_changed) {
-    SyncOverlayPlacements(ctx);
-    SyncInputCaretMetrics(ctx);
-    if (ctx != nullptr && ctx->layout_valid) {
-      SyncComponentLayoutEvents(ctx);
+  bool started = false;
+  try {
+    auto transition = std::make_unique<StyleTransitionState>();
+    transition->from = previous;
+    transition->to = desired;
+    transition->properties = config.properties;
+    transition->duration_ms = config.duration_ms;
+    transition->delay_ms = config.delay_ms;
+    transition->easing = config.easing;
+    transition->flags = config.flags;
+    transition->elapsed_ms = 0.0;
+    transition->active = true;
+    data.style_transition = std::move(transition);
+    if (ctx != nullptr && ctx->app.components != nullptr) {
+      std::vector<wy_node>& active = Runtime(ctx).style_transitions;
+      if (std::find(active.begin(), active.end(), id) == active.end()) {
+        active.push_back(id);
+      }
     }
+    started = true;
+  } catch (...) {
+    data.style_transition.reset();
   }
+  if (!started) {
+    CancelStyleTransition(ctx, id, data);
+    CommitStyleChange(ctx, id, node, data, desired);
+    return;
+  }
+  const wy_style initial = ComposeStyleTransition(previous, desired, config.properties, 0.0);
+  CommitStyleChange(ctx, id, node, data, initial);
 }
 
 namespace {
@@ -4267,7 +4559,8 @@ bool HasActiveTimeBasedMotion(wy_context* ctx) {
     return false;
   }
   if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx) ||
-      View3DHasContinuousMotion(ctx) || MediaViewHasMotion(ctx)) {
+      View3DHasContinuousMotion(ctx) || MediaViewHasMotion(ctx) ||
+      !ctx->app.components->style_transitions.empty()) {
     return true;
   }
   const wy_node focused = ctx->focused;
@@ -4448,8 +4741,63 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
     state_style.reset();
   }
   data.applied_style_state = 0;
+  CancelStyleTransition(ctx, id, data);
+  data.style_initialized = false;
   ApplyStateStyle(ctx, id, data);
   MarkDirty(ctx, id);
+}
+
+void AdvanceStyleTransitions(wy_context* ctx, double dt) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr || !(dt > 0.0) ||
+      !std::isfinite(dt)) {
+    return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (runtime.style_transitions.empty()) {
+    return;
+  }
+  const double delta_ms = dt * 1000.0;
+  std::vector<wy_node> remaining;
+  try {
+    remaining.reserve(runtime.style_transitions.size());
+  } catch (...) {
+    return;
+  }
+  bool changed = false;
+  for (wy_node id : runtime.style_transitions) {
+    Node* node = FindNode(ctx, id);
+    ComponentData* data = DataFor(ctx, id);
+    if (node == nullptr || data == nullptr || !data->style_transition ||
+        !data->style_transition->active) {
+      continue;
+    }
+    StyleTransitionState& transition = *data->style_transition;
+    transition.elapsed_ms += delta_ms;
+    const bool reduced_motion =
+        ReducedMotionActive(ctx) &&
+        (transition.flags & WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION) == 0;
+    double progress = ActiveTransitionProgress(transition);
+    bool complete = progress >= 1.0 || reduced_motion;
+    if (reduced_motion) {
+      progress = 1.0;
+    }
+    const double eased = complete ? 1.0 : TransitionEased(transition.easing, progress);
+    const wy_style next = complete ? transition.to
+                                   : ComposeStyleTransition(transition.from, transition.to,
+                                                            transition.properties, eased);
+    CommitStyleChange(ctx, id, node, *data, next);
+    changed = true;
+    if (complete) {
+      transition.active = false;
+      data->style_transition.reset();
+    } else {
+      remaining.push_back(id);
+    }
+  }
+  runtime.style_transitions = std::move(remaining);
+  if (changed) {
+    ctx->dirty = true;
+  }
 }
 
 const component_registry::TypeDef* FindType(uint32_t type_id) {

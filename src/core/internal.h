@@ -210,6 +210,20 @@ enum {
   kMenuItemActionSelectAll
 };
 
+// One in-flight component style-state transition. Snapshots are allocated only
+// while a transition is active so idle components keep their compact state.
+struct StyleTransitionState {
+  wy_style from = {};
+  wy_style to = {};
+  uint32_t properties = 0;
+  uint32_t duration_ms = 0;
+  uint32_t delay_ms = 0;
+  int32_t easing = 0;
+  uint32_t flags = 0;
+  double elapsed_ms = 0.0;
+  bool active = false;
+};
+
 // Per-component state. It is allocated only for nodes created through the
 // generic component runtime (and lazily for scene roots), so raw Canvas/Image
 // nodes keep the empty-tree memory budget.
@@ -226,6 +240,8 @@ struct ComponentData {
   std::optional<wy_style> explicit_style;
   std::optional<wy_style> state_styles[8]; /* index == WY_STYLE_STATE_* */
   uint32_t applied_style_state = 0;
+  bool style_initialized = false;
+  std::unique_ptr<StyleTransitionState> style_transition;
   wy_node text_node = 0; /* Button/Input/TextArea/Badge painted text child */
   wy_node icon_node = 0; /* IconButton internal texture image child */
   std::string text;      /* authoritative clear text for text-like types */
@@ -464,6 +480,8 @@ struct NodeExtras {
   std::string a11y_description;
   std::string font_family;
   wy_rect image_src = {};
+  wy_texture texture = 0;
+  uint8_t image_fit = 0;
 };
 
 // Compact per-node text style. The public wy_text_style carries a fixed
@@ -531,9 +549,6 @@ struct Node {
   float lazy_margin = 0.0f;
   float estimated_width = 0.0f;
   float estimated_height = 0.0f;
-
-  wy_texture texture = 0;
-  uint8_t image_fit = 0;
 
   NodeExtras& Extras() {
     if (!extras) {
@@ -1604,6 +1619,10 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id);
 // Advances every playing 2D component animation by `dt` seconds. Called by
 // wy_context_frame/wy_window_frame before commit; owner-thread only.
 void AdvanceAnimations(wy_context* ctx, double dt);
+
+// Advances active component style-state transitions by `dt` seconds. Called
+// by wy_context_frame/wy_window_frame before commit; owner-thread only.
+void AdvanceStyleTransitions(wy_context* ctx, double dt);
 bool IsDescendant(const wy_context* ctx, wy_node ancestor, wy_node node);
 std::string DumpTree(const wy_context* ctx);
 

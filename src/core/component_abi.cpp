@@ -1511,7 +1511,7 @@ wy_node CreateIconChild(Lookup& lookup) {
   const wy_node id = CreateVisualChild(lookup.ctx, lookup.id, WY_NODE_IMAGE, style);
   Node* icon = wenyi::FindNode(lookup.ctx, id);
   if (icon != nullptr) {
-    icon->image_fit = WY_FIT_CONTAIN;
+    icon->Extras().image_fit = WY_FIT_CONTAIN;
   }
   return id;
 }
@@ -2329,10 +2329,10 @@ void UpdateActionVisuals(Lookup& lookup) {
     layout_changed = true;
   }
   const uint64_t texture = has_texture ? data->icon_handle : 0;
-  if (icon->texture != texture) {
-    icon->texture = texture;
+  if (icon->Extras().texture != texture) {
+    icon->Extras().texture = texture;
     icon->Extras().image_src = wy_rect{};
-    icon->image_fit = WY_FIT_CONTAIN;
+    icon->Extras().image_fit = WY_FIT_CONTAIN;
     paint_changed = true;
   }
   if (layout_changed) {

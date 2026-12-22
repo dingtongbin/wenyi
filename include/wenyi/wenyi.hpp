@@ -551,6 +551,24 @@ class Style {
     }
     return *this;
   }
+  Style& transition(uint32_t properties, uint32_t duration_ms, int32_t easing = 0) {
+    value_.transition_properties = properties;
+    value_.transition_duration_ms = duration_ms;
+    value_.transition_easing = easing;
+    return *this;
+  }
+  Style& transition_delay(uint32_t delay_ms) {
+    value_.transition_delay_ms = delay_ms;
+    return *this;
+  }
+  Style& transition_ignore_reduced_motion(bool ignore = true) {
+    if (ignore) {
+      value_.transition_flags |= WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION;
+    } else {
+      value_.transition_flags &= ~WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION;
+    }
+    return *this;
+  }
 
   const wy_style& raw() const { return value_; }
   wy_style& raw() { return value_; }

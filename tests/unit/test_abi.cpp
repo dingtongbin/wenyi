@@ -153,6 +153,11 @@ static_assert(offsetof(wy_style, shadow_ambient_offset_x) <
               offsetof(wy_style, shadow_ambient_offset_y));
 static_assert(offsetof(wy_style, shadow_ambient_offset_y) <
               offsetof(wy_style, shadow_ambient_blur));
+static_assert(offsetof(wy_style, shadow_ambient_blur) < offsetof(wy_style, transition_duration_ms));
+static_assert(offsetof(wy_style, transition_duration_ms) < offsetof(wy_style, transition_delay_ms));
+static_assert(offsetof(wy_style, transition_delay_ms) < offsetof(wy_style, transition_easing));
+static_assert(offsetof(wy_style, transition_easing) < offsetof(wy_style, transition_properties));
+static_assert(offsetof(wy_style, transition_properties) < offsetof(wy_style, transition_flags));
 static_assert(offsetof(wy_gradient, struct_size) == 0);
 static_assert(offsetof(wy_gradient, stops) < offsetof(wy_gradient, stop_count));
 static_assert(offsetof(wy_config, width) < offsetof(wy_config, height));
@@ -389,6 +394,28 @@ int main() {
   WY_TEST_CHECK_EQ(style.shadow_ambient_offset_x, 0.0f);
   WY_TEST_CHECK_EQ(style.shadow_ambient_offset_y, 0.0f);
   WY_TEST_CHECK_EQ(style.shadow_ambient_blur, 0.0f);
+  WY_TEST_CHECK_EQ(style.transition_duration_ms, 0u);
+  WY_TEST_CHECK_EQ(style.transition_delay_ms, 0u);
+  WY_TEST_CHECK_EQ(style.transition_easing, static_cast<int32_t>(WY_EASING_LINEAR));
+  WY_TEST_CHECK_EQ(style.transition_properties, 0u);
+  WY_TEST_CHECK_EQ(style.transition_flags, 0u);
+  wy::Style cpp_transition;
+  cpp_transition
+      .transition(WY_STYLE_TRANSITION_BACKGROUND | WY_STYLE_TRANSITION_OPACITY, 180,
+                  WY_EASING_EASE_OUT)
+      .transition_delay(20)
+      .transition_ignore_reduced_motion(true);
+  WY_TEST_CHECK_EQ(
+      cpp_transition.raw().transition_properties,
+      static_cast<uint32_t>(WY_STYLE_TRANSITION_BACKGROUND | WY_STYLE_TRANSITION_OPACITY));
+  WY_TEST_CHECK_EQ(cpp_transition.raw().transition_duration_ms, 180u);
+  WY_TEST_CHECK_EQ(cpp_transition.raw().transition_delay_ms, 20u);
+  WY_TEST_CHECK_EQ(cpp_transition.raw().transition_easing,
+                   static_cast<int32_t>(WY_EASING_EASE_OUT));
+  WY_TEST_CHECK_EQ(cpp_transition.raw().transition_flags,
+                   static_cast<uint32_t>(WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION));
+  cpp_transition.transition_ignore_reduced_motion(false);
+  WY_TEST_CHECK_EQ(cpp_transition.raw().transition_flags, 0u);
   wy::Style cpp_ambient;
   cpp_ambient.ambient_shadow(1.0f, 2.0f, 3.0f, 0x00FF0080u);
   WY_TEST_CHECK_EQ(cpp_ambient.raw().shadow_ambient_offset_x, 1.0f);

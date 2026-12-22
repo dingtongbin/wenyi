@@ -207,6 +207,22 @@ void TestContextAndResult() {
   Check(client_style.wy().font_style == WY_FONT_STYLE_ITALIC, "client text style slant");
   auto styled_metrics = context->text_measure("Hello", client_style.wy(), 0.0f, 0);
   CheckOk(styled_metrics, "styled text measure");
+  wenyi::client::Style transition_style;
+  transition_style
+      .transition(WY_STYLE_TRANSITION_BACKGROUND | WY_STYLE_TRANSITION_GEOMETRY, 150,
+                  WY_EASING_EASE_IN_OUT)
+      .transition_delay(25)
+      .transition_ignore_reduced_motion(true);
+  Check(
+      transition_style.wy().transition_properties ==
+              static_cast<uint32_t>(WY_STYLE_TRANSITION_BACKGROUND |
+                                    WY_STYLE_TRANSITION_GEOMETRY) &&
+          transition_style.wy().transition_duration_ms == 150u &&
+          transition_style.wy().transition_delay_ms == 25u &&
+          transition_style.wy().transition_easing == static_cast<int32_t>(WY_EASING_EASE_IN_OUT) &&
+          transition_style.wy().transition_flags ==
+              static_cast<uint32_t>(WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION),
+      "transition style wrapper");
   wenyi::client::Style ambient_style;
   ambient_style.ambient_shadow(wenyi::client::Color(1, 2, 3, 4), 5.0f, 6.0f, 7.0f);
   Check(ambient_style.wy().shadow_ambient_color.r == 1 &&

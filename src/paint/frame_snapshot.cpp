@@ -1009,7 +1009,7 @@ void EmitView3D(wy_context* ctx, const Node& node, CommandBuilder& builder,
 
 void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
                const PaintState& state) {
-  const TextureResource* texture = ctx->textures.Get(node.texture);
+  const TextureResource* texture = ctx->textures.Get(node.Extras().texture);
   if (texture == nullptr || texture->width == 0 || texture->height == 0) {
     return;
   }
@@ -1024,7 +1024,7 @@ void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
   }
   const float src_aspect = src.w / src.h;
   const float dst_aspect = dst.w / dst.h;
-  if (node.image_fit == WY_FIT_CONTAIN) {
+  if (node.Extras().image_fit == WY_FIT_CONTAIN) {
     if (src_aspect > dst_aspect) {
       const float height = dst.w / src_aspect;
       dst.y += (dst.h - height) * 0.5f;
@@ -1034,7 +1034,7 @@ void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
       dst.x += (dst.w - width) * 0.5f;
       dst.w = width;
     }
-  } else if (node.image_fit == WY_FIT_COVER) {
+  } else if (node.Extras().image_fit == WY_FIT_COVER) {
     if (src_aspect > dst_aspect) {
       const float width = src.h * dst_aspect;
       src.x += (src.w - width) * 0.5f;
@@ -1046,7 +1046,7 @@ void EmitImage(wy_context* ctx, const Node& node, CommandBuilder& builder,
     }
   }
   PaintCommand& command = builder.Emit(PaintCommandKind::kImage);
-  command.image.texture = node.texture;
+  command.image.texture = node.Extras().texture;
   command.image.dst = dst;
   command.image.src = src;
   command.image.tint = wy_color{255, 255, 255, 255};

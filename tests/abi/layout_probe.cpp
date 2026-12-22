@@ -175,7 +175,12 @@ int main() {
   std::printf("\"shadow_ambient_color\":%zu,", offsetof(wy_style, shadow_ambient_color));
   std::printf("\"shadow_ambient_offset_x\":%zu,", offsetof(wy_style, shadow_ambient_offset_x));
   std::printf("\"shadow_ambient_offset_y\":%zu,", offsetof(wy_style, shadow_ambient_offset_y));
-  std::printf("\"shadow_ambient_blur\":%zu", offsetof(wy_style, shadow_ambient_blur));
+  std::printf("\"shadow_ambient_blur\":%zu,", offsetof(wy_style, shadow_ambient_blur));
+  std::printf("\"transition_duration_ms\":%zu,", offsetof(wy_style, transition_duration_ms));
+  std::printf("\"transition_delay_ms\":%zu,", offsetof(wy_style, transition_delay_ms));
+  std::printf("\"transition_easing\":%zu,", offsetof(wy_style, transition_easing));
+  std::printf("\"transition_properties\":%zu,", offsetof(wy_style, transition_properties));
+  std::printf("\"transition_flags\":%zu", offsetof(wy_style, transition_flags));
   std::printf("}}");
   if (!first_struct) std::printf(",");
   first_struct = false;

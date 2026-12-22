@@ -1003,9 +1003,14 @@ class NodeStore {
 
   template <typename Fn>
   void ForEach(Fn&& fn) {
+    // Callbacks may create nodes/blocks reentrantly. Keep the initial block
+    // count and re-index blocks_ on every outer iteration; the Node arrays
+    // themselves stay put when the unique_ptr vector reallocates.
     uint32_t remaining = next_index_;
-    for (const std::unique_ptr<Node[]>& block : blocks_) {
-      if (remaining == 0 || block == nullptr) {
+    const size_t initial_blocks = blocks_.size();
+    for (size_t block_index = 0; block_index < initial_blocks && remaining > 0; ++block_index) {
+      const std::unique_ptr<Node[]>& block = blocks_[block_index];
+      if (block == nullptr) {
         if (remaining > kBlockSize) {
           remaining -= kBlockSize;
         } else {
@@ -1028,8 +1033,10 @@ class NodeStore {
   template <typename Fn>
   void ForEach(Fn&& fn) const {
     uint32_t remaining = next_index_;
-    for (const std::unique_ptr<Node[]>& block : blocks_) {
-      if (remaining == 0 || block == nullptr) {
+    const size_t initial_blocks = blocks_.size();
+    for (size_t block_index = 0; block_index < initial_blocks && remaining > 0; ++block_index) {
+      const std::unique_ptr<Node[]>& block = blocks_[block_index];
+      if (block == nullptr) {
         if (remaining > kBlockSize) {
           remaining -= kBlockSize;
         } else {

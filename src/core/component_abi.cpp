@@ -666,7 +666,7 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
 
 // Shared helpers used by property setters and actions.
 void RefreshList(Lookup& lookup);
-void SetListOffset(Lookup& lookup, double offset);
+wy_status SetListOffset(Lookup& lookup, double offset);
 void SetRangeValue(Lookup& lookup, double value, bool dispatch);
 void SetProgressValue(Lookup& lookup, double progress);
 void SetCheckedState(Lookup& lookup, bool checked);
@@ -2806,23 +2806,31 @@ wy_status SetRangeProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   }
 }
 
-void SetListOffset(Lookup& lookup, double offset) try {
+wy_status SetListOffset(Lookup& lookup, double offset) {
   if (lookup.data == nullptr) {
-    return;
+    return WY_OK;
   }
   const double clamped = std::clamp(offset, 0.0, std::max(0.0, lookup.data->max_offset));
   if (lookup.data->offset == clamped) {
-    return;
+    return WY_OK;
   }
+  const double previous_offset = lookup.data->offset;
   lookup.data->offset = clamped;
-  RefreshList(lookup);
+  try {
+    RefreshList(lookup);
+  } catch (...) {
+    if (lookup.data != nullptr) {
+      lookup.data->offset = previous_offset;
+    }
+    wenyi::SetStructuredError(lookup.ctx, WY_ERR_OUT_OF_MEMORY,
+                              "list offset refresh allocation failed", WY_DOMAIN_COMPONENT, 1, 2,
+                              "list.offset");
+    return WY_ERR_OUT_OF_MEMORY;
+  }
   wy_value payload = MakeF64(clamped);
   wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SCROLLED, &payload, nullptr,
                                 nullptr, 0, 0);
-} catch (...) {
-  wenyi::SetStructuredError(lookup.ctx, WY_ERR_OUT_OF_MEMORY,
-                            "list offset refresh allocation failed", WY_DOMAIN_COMPONENT, 1, 2,
-                            "list.offset");
+  return WY_OK;
 }
 
 namespace {
@@ -3398,8 +3406,7 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "offset expects a finite number", 11,
                     operation);
       }
-      SetListOffset(lookup, number);
-      return WY_OK;
+      return SetListOffset(lookup, number);
     }
     case WY_PROP_MAX_OFFSET: {
       double number = 0.0;
@@ -5812,9 +5819,13 @@ bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key) {
                                      : static_cast<double>(list_node->layout.h);
   if (reveal_viewport > 0.0) {
     if (top < refreshed->offset) {
-      SetListOffset(lookup, top);
+      if (SetListOffset(lookup, top) != WY_OK) {
+        return false;
+      }
     } else if (top + height > refreshed->offset + reveal_viewport) {
-      SetListOffset(lookup, top + height - reveal_viewport);
+      if (SetListOffset(lookup, top + height - reveal_viewport) != WY_OK) {
+        return false;
+      }
     }
   }
   return true;
@@ -7145,7 +7156,10 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       const double target = action == WY_ACTION_SCROLL_TO ? number : lookup.data->offset + number;
       if (lookup.type == WY_TYPE_LIST) {
-        SetListOffset(lookup, target);
+        const wy_status offset_status = SetListOffset(lookup, target);
+        if (offset_status != WY_OK) {
+          return offset_status;
+        }
       } else {
         const double max_offset = lookup.data->max_offset_set
                                       ? std::max(0.0, lookup.data->max_offset)
@@ -7194,9 +7208,16 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
                                       ? lookup.data->viewport_extent
                                       : static_cast<double>(lookup.node->layout.h);
           if (relative < 0.0) {
-            SetListOffset(lookup, lookup.data->offset + relative);
+            const wy_status offset_status = SetListOffset(lookup, lookup.data->offset + relative);
+            if (offset_status != WY_OK) {
+              return offset_status;
+            }
           } else if (height > 0.0 && relative + height > viewport) {
-            SetListOffset(lookup, lookup.data->offset + relative + height - viewport);
+            const wy_status offset_status =
+                SetListOffset(lookup, lookup.data->offset + relative + height - viewport);
+            if (offset_status != WY_OK) {
+              return offset_status;
+            }
           }
           break;
         }

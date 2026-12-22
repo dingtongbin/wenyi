@@ -306,6 +306,43 @@ int32_t WY_CALL NestedOtherCallback(void* user, const wy_component_event* event)
   return WY_EVENT_CONTINUE;
 }
 
+struct TriggerCreateProbe {
+  wy_context* ctx = nullptr;
+  wy_node parent = 0;
+  int created = 0;
+  int events = 0;
+  bool failed = false;
+  wy_node first_created = 0;
+};
+
+int32_t WY_CALL CreateNodesOnTriggerChanged(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<TriggerCreateProbe*>(user);
+  if (probe == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->event_id != WY_EVENT_TRIGGER_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  ++probe->events;
+  if (probe->created != 0 || probe->ctx == nullptr || probe->parent == 0) {
+    return WY_EVENT_CONTINUE;
+  }
+  // More than NodeStore::kBlockSize (256) creations guarantee at least one
+  // blocks_ growth while the outer subtree ForEach is active.
+  for (int index = 0; index < 300; ++index) {
+    const wy_node node = wy_box_create(probe->ctx, probe->parent, nullptr);
+    if (node == 0) {
+      probe->failed = true;
+      break;
+    }
+    if (probe->first_created == 0) {
+      probe->first_created = node;
+    }
+    ++probe->created;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 struct CompositeQueryCapture {
   wy_composite_state state = {};
   wy_composite_item item = {};
@@ -4859,6 +4896,34 @@ void TestCompositeReviewRegressions() {
       state = query_state(ctx, scope);
       WY_TEST_CHECK(state.item_count == 1 && state.active_index == 0 &&
                     state.active_component == auto_item);
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // R4-M1: reentrant node creation across a NodeStore block boundary during
+  // trigger/overlay subtree destruction must not invalidate ForEach.
+  {
+    wy_context* ctx = MakeContext(320, 200);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component trigger = make_button(ctx, root, "Trigger", box_style(60.0f, 20.0f));
+      const wy_component popup = CreateType(ctx, WY_TYPE_POPUP, root);
+      WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger), WY_OK);
+      TriggerCreateProbe probe;
+      probe.ctx = ctx;
+      probe.parent = root;
+      wy_subscription sub = 0;
+      WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, popup, WY_EVENT_TRIGGER_CHANGED,
+                                                    CreateNodesOnTriggerChanged, &probe, &sub),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_destroy(ctx, trigger), WY_OK);
+      WY_TEST_CHECK(probe.events >= 1 && probe.created == 300 && !probe.failed &&
+                    probe.first_created != 0);
+      wy_value trigger_value = wy_value_none();
+      WY_TEST_CHECK_EQ(wy_component_get(ctx, popup, WY_PROP_TRIGGER, &trigger_value), WY_OK);
+      WY_TEST_CHECK(trigger_value.handle == 0);
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
       wy_context_destroy(ctx);
     }
   }

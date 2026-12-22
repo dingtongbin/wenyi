@@ -653,6 +653,45 @@ int main() {
       (void)wy_context_commit(ctx, 0);
       Check(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr) == WY_OK,
             "list refresh OOM recovered materialize");
+
+      // R4-m1: WY_PROP_OFFSET must propagate OOM and roll back offset when the
+      // row refresh fails.
+      FailNextAllocation();
+      const wy_status offset_status = wy_component_set_f64(ctx, list, WY_PROP_OFFSET, 20.0);
+      ClearAllocationFault();
+      Check(offset_status == WY_ERR_OUT_OF_MEMORY, "list offset OOM property status");
+      wy_error offset_error = {};
+      offset_error.struct_size = sizeof(offset_error);
+      const wy_status offset_error_read = wy_context_get_error(ctx, &offset_error);
+      Check(offset_error_read == WY_OK && offset_error.status == WY_ERR_OUT_OF_MEMORY &&
+                offset_error.code == 1 &&
+                (offset_error.domain == WY_DOMAIN_COMPONENT ||
+                 offset_error.domain == WY_DOMAIN_MEMORY),
+            "list offset OOM property structured error");
+      wy_value offset_value = wy_value_none();
+      Check(wy_component_get(ctx, list, WY_PROP_OFFSET, &offset_value) == WY_OK &&
+                offset_value.kind == WY_VALUE_F64 && offset_value.f64 == 0.0,
+            "list offset OOM property rollback");
+      Check(wy_component_set_f64(ctx, list, WY_PROP_OFFSET, 20.0) == WY_OK,
+            "list offset OOM property recovered");
+      Check(wy_component_get(ctx, list, WY_PROP_OFFSET, &offset_value) == WY_OK &&
+                offset_value.kind == WY_VALUE_F64 && offset_value.f64 == 20.0,
+            "list offset recovered value");
+
+      FailNextAllocation();
+      wy_value scroll_arg = wy_value_f64(30.0);
+      const wy_status scroll_status =
+          wy_component_invoke(ctx, list, WY_ACTION_SCROLL_TO, &scroll_arg, 1, nullptr);
+      ClearAllocationFault();
+      Check(scroll_status == WY_ERR_OUT_OF_MEMORY, "list offset OOM scroll action status");
+      offset_error = {};
+      offset_error.struct_size = sizeof(offset_error);
+      Check(wy_context_get_error(ctx, &offset_error) == WY_OK &&
+                offset_error.status == WY_ERR_OUT_OF_MEMORY && offset_error.code == 1,
+            "list offset OOM scroll action structured error");
+      Check(wy_component_get(ctx, list, WY_PROP_OFFSET, &offset_value) == WY_OK &&
+                offset_value.kind == WY_VALUE_F64 && offset_value.f64 == 20.0,
+            "list offset OOM scroll action rollback");
       wy_context_destroy(ctx);
     }
   }

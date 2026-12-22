@@ -118,7 +118,7 @@ void TestAbiIdentity() {
 void TestRegistry() {
   uint32_t count = 0;
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_TYPE, 0, &count), WY_OK);
-  WY_TEST_CHECK_EQ(count, 29u);
+  WY_TEST_CHECK_EQ(count, 30u);
   wy_metadata meta = {};
   meta.struct_size = WY_METADATA_MIN_SIZE;
   WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 0, &meta), WY_OK);
@@ -147,6 +147,13 @@ void TestRegistry() {
   WY_TEST_CHECK_EQ(meta.id, 29u);
   WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
   WY_TEST_CHECK(meta.name.len == 9 && std::memcmp(meta.name.data, "MediaView", 9) == 0);
+
+  meta = {};
+  meta.struct_size = WY_METADATA_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_registry_at(WY_REGISTRY_TYPE, 0, 29, &meta), WY_OK);
+  WY_TEST_CHECK_EQ(meta.id, 30u);
+  WY_TEST_CHECK((meta.flags & WY_META_FLAG_IMPLEMENTED) != 0);
+  WY_TEST_CHECK(meta.name.len == 5 && std::memcmp(meta.name.data, "Popup", 5) == 0);
 
   WY_TEST_CHECK_EQ(wy_registry_count(WY_REGISTRY_PROPERTY, 2, &count), WY_OK);
   WY_TEST_CHECK(count > 20);
@@ -217,7 +224,7 @@ void TestComponentRootAndCreate() {
   wy_component reserved = 0;
   wy_component_desc desc = {};
   desc.struct_size = WY_COMPONENT_DESC_MIN_SIZE;
-  desc.type_id = 30;
+  desc.type_id = 31;
   desc.parent = root;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
   desc.type_id = 12; /* List is creatable in the family slice. */

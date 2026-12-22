@@ -57,6 +57,7 @@ EXPECTED_TYPES = {
     27: "Term",
     28: "ContextMenu",
     29: "MediaView",
+    30: "Popup",
 }
 EXPECTED_RESOURCES = {
     "mesh", "material", "texture", "camera", "instance", "light", "render_target",
@@ -126,11 +127,11 @@ def main() -> int:
     lock = json.loads(read_text(LOCK_PATH, errors) or "{}")
     registry = json.loads(read_text(REGISTRY_PATH, errors) or "{}")
 
-    # 1. Current public component set matches all 29 live types including View3D.
+    # 1. Current public component set matches all 30 live types including View3D.
     type_ids = {int(key): value for key, value in schema.get("type_ids", {}).items()}
     checks += 1
     require(type_ids == EXPECTED_TYPES, errors,
-            "schema type_ids must be exactly the 29 live component types")
+            "schema type_ids must be exactly the 30 live component types")
     reserved = schema.get("reserved_type_ids", {})
     checks += 1
     require(reserved == {}, errors,
@@ -355,9 +356,10 @@ def main() -> int:
     cabi_title = gates.get("CABI-001", {}).get("title", "")
     checks += 1
     require("26" in cabi_title and "27" in cabi_title and "28" in cabi_title and
-            "29" in cabi_title and "Term" in cabi_title and "ContextMenu" in cabi_title and
-            "MediaView" in cabi_title and "View3D" in cabi_title,
-            errors, "CABI-001 must scope the current runtime to 29 types including View3D 26, Term 27, ContextMenu 28 and MediaView 29")
+            "29" in cabi_title and "30" in cabi_title and "Term" in cabi_title and
+            "ContextMenu" in cabi_title and "MediaView" in cabi_title and
+            "Popup" in cabi_title and "View3D" in cabi_title,
+            errors, "CABI-001 must scope the current runtime to 30 types including View3D 26, Term 27, ContextMenu 28, MediaView 29 and Popup 30")
     checks += 1
     require(gates.get("REL-005", {}).get("release") is True and
             "3d" in gates.get("REL-005", {}).get("title", "").lower(),

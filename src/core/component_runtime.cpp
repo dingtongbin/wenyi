@@ -1551,6 +1551,11 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         }
       }
       break;
+    case WY_TYPE_POPUP:
+      style.display = data.open ? WY_DISPLAY_COLUMN : WY_DISPLAY_NONE;
+      style.position = WY_POSITION_ABSOLUTE;
+      style.z_index = 70;
+      break;
     case WY_TYPE_CONTEXT_MENU:
       style.display = data.open ? WY_DISPLAY_BLOCK : WY_DISPLAY_NONE;
       style.position = WY_POSITION_ABSOLUTE;
@@ -1658,6 +1663,7 @@ bool IsPassivePointerComponent(const Node& node, const ComponentData& data) {
     case WY_TYPE_TERM:
     case WY_TYPE_MEDIA_VIEW:
     case WY_TYPE_CONTEXT_MENU:
+    case WY_TYPE_POPUP:
       return false;
     case WY_TYPE_TEXT:
       return !data.selectable;
@@ -2238,6 +2244,31 @@ void CloseModal(wy_context* ctx, wy_node modal) {
   wy_component_invoke(ctx, modal, WY_ACTION_CANCEL, nullptr, 0, nullptr);
 }
 
+void CollectOpenPopups(wy_context* ctx, wy_node node, std::vector<wy_node>* out) {
+  if (node == 0 || out == nullptr) {
+    return;
+  }
+  ComponentData* data = DataFor(ctx, node);
+  if (data != nullptr && data->type_id == WY_TYPE_POPUP && data->open) {
+    out->push_back(node);
+  }
+  const Node* current = FindNode(ctx, node);
+  if (current == nullptr) {
+    return;
+  }
+  for (wy_node child : current->children) {
+    CollectOpenPopups(ctx, child, out);
+  }
+}
+
+void DismissPopup(wy_context* ctx, wy_node popup) {
+  const ComponentData* data = DataFor(ctx, popup);
+  if (data == nullptr || !data->open) {
+    return;
+  }
+  (void)wy_component_invoke(ctx, popup, WY_ACTION_DISMISS, nullptr, 0, nullptr);
+}
+
 void HandleModalBackdrop(wy_context* ctx, wy_node hit) {
   const wy_node modal = TopOpenModal(ctx);
   if (modal == 0) {
@@ -2649,6 +2680,17 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
         return;
       default:
         break;
+    }
+  }
+  const wy_node open_popup = TopOpenPopup(ctx);
+  ComponentData* popup_data = DataFor(ctx, open_popup);
+  if (open_popup != 0 && popup_data != nullptr && event.key == WY_KEY_ESCAPE) {
+    if (popup_data->close_on_escape) {
+      DismissPopup(ctx, open_popup);
+      return;
+    }
+    if (popup_data->modal || popup_data->focus_trap) {
+      return;
     }
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
@@ -3164,6 +3206,24 @@ wy_node NearestDragScrollable(wy_context* ctx, wy_node target, bool* out_horizon
 
 }  // namespace
 
+wy_node TopOpenPopup(wy_context* ctx) {
+  std::vector<wy_node> popups;
+  CollectOpenPopups(ctx, SceneRoot(ctx), &popups);
+  return popups.empty() ? 0 : popups.back();
+}
+
+wy_node TopTrappingPopup(wy_context* ctx) {
+  std::vector<wy_node> popups;
+  CollectOpenPopups(ctx, SceneRoot(ctx), &popups);
+  for (auto it = popups.rbegin(); it != popups.rend(); ++it) {
+    const ComponentData* data = DataFor(ctx, *it);
+    if (data != nullptr && (data->focus_trap || data->modal)) {
+      return *it;
+    }
+  }
+  return 0;
+}
+
 void BringScrollbarNodesToFront(wy_context* ctx, wy_node host_id, ComponentData& data) {
   if (ctx == nullptr || host_id == 0 || data.scrollbar_track_node == 0 ||
       data.scrollbar_thumb_node == 0) {
@@ -3460,6 +3520,22 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
           return;
         }
         CloseContextMenu(ctx, active_menu, false, true);
+      }
+      const wy_node open_popup = TopOpenPopup(ctx);
+      ComponentData* popup_data = DataFor(ctx, open_popup);
+      if (open_popup != 0 && popup_data != nullptr) {
+        const bool inside = event.target != 0 && ChainContains(ctx, event.target, open_popup);
+        if (!inside) {
+          if (popup_data->close_on_backdrop) {
+            DismissPopup(ctx, open_popup);
+            ClearRangeDrag(runtime);
+            ClearTextDrag(runtime);
+            return;
+          }
+          if (popup_data->modal) {
+            return;
+          }
+        }
       }
       const wy_node focusable = NearestFocusableNode(ctx, event.target);
       if (focusable != 0) {
@@ -4328,6 +4404,109 @@ void PlaceTooltip(wy_context* ctx, const wy_rect& viewport, Node& node, const Co
   ShiftPlacedOverlaySubtree(ctx, node.id, x - node.layout.x, y - node.layout.y);
 }
 
+void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, const ComponentData& data) {
+  if (!data.open || !node.visible || node.style.display == WY_DISPLAY_NONE) {
+    return;
+  }
+  const float width = node.layout.w;
+  const float height = node.layout.h;
+  const float left = viewport.x;
+  const float top = viewport.y;
+  const float right = viewport.x + std::max(0.0f, viewport.w);
+  const float bottom = viewport.y + std::max(0.0f, viewport.h);
+  float x = static_cast<float>(data.offset_x);
+  float y = static_cast<float>(data.offset_y);
+  const Node* anchor =
+      data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
+  if (anchor != nullptr) {
+    const wy_rect anchor_rect =
+        TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
+    constexpr float kGap = 4.0f;
+    const int32_t placement = data.placement >= WY_POPUP_PLACEMENT_BOTTOM_START &&
+                                      data.placement <= WY_POPUP_PLACEMENT_CENTER
+                                  ? data.placement
+                                  : WY_POPUP_PLACEMENT_BOTTOM_START;
+    switch (placement) {
+      case WY_POPUP_PLACEMENT_BOTTOM_END:
+        x = anchor_rect.x + anchor_rect.w - width;
+        y = anchor_rect.y + anchor_rect.h + kGap;
+        break;
+      case WY_POPUP_PLACEMENT_TOP_START:
+        x = anchor_rect.x;
+        y = anchor_rect.y - kGap - height;
+        break;
+      case WY_POPUP_PLACEMENT_TOP_END:
+        x = anchor_rect.x + anchor_rect.w - width;
+        y = anchor_rect.y - kGap - height;
+        break;
+      case WY_POPUP_PLACEMENT_RIGHT_START:
+        x = anchor_rect.x + anchor_rect.w + kGap;
+        y = anchor_rect.y;
+        break;
+      case WY_POPUP_PLACEMENT_RIGHT_END:
+        x = anchor_rect.x + anchor_rect.w + kGap;
+        y = anchor_rect.y + anchor_rect.h - height;
+        break;
+      case WY_POPUP_PLACEMENT_LEFT_START:
+        x = anchor_rect.x - kGap - width;
+        y = anchor_rect.y;
+        break;
+      case WY_POPUP_PLACEMENT_LEFT_END:
+        x = anchor_rect.x - kGap - width;
+        y = anchor_rect.y + anchor_rect.h - height;
+        break;
+      case WY_POPUP_PLACEMENT_CENTER:
+        x = anchor_rect.x + (anchor_rect.w - width) * 0.5f;
+        y = anchor_rect.y + (anchor_rect.h - height) * 0.5f;
+        break;
+      case WY_POPUP_PLACEMENT_BOTTOM_START:
+      default:
+        x = anchor_rect.x;
+        y = anchor_rect.y + anchor_rect.h + kGap;
+        break;
+    }
+    x += static_cast<float>(data.offset_x);
+    y += static_cast<float>(data.offset_y);
+    // Flip along the primary axis when the preferred side leaves the viewport
+    // and the opposite side fits; cross-axis clamp below handles the rest.
+    if (placement <= WY_POPUP_PLACEMENT_TOP_END) {
+      const bool prefer_top =
+          placement == WY_POPUP_PLACEMENT_TOP_START || placement == WY_POPUP_PLACEMENT_TOP_END;
+      if (!prefer_top && y + height > bottom) {
+        const float flipped = anchor_rect.y - kGap - height;
+        if (flipped >= top) {
+          y = flipped;
+        }
+      } else if (prefer_top && y < top) {
+        const float flipped = anchor_rect.y + anchor_rect.h + kGap;
+        if (flipped + height <= bottom) {
+          y = flipped;
+        }
+      }
+    } else if (placement >= WY_POPUP_PLACEMENT_RIGHT_START &&
+               placement <= WY_POPUP_PLACEMENT_LEFT_END) {
+      const bool prefer_left =
+          placement == WY_POPUP_PLACEMENT_LEFT_START || placement == WY_POPUP_PLACEMENT_LEFT_END;
+      if (!prefer_left && x + width > right) {
+        const float flipped = anchor_rect.x - kGap - width;
+        if (flipped >= left) {
+          x = flipped;
+        }
+      } else if (prefer_left && x < left) {
+        const float flipped = anchor_rect.x + anchor_rect.w + kGap;
+        if (flipped + width <= right) {
+          x = flipped;
+        }
+      }
+    }
+  }
+  const float max_x = left + std::max(0.0f, (right - left) - width);
+  const float max_y = top + std::max(0.0f, (bottom - top) - height);
+  x = std::clamp(x, left, max_x);
+  y = std::clamp(y, top, max_y);
+  ShiftPlacedOverlaySubtree(ctx, node.id, x - node.layout.x, y - node.layout.y);
+}
+
 void PlaceNotificationStack(wy_context* ctx, const wy_rect& viewport,
                             std::vector<Node*>& notifications) {
   if (notifications.empty()) {
@@ -4386,6 +4565,8 @@ void SyncOverlayPlacements(wy_context* ctx) {
     if (data != nullptr) {
       if (data->type_id == WY_TYPE_TOOLTIP) {
         PlaceTooltip(ctx, viewport, *node, *data);
+      } else if (data->type_id == WY_TYPE_POPUP) {
+        PlacePopup(ctx, viewport, *node, *data);
       } else if (data->type_id == WY_TYPE_CONTEXT_MENU) {
         PlaceContextMenu(ctx, *node, *data, viewport);
       } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && node->visible &&

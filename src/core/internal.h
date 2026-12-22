@@ -376,6 +376,11 @@ struct ComponentData {
   wy_component anchor = 0;
   wy_component return_focus = 0;
   wy_component focus_scope = 0;
+  /* Generic Popup placement: wy_popup_placement, anchor-relative offsets or a
+   * screen point when anchor is 0. */
+  int32_t placement = 0;
+  double offset_x = 0.0;
+  double offset_y = 0.0;
   std::string title;
   std::string message;
   std::string description;

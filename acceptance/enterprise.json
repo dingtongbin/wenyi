@@ -1160,7 +1160,7 @@
     },
     {
       "id": "CABI-001",
-      "title": "Generic component C runtime creates, destroys and controls the current 29 live component types (original 25 plus View3D type 26, Term type 27, ContextMenu type 28 and MediaView type 29)",
+      "title": "Generic component C runtime creates, destroys and controls the current 30 live component types (original 25 plus View3D type 26, Term type 27, ContextMenu type 28, MediaView type 29 and Popup type 30)",
       "tier": "G2",
       "owner": "api/components",
       "status": "pass",

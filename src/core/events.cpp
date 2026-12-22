@@ -953,6 +953,11 @@ void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   if (ctx == nullptr) {
     return;
   }
+  const wy_node trapping_popup = TopTrappingPopup(ctx);
+  if (trapping_popup != 0 && id != 0 && id != trapping_popup &&
+      !IsDescendant(ctx, trapping_popup, id)) {
+    return;
+  }
   Node* previous = FindNode(ctx, ctx->focused);
   Node* next = FindNode(ctx, id);
   SetFocusWithVisibility(ctx, id, pointer_origin);

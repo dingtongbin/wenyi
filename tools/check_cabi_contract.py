@@ -45,7 +45,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView",
+    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView", 30: "Popup",
 }
 
 # These are OS color-scheme/contrast/motion snapshots, not a component theme.
@@ -508,7 +508,7 @@ def main() -> int:
         return 1
     print("CABI contract static gate ok: one 201 app export line, separate 3D/diagnostics/media plugin tiers, "
           "no theme/IR/QML/TS/Qt-signal/term/legacy-3D surface, "
-          f"{len(EXPECTED_TYPES)} live types including View3D 26 and MediaView 29, schema metadata complete")
+          f"{len(EXPECTED_TYPES)} live types including View3D 26, MediaView 29 and Popup 30, schema metadata complete")
     return 0
 
 

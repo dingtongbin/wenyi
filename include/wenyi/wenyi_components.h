@@ -10,9 +10,10 @@
  * theme, theme tokens, an IR/VDOM, JSON/XML/YAML/QML/templates, a TypeScript/Vue
  * layer or Qt signal/slot semantics.
  *
- * The current public component set has 29 live types: the original 25 2D
+ * The current public component set has 30 live types: the original 25 2D
  * types plus View3D as type 26, the Term terminal component as type 27,
- * the additive ContextMenu as type 28 and MediaView as type 29. All have a
+ * the additive ContextMenu as type 28, MediaView as type 29 and the generic
+ * anchor-positioned Popup overlay host as type 30. All have a
  * live generic runtime. The List data-provider, View3D (with its separately
  * versioned wenyi_3d.h resource tier), Term, context-menu items, MediaView
  * (with the optional external media-core plugin ABI in wenyi_media_core.h)
@@ -405,7 +406,26 @@ enum {
   WY_TYPE_CONTEXT_MENU = 28,
   /* High-level unified audio/video player view backed by an optional
    * dynamically loaded external media core (wenyi_media_core.h). */
-  WY_TYPE_MEDIA_VIEW = 29
+  WY_TYPE_MEDIA_VIEW = 29,
+  /* Generic engine-level anchor-positioned popup/overlay host with arbitrary
+   * child content, placement flipping/clamping, dismissal policy, focus
+   * trap/restore and configurable accessibility role. */
+  WY_TYPE_POPUP = 30
+};
+
+/* Placement preference for WY_TYPE_POPUP relative to WY_PROP_ANCHOR. When no
+ * anchor handle is set, WY_PROP_OFFSET_X/Y address a screen point (scene layout
+ * coordinates) and placement is ignored. */
+enum {
+  WY_POPUP_PLACEMENT_BOTTOM_START = 0,
+  WY_POPUP_PLACEMENT_BOTTOM_END = 1,
+  WY_POPUP_PLACEMENT_TOP_START = 2,
+  WY_POPUP_PLACEMENT_TOP_END = 3,
+  WY_POPUP_PLACEMENT_RIGHT_START = 4,
+  WY_POPUP_PLACEMENT_RIGHT_END = 5,
+  WY_POPUP_PLACEMENT_LEFT_START = 6,
+  WY_POPUP_PLACEMENT_LEFT_END = 7,
+  WY_POPUP_PLACEMENT_CENTER = 8
 };
 
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
@@ -580,6 +600,9 @@ enum {
    * List host; true applies them as per-row recipes instead. */
   WY_PROP_ROW_STATE_STYLES = 0x0507,
   WY_PROP_ANCHOR = 0x0601,
+  WY_PROP_PLACEMENT = 0x0602,
+  WY_PROP_OFFSET_X = 0x0603,
+  WY_PROP_OFFSET_Y = 0x0604,
   WY_PROP_MODAL = 0x0605,
   WY_PROP_CLOSE_ON_ESCAPE = 0x0606,
   WY_PROP_CLOSE_ON_BACKDROP = 0x0607,
@@ -2464,6 +2487,33 @@ static inline wy_status wy_component_media_on_backend_unavailable(wy_context* ct
                                                                   wy_subscription* out) {
   return wy_component_subscribe(ctx, media, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_MEDIA),
                                 WY_COMPONENT_EVENT_MEDIA_BACKEND_UNAVAILABLE, fn, user, out);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Popup generic overlay host (type 30) static-inline convenience wrappers.  */
+/* ------------------------------------------------------------------------- */
+
+static inline wy_status wy_component_popup_create(wy_context* ctx, wy_component parent,
+                                                  wy_component* out) {
+  return wy_component_create_type(ctx, parent, WY_TYPE_POPUP, out);
+}
+
+static inline wy_status wy_component_popup_open(wy_context* ctx, wy_component popup) {
+  return wy_component_invoke(ctx, popup, WY_ACTION_SHOW, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_popup_open_at(wy_context* ctx, wy_component popup, double x,
+                                                   double y) {
+  wy_value args[2] = {wy_value_f64(x), wy_value_f64(y)};
+  return wy_component_invoke(ctx, popup, WY_ACTION_OPEN_AT, args, 2, NULL);
+}
+
+static inline wy_status wy_component_popup_close(wy_context* ctx, wy_component popup) {
+  return wy_component_invoke(ctx, popup, WY_ACTION_HIDE, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_popup_dismiss(wy_context* ctx, wy_component popup) {
+  return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS, NULL, 0, NULL);
 }
 
 #ifdef __cplusplus

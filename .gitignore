@@ -38,9 +38,18 @@ Thumbs.db
 *.log
 
 # Local-only development workspace, internal documentation and agent configuration.
-# These files are intentionally not published to GitHub.
+# These files are intentionally not published to GitHub, except for the
+# published architecture decisions and capability audit allowlisted below.
 /.desc/
 /.opencode/
-/docs/
+/docs/*
+!/docs/SHADCN_CAPABILITY_AUDIT.md
+!/docs/adr/
+/docs/adr/*
+!/docs/adr/README.md
+!/docs/adr/0014-headless-core-mechanisms.md
+!/docs/adr/0015-source-owned-base-components.md
+!/docs/adr/0016-fluent-component-kit-refactor.md
+!/docs/adr/0017-demo-lockdown-and-quality-gates.md
 /AGENTS.md
 /AI_POLICY.md

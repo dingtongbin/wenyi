@@ -48,7 +48,10 @@ def is_local_only_path(entry: str) -> bool:
 
 
 def public_checkout() -> bool:
-    return not (ROOT / "docs").is_dir()
+    # Published docs may exist under docs/ (ADR and audit files). A full local
+    # checkout is identified by the local-only acceptance standard instead of
+    # by the presence of the docs directory itself.
+    return not (ROOT / "docs" / "ACCEPTANCE.md").is_file()
 
 
 def fail(errors: list[str], message: str) -> None:

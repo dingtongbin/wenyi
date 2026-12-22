@@ -355,7 +355,10 @@ enum {
   WY_EVENT_INDETERMINATE_CHANGED = 0x011A,
   /* Emitted after layout when a subscribed node's committed layout rect
    * changes. Payload is a WY_VALUE_RECT with the new layout rect. */
-  WY_EVENT_LAYOUT_CHANGED = 0x011B
+  WY_EVENT_LAYOUT_CHANGED = 0x011B,
+  /* Dispatched before an overlay close; payload.i64 is the dismissal reason.
+   * Returning WY_EVENT_STOP vetoes the close request. */
+  WY_EVENT_DISMISS_REQUESTED = 0x011C
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -427,6 +430,94 @@ enum {
   WY_POPUP_PLACEMENT_LEFT_END = 7,
   WY_POPUP_PLACEMENT_CENTER = 8
 };
+
+/* Overlay dismissal reasons carried in WY_EVENT_DISMISS_REQUESTED /
+ * WY_EVENT_DISMISSED payload.i64 and WY_PROP_LAST_DISMISS_REASON. */
+enum {
+  WY_OVERLAY_DISMISS_REASON_NONE = 0,
+  WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC = 1,
+  WY_OVERLAY_DISMISS_REASON_ESCAPE = 2,
+  WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER = 3,
+  WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE = 4,
+  WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS = 5,
+  WY_OVERLAY_DISMISS_REASON_ANCESTOR_CLOSE = 6,
+  WY_OVERLAY_DISMISS_REASON_DESTROY = 7,
+  WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED = 8
+};
+
+/* Dismissal policy bitmask reported by WY_QUERY_OVERLAY_LAYER. */
+enum {
+  WY_OVERLAY_DISMISS_POLICY_ESCAPE = 1u << 0,
+  WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER = 1u << 1,
+  WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS = 1u << 2,
+  WY_OVERLAY_DISMISS_POLICY_ANCESTOR_CLOSE = 1u << 3
+};
+
+/* Placement result flags reported by WY_QUERY_OVERLAY_PLACEMENT. */
+enum {
+  WY_OVERLAY_PLACEMENT_FLAG_FLIPPED_X = 1u << 0,
+  WY_OVERLAY_PLACEMENT_FLAG_FLIPPED_Y = 1u << 1,
+  WY_OVERLAY_PLACEMENT_FLAG_SHIFTED_X = 1u << 2,
+  WY_OVERLAY_PLACEMENT_FLAG_SHIFTED_Y = 1u << 3,
+  WY_OVERLAY_PLACEMENT_FLAG_RTL = 1u << 4,
+  WY_OVERLAY_PLACEMENT_FLAG_MATCH_WIDTH = 1u << 5,
+  WY_OVERLAY_PLACEMENT_FLAG_ARROW = 1u << 6,
+  WY_OVERLAY_PLACEMENT_FLAG_CLAMPED = 1u << 7,
+  WY_OVERLAY_PLACEMENT_FLAG_ANCHOR_POINT = 1u << 8
+};
+
+/* Layer state flags reported by WY_QUERY_OVERLAY_LAYER. */
+enum {
+  WY_OVERLAY_LAYER_FLAG_OPEN = 1u << 0,
+  WY_OVERLAY_LAYER_FLAG_MODAL = 1u << 1,
+  WY_OVERLAY_LAYER_FLAG_FOCUS_TRAP = 1u << 2,
+  WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK = 1u << 3,
+  WY_OVERLAY_LAYER_FLAG_TOPMOST = 1u << 4,
+  WY_OVERLAY_LAYER_FLAG_TOP_TRAPPING = 1u << 5,
+  WY_OVERLAY_LAYER_FLAG_TOP_SCROLL_LOCK = 1u << 6,
+  WY_OVERLAY_LAYER_FLAG_INERT = 1u << 7
+};
+
+typedef struct wy_overlay_placement {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_OVERLAY_PLACEMENT_FLAG_* */
+  int32_t requested_placement; /* WY_POPUP_PLACEMENT_* */
+  int32_t resolved_placement;  /* after RTL mirror and flip */
+  wy_component anchor;
+  uint32_t generation; /* placement cache generation, 0 before first solve */
+  uint32_t reserved0;
+  wy_rect viewport;
+  wy_rect anchor_rect;
+  wy_rect rect;
+  wy_rect arrow_rect; /* zero size when no arrow is active */
+  float collision_padding;
+  float arrow_size;
+  float gap;
+  uint32_t reserved1;
+  uint64_t reserved[4];
+} wy_overlay_placement;
+
+#define WY_OVERLAY_PLACEMENT_MIN_SIZE ((uint32_t)sizeof(wy_overlay_placement))
+
+typedef struct wy_overlay_layer {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_OVERLAY_LAYER_FLAG_* */
+  uint32_t type_id;
+  uint32_t last_dismiss_reason; /* WY_OVERLAY_DISMISS_REASON_* */
+  uint32_t dismiss_policy;      /* WY_OVERLAY_DISMISS_POLICY_* */
+  uint32_t scroll_lock_depth;   /* active reference-counted locks */
+  wy_component component;
+  wy_component anchor;
+  wy_component return_focus;
+  wy_component return_focus_fallback;
+  uint64_t order;   /* monotonic open sequence for same-z ordering */
+  int64_t z_index;  /* effective layer z */
+  int32_t rank;     /* 0 = bottom open layer, -1 when closed */
+  int32_t reserved0;
+  uint64_t reserved[4];
+} wy_overlay_layer;
+
+#define WY_OVERLAY_LAYER_MIN_SIZE ((uint32_t)sizeof(wy_overlay_layer))
 
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
  * WY_QUERY_MEDIA_STATE. */
@@ -609,6 +700,18 @@ enum {
   WY_PROP_CONFIRM_LABEL = 0x0608,
   WY_PROP_CANCEL_LABEL = 0x0609,
   WY_PROP_QUEUE_MAX = 0x060A,
+  /* Overlay placement, layering and dismissal controls (WY_TYPE_POPUP). */
+  WY_PROP_COLLISION_PADDING = 0x060C,
+  WY_PROP_ARROW_SIZE = 0x060D,
+  WY_PROP_MATCH_ANCHOR_WIDTH = 0x060E,
+  WY_PROP_OVERLAY_RTL = 0x060F,
+  WY_PROP_OVERLAY_Z = 0x0610,
+  WY_PROP_CLOSE_ON_FOCUS_LOSS = 0x0611,
+  WY_PROP_SCROLL_LOCK = 0x0612,
+  WY_PROP_RETURN_FOCUS_FALLBACK = 0x0613,
+  /* Read-only overlay observability properties. */
+  WY_PROP_LAST_DISMISS_REASON = 0x0614,
+  WY_PROP_OVERLAY_INERT = 0x0615,
   WY_PROP_CARET_RECT = 0x0701,
   WY_PROP_IME_AREA = 0x0702,
   WY_PROP_COMPOSITION_TEXT = 0x0703,
@@ -770,6 +873,8 @@ enum {
   WY_ACTION_ADVANCE = 0x0037,
   /* Opens a ContextMenu at an explicit scene-space point (args: x, y). */
   WY_ACTION_OPEN_AT = 0x0038,
+  /* Requests a Popup close with an explicit WY_OVERLAY_DISMISS_REASON_* arg. */
+  WY_ACTION_DISMISS_REASON = 0x0039,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -872,7 +977,10 @@ enum {
   WY_QUERY_MEDIA_STATE = 0x0901,
   WY_QUERY_MEDIA_POSITION = 0x0902,
   WY_QUERY_MEDIA_DURATION = 0x0903,
-  WY_QUERY_MEDIA_BACKEND = 0x0904
+  WY_QUERY_MEDIA_BACKEND = 0x0904,
+  /* Generic overlay layer and placement records. */
+  WY_QUERY_OVERLAY_LAYER = 0x0A01,
+  WY_QUERY_OVERLAY_PLACEMENT = 0x0A02
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK
@@ -2514,6 +2622,12 @@ static inline wy_status wy_component_popup_close(wy_context* ctx, wy_component p
 
 static inline wy_status wy_component_popup_dismiss(wy_context* ctx, wy_component popup) {
   return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_popup_dismiss_reason(wy_context* ctx, wy_component popup,
+                                                          int32_t reason) {
+  wy_value argument = wy_value_i64(reason);
+  return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS_REASON, &argument, 1, NULL);
 }
 
 #ifdef __cplusplus

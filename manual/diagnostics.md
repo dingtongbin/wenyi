@@ -15,7 +15,7 @@ The diagnostics tier uses the unified wenyi ABI version and exposes:
 - ABI/schema version and capability queries;
 - core snapshots: scene, style, layout, display list, focus, hover, scroll,
   hit-test, input, accessibility, window, DPI, present, performance, memory,
-  threads, errors and automation;
+  threads, errors, automation and overlay;
 - application-runtime snapshots: stores, selectors, bindings, components,
   pages, router, windows, messages and tasks;
 - semantic automation query/invoke over the normal component action path;
@@ -29,7 +29,14 @@ The diagnostics tier uses the unified wenyi ABI version and exposes:
 
 All queries are non-mutating and owner-thread serviced. Snapshot documents carry
 schema and kind identifiers, bounded sizes, unavailable markers where data is
-not measured, and redaction metadata.
+not measured, and redaction metadata. The `overlay` core category
+(`WY_DIAG_CORE_OVERLAY = 18`) projects the live layer stack: `layer_count`,
+`scroll_lock_depth`, `topmost`/`top_interactive`/`top_trapping`/`top_scroll_lock`
+handles and a bounded `layers` array with component/type, flags, open order,
+z-index, rank, dismissal policy/reason, focus-restore targets, strict-redacted
+debug names and Popup placement records. Debug control accepts `"category":
+"overlay"` through the same snapshot command path; there is no second debug
+store.
 
 ## 2. Schemas
 

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Overlay wrappers over native Tooltip (19), Modal (20), Notification (21).
+// Overlay wrappers over native Tooltip (19), Modal (20), Notification (21)
+// and generic Popup (30).
 //
 // Core owns open/close state, intrinsic placement/z-index, internal text,
 // tooltip hover delay and modal Escape/backdrop dismissal. Wrappers expose the
@@ -11,7 +12,8 @@
 // inside its content box: a top-right close control and a footer Confirm/Cancel
 // pair that invoke the modal actions through the modal component contract.
 // Notification composes a plain public dismiss button inside its content box
-// that invokes the public dismiss action.
+// that invokes the public dismiss action. Popup exposes the generic overlay
+// placement, layer, dismissal and focus-restore mechanism as a thin wrapper.
 
 #include <cstdint>
 #include <memory>
@@ -26,6 +28,219 @@
 #include "wenyi/ui/visual.hpp"
 
 namespace wenyi::ui {
+
+class Popup : public Element {
+ public:
+  explicit Popup(Element& parent)
+      : Element(parent.ui(), parent.handle(), WY_TYPE_POPUP, client::Style{}) {
+    a11y(client::A11yRole::kGroup, "Popup");
+  }
+
+  Popup& anchor(Element& element) {
+    ui().report(component().set_handle(WY_PROP_ANCHOR, element.handle()), "popup.anchor");
+    return *this;
+  }
+
+  Popup& placement(int32_t value) {
+    component().set_i64(WY_PROP_PLACEMENT, value);
+    return *this;
+  }
+
+  Popup& offset(double x, double y) {
+    component().set_f64(WY_PROP_OFFSET_X, x);
+    component().set_f64(WY_PROP_OFFSET_Y, y);
+    return *this;
+  }
+
+  Popup& collision_padding(double value) {
+    component().set_f64(WY_PROP_COLLISION_PADDING, value);
+    return *this;
+  }
+
+  Popup& arrow_size(double value) {
+    component().set_f64(WY_PROP_ARROW_SIZE, value);
+    return *this;
+  }
+
+  Popup& match_anchor_width(bool value) {
+    component().set_bool(WY_PROP_MATCH_ANCHOR_WIDTH, value);
+    return *this;
+  }
+
+  Popup& rtl(bool value) {
+    component().set_bool(WY_PROP_OVERLAY_RTL, value);
+    return *this;
+  }
+
+  Popup& layer_z(int64_t value) {
+    component().set_i64(WY_PROP_OVERLAY_Z, value);
+    return *this;
+  }
+
+  Popup& modal(bool value) {
+    component().set_bool(WY_PROP_MODAL, value);
+    return *this;
+  }
+
+  Popup& focus_trap(bool value) {
+    component().set_bool(WY_PROP_FOCUS_TRAP, value);
+    return *this;
+  }
+
+  Popup& close_on_escape(bool value) {
+    component().set_bool(WY_PROP_CLOSE_ON_ESCAPE, value);
+    return *this;
+  }
+
+  Popup& close_on_backdrop(bool value) {
+    component().set_bool(WY_PROP_CLOSE_ON_BACKDROP, value);
+    return *this;
+  }
+
+  Popup& close_on_focus_loss(bool value) {
+    component().set_bool(WY_PROP_CLOSE_ON_FOCUS_LOSS, value);
+    return *this;
+  }
+
+  Popup& scroll_lock(bool value) {
+    component().set_bool(WY_PROP_SCROLL_LOCK, value);
+    return *this;
+  }
+
+  Popup& return_focus(Element& element) {
+    component().set_handle(WY_PROP_RETURN_FOCUS, element.handle());
+    return *this;
+  }
+
+  Popup& return_focus_fallback(Element& element) {
+    component().set_handle(WY_PROP_RETURN_FOCUS_FALLBACK, element.handle());
+    return *this;
+  }
+
+  Popup& open(bool value) {
+    ui().report(component().set_bool(WY_PROP_OPEN, value), "popup.open");
+    return *this;
+  }
+
+  bool open() const {
+    return const_cast<Popup*>(this)->component().get_bool(WY_PROP_OPEN).value_or(false);
+  }
+
+  Popup& show() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_SHOW)), "popup.show");
+    return *this;
+  }
+
+  Popup& hide() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_HIDE)), "popup.hide");
+    return *this;
+  }
+
+  Popup& dismiss() {
+    ui().report(component().as_void(component().invoke(WY_ACTION_DISMISS)), "popup.dismiss");
+    return *this;
+  }
+
+  Popup& dismiss(int32_t reason) {
+    wy_value arg = wy_value_i64(reason);
+    ui().report(component().as_void(component().invoke(WY_ACTION_DISMISS_REASON, &arg, 1)),
+                "popup.dismiss_reason");
+    return *this;
+  }
+
+  Popup& open_at(double x, double y) {
+    wy_value args[2] = {wy_value_f64(x), wy_value_f64(y)};
+    ui().report(component().as_void(component().invoke(WY_ACTION_OPEN_AT, args, 2)),
+                "popup.open_at");
+    return *this;
+  }
+
+  client::Result<wy_overlay_placement> placement_info() const {
+    wy_overlay_placement placement{};
+    client::Result<void> queried = const_cast<Popup*>(this)->component().query(
+        WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (user == nullptr || item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_overlay_placement)) {
+            return WY_QUERY_STOP;
+          }
+          *static_cast<wy_overlay_placement*>(user) =
+              *static_cast<const wy_overlay_placement*>(item->data);
+          return WY_QUERY_STOP;
+        },
+        &placement);
+    if (!queried.ok()) {
+      return client::Result<wy_overlay_placement>(queried.status(), queried.error());
+    }
+    return placement;
+  }
+
+  client::Result<wy_overlay_layer> layer_info() const {
+    wy_overlay_layer layer{};
+    client::Result<void> queried = const_cast<Popup*>(this)->component().query(
+        WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (user == nullptr || item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_overlay_layer)) {
+            return WY_QUERY_STOP;
+          }
+          *static_cast<wy_overlay_layer*>(user) = *static_cast<const wy_overlay_layer*>(item->data);
+          return WY_QUERY_STOP;
+        },
+        &layer);
+    if (!queried.ok()) {
+      return client::Result<wy_overlay_layer>(queried.status(), queried.error());
+    }
+    return layer;
+  }
+
+  template <typename F>
+  client::Result<void> on_dismiss_requested(F&& callback) {
+    client::Result<client::Subscription> subscription =
+        component().subscribe(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                              WY_EVENT_DISMISS_REQUESTED, std::forward<F>(callback));
+    if (!subscription.ok()) {
+      ui().report(subscription.status(), "popup.on_dismiss_requested");
+      return client::Result<void>(subscription.status(), subscription.error());
+    }
+    subscriptions_.push_back(std::move(subscription).value());
+    return client::success();
+  }
+
+  template <typename F>
+  client::Result<void> on_dismissed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_DISMISSED, std::forward<F>(callback),
+                           "popup.on_dismissed");
+  }
+
+  template <typename F>
+  client::Result<void> on_opened(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_OPENED, std::forward<F>(callback),
+                           "popup.on_opened");
+  }
+
+  template <typename F>
+  client::Result<void> on_closed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_CLOSED, std::forward<F>(callback),
+                           "popup.on_closed");
+  }
+
+ private:
+  template <typename F>
+  client::Result<void> subscribe_event(uint32_t event_class, uint32_t event_id, F&& callback,
+                                       const char* operation) {
+    client::Result<client::Subscription> subscription = component().subscribe(
+        WY_EVENT_CLASS_MASK(event_class), event_id, std::forward<F>(callback));
+    if (!subscription.ok()) {
+      ui().report(subscription.status(), operation);
+      return client::Result<void>(subscription.status(), subscription.error());
+    }
+    subscriptions_.push_back(std::move(subscription).value());
+    return client::success();
+  }
+
+  std::vector<client::Subscription> subscriptions_;
+};
 
 class Tooltip : public Element {
  public:

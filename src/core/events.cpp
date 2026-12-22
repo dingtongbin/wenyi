@@ -953,9 +953,9 @@ void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   if (ctx == nullptr) {
     return;
   }
-  const wy_node trapping_popup = TopTrappingPopup(ctx);
-  if (trapping_popup != 0 && id != 0 && id != trapping_popup &&
-      !IsDescendant(ctx, trapping_popup, id)) {
+  const wy_node trapping_layer = wenyi::TopTrappingOverlayLayer(ctx);
+  if (trapping_layer != 0 && id != 0 && id != trapping_layer &&
+      !IsDescendant(ctx, trapping_layer, id)) {
     return;
   }
   Node* previous = FindNode(ctx, ctx->focused);
@@ -969,6 +969,7 @@ void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   }
   ctx->dirty = true;
   A11yNotifyFocus(ctx, id);
+  wenyi::OverlayNotifyFocusChanged(ctx, id);
 }
 
 void FocusNode(wy_context* ctx, wy_node id) { FocusNodeWithModality(ctx, id, false); }
@@ -1040,22 +1041,26 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
   const bool pointer_position_event = type == WY_EVENT_POINTER_DOWN ||
                                       type == WY_EVENT_POINTER_UP ||
                                       type == WY_EVENT_POINTER_MOVE || type == WY_EVENT_WHEEL;
+  bool overlay_consumed = false;
   if (pointer_position_event) {
     const wy_node hit = HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y);
     ctx->pointer_id = event.pointer_id;
     ctx->pointer_type = event.pointer_type;
-    if (type != WY_EVENT_WHEEL) {
-      DispatchHoverTransition(ctx, hit, event.x, event.y);
-    }
     event.target = hit;
-    if (type == WY_EVENT_POINTER_DOWN) {
+    const wy_node hover_hit = wenyi::OverlayFilterHoverTarget(ctx, hit);
+    overlay_consumed = wenyi::OverlayConsumePointerEvent(ctx, event);
+    if (!overlay_consumed && type != WY_EVENT_WHEEL) {
+      DispatchHoverTransition(ctx, hover_hit, event.x, event.y);
+    }
+    if (!overlay_consumed && type == WY_EVENT_POINTER_DOWN) {
       wenyi::FocusPointerTarget(ctx, hit);
     }
   } else if (type == WY_EVENT_POINTER_ENTER) {
     ctx->pointer_id = event.pointer_id;
     ctx->pointer_type = event.pointer_type;
-    DispatchHoverTransition(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y), event.x,
-                            event.y);
+    const wy_node enter_hit =
+        wenyi::OverlayFilterHoverTarget(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y));
+    DispatchHoverTransition(ctx, enter_hit, event.x, event.y);
     // The hover transition already emitted the app-level enter event.
     return type;
   } else if (type == WY_EVENT_POINTER_LEAVE) {
@@ -1065,15 +1070,14 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     ctx->pointer_id = event.pointer_id;
     ctx->pointer_type = event.pointer_type;
     event.target = ctx->hover_node != 0 ? ctx->hover_node : ctx->focused;
-    RecordAndDispatch(ctx, event);
-    ClearPointerHover(ctx);
-    return type;
+    overlay_consumed = wenyi::OverlayConsumePointerEvent(ctx, event);
   } else if (type == WY_EVENT_GESTURE) {
     event.target = ctx->hover_node != 0 ? ctx->hover_node : ctx->focused;
   } else if (type == WY_EVENT_FILE_DROP || type == WY_EVENT_DRAG_ENTER ||
              type == WY_EVENT_DRAG_OVER || type == WY_EVENT_DRAG_LEAVE) {
     const wy_node hit = HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y);
     event.target = hit != 0 ? hit : wenyi::SceneRoot(ctx);
+    overlay_consumed = wenyi::OverlayBlocksTarget(ctx, hit);
     ctx->pointer_x = event.x;
     ctx->pointer_y = event.y;
   } else if (type == WY_EVENT_THEME_CHANGED) {
@@ -1087,17 +1091,24 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to record platform event");
     return type;
   }
-  const bool stopped = Dispatch(ctx, event);
-  ApplyDefaultKeyAction(ctx, event, stopped);
+  bool stopped = false;
+  if (!overlay_consumed) {
+    stopped = Dispatch(ctx, event);
+    ApplyDefaultKeyAction(ctx, event, stopped);
+  }
   DebugAfterEvent(ctx, event.type, event.target);
-  if (type == WY_EVENT_WHEEL && ctx->hover_node != 0) {
+  if (!overlay_consumed && type == WY_EVENT_WHEEL && ctx->hover_node != 0) {
     // Wheel scrolling moves content under a stationary pointer. Re-hit-test at
     // the pointer position after dispatch so hover follows the visible target
     // instead of staying attached to the node that scrolled away. If no hover
     // has been established yet (for example a synthetic wheel-only test), do
     // not fabricate a pointer-enter transition.
-    DispatchHoverTransition(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y), event.x,
-                            event.y);
+    const wy_node hover_hit =
+        wenyi::OverlayFilterHoverTarget(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y));
+    DispatchHoverTransition(ctx, hover_hit, event.x, event.y);
+  }
+  if (type == WY_EVENT_POINTER_CANCEL) {
+    ClearPointerHover(ctx);
   }
   return type;
 }
@@ -1147,8 +1158,10 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         ctx->pointer_id = event.pointer_id;
         ctx->pointer_type = event.pointer_type;
         const wy_node hit = HitTest(ctx, wenyi::SceneRoot(ctx), input.x, input.y);
+        bool overlay_consumed = false;
         if (input.event_type == WY_EVENT_POINTER_ENTER) {
-          ctx->hover_node = hit;
+          const wy_node enter_hit = wenyi::OverlayFilterHoverTarget(ctx, hit);
+          ctx->hover_node = enter_hit;
           ctx->pointer_x = input.x;
           ctx->pointer_y = input.y;
           event.target = hit;
@@ -1161,15 +1174,22 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
           RefreshHoverCursor(ctx);
         } else if (input.event_type == WY_EVENT_POINTER_CANCEL) {
           event.target = ctx->hover_node != 0 ? ctx->hover_node : hit;
+          overlay_consumed = wenyi::OverlayConsumePointerEvent(ctx, event);
         } else {
-          DispatchHoverTransition(ctx, hit, input.x, input.y);
           event.target = hit;
-          if (input.event_type == WY_EVENT_POINTER_DOWN) {
-            wenyi::FocusPointerTarget(ctx, hit);
+          const wy_node hover_hit = wenyi::OverlayFilterHoverTarget(ctx, hit);
+          overlay_consumed = wenyi::OverlayConsumePointerEvent(ctx, event);
+          if (!overlay_consumed) {
+            DispatchHoverTransition(ctx, hover_hit, input.x, input.y);
+            if (input.event_type == WY_EVENT_POINTER_DOWN) {
+              wenyi::FocusPointerTarget(ctx, hit);
+            }
           }
         }
         ctx->events.push_back(event);
-        Dispatch(ctx, event);
+        if (!overlay_consumed) {
+          Dispatch(ctx, event);
+        }
         if (input.event_type == WY_EVENT_POINTER_CANCEL) {
           ClearPointerHover(ctx);
         }
@@ -1254,14 +1274,18 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.dx = input.dx;
         event.dy = input.dy;
         event.modifiers = input.modifiers;
+        const bool overlay_consumed = wenyi::OverlayConsumePointerEvent(ctx, event);
         ctx->events.push_back(event);
-        Dispatch(ctx, event);
+        if (!overlay_consumed) {
+          Dispatch(ctx, event);
+        }
         DebugAfterEvent(ctx, event.type, event.target);
         // Deterministic wheel injection follows the same post-scroll hover
         // rule as platform wheel events when a hovered target already exists.
-        if (ctx->hover_node != 0) {
-          DispatchHoverTransition(ctx, HitTest(ctx, wenyi::SceneRoot(ctx), input.x, input.y),
-                                  input.x, input.y);
+        if (!overlay_consumed && ctx->hover_node != 0) {
+          const wy_node hover_hit = wenyi::OverlayFilterHoverTarget(
+              ctx, HitTest(ctx, wenyi::SceneRoot(ctx), input.x, input.y));
+          DispatchHoverTransition(ctx, hover_hit, input.x, input.y);
         }
         return WY_OK;
       }

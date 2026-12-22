@@ -653,7 +653,7 @@ wy_status wy_context_focus_next(wy_context* ctx, int32_t direction) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   std::vector<wy_node> focusable;
-  const wy_node trapping_popup = wenyi::TopTrappingPopup(ctx);
+  const wy_node trapping_popup = wenyi::TopTrappingOverlayLayer(ctx);
   ctx->nodes.ForEach([&](const wenyi::Node& node) {
     if (node.alive && node.visible && node.enabled && node.style.display != WY_DISPLAY_NONE &&
         (node.a11y_flags & WY_A11Y_FOCUSABLE) != 0 &&

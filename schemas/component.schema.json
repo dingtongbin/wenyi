@@ -304,6 +304,16 @@
     "0x0609": "cancel_label",
     "0x060A": "queue_max",
     "0x060B": "overlay_color",
+    "0x060C": "collision_padding",
+    "0x060D": "arrow_size",
+    "0x060E": "match_anchor_width",
+    "0x060F": "overlay_rtl",
+    "0x0610": "overlay_z",
+    "0x0611": "close_on_focus_loss",
+    "0x0612": "scroll_lock",
+    "0x0613": "return_focus_fallback",
+    "0x0614": "last_dismiss_reason",
+    "0x0615": "overlay_inert",
     "0x0701": "caret_rect",
     "0x0702": "ime_area",
     "0x0703": "composition_text",
@@ -497,6 +507,7 @@
     "0x0119": "expanded_changed",
     "0x011A": "indeterminate_changed",
     "0x011B": "layout_changed",
+    "0x011C": "dismiss_requested",
     "0x0701": "term_output",
     "0x0702": "term_title_changed",
     "0x0703": "term_bell",
@@ -569,6 +580,7 @@
     "0x0036": "set_zoom",
     "0x0037": "advance",
     "0x0038": "open_at",
+    "0x0039": "dismiss_reason",
     "0x0101": "tooltip_show",
     "0x0102": "tooltip_hide",
     "0x0103": "modal_show",
@@ -708,7 +720,9 @@
     "0x0901": "media_state",
     "0x0902": "media_position",
     "0x0903": "media_duration",
-    "0x0904": "media_backend"
+    "0x0904": "media_backend",
+    "0x0A01": "overlay_layer",
+    "0x0A02": "overlay_placement"
   },
   "implementation_status": "slice2_all_30_types_including_view3d_type26_mediaview_type29_and_popup_type30_live_software_partial; Popup type 30 is the generic anchor-positioned overlay host with placement flip/clamp, outside-click/Escape policy, focus trap/restore and configurable a11y role; View3D type 26 and the separate wy3d_ resource tier are live with software/headless rendering, mesh/material/instance resources, picking, layout/focus/input/a11y integration and existing PaintView3D software/GPU renderer paths; 3D animation and cross-platform/GPU real-device 3D remain deferred/partial; MediaView type 29 is live through the generic component runtime and a dynamically loaded optional external media-core plugin ABI (wenyi_media_core.h, wy_media_core_* plugin tier) with deterministic test-core evidence on Windows headless software only, no real codec/device playback claim; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 30-card/260-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.5 runtime tier provides post/pump/wake/subscriptions; full ABI freeze remains partial",
   "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
@@ -959,6 +973,16 @@
     "0x0609": {"name": "cancel_label", "value_kind": "str", "default": ""},
     "0x060A": {"name": "queue_max", "value_kind": "i64", "default": 0, "min": 0},
     "0x060B": {"name": "overlay_color", "value_kind": "color", "default": 0},
+    "0x060C": {"name": "collision_padding", "value_kind": "f64", "default": 0.0, "min": 0},
+    "0x060D": {"name": "arrow_size", "value_kind": "f64", "default": 0.0, "min": 0},
+    "0x060E": {"name": "match_anchor_width", "value_kind": "bool", "default": false},
+    "0x060F": {"name": "overlay_rtl", "value_kind": "bool", "default": false},
+    "0x0610": {"name": "overlay_z", "value_kind": "i64", "default": 0},
+    "0x0611": {"name": "close_on_focus_loss", "value_kind": "bool", "default": false},
+    "0x0612": {"name": "scroll_lock", "value_kind": "bool", "default": false},
+    "0x0613": {"name": "return_focus_fallback", "value_kind": "handle", "default": 0},
+    "0x0614": {"name": "last_dismiss_reason", "value_kind": "i64", "default": 0, "read_only": true},
+    "0x0615": {"name": "overlay_inert", "value_kind": "bool", "default": false, "read_only": true},
     "0x0701": {"name": "caret_rect", "value_kind": "rect", "read_only": true},
     "0x0702": {"name": "ime_area", "value_kind": "rect", "read_only": true},
     "0x0703": {"name": "composition_text", "value_kind": "str", "default": "", "read_only": true},
@@ -1147,6 +1171,7 @@
     "0x0119": {"name": "expanded_changed", "event_class": "VALUE"},
     "0x011A": {"name": "indeterminate_changed", "event_class": "VALUE"},
     "0x011B": {"name": "layout_changed", "event_class": "LIFECYCLE"},
+    "0x011C": {"name": "dismiss_requested", "event_class": "LIFECYCLE"},
     "0x0601": {"name": "camera_changed", "event_class": "3D"},
     "0x0602": {"name": "transform_changed", "event_class": "3D"},
     "0x0603": {"name": "picked", "event_class": "3D"},
@@ -1224,6 +1249,7 @@
     "0x0036": {"name": "set_zoom", "args": ["f64"], "min_args": 1, "max_args": 1, "result_kind": "none"},
     "0x0037": {"name": "advance", "args": ["duration_ms"], "min_args": 1, "max_args": 1, "result_kind": "none"},
     "0x0038": {"name": "open_at", "args": ["f64", "f64"], "min_args": 2, "max_args": 2, "result_kind": "none"},
+    "0x0039": {"name": "dismiss_reason", "args": ["i64"], "min_args": 1, "max_args": 1, "result_kind": "none"},
     "0x0101": {"name": "tooltip_show", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0102": {"name": "tooltip_hide", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0103": {"name": "modal_show", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
@@ -1363,7 +1389,9 @@
     "0x0901": {"name": "media_state", "result_kind": "i64"},
     "0x0902": {"name": "media_position", "result_kind": "i64"},
     "0x0903": {"name": "media_duration", "result_kind": "i64"},
-    "0x0904": {"name": "media_backend", "result_kind": "record"}
+    "0x0904": {"name": "media_backend", "result_kind": "record"},
+    "0x0A01": {"name": "overlay_layer", "result_kind": "record"},
+    "0x0A02": {"name": "overlay_placement", "result_kind": "record"}
   },
   "type_ids": {
     "1": "Component",
@@ -2275,14 +2303,25 @@
         1540,
         1541,
         1542,
-        1543
+        1543,
+        1548,
+        1549,
+        1550,
+        1551,
+        1552,
+        1553,
+        1554,
+        1555,
+        1556,
+        1557
       ],
       "extra_events": [
         262,
         263,
         264,
         278,
-        279
+        279,
+        284
       ],
       "extra_actions": [
         8,
@@ -2294,9 +2333,13 @@
         37,
         38,
         39,
-        56
+        56,
+        57
       ],
-      "extra_queries": []
+      "extra_queries": [
+        2561,
+        2562
+      ]
     }
   },
   "style_properties": {

@@ -127,29 +127,41 @@ bool ValidZoom(float zoom) { return std::isfinite(zoom) && zoom >= kMinZoom && z
 // nested in an auto-sized ancestor settle without risking an unbounded loop.
 uint32_t RunLayoutPass(wy_context* ctx) {
   const auto begin = std::chrono::steady_clock::now();
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    wenyi::LayoutTree(ctx, static_cast<float>(ctx->layout_width),
-                      static_cast<float>(ctx->layout_height));
-    if (!wenyi::SyncListMaterializations(ctx)) {
-      break;
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_requested = false;
     }
-  }
-  ctx->layout_valid = true;
-  ++ctx->layout_passes;
-  wenyi::SyncScrollViewports(ctx);
-  wenyi::SyncTextEditorViewports(ctx);
-  wenyi::SyncComponentExtensions(ctx);
-  wenyi::SyncInputCaretMetrics(ctx);
-  wenyi::SyncScrollIndicators(ctx);
-  wenyi::SyncOverlayPlacements(ctx);
-  if (ctx->reveal_focused_editor) {
-    ctx->reveal_focused_editor = false;
-    if (wenyi::RevealFocusedEditorInScroll(ctx)) {
-      wenyi::SyncInputCaretMetrics(ctx);
-      wenyi::SyncScrollIndicators(ctx);
+    for (int inner = 0; inner < 3; ++inner) {
+      wenyi::LayoutTree(ctx, static_cast<float>(ctx->layout_width),
+                        static_cast<float>(ctx->layout_height));
+      if (!wenyi::SyncListMaterializations(ctx)) {
+        break;
+      }
     }
+    ctx->layout_valid = true;
+    ++ctx->layout_passes;
+    wenyi::SyncScrollViewports(ctx);
+    wenyi::SyncTextEditorViewports(ctx);
+    wenyi::SyncComponentExtensions(ctx);
+    wenyi::SyncInputCaretMetrics(ctx);
+    wenyi::SyncScrollIndicators(ctx);
+    wenyi::SyncOverlayPlacements(ctx);
+    if (ctx->reveal_focused_editor) {
+      ctx->reveal_focused_editor = false;
+      if (wenyi::RevealFocusedEditorInScroll(ctx)) {
+        wenyi::SyncInputCaretMetrics(ctx);
+        wenyi::SyncScrollIndicators(ctx);
+      }
+    }
+    if (ctx->app.components != nullptr && ctx->app.components->overlay_relayout_requested) {
+      // Match-anchor-width changed the overlay extent; reflow once more with
+      // the new width before reporting layout complete.
+      ctx->layout_valid = false;
+      continue;
+    }
+    wenyi::SyncComponentLayoutEvents(ctx);
+    break;
   }
-  wenyi::SyncComponentLayoutEvents(ctx);
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 

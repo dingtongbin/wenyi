@@ -2435,64 +2435,12 @@ void SetOpenState(Lookup& lookup, bool open) {
   if (lookup.data == nullptr || lookup.data->open == open) {
     return;
   }
-  const bool popup = lookup.type == WY_TYPE_POPUP;
-  const wy_node previous_focus = lookup.ctx != nullptr ? lookup.ctx->focused : 0;
-  if (popup && open) {
-    if (lookup.data->return_focus == 0 && previous_focus != 0 && previous_focus != lookup.id &&
-        !wenyi::IsDescendant(lookup.ctx, lookup.id, previous_focus)) {
-      lookup.data->return_focus = previous_focus;
-    }
-    if (lookup.data->focus_trap || lookup.data->modal) {
-      lookup.data->active = true;
-    }
-  }
-  lookup.data->open = open;
-  if (lookup.type == WY_TYPE_NOTIFICATION) {
-    lookup.data->queue_count = open ? 1 : 0;
-  }
   if (open) {
-    lookup.data->remaining_ms = lookup.type == WY_TYPE_NOTIFICATION ? lookup.data->duration_ms : 0;
-    lookup.data->tick_accum_ms = 0.0;
-  }
-  wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *lookup.data);
-  if (lookup.type == WY_TYPE_MODAL || popup) {
-    wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_OPENED : WY_EVENT_CLOSED,
-                                  nullptr, nullptr, nullptr, 0, 0);
-    wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_SHOWN : WY_EVENT_HIDDEN,
-                                  nullptr, nullptr, nullptr, 0, 0);
+    wenyi::OpenOverlayComponent(lookup.ctx, lookup.id, lookup.type);
   } else {
-    wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_SHOWN : WY_EVENT_HIDDEN,
-                                  nullptr, nullptr, nullptr, 0, 0);
+    (void)wenyi::OverlayRequestClose(lookup.ctx, lookup.id, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                     wenyi::kOverlayCloseEventNone, true, true);
   }
-  if (popup && open && (lookup.data->focus_trap || lookup.data->modal)) {
-    Lookup self;
-    self.ctx = lookup.ctx;
-    self.id = lookup.id;
-    self.node = lookup.node;
-    self.data = lookup.data;
-    self.type = WY_TYPE_POPUP;
-    const std::vector<wy_component> order = FocusableOrder(self);
-    wy_component target = 0;
-    for (wy_component candidate : order) {
-      if (candidate != lookup.id) {
-        target = candidate;
-        break;
-      }
-    }
-    if (target != 0) {
-      wenyi::FocusNode(lookup.ctx, target);
-    } else if (lookup.node != nullptr) {
-      wenyi::FocusNode(lookup.ctx, lookup.id);
-    }
-  }
-  if (!open && (lookup.type == WY_TYPE_MODAL || popup) && lookup.data->return_focus != 0 &&
-      wenyi::FindNode(lookup.ctx, lookup.data->return_focus) != nullptr) {
-    wenyi::FocusNode(lookup.ctx, lookup.data->return_focus);
-  }
-  if (popup && !open) {
-    lookup.data->active = false;
-  }
-  wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
 }
 
 void SetRangeValue(Lookup& lookup, double value, bool dispatch) {
@@ -3480,7 +3428,9 @@ wy_status SetMenuProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                       operation);
         }
       } else {
-        wenyi::CloseContextMenu(lookup.ctx, lookup.id, true, false);
+        (void)wenyi::OverlayRequestClose(lookup.ctx, lookup.id,
+                                         WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                         wenyi::kOverlayCloseEventNone, true, true);
       }
       return WY_OK;
     }
@@ -4120,8 +4070,78 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       data->queue_max = number;
       return WY_OK;
     }
+    case WY_PROP_COLLISION_PADDING:
+    case WY_PROP_ARROW_SIZE: {
+      double number = 0.0;
+      if (!NumericValue(value, &number) || !std::isfinite(number) || number < 0.0) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT,
+                    prop == WY_PROP_ARROW_SIZE
+                        ? "arrow_size must be non-negative and finite"
+                        : "collision_padding must be non-negative and finite",
+                    39, operation);
+      }
+      if (prop == WY_PROP_COLLISION_PADDING) {
+        data->collision_padding = number;
+      } else {
+        data->arrow_size = number;
+      }
+      data->placement_cache.valid = false;
+      if (lookup.type == WY_TYPE_POPUP) {
+        wenyi::MarkDirty(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_MATCH_ANCHOR_WIDTH:
+    case WY_PROP_OVERLAY_RTL:
+    case WY_PROP_CLOSE_ON_FOCUS_LOSS:
+    case WY_PROP_SCROLL_LOCK: {
+      bool parsed = false;
+      if (!ValidBoolValue(value, &parsed)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "property expects bool", 10, operation);
+      }
+      if (prop == WY_PROP_MATCH_ANCHOR_WIDTH) {
+        data->match_anchor_width = parsed;
+        data->placement_cache.valid = false;
+        if (!parsed && data->match_width_applied && lookup.node != nullptr) {
+          lookup.node->style.width = data->match_width_previous;
+          data->match_width_applied = false;
+          if (lookup.type == WY_TYPE_POPUP) {
+            wenyi::MarkDirty(lookup.ctx, lookup.id);
+          }
+        } else if (lookup.type == WY_TYPE_POPUP) {
+          wenyi::MarkDirty(lookup.ctx, lookup.id);
+        }
+      } else if (prop == WY_PROP_OVERLAY_RTL) {
+        data->overlay_rtl = parsed;
+        data->placement_cache.valid = false;
+        if (lookup.type == WY_TYPE_POPUP) {
+          wenyi::MarkDirty(lookup.ctx, lookup.id);
+        }
+      } else if (prop == WY_PROP_CLOSE_ON_FOCUS_LOSS) {
+        data->close_on_focus_loss = parsed;
+      } else {
+        data->scroll_lock = parsed;
+        wenyi::SyncOverlayLayerState(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_OVERLAY_Z: {
+      int64_t z = 0;
+      if (!IntegerValue(value, &z) || z < -1000000 || z > 1000000) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "overlay_z must be an integer in range",
+                    39, operation);
+      }
+      if (data->overlay_z != z) {
+        data->overlay_z = z;
+        wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+        wenyi::SyncOverlayLayerState(lookup.ctx, lookup.id);
+        wenyi::MarkPaintDirty(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
     case WY_PROP_ANCHOR:
     case WY_PROP_RETURN_FOCUS:
+    case WY_PROP_RETURN_FOCUS_FALLBACK:
     case WY_PROP_FOCUS_SCOPE: {
       if (value.kind != WY_VALUE_HANDLE) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "property expects a handle", 18,
@@ -4133,10 +4153,13 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       if (prop == WY_PROP_ANCHOR) {
         if (data->anchor != value.handle) {
           data->anchor = value.handle;
+          data->placement_cache.valid = false;
           // Anchored Tooltip/Popup placement depends on the anchor handle; mark
           // the layout stale so the next commit repositions the open overlay.
           wenyi::MarkDirty(lookup.ctx, lookup.id);
         }
+      } else if (prop == WY_PROP_RETURN_FOCUS_FALLBACK) {
+        data->return_focus_fallback = value.handle;
       } else {
         SetFocusScopeField(lookup, value.handle, prop);
       }
@@ -4151,6 +4174,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       }
       if (data->placement != placement) {
         data->placement = static_cast<int32_t>(placement);
+        data->placement_cache.valid = false;
         wenyi::MarkDirty(lookup.ctx, lookup.id);
       }
       return WY_OK;
@@ -4166,6 +4190,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       } else {
         data->offset_y = number;
       }
+      data->placement_cache.valid = false;
       if (lookup.type == WY_TYPE_POPUP) {
         wenyi::MarkDirty(lookup.ctx, lookup.id);
       }
@@ -4203,6 +4228,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
         }
       }
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+      wenyi::SyncOverlayLayerState(lookup.ctx, lookup.id);
       return WY_OK;
     }
     case WY_PROP_CONFIRM_LABEL:
@@ -4859,6 +4885,38 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_QUEUE_MAX:
       result = MakeI64(data == nullptr ? 0 : data->queue_max);
+      break;
+    case WY_PROP_COLLISION_PADDING:
+      result = MakeF64(data == nullptr ? 0.0 : data->collision_padding);
+      break;
+    case WY_PROP_ARROW_SIZE:
+      result = MakeF64(data == nullptr ? 0.0 : data->arrow_size);
+      break;
+    case WY_PROP_MATCH_ANCHOR_WIDTH:
+      result = MakeBool(data != nullptr && data->match_anchor_width);
+      break;
+    case WY_PROP_OVERLAY_RTL:
+      result = MakeBool(data != nullptr && data->overlay_rtl);
+      break;
+    case WY_PROP_OVERLAY_Z:
+      result = MakeI64(data == nullptr ? 0 : data->overlay_z);
+      break;
+    case WY_PROP_CLOSE_ON_FOCUS_LOSS:
+      result = MakeBool(data != nullptr && data->close_on_focus_loss);
+      break;
+    case WY_PROP_SCROLL_LOCK:
+      result = MakeBool(data != nullptr && data->scroll_lock);
+      break;
+    case WY_PROP_RETURN_FOCUS_FALLBACK:
+      result = MakeHandle(data == nullptr ? 0 : data->return_focus_fallback);
+      break;
+    case WY_PROP_LAST_DISMISS_REASON:
+      result = MakeI64(data == nullptr ? 0 : data->last_dismiss_reason);
+      result.flags |= WY_VALUE_FLAG_READ_ONLY;
+      break;
+    case WY_PROP_OVERLAY_INERT:
+      result = MakeBool(data != nullptr && wenyi::OverlayComponentIsInert(lookup.ctx, lookup.id));
+      result.flags |= WY_VALUE_FLAG_READ_ONLY;
       break;
     case WY_PROP_FOCUS_SCOPE:
       result = MakeHandle(data == nullptr ? 0 : data->focus_scope);
@@ -6789,6 +6847,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         lookup.data->anchor = 0;
         lookup.data->offset_x = x;
         lookup.data->offset_y = y;
+        lookup.data->placement_cache.valid = false;
         wenyi::MarkDirty(lookup.ctx, lookup.id);
         SetOpenState(lookup, true);
         return WY_OK;
@@ -7076,7 +7135,8 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
                         "component.invoke");
           }
         } else {
-          wenyi::CloseContextMenu(ctx, component, true, false);
+          (void)wenyi::OverlayRequestClose(ctx, component, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                           wenyi::kOverlayCloseEventNone, true, true);
         }
         return WY_OK;
       }
@@ -7096,21 +7156,32 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       wenyi::DispatchComponentEvent(
           ctx, component, action == WY_ACTION_CONFIRM ? WY_EVENT_CONFIRMED : WY_EVENT_CANCELED,
           nullptr, nullptr, nullptr, 0, 0);
-      SetOpenState(lookup, false);
+      (void)wenyi::OverlayRequestClose(ctx, component, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                       wenyi::kOverlayCloseEventNone, false, true);
       return WY_OK;
     }
     case WY_ACTION_DISMISS: {
-      if (lookup.type == WY_TYPE_CONTEXT_MENU) {
-        wenyi::CloseContextMenu(ctx, component, true, true);
-        return WY_OK;
-      }
-      if (lookup.type != WY_TYPE_NOTIFICATION && lookup.type != WY_TYPE_MODAL &&
-          lookup.type != WY_TYPE_TOOLTIP && lookup.type != WY_TYPE_POPUP) {
+      if (lookup.type != WY_TYPE_CONTEXT_MENU && lookup.type != WY_TYPE_NOTIFICATION &&
+          lookup.type != WY_TYPE_MODAL && lookup.type != WY_TYPE_TOOLTIP &&
+          lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
-      wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DISMISSED, nullptr, nullptr, nullptr,
-                                    0, 0);
-      SetOpenState(lookup, false);
+      (void)wenyi::OverlayRequestClose(ctx, component, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                       wenyi::kOverlayCloseEventDismissed, true, true);
+      return WY_OK;
+    }
+    case WY_ACTION_DISMISS_REASON: {
+      if (lookup.type != WY_TYPE_POPUP) {
+        return WY_ERR_UNSUPPORTED;
+      }
+      int64_t reason = 0;
+      if (argc != 1 || !IntegerValue(args[0], &reason) || reason < 0 ||
+          reason > WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED) {
+        return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "dismiss reason must be a known reason", 39,
+                    "component.invoke");
+      }
+      (void)wenyi::OverlayRequestClose(ctx, component, static_cast<uint32_t>(reason),
+                                       wenyi::kOverlayCloseEventDismissed, true, true);
       return WY_OK;
     }
     case WY_ACTION_TICK:
@@ -7170,9 +7241,8 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
           lookup.data->remaining_ms -= static_cast<int64_t>(delta_ms);
           if (lookup.data->remaining_ms <= 0) {
             lookup.data->remaining_ms = 0;
-            wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DISMISSED, nullptr, nullptr,
-                                          nullptr, 0, 0);
-            SetOpenState(lookup, false);
+            (void)wenyi::OverlayRequestClose(ctx, component, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                             wenyi::kOverlayCloseEventDismissed, true, true);
           }
         }
         return WY_OK;
@@ -8050,6 +8120,32 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       wy_query_item item = make_item(query);
       item.data = &state;
       item.data_size = sizeof(state);
+      return invoke(&item);
+    }
+    case WY_QUERY_OVERLAY_LAYER: {
+      wy_overlay_layer layer = {};
+      if (!wenyi::OverlayLayerInfo(ctx, lookup.id, &layer)) {
+        return Fail(ctx, WY_ERR_INVALID_STATE, "overlay layer state is unavailable", 83,
+                    "component.query");
+      }
+      wy_query_item item = make_item(query);
+      item.data = &layer;
+      item.data_size = sizeof(layer);
+      return invoke(&item);
+    }
+    case WY_QUERY_OVERLAY_PLACEMENT: {
+      if (lookup.type != WY_TYPE_POPUP) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "overlay placement query needs a Popup", 69,
+                    "component.query");
+      }
+      wy_overlay_placement placement = {};
+      if (!wenyi::OverlayPlacementForPopup(ctx, lookup.id, &placement)) {
+        return Fail(ctx, WY_ERR_INVALID_STATE, "overlay placement is unavailable", 83,
+                    "component.query");
+      }
+      wy_query_item item = make_item(query);
+      item.data = &placement;
+      item.data_size = sizeof(placement);
       return invoke(&item);
     }
     default:

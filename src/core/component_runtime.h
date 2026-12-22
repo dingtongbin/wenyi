@@ -38,6 +38,14 @@ struct ComponentSubscription {
   bool active = false;
 };
 
+struct ComponentOverlayLayer {
+  wy_node id = 0;
+  uint32_t type_id = 0;
+  uint64_t order = 0;
+  int64_t z_index = 0;
+  bool scroll_locked = false;
+};
+
 struct ComponentAnimationKey {
   uint32_t prop = 0;
   uint32_t easing = 0;
@@ -118,6 +126,16 @@ struct ComponentRuntime {
   double scroll_last_time = 0.0;
   wy_node scroll_fling_component = 0;
   double scroll_fling_velocity = 0.0;
+  /* Scene-level overlay layer stack in open order. Entries are ordered by
+   * (effective z, open order) when determining topmost routing; the stack also
+   * owns the reference-counted background scroll lock. */
+  std::vector<ComponentOverlayLayer> overlay_layers;
+  uint64_t next_overlay_order = 1;
+  uint32_t overlay_scroll_lock_depth = 0;
+  uint32_t overlay_placement_generation = 0;
+  bool overlay_relayout_requested = false;
+  bool overlay_pointer_consumed = false;
+  int32_t overlay_consumed_pointer_id = -1;
   /* Core-owned Range pointer drag state. Kept separate from the pressed
    * activation state so a press on the value-text child or a sibling child
    * outside the internal track never starts slider tracking. */
@@ -171,8 +189,9 @@ const char* EventNameFor(uint32_t event_id);
 
 // Dispatches one target-phase event synchronously on the owner thread. The
 // payload/text/string pointers are callback-scoped; subscriptions added during
-// dispatch start with the next event.
-void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
+// dispatch start with the next event. Returns true when a subscriber stopped
+// propagation (used as veto for dismiss requests).
+bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
                             uint64_t modifiers, uint32_t flags = 0);
@@ -224,6 +243,37 @@ void SyncOverlayPlacements(wy_context* ctx);
 // open Popup whose focus_trap or modal policy is active.
 wy_node TopOpenPopup(wy_context* ctx);
 wy_node TopTrappingPopup(wy_context* ctx);
+
+// Generic overlay layer mechanism. These helpers are the single owner of the
+// scene layer stack, open/z ordering, dismissal policy, focus trap/restore,
+// modal inert barriers and reference-counted scroll locking.
+enum OverlayCloseEvent : uint32_t {
+  kOverlayCloseEventNone = 0,
+  kOverlayCloseEventDismissed = 1,
+  kOverlayCloseEventCanceled = 2
+};
+void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id);
+bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCloseEvent event,
+                         bool allow_veto, bool restore_focus);
+void OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id);
+void OverlayLayerClosed(wy_context* ctx, wy_node id);
+void SyncOverlayLayerState(wy_context* ctx, wy_node id);
+// Handles open layers inside a subtree about to be destroyed or anchored to a
+// destroyed node. Called before the node store removes the subtree.
+void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes);
+wy_node TopInteractiveOverlayLayer(wy_context* ctx);
+wy_node TopTrappingOverlayLayer(wy_context* ctx);
+wy_node TopScrollLockOverlayLayer(wy_context* ctx);
+bool OverlayLayerIsTrapping(const wy_context* ctx, wy_node id);
+bool OverlayLayerIsModal(const wy_context* ctx, wy_node id);
+uint32_t OverlayScrollLockDepth(const wy_context* ctx);
+bool OverlayComponentIsInert(const wy_context* ctx, wy_node id);
+void OverlayNotifyFocusChanged(wy_context* ctx, wy_node focus);
+wy_node OverlayFilterHoverTarget(wy_context* ctx, wy_node hit);
+bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event);
+bool OverlayBlocksTarget(wy_context* ctx, wy_node target);
+bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out);
+bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement* out);
 
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the
@@ -312,7 +362,8 @@ void SyncContextMenuSelectionVisuals(wy_context* ctx, wy_node menu);
 int32_t ContextMenuItemAtPoint(wy_context* ctx, wy_node menu, float x, float y);
 void SetContextMenuSelection(wy_context* ctx, wy_node menu, int32_t index);
 bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node return_focus);
-void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed);
+void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed,
+                      uint32_t reason = WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC);
 bool ActivateContextMenuItem(wy_context* ctx, wy_node menu, uint32_t index);
 bool ActivateContextMenuSelection(wy_context* ctx, wy_node menu);
 void PlaceContextMenu(wy_context* ctx, Node& node, const ComponentData& data,

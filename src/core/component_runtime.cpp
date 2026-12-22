@@ -577,6 +577,7 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
     return;
   }
   const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
+  OverlayHandleSubtreeDestroyed(ctx, subtree);
   InvalidateSubtreeSubscriptions(ctx, subtree);
   InvalidateSubtreeAnimations(ctx, subtree);
 }
@@ -674,20 +675,20 @@ const char* EventNameFor(uint32_t event_id) {
   return entry == nullptr ? "" : entry->name;
 }
 
-void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
+bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
                             uint64_t modifiers, uint32_t flags) {
   if (ctx == nullptr || target == 0 || !IsOwnerThread(ctx)) {
-    return;
+    return false;
   }
   uint32_t event_class = 0;
   if (!EventClassFor(event_id, &event_class)) {
-    return;
+    return false;
   }
   ComponentRuntime& runtime = Runtime(ctx);
   if (runtime.subscriptions.empty()) {
-    return;
+    return false;
   }
 
   wy_component_event event = {};
@@ -742,13 +743,14 @@ void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
     snapshot.push_back(subscription.id);
   }
   if (snapshot.empty()) {
-    return;
+    return false;
   }
 
   const uint32_t previous_depth = runtime.dispatch_depth;
   const wy_node previous_target = runtime.dispatching_target;
   ++runtime.dispatch_depth;
   runtime.dispatching_target = target;
+  bool stopped = false;
   for (uint64_t id : snapshot) {
     ComponentSubscription* subscription = nullptr;
     for (ComponentSubscription& candidate : runtime.subscriptions) {
@@ -769,11 +771,13 @@ void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
       decision = WY_EVENT_STOP;
     }
     if (decision != WY_EVENT_CONTINUE) {
+      stopped = true;
       break;
     }
   }
   runtime.dispatch_depth = previous_depth;
   runtime.dispatching_target = previous_target;
+  return stopped;
 }
 
 bool ComponentEventIdForRaw(int32_t raw_type, uint32_t* out_id) {
@@ -1526,7 +1530,7 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       style.display = data.open ? WY_DISPLAY_COLUMN : WY_DISPLAY_NONE;
       style.position = WY_POSITION_ABSOLUTE;
       if (data.type_id == WY_TYPE_TOOLTIP) {
-        style.z_index = 30;
+        style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 30;
         // Labels wrap to the viewport-derived width by default and remain
         // bounded on both axes; explicit width/height/max constraints win.
         if (style.max_width.kind == WY_LENGTH_AUTO) {
@@ -1538,9 +1542,9 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
         style.overflow_x = WY_OVERFLOW_HIDDEN;
         style.overflow_y = WY_OVERFLOW_HIDDEN;
       } else if (data.type_id == WY_TYPE_MODAL) {
-        style.z_index = 40;
+        style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 40;
       } else {
-        style.z_index = 50;
+        style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 50;
       }
       if (data.type_id == WY_TYPE_MODAL || data.type_id == WY_TYPE_NOTIFICATION) {
         if (style.background.a == 0) {
@@ -1554,12 +1558,12 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
     case WY_TYPE_POPUP:
       style.display = data.open ? WY_DISPLAY_COLUMN : WY_DISPLAY_NONE;
       style.position = WY_POSITION_ABSOLUTE;
-      style.z_index = 70;
+      style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 70;
       break;
     case WY_TYPE_CONTEXT_MENU:
       style.display = data.open ? WY_DISPLAY_BLOCK : WY_DISPLAY_NONE;
       style.position = WY_POSITION_ABSOLUTE;
-      style.z_index = 60;
+      style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 60;
       SetLength(&style.width, WY_LENGTH_PX, data.menu_width);
       SetLength(&style.height, WY_LENGTH_PX, data.menu_height);
       SetLength(&style.left, WY_LENGTH_PX, data.menu_x);
@@ -2213,77 +2217,182 @@ wy_node NearestScrollableNode(wy_context* ctx, wy_node node) {
   return 0;
 }
 
-void CollectOpenModals(wy_context* ctx, wy_node node, std::vector<wy_node>* out) {
-  if (node == 0 || out == nullptr) {
-    return;
-  }
-  ComponentData* data = DataFor(ctx, node);
-  if (data != nullptr && data->type_id == WY_TYPE_MODAL && data->open) {
-    out->push_back(node);
-  }
-  const Node* current = FindNode(ctx, node);
-  if (current == nullptr) {
-    return;
-  }
-  for (wy_node child : current->children) {
-    CollectOpenModals(ctx, child, out);
+bool IsOverlayLayerType(uint32_t type_id) {
+  return type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL || type_id == WY_TYPE_NOTIFICATION ||
+         type_id == WY_TYPE_TOOLTIP || type_id == WY_TYPE_CONTEXT_MENU;
+}
+
+bool IsInteractiveOverlayType(uint32_t type_id) {
+  return type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL || type_id == WY_TYPE_CONTEXT_MENU;
+}
+
+int64_t OverlayTypeDefaultZ(uint32_t type_id) {
+  switch (type_id) {
+    case WY_TYPE_TOOLTIP:
+      return 30;
+    case WY_TYPE_MODAL:
+      return 40;
+    case WY_TYPE_NOTIFICATION:
+      return 50;
+    case WY_TYPE_CONTEXT_MENU:
+      return 60;
+    case WY_TYPE_POPUP:
+      return 70;
+    default:
+      return 0;
   }
 }
 
-wy_node TopOpenModal(wy_context* ctx) {
-  std::vector<wy_node> modals;
-  CollectOpenModals(ctx, SceneRoot(ctx), &modals);
-  return modals.empty() ? 0 : modals.back();
+int64_t EffectiveOverlayZ(const ComponentData& data) {
+  return data.overlay_z != 0 ? data.overlay_z : OverlayTypeDefaultZ(data.type_id);
 }
 
-void CloseModal(wy_context* ctx, wy_node modal) {
-  ComponentData* data = DataFor(ctx, modal);
-  if (data == nullptr || !data->open) {
-    return;
+bool OverlayLayerIsTrappingData(const ComponentData& data) {
+  if (data.type_id == WY_TYPE_MODAL) {
+    return true;
   }
-  wy_component_invoke(ctx, modal, WY_ACTION_CANCEL, nullptr, 0, nullptr);
+  return data.type_id == WY_TYPE_POPUP && (data.focus_trap || data.modal);
 }
 
-void CollectOpenPopups(wy_context* ctx, wy_node node, std::vector<wy_node>* out) {
-  if (node == 0 || out == nullptr) {
-    return;
+bool OverlayLayerLocksScrollData(const ComponentData& data) {
+  if (data.type_id == WY_TYPE_MODAL) {
+    return true;
   }
-  ComponentData* data = DataFor(ctx, node);
-  if (data != nullptr && data->type_id == WY_TYPE_POPUP && data->open) {
-    out->push_back(node);
+  return data.type_id == WY_TYPE_POPUP && (data.modal || data.scroll_lock);
+}
+
+ComponentOverlayLayer* FindOverlayEntry(ComponentRuntime& runtime, wy_node id) {
+  for (ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (entry.id == id) {
+      return &entry;
+    }
   }
-  const Node* current = FindNode(ctx, node);
-  if (current == nullptr) {
-    return;
+  return nullptr;
+}
+
+bool OverlayEntryValid(const wy_context* ctx, const ComponentOverlayLayer& entry) {
+  if (ctx == nullptr || FindNode(ctx, entry.id) == nullptr) {
+    return false;
   }
-  for (wy_node child : current->children) {
-    CollectOpenPopups(ctx, child, out);
+  const ComponentData* data = DataFor(ctx, entry.id);
+  return data != nullptr && data->open && IsOverlayLayerType(entry.type_id);
+}
+
+bool OverlayEntryAbove(int64_t z_a, uint64_t order_a, int64_t z_b, uint64_t order_b) {
+  return z_a != z_b ? z_a > z_b : order_a > order_b;
+}
+
+void OverlayReleaseEntryLock(ComponentRuntime& runtime, ComponentOverlayLayer& entry) {
+  if (entry.scroll_locked) {
+    entry.scroll_locked = false;
+    if (runtime.overlay_scroll_lock_depth > 0) {
+      --runtime.overlay_scroll_lock_depth;
+    }
   }
 }
 
-void DismissPopup(wy_context* ctx, wy_node popup) {
-  const ComponentData* data = DataFor(ctx, popup);
-  if (data == nullptr || !data->open) {
+void CollectFocusableOverlayNodes(wy_context* ctx, wy_node id, wy_node skip,
+                                  std::vector<wy_node>* out) {
+  const Node* node = FindNode(ctx, id);
+  if (node == nullptr || !node->visible || !node->enabled) {
     return;
   }
-  (void)wy_component_invoke(ctx, popup, WY_ACTION_DISMISS, nullptr, 0, nullptr);
+  if (id != skip && (node->a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
+    out->push_back(id);
+  }
+  for (wy_node child : node->children) {
+    CollectFocusableOverlayNodes(ctx, child, skip, out);
+  }
 }
 
-void HandleModalBackdrop(wy_context* ctx, wy_node hit) {
-  const wy_node modal = TopOpenModal(ctx);
-  if (modal == 0) {
+wy_node FirstOverlayFocusable(wy_context* ctx, wy_node id, const ComponentData& data) {
+  std::vector<wy_node> candidates;
+  try {
+    if (!data.focusables.empty()) {
+      for (wy_node handle : data.focusables) {
+        const Node* node = FindNode(ctx, handle);
+        if (node != nullptr && node->enabled && node->visible) {
+          candidates.push_back(handle);
+        }
+      }
+    } else {
+      CollectFocusableOverlayNodes(ctx, id, 0, &candidates);
+    }
+  } catch (...) {
+    return 0;
+  }
+  for (wy_node candidate : candidates) {
+    if (candidate != id) {
+      return candidate;
+    }
+  }
+  return 0;
+}
+
+bool OverlayFocusCandidateValid(wy_context* ctx, wy_node candidate, wy_node closing) {
+  if (candidate == 0 || ctx == nullptr) {
+    return false;
+  }
+  const Node* node = FindNode(ctx, candidate);
+  if (node == nullptr || !node->alive || !node->enabled || !node->visible ||
+      node->style.display == WY_DISPLAY_NONE || (node->a11y_flags & WY_A11Y_FOCUSABLE) == 0) {
+    return false;
+  }
+  if (candidate == closing || IsDescendant(ctx, closing, candidate)) {
+    return false;
+  }
+  return true;
+}
+
+void RestoreOverlayFocus(wy_context* ctx, wy_node closing, const ComponentData& data,
+                         wy_node captured_return_focus, bool was_trapping) {
+  const wy_node top_after = TopTrappingOverlayLayer(ctx);
+  const wy_node current = ctx->focused;
+  const bool current_invalid = current != 0 && FindNode(ctx, current) == nullptr;
+  const bool focus_in_closed =
+      current != 0 && (current == closing || IsDescendant(ctx, closing, current));
+  const bool top_after_contains_focus =
+      top_after != 0 && current != 0 &&
+      (current == top_after || IsDescendant(ctx, top_after, current));
+  if (top_after_contains_focus) {
     return;
   }
-  ComponentData* data = DataFor(ctx, modal);
-  if (data == nullptr || !data->close_on_backdrop) {
+  if (!focus_in_closed && !current_invalid && current != 0 && top_after != 0) {
     return;
   }
-  if (hit == 0 || !IsDescendant(ctx, modal, hit)) {
-    CloseModal(ctx, modal);
+  if (!focus_in_closed && !current_invalid && current != 0 && !was_trapping) {
+    return;
+  }
+  const wy_node candidates[] = {data.return_focus, captured_return_focus,
+                                data.return_focus_fallback};
+  for (wy_node candidate : candidates) {
+    if (OverlayFocusCandidateValid(ctx, candidate, closing)) {
+      FocusNode(ctx, candidate);
+      return;
+    }
+  }
+  if (focus_in_closed || current_invalid) {
+    FocusNode(ctx, 0);
+  }
+}
+
+void OverlayFocusFirst(wy_context* ctx, wy_node id, ComponentData& data) {
+  const wy_node target = FirstOverlayFocusable(ctx, id, data);
+  if (target != 0) {
+    FocusNode(ctx, target);
+  } else {
+    const Node* node = FindNode(ctx, id);
+    if (node != nullptr && node->enabled && node->visible &&
+        (node->a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
+      FocusNode(ctx, id);
+    }
   }
 }
 
 void ApplyTextInput(wy_context* ctx, const DebugEvent& event) {
+  if (OverlayBlocksTarget(ctx, ctx->focused)) {
+    return;
+  }
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
   if (data == nullptr || event.text.empty()) {
@@ -2304,6 +2413,9 @@ void ApplyTextInput(wy_context* ctx, const DebugEvent& event) {
 }
 
 void ApplyTextEditing(wy_context* ctx, const DebugEvent& event) {
+  if (OverlayBlocksTarget(ctx, ctx->focused)) {
+    return;
+  }
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
   if (data == nullptr) {
@@ -2328,6 +2440,9 @@ void ApplyTextEditing(wy_context* ctx, const DebugEvent& event) {
 }
 
 void ApplyTextCandidates(wy_context* ctx, const DebugEvent& event) {
+  if (OverlayBlocksTarget(ctx, ctx->focused)) {
+    return;
+  }
   const wy_node component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, component);
   if (data == nullptr) {
@@ -2635,13 +2750,29 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   if (event.type != WY_EVENT_KEY_DOWN) {
     return;
   }
-  const wy_node active_menu = ActiveContextMenu(ctx);
-  if (active_menu != 0) {
-    ComponentData* menu_data = DataFor(ctx, active_menu);
-    if (event.key == WY_KEY_ESCAPE) {
-      CloseContextMenu(ctx, active_menu, true, true);
+  const wy_node top_layer = TopInteractiveOverlayLayer(ctx);
+  ComponentData* top_data = DataFor(ctx, top_layer);
+  if (event.key == WY_KEY_ESCAPE && top_layer != 0 && top_data != nullptr) {
+    if (top_data->type_id == WY_TYPE_CONTEXT_MENU) {
+      (void)OverlayRequestClose(ctx, top_layer, WY_OVERLAY_DISMISS_REASON_ESCAPE,
+                                kOverlayCloseEventDismissed, true, true);
       return;
     }
+    if (top_data->close_on_escape) {
+      const OverlayCloseEvent close_event = top_data->type_id == WY_TYPE_MODAL
+                                                ? kOverlayCloseEventCanceled
+                                                : kOverlayCloseEventDismissed;
+      (void)OverlayRequestClose(ctx, top_layer, WY_OVERLAY_DISMISS_REASON_ESCAPE, close_event, true,
+                                true);
+      return;
+    }
+    if (top_data->type_id == WY_TYPE_MODAL || top_data->modal || top_data->focus_trap) {
+      return;
+    }
+  }
+  const wy_node active_menu = ActiveContextMenu(ctx);
+  if (active_menu != 0 && (top_layer == 0 || top_layer == active_menu)) {
+    ComponentData* menu_data = DataFor(ctx, active_menu);
     switch (event.key) {
       case WY_KEY_DOWN:
         MoveContextMenuSelection(ctx, active_menu, 1);
@@ -2675,23 +2806,18 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
         return;
       case WY_KEY_TAB:
         if (!event.repeat) {
-          CloseContextMenu(ctx, active_menu, true, true);
+          (void)OverlayRequestClose(ctx, active_menu, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                    kOverlayCloseEventDismissed, true, true);
         }
         return;
       default:
         break;
     }
   }
-  const wy_node open_popup = TopOpenPopup(ctx);
-  ComponentData* popup_data = DataFor(ctx, open_popup);
-  if (open_popup != 0 && popup_data != nullptr && event.key == WY_KEY_ESCAPE) {
-    if (popup_data->close_on_escape) {
-      DismissPopup(ctx, open_popup);
-      return;
-    }
-    if (popup_data->modal || popup_data->focus_trap) {
-      return;
-    }
+  if (top_layer != 0 && top_data != nullptr &&
+      (top_data->type_id == WY_TYPE_MODAL || top_data->modal || top_data->focus_trap) &&
+      ctx->focused != top_layer && !IsDescendant(ctx, top_layer, ctx->focused)) {
+    return;
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, focused_component);
@@ -2717,14 +2843,6 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   }
   if (event.repeat) {
     return;
-  }
-  if (event.key == WY_KEY_ESCAPE) {
-    const wy_node modal = TopOpenModal(ctx);
-    ComponentData* modal_data = DataFor(ctx, modal);
-    if (modal != 0 && modal_data != nullptr && modal_data->close_on_escape) {
-      CloseModal(ctx, modal);
-      return;
-    }
   }
   if (data == nullptr) {
     return;
@@ -2757,7 +2875,11 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
     ScrollTextAreaBy(ctx, ctx->focused, event.key == WY_KEY_PAGE_DOWN ? page : -page);
     return;
   }
-  const wy_node selected_scrollable = NearestScrollableNode(ctx, ctx->focused);
+  const wy_node lock_layer = TopScrollLockOverlayLayer(ctx);
+  const bool scroll_locked_out =
+      lock_layer != 0 && ctx->focused != lock_layer && !IsDescendant(ctx, lock_layer, ctx->focused);
+  const wy_node selected_scrollable =
+      scroll_locked_out ? 0 : NearestScrollableNode(ctx, ctx->focused);
   if (!stopped && selected_scrollable != 0) {
     const ComponentData* scroll_data = DataFor(ctx, selected_scrollable);
     if (scroll_data != nullptr && scroll_data->type_id == WY_TYPE_LIST &&
@@ -3206,22 +3328,723 @@ wy_node NearestDragScrollable(wy_context* ctx, wy_node target, bool* out_horizon
 
 }  // namespace
 
+namespace {
+
+template <typename Predicate>
+wy_node TopOverlayLayerWhere(wy_context* ctx, Predicate predicate) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return 0;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  wy_node best = 0;
+  int64_t best_z = 0;
+  uint64_t best_order = 0;
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (!OverlayEntryValid(ctx, entry)) {
+      continue;
+    }
+    const ComponentData* data = DataFor(ctx, entry.id);
+    if (data == nullptr || !predicate(*data, entry)) {
+      continue;
+    }
+    const int64_t z = EffectiveOverlayZ(*data);
+    if (best == 0 || OverlayEntryAbove(z, entry.order, best_z, best_order)) {
+      best = entry.id;
+      best_z = z;
+      best_order = entry.order;
+    }
+  }
+  return best;
+}
+
+uint32_t OverlayDismissPolicyFor(const ComponentData& data) {
+  uint32_t policy = 0;
+  if (data.close_on_escape) {
+    policy |= WY_OVERLAY_DISMISS_POLICY_ESCAPE;
+  }
+  if (data.close_on_backdrop) {
+    policy |= WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER;
+  }
+  if (data.close_on_focus_loss) {
+    policy |= WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS;
+  }
+  if (IsInteractiveOverlayType(data.type_id)) {
+    policy |= WY_OVERLAY_DISMISS_POLICY_ANCESTOR_CLOSE;
+  }
+  return policy;
+}
+
+}  // namespace
+
 wy_node TopOpenPopup(wy_context* ctx) {
-  std::vector<wy_node> popups;
-  CollectOpenPopups(ctx, SceneRoot(ctx), &popups);
-  return popups.empty() ? 0 : popups.back();
+  return TopOverlayLayerWhere(ctx, [](const ComponentData& data, const ComponentOverlayLayer&) {
+    return data.type_id == WY_TYPE_POPUP;
+  });
 }
 
 wy_node TopTrappingPopup(wy_context* ctx) {
-  std::vector<wy_node> popups;
-  CollectOpenPopups(ctx, SceneRoot(ctx), &popups);
-  for (auto it = popups.rbegin(); it != popups.rend(); ++it) {
-    const ComponentData* data = DataFor(ctx, *it);
-    if (data != nullptr && (data->focus_trap || data->modal)) {
-      return *it;
+  return TopOverlayLayerWhere(ctx, [](const ComponentData& data, const ComponentOverlayLayer&) {
+    return data.type_id == WY_TYPE_POPUP && (data.focus_trap || data.modal);
+  });
+}
+
+wy_node TopInteractiveOverlayLayer(wy_context* ctx) {
+  return TopOverlayLayerWhere(ctx, [](const ComponentData& data, const ComponentOverlayLayer&) {
+    return IsInteractiveOverlayType(data.type_id);
+  });
+}
+
+wy_node TopTrappingOverlayLayer(wy_context* ctx) {
+  return TopOverlayLayerWhere(ctx, [](const ComponentData& data, const ComponentOverlayLayer&) {
+    return OverlayLayerIsTrappingData(data);
+  });
+}
+
+wy_node TopScrollLockOverlayLayer(wy_context* ctx) {
+  return TopOverlayLayerWhere(ctx, [](const ComponentData& data, const ComponentOverlayLayer&) {
+    return OverlayLayerLocksScrollData(data);
+  });
+}
+
+bool OverlayLayerIsTrapping(const wy_context* ctx, wy_node id) {
+  const ComponentData* data = DataFor(ctx, id);
+  return data != nullptr && data->open && IsOverlayLayerType(data->type_id) &&
+         OverlayLayerIsTrappingData(*data);
+}
+
+bool OverlayLayerIsModal(const wy_context* ctx, wy_node id) {
+  const ComponentData* data = DataFor(ctx, id);
+  if (data == nullptr || !data->open || !IsOverlayLayerType(data->type_id)) {
+    return false;
+  }
+  return data->type_id == WY_TYPE_MODAL || (data->type_id == WY_TYPE_POPUP && data->modal);
+}
+
+uint32_t OverlayScrollLockDepth(const wy_context* ctx) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return 0;
+  }
+  return ctx->app.components->overlay_scroll_lock_depth;
+}
+
+void OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
+    return;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  ComponentData* data = DataFor(ctx, id);
+  if (data == nullptr) {
+    return;
+  }
+  if (!IsOverlayLayerType(type_id)) {
+    type_id = data->type_id;
+  }
+  try {
+    ComponentOverlayLayer* existing = FindOverlayEntry(runtime, id);
+    if (existing == nullptr) {
+      ComponentOverlayLayer entry;
+      entry.id = id;
+      entry.type_id = type_id;
+      entry.order = runtime.next_overlay_order++;
+      entry.z_index = EffectiveOverlayZ(*data);
+      runtime.overlay_layers.push_back(entry);
+    } else {
+      existing->type_id = type_id;
+      existing->z_index = EffectiveOverlayZ(*data);
+    }
+    SyncOverlayLayerState(ctx, id);
+  } catch (...) {
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "overlay layer allocation failed",
+                       WY_DOMAIN_COMPONENT, 1, 2, "overlay.layer");
+  }
+}
+
+void OverlayLayerClosed(wy_context* ctx, wy_node id) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
+    return;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  for (size_t index = 0; index < runtime.overlay_layers.size(); ++index) {
+    if (runtime.overlay_layers[index].id != id) {
+      continue;
+    }
+    OverlayReleaseEntryLock(runtime, runtime.overlay_layers[index]);
+    runtime.overlay_layers.erase(runtime.overlay_layers.begin() + static_cast<ptrdiff_t>(index));
+    return;
+  }
+}
+
+void SyncOverlayLayerState(wy_context* ctx, wy_node id) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
+    return;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  ComponentData* data = DataFor(ctx, id);
+  if (data == nullptr || !IsOverlayLayerType(data->type_id)) {
+    return;
+  }
+  ComponentOverlayLayer* entry = FindOverlayEntry(runtime, id);
+  if (entry == nullptr) {
+    if (data->open) {
+      OverlayLayerOpened(ctx, id, data->type_id);
+    }
+    return;
+  }
+  entry->type_id = data->type_id;
+  entry->z_index = EffectiveOverlayZ(*data);
+  const bool should_lock = data->open && OverlayLayerLocksScrollData(*data);
+  if (should_lock != entry->scroll_locked) {
+    if (should_lock) {
+      ++runtime.overlay_scroll_lock_depth;
+    } else if (runtime.overlay_scroll_lock_depth > 0) {
+      --runtime.overlay_scroll_lock_depth;
+    }
+    entry->scroll_locked = should_lock;
+  }
+  if (!data->open) {
+    OverlayReleaseEntryLock(runtime, *entry);
+    const wy_node erase_id = entry->id;
+    runtime.overlay_layers.erase(
+        std::remove_if(
+            runtime.overlay_layers.begin(), runtime.overlay_layers.end(),
+            [&](const ComponentOverlayLayer& candidate) { return candidate.id == erase_id; }),
+        runtime.overlay_layers.end());
+  }
+}
+
+bool OverlayComponentIsInert(const wy_context* ctx, wy_node id) {
+  const wy_node top = TopTrappingOverlayLayer(const_cast<wy_context*>(ctx));
+  if (top == 0) {
+    return false;
+  }
+  return id != top && !IsDescendant(ctx, top, id);
+}
+
+bool OverlayBlocksTarget(wy_context* ctx, wy_node target) {
+  const wy_node top = TopTrappingOverlayLayer(ctx);
+  if (top == 0) {
+    return false;
+  }
+  return target == 0 || (target != top && !IsDescendant(ctx, top, target));
+}
+
+void OverlayLayerInfoFill(const wy_context* ctx, const ComponentData& data, wy_overlay_layer* out) {
+  if (out == nullptr) {
+    return;
+  }
+  out->struct_size = WY_OVERLAY_LAYER_MIN_SIZE;
+  out->type_id = data.type_id;
+  out->last_dismiss_reason = data.last_dismiss_reason;
+  out->dismiss_policy = OverlayDismissPolicyFor(data);
+  out->anchor = data.anchor;
+  out->return_focus = data.return_focus != 0 ? data.return_focus : data.captured_return_focus;
+  out->return_focus_fallback = data.return_focus_fallback;
+  out->z_index = EffectiveOverlayZ(data);
+  out->rank = -1;
+  out->order = 0;
+  out->flags = 0;
+  out->component = 0;
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return;
+  }
+  const ComponentRuntime& runtime = *ctx->app.components;
+  out->scroll_lock_depth = runtime.overlay_scroll_lock_depth;
+  if (data.open) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_OPEN;
+  }
+  if (data.type_id == WY_TYPE_MODAL || (data.type_id == WY_TYPE_POPUP && data.modal)) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_MODAL;
+  }
+  if (data.focus_trap) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_FOCUS_TRAP;
+  }
+}
+
+bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out) {
+  if (ctx == nullptr || out == nullptr) {
+    return false;
+  }
+  ComponentData* data = DataFor(ctx, id);
+  if (data == nullptr) {
+    return false;
+  }
+  OverlayLayerInfoFill(ctx, *data, out);
+  out->component = id;
+  if (ctx->app.components == nullptr) {
+    return true;
+  }
+  const ComponentRuntime& runtime = *ctx->app.components;
+  const ComponentOverlayLayer* self = nullptr;
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (entry.id == id) {
+      self = &entry;
+      break;
     }
   }
+  if (self == nullptr || !data->open) {
+    return true;
+  }
+  out->order = self->order;
+  out->z_index = self->z_index;
+  int32_t rank = 0;
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (!OverlayEntryValid(ctx, entry) || entry.id == id) {
+      continue;
+    }
+    if (entry.z_index < self->z_index ||
+        (entry.z_index == self->z_index && entry.order < self->order)) {
+      ++rank;
+    }
+  }
+  out->rank = rank;
+  if (self->scroll_locked) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK;
+  }
+  if (TopInteractiveOverlayLayer(ctx) == id &&
+      TopOverlayLayerWhere(
+          ctx, [](const ComponentData&, const ComponentOverlayLayer&) { return true; }) == id) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_TOPMOST;
+  }
+  if (TopTrappingOverlayLayer(ctx) == id) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_TOP_TRAPPING;
+  }
+  if (TopScrollLockOverlayLayer(ctx) == id) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_TOP_SCROLL_LOCK;
+  }
+  if (OverlayComponentIsInert(ctx, id)) {
+    out->flags |= WY_OVERLAY_LAYER_FLAG_INERT;
+  }
+  return true;
+}
+
+void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, id);
+  ComponentData* data = DataFor(ctx, id);
+  if (node == nullptr || data == nullptr) {
+    return;
+  }
+  if (!IsOverlayLayerType(type_id)) {
+    type_id = data->type_id;
+  }
+  if (!IsOverlayLayerType(type_id) || data->open) {
+    return;
+  }
+  data->type_id = type_id;
+  const bool modal_type = type_id == WY_TYPE_MODAL;
+  const bool popup_trap = type_id == WY_TYPE_POPUP && (data->focus_trap || data->modal);
+  if ((type_id == WY_TYPE_POPUP || modal_type || popup_trap) && data->return_focus == 0 &&
+      data->captured_return_focus == 0) {
+    const wy_node previous = ctx->focused;
+    if (previous != 0 && previous != id && !IsDescendant(ctx, id, previous)) {
+      data->captured_return_focus = previous;
+    }
+  }
+  if (popup_trap || modal_type) {
+    data->active = true;
+  }
+  data->open = true;
+  if (type_id == WY_TYPE_NOTIFICATION) {
+    data->queue_count = 1;
+    data->remaining_ms = data->duration_ms;
+  } else {
+    data->remaining_ms = 0;
+  }
+  data->tick_accum_ms = 0.0;
+  data->placement_cache.valid = false;
+  ApplyStateStyle(ctx, id, *data);
+  MarkDirty(ctx, id);
+  OverlayLayerOpened(ctx, id, type_id);
+  if (type_id == WY_TYPE_MODAL || type_id == WY_TYPE_POPUP) {
+    DispatchComponentEvent(ctx, id, WY_EVENT_OPENED, nullptr, nullptr, nullptr, 0, 0);
+    DispatchComponentEvent(ctx, id, WY_EVENT_SHOWN, nullptr, nullptr, nullptr, 0, 0);
+  } else {
+    DispatchComponentEvent(ctx, id, WY_EVENT_SHOWN, nullptr, nullptr, nullptr, 0, 0);
+  }
+  data = DataFor(ctx, id);
+  node = FindNode(ctx, id);
+  if (data == nullptr || node == nullptr || !data->open) {
+    return;
+  }
+  if (popup_trap || modal_type) {
+    OverlayFocusFirst(ctx, id, *data);
+  }
+  A11yNotifyStructure(ctx, id);
+}
+
+bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCloseEvent event,
+                         bool allow_veto, bool restore_focus) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
+    return false;
+  }
+  Node* node = FindNode(ctx, id);
+  ComponentData* data = DataFor(ctx, id);
+  if (node == nullptr || data == nullptr || !data->open || !IsOverlayLayerType(data->type_id)) {
+    return false;
+  }
+  if (allow_veto) {
+    wy_value payload = wy_value_i64(static_cast<int64_t>(reason));
+    if (DispatchComponentEvent(ctx, id, WY_EVENT_DISMISS_REQUESTED, &payload, nullptr, nullptr, 0,
+                               0)) {
+      return false;
+    }
+    node = FindNode(ctx, id);
+    data = DataFor(ctx, id);
+    if (node == nullptr || data == nullptr || !data->open) {
+      return false;
+    }
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  // Close nested open layers first so focus restoration and ancestor destroy
+  // cleanup run from the topmost layer down.
+  std::vector<wy_node> nested;
+  try {
+    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+      if (entry.id != id && OverlayEntryValid(ctx, entry) && IsDescendant(ctx, id, entry.id)) {
+        nested.push_back(entry.id);
+      }
+    }
+  } catch (...) {
+    nested.clear();
+  }
+  std::sort(nested.begin(), nested.end(), [&](wy_node a, wy_node b) {
+    const ComponentOverlayLayer* ea = FindOverlayEntry(runtime, a);
+    const ComponentOverlayLayer* eb = FindOverlayEntry(runtime, b);
+    if (ea == nullptr || eb == nullptr) {
+      return a < b;
+    }
+    return OverlayEntryAbove(ea->z_index, ea->order, eb->z_index, eb->order);
+  });
+  for (wy_node child : nested) {
+    (void)OverlayRequestClose(ctx, child, WY_OVERLAY_DISMISS_REASON_ANCESTOR_CLOSE,
+                              kOverlayCloseEventDismissed, false, restore_focus);
+  }
+  node = FindNode(ctx, id);
+  data = DataFor(ctx, id);
+  if (node == nullptr || data == nullptr || !data->open) {
+    return false;
+  }
+  const uint32_t type_id = data->type_id;
+  const bool was_trapping = OverlayLayerIsTrappingData(*data);
+  const wy_node captured_return_focus = data->captured_return_focus;
+  const wy_node context_return_focus = data->return_focus;
+  data->last_dismiss_reason = reason;
+  if (type_id == WY_TYPE_MODAL && event == kOverlayCloseEventCanceled) {
+    data->last_accepted = false;
+  }
+  data->open = false;
+  data->captured_return_focus = 0;
+  if (type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL) {
+    data->active = false;
+  }
+  if (type_id == WY_TYPE_NOTIFICATION) {
+    data->queue_count = 0;
+  }
+  if (type_id == WY_TYPE_CONTEXT_MENU) {
+    data->selected_index = -1;
+    if (data->menu_default_text) {
+      data->menu_target = 0;
+    }
+    if (runtime.context_menu == id) {
+      runtime.context_menu = 0;
+      runtime.context_menu_pressed_item = -1;
+      runtime.context_menu_pointer_id = -1;
+    }
+  }
+  const bool popup_modal = type_id == WY_TYPE_MODAL || type_id == WY_TYPE_POPUP;
+  ApplyStateStyle(ctx, id, *data);
+  MarkDirty(ctx, id);
+  if (type_id == WY_TYPE_CONTEXT_MENU) {
+    InvalidateLayout(ctx);
+  }
+  OverlayLayerClosed(ctx, id);
+  if (event == kOverlayCloseEventDismissed) {
+    wy_value payload = wy_value_i64(static_cast<int64_t>(reason));
+    DispatchComponentEvent(ctx, id, WY_EVENT_DISMISSED, &payload, nullptr, nullptr, 0, 0);
+  } else if (event == kOverlayCloseEventCanceled) {
+    DispatchComponentEvent(ctx, id, WY_EVENT_CANCELED, nullptr, nullptr, nullptr, 0, 0);
+  }
+  if (popup_modal) {
+    DispatchComponentEvent(ctx, id, WY_EVENT_CLOSED, nullptr, nullptr, nullptr, 0, 0);
+    DispatchComponentEvent(ctx, id, WY_EVENT_HIDDEN, nullptr, nullptr, nullptr, 0, 0);
+  } else if (type_id == WY_TYPE_CONTEXT_MENU) {
+    DispatchComponentEvent(ctx, id, WY_EVENT_CLOSED, nullptr, nullptr, nullptr, 0, 0);
+    DispatchComponentEvent(ctx, id, WY_EVENT_HIDDEN, nullptr, nullptr, nullptr, 0, 0);
+  } else {
+    DispatchComponentEvent(ctx, id, WY_EVENT_HIDDEN, nullptr, nullptr, nullptr, 0, 0);
+  }
+  data = DataFor(ctx, id);
+  if (data != nullptr && node != nullptr && restore_focus &&
+      (type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL || type_id == WY_TYPE_CONTEXT_MENU ||
+       was_trapping || data->return_focus != 0 || captured_return_focus != 0 ||
+       context_return_focus != 0)) {
+    RestoreOverlayFocus(ctx, id, *data, captured_return_focus, was_trapping);
+  }
+  data = DataFor(ctx, id);
+  if (data != nullptr && type_id == WY_TYPE_CONTEXT_MENU) {
+    data->return_focus = 0;
+  }
+  A11yNotifyStructure(ctx, id);
+  return true;
+}
+
+void OverlayNotifyFocusChanged(wy_context* ctx, wy_node focus) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  wy_node candidate = 0;
+  int64_t best_z = 0;
+  uint64_t best_order = 0;
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (!OverlayEntryValid(ctx, entry)) {
+      continue;
+    }
+    const ComponentData* data = DataFor(ctx, entry.id);
+    if (data == nullptr || !data->close_on_focus_loss) {
+      continue;
+    }
+    const int64_t z = EffectiveOverlayZ(*data);
+    if (candidate == 0 || OverlayEntryAbove(z, entry.order, best_z, best_order)) {
+      candidate = entry.id;
+      best_z = z;
+      best_order = entry.order;
+    }
+  }
+  if (candidate == 0) {
+    return;
+  }
+  if (focus != 0 && (focus == candidate || IsDescendant(ctx, candidate, focus))) {
+    return;
+  }
+  const ComponentOverlayLayer* candidate_entry = FindOverlayEntry(runtime, candidate);
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    if (!OverlayEntryValid(ctx, entry) || entry.id == candidate) {
+      continue;
+    }
+    if (candidate_entry != nullptr &&
+        !OverlayEntryAbove(entry.z_index, entry.order, candidate_entry->z_index,
+                           candidate_entry->order)) {
+      continue;
+    }
+    if (focus != 0 && (focus == entry.id || IsDescendant(ctx, entry.id, focus))) {
+      return;
+    }
+  }
+  (void)OverlayRequestClose(ctx, candidate, WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS,
+                            kOverlayCloseEventDismissed, true, true);
+}
+
+wy_node OverlayFilterHoverTarget(wy_context* ctx, wy_node hit) {
+  if (ctx == nullptr) {
+    return hit;
+  }
+  const wy_node top = TopTrappingOverlayLayer(ctx);
+  if (top == 0) {
+    return hit;
+  }
+  if (hit != 0 && (hit == top || IsDescendant(ctx, top, hit))) {
+    return hit;
+  }
   return 0;
+}
+
+bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
+  if (ctx == nullptr || ctx->app.components == nullptr) {
+    return false;
+  }
+  const bool down = event.type == WY_EVENT_POINTER_DOWN;
+  const bool up = event.type == WY_EVENT_POINTER_UP;
+  const bool cancel = event.type == WY_EVENT_POINTER_CANCEL;
+  const bool move = event.type == WY_EVENT_POINTER_MOVE;
+  const bool wheel = event.type == WY_EVENT_WHEEL;
+  if (!(down || up || cancel || move || wheel)) {
+    return false;
+  }
+  ComponentRuntime& runtime = *ctx->app.components;
+  if (runtime.overlay_pointer_consumed && !down) {
+    if (cancel || (up && (runtime.overlay_consumed_pointer_id < 0 ||
+                          event.pointer_id == runtime.overlay_consumed_pointer_id))) {
+      runtime.overlay_pointer_consumed = false;
+      runtime.overlay_consumed_pointer_id = -1;
+      return true;
+    }
+    if (move || wheel || event.pointer_id == runtime.overlay_consumed_pointer_id) {
+      return true;
+    }
+  }
+  const wy_node hit = event.target;
+  if (wheel) {
+    const wy_node lock_layer = TopScrollLockOverlayLayer(ctx);
+    if (lock_layer != 0) {
+      const bool inside_lock =
+          hit != 0 && (hit == lock_layer || IsDescendant(ctx, lock_layer, hit));
+      if (!inside_lock) {
+        return true;
+      }
+    }
+    const wy_node trap_layer = TopTrappingOverlayLayer(ctx);
+    if (trap_layer != 0) {
+      const bool inside_trap =
+          hit != 0 && (hit == trap_layer || IsDescendant(ctx, trap_layer, hit));
+      if (!inside_trap) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const wy_node top = TopInteractiveOverlayLayer(ctx);
+  if (top == 0) {
+    return false;
+  }
+  if (hit != 0 && (hit == top || IsDescendant(ctx, top, hit))) {
+    return false;
+  }
+  ComponentData* data = DataFor(ctx, top);
+  if (data == nullptr) {
+    return false;
+  }
+  const bool modal = OverlayLayerIsModal(ctx, top) || data->focus_trap;
+  const bool close_backdrop = data->close_on_backdrop || data->type_id == WY_TYPE_CONTEXT_MENU;
+  if (down) {
+    if (close_backdrop) {
+      if (data->type_id == WY_TYPE_CONTEXT_MENU) {
+        CloseContextMenu(ctx, top, true, true, WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER);
+      } else {
+        const OverlayCloseEvent close_event = data->type_id == WY_TYPE_MODAL
+                                                  ? kOverlayCloseEventCanceled
+                                                  : kOverlayCloseEventDismissed;
+        (void)OverlayRequestClose(ctx, top, WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER, close_event,
+                                  true, true);
+      }
+    }
+    if (close_backdrop || modal) {
+      runtime.overlay_pointer_consumed = true;
+      runtime.overlay_consumed_pointer_id = event.pointer_id;
+      return true;
+    }
+    const wy_node barrier = TopTrappingOverlayLayer(ctx);
+    if (barrier != 0 && barrier != top) {
+      const bool inside_barrier = hit != 0 && (hit == barrier || IsDescendant(ctx, barrier, hit));
+      if (!inside_barrier) {
+        runtime.overlay_pointer_consumed = true;
+        runtime.overlay_consumed_pointer_id = event.pointer_id;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (modal) {
+    if (up || cancel) {
+      runtime.overlay_pointer_consumed = false;
+      runtime.overlay_consumed_pointer_id = -1;
+    }
+    return true;
+  }
+  const wy_node barrier = TopTrappingOverlayLayer(ctx);
+  if (barrier != 0 && barrier != top) {
+    const bool inside_barrier = hit != 0 && (hit == barrier || IsDescendant(ctx, barrier, hit));
+    if (!inside_barrier) {
+      if (up || cancel) {
+        runtime.overlay_pointer_consumed = false;
+        runtime.overlay_consumed_pointer_id = -1;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes) {
+  if (ctx == nullptr || ctx->app.components == nullptr || nodes.empty()) {
+    return;
+  }
+  auto contains = [&](wy_node id) {
+    return id != 0 && std::find(nodes.begin(), nodes.end(), id) != nodes.end();
+  };
+  ComponentRuntime& runtime = *ctx->app.components;
+  // Overlays outside the destroyed subtree whose anchor lived inside it must
+  // close before the anchor disappears. Capture them before clearing handles.
+  std::vector<wy_node> anchor_closed;
+  try {
+    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+      if (contains(entry.id)) {
+        continue;
+      }
+      const ComponentData* data = DataFor(ctx, entry.id);
+      if (data != nullptr && contains(data->anchor)) {
+        anchor_closed.push_back(entry.id);
+      }
+    }
+  } catch (...) {
+    anchor_closed.clear();
+  }
+  // Clear dangling focus restore/anchor handles first so restoring or closing
+  // never targets a node that is about to be removed.
+  for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+    ComponentData* data = DataFor(ctx, entry.id);
+    if (data == nullptr) {
+      continue;
+    }
+    if (contains(data->anchor)) {
+      data->anchor = 0;
+    }
+    if (contains(data->return_focus)) {
+      data->return_focus = 0;
+    }
+    if (contains(data->return_focus_fallback)) {
+      data->return_focus_fallback = 0;
+    }
+    if (contains(data->captured_return_focus)) {
+      data->captured_return_focus = 0;
+    }
+  }
+  if (contains(ctx->focused)) {
+    wy_node restore = 0;
+    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+      if (!contains(entry.id)) {
+        continue;
+      }
+      const ComponentData* data = DataFor(ctx, entry.id);
+      if (data == nullptr) {
+        continue;
+      }
+      if (OverlayFocusCandidateValid(ctx, data->return_focus, entry.id)) {
+        restore = data->return_focus;
+        break;
+      }
+      if (OverlayFocusCandidateValid(ctx, data->return_focus_fallback, entry.id)) {
+        restore = data->return_focus_fallback;
+        break;
+      }
+    }
+    FocusNode(ctx, restore);
+  }
+  // Remove destroyed layers without events and release their scroll locks.
+  for (size_t index = 0; index < runtime.overlay_layers.size();) {
+    const wy_node id = runtime.overlay_layers[index].id;
+    if (!contains(id)) {
+      ++index;
+      continue;
+    }
+    if (ComponentData* data = DataFor(ctx, id); data != nullptr) {
+      data->open = false;
+      data->last_dismiss_reason = WY_OVERLAY_DISMISS_REASON_DESTROY;
+      data->active = false;
+      data->captured_return_focus = 0;
+      OverlayReleaseEntryLock(runtime, runtime.overlay_layers[index]);
+    }
+    runtime.overlay_layers.erase(runtime.overlay_layers.begin() + static_cast<ptrdiff_t>(index));
+  }
+  for (wy_node id : anchor_closed) {
+    (void)OverlayRequestClose(ctx, id, WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED,
+                              kOverlayCloseEventDismissed, false, true);
+  }
+  if (contains(ctx->focused)) {
+    FocusNode(ctx, 0);
+  }
 }
 
 void BringScrollbarNodesToFront(wy_context* ctx, wy_node host_id, ComponentData& data) {
@@ -3386,6 +4209,14 @@ bool HandleWheelDefault(wy_context* ctx, wy_node target, const DebugEvent& event
       (delta_x == 0.0 && delta_y == 0.0)) {
     return false;
   }
+  const wy_node lock_layer = TopScrollLockOverlayLayer(ctx);
+  if (lock_layer != 0 && target != lock_layer && !IsDescendant(ctx, lock_layer, target)) {
+    return true;
+  }
+  const wy_node trap_layer = TopTrappingOverlayLayer(ctx);
+  if (trap_layer != 0 && target != trap_layer && !IsDescendant(ctx, trap_layer, target)) {
+    return true;
+  }
   CancelScrollFling(Runtime(ctx));
   for (uint32_t depth = 0; target != 0 && depth < 4096; ++depth) {
     ComponentData* data = DataFor(ctx, target);
@@ -3507,35 +4338,15 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       return;
     }
     case WY_EVENT_POINTER_DOWN: {
-      HandleModalBackdrop(ctx, event.target);
       const wy_node active_menu = ActiveContextMenu(ctx);
-      if (active_menu != 0) {
-        if (ChainContains(ctx, event.target, active_menu)) {
-          const int32_t item = ContextMenuItemAtPoint(ctx, active_menu, event.x, event.y);
-          runtime.context_menu_pressed_item = item;
-          runtime.context_menu_pointer_id = item >= 0 ? event.pointer_id : -1;
-          if (item >= 0) {
-            SetContextMenuSelection(ctx, active_menu, item);
-          }
-          return;
+      if (active_menu != 0 && ChainContains(ctx, event.target, active_menu)) {
+        const int32_t item = ContextMenuItemAtPoint(ctx, active_menu, event.x, event.y);
+        runtime.context_menu_pressed_item = item;
+        runtime.context_menu_pointer_id = item >= 0 ? event.pointer_id : -1;
+        if (item >= 0) {
+          SetContextMenuSelection(ctx, active_menu, item);
         }
-        CloseContextMenu(ctx, active_menu, false, true);
-      }
-      const wy_node open_popup = TopOpenPopup(ctx);
-      ComponentData* popup_data = DataFor(ctx, open_popup);
-      if (open_popup != 0 && popup_data != nullptr) {
-        const bool inside = event.target != 0 && ChainContains(ctx, event.target, open_popup);
-        if (!inside) {
-          if (popup_data->close_on_backdrop) {
-            DismissPopup(ctx, open_popup);
-            ClearRangeDrag(runtime);
-            ClearTextDrag(runtime);
-            return;
-          }
-          if (popup_data->modal) {
-            return;
-          }
-        }
+        return;
       }
       const wy_node focusable = NearestFocusableNode(ctx, event.target);
       if (focusable != 0) {
@@ -4404,107 +5215,68 @@ void PlaceTooltip(wy_context* ctx, const wy_rect& viewport, Node& node, const Co
   ShiftPlacedOverlaySubtree(ctx, node.id, x - node.layout.x, y - node.layout.y);
 }
 
-void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, const ComponentData& data) {
-  if (!data.open || !node.visible || node.style.display == WY_DISPLAY_NONE) {
-    return;
-  }
-  const float width = node.layout.w;
-  const float height = node.layout.h;
-  const float left = viewport.x;
-  const float top = viewport.y;
-  const float right = viewport.x + std::max(0.0f, viewport.w);
-  const float bottom = viewport.y + std::max(0.0f, viewport.h);
-  float x = static_cast<float>(data.offset_x);
-  float y = static_cast<float>(data.offset_y);
+OverlayPlacementSpec BuildPopupPlacementSpec(wy_context* ctx, Node& node, const ComponentData& data,
+                                             const wy_rect& viewport) {
+  OverlayPlacementSpec spec;
+  spec.viewport = viewport;
+  spec.width = node.layout.w;
+  spec.height = node.layout.h;
+  spec.placement = data.placement;
+  spec.offset_x = static_cast<float>(data.offset_x);
+  spec.offset_y = static_cast<float>(data.offset_y);
+  spec.collision_padding = static_cast<float>(data.collision_padding);
+  spec.gap = 4.0f;
+  spec.arrow_size = static_cast<float>(data.arrow_size);
+  spec.rtl = data.overlay_rtl;
+  spec.match_anchor_width = data.match_anchor_width;
   const Node* anchor =
       data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
   if (anchor != nullptr) {
-    const wy_rect anchor_rect =
-        TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
-    constexpr float kGap = 4.0f;
-    const int32_t placement = data.placement >= WY_POPUP_PLACEMENT_BOTTOM_START &&
-                                      data.placement <= WY_POPUP_PLACEMENT_CENTER
-                                  ? data.placement
-                                  : WY_POPUP_PLACEMENT_BOTTOM_START;
-    switch (placement) {
-      case WY_POPUP_PLACEMENT_BOTTOM_END:
-        x = anchor_rect.x + anchor_rect.w - width;
-        y = anchor_rect.y + anchor_rect.h + kGap;
-        break;
-      case WY_POPUP_PLACEMENT_TOP_START:
-        x = anchor_rect.x;
-        y = anchor_rect.y - kGap - height;
-        break;
-      case WY_POPUP_PLACEMENT_TOP_END:
-        x = anchor_rect.x + anchor_rect.w - width;
-        y = anchor_rect.y - kGap - height;
-        break;
-      case WY_POPUP_PLACEMENT_RIGHT_START:
-        x = anchor_rect.x + anchor_rect.w + kGap;
-        y = anchor_rect.y;
-        break;
-      case WY_POPUP_PLACEMENT_RIGHT_END:
-        x = anchor_rect.x + anchor_rect.w + kGap;
-        y = anchor_rect.y + anchor_rect.h - height;
-        break;
-      case WY_POPUP_PLACEMENT_LEFT_START:
-        x = anchor_rect.x - kGap - width;
-        y = anchor_rect.y;
-        break;
-      case WY_POPUP_PLACEMENT_LEFT_END:
-        x = anchor_rect.x - kGap - width;
-        y = anchor_rect.y + anchor_rect.h - height;
-        break;
-      case WY_POPUP_PLACEMENT_CENTER:
-        x = anchor_rect.x + (anchor_rect.w - width) * 0.5f;
-        y = anchor_rect.y + (anchor_rect.h - height) * 0.5f;
-        break;
-      case WY_POPUP_PLACEMENT_BOTTOM_START:
-      default:
-        x = anchor_rect.x;
-        y = anchor_rect.y + anchor_rect.h + kGap;
-        break;
-    }
-    x += static_cast<float>(data.offset_x);
-    y += static_cast<float>(data.offset_y);
-    // Flip along the primary axis when the preferred side leaves the viewport
-    // and the opposite side fits; cross-axis clamp below handles the rest.
-    if (placement <= WY_POPUP_PLACEMENT_TOP_END) {
-      const bool prefer_top =
-          placement == WY_POPUP_PLACEMENT_TOP_START || placement == WY_POPUP_PLACEMENT_TOP_END;
-      if (!prefer_top && y + height > bottom) {
-        const float flipped = anchor_rect.y - kGap - height;
-        if (flipped >= top) {
-          y = flipped;
-        }
-      } else if (prefer_top && y < top) {
-        const float flipped = anchor_rect.y + anchor_rect.h + kGap;
-        if (flipped + height <= bottom) {
-          y = flipped;
-        }
-      }
-    } else if (placement >= WY_POPUP_PLACEMENT_RIGHT_START &&
-               placement <= WY_POPUP_PLACEMENT_LEFT_END) {
-      const bool prefer_left =
-          placement == WY_POPUP_PLACEMENT_LEFT_START || placement == WY_POPUP_PLACEMENT_LEFT_END;
-      if (!prefer_left && x + width > right) {
-        const float flipped = anchor_rect.x - kGap - width;
-        if (flipped >= left) {
-          x = flipped;
-        }
-      } else if (prefer_left && x < left) {
-        const float flipped = anchor_rect.x + anchor_rect.w + kGap;
-        if (flipped + width <= right) {
-          x = flipped;
-        }
-      }
-    }
+    spec.has_anchor = true;
+    spec.anchor = TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
   }
-  const float max_x = left + std::max(0.0f, (right - left) - width);
-  const float max_y = top + std::max(0.0f, (bottom - top) - height);
-  x = std::clamp(x, left, max_x);
-  y = std::clamp(y, top, max_y);
-  ShiftPlacedOverlaySubtree(ctx, node.id, x - node.layout.x, y - node.layout.y);
+  return spec;
+}
+
+void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentData& data) {
+  if (!data.open || !node.visible || node.style.display == WY_DISPLAY_NONE) {
+    return;
+  }
+  const Node* anchor =
+      data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
+  if (data.match_anchor_width && anchor != nullptr) {
+    const float desired = std::max(0.0f, anchor->layout.w);
+    if (!data.match_width_applied) {
+      data.match_width_previous = node.style.width;
+      data.match_width_applied = true;
+    }
+    const bool already = node.style.width.kind == WY_LENGTH_PX &&
+                         std::fabs(node.style.width.value - desired) <= 0.01f;
+    if (!already) {
+      node.style.width.kind = WY_LENGTH_PX;
+      node.style.width.value = desired;
+      MarkDirty(ctx, node.id);
+      Runtime(ctx).overlay_relayout_requested = true;
+      return;
+    }
+  } else if (data.match_width_applied) {
+    node.style.width = data.match_width_previous;
+    data.match_width_applied = false;
+    MarkDirty(ctx, node.id);
+    Runtime(ctx).overlay_relayout_requested = true;
+    return;
+  }
+  const OverlayPlacementSpec spec = BuildPopupPlacementSpec(ctx, node, data, viewport);
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (!data.placement_cache.valid || !SameOverlayPlacementSpec(spec, data.placement_cache.spec)) {
+    data.placement_cache.solution = ComputeOverlayPlacement(spec);
+    data.placement_cache.spec = spec;
+    data.placement_cache.valid = true;
+    data.placement_cache.generation = ++runtime.overlay_placement_generation;
+  }
+  const OverlayPlacementSolution& solved = data.placement_cache.solution;
+  ShiftPlacedOverlaySubtree(ctx, node.id, solved.rect.x - node.layout.x,
+                            solved.rect.y - node.layout.y);
 }
 
 void PlaceNotificationStack(wy_context* ctx, const wy_rect& viewport,
@@ -4540,6 +5312,45 @@ void PlaceNotificationStack(wy_context* ctx, const wy_rect& viewport,
 
 }  // namespace
 
+bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement* out) {
+  if (ctx == nullptr || out == nullptr) {
+    return false;
+  }
+  Node* node = FindNode(ctx, id);
+  ComponentData* data = DataFor(ctx, id);
+  if (node == nullptr || data == nullptr || data->type_id != WY_TYPE_POPUP) {
+    return false;
+  }
+  const Node* root = FindNode(ctx, SceneRoot(ctx));
+  const wy_rect viewport = root != nullptr ? root->layout : wy_rect{};
+  const OverlayPlacementSpec spec = BuildPopupPlacementSpec(ctx, *node, *data, viewport);
+  const ComponentRuntime& runtime = Runtime(ctx);
+  OverlayPlacementSolution solved;
+  uint32_t generation = 0;
+  if (data->placement_cache.valid && SameOverlayPlacementSpec(spec, data->placement_cache.spec)) {
+    solved = data->placement_cache.solution;
+    generation = data->placement_cache.generation;
+  } else {
+    solved = ComputeOverlayPlacement(spec);
+  }
+  *out = wy_overlay_placement{};
+  out->struct_size = WY_OVERLAY_PLACEMENT_MIN_SIZE;
+  out->flags = solved.flags;
+  out->requested_placement = solved.requested_placement;
+  out->resolved_placement = solved.resolved_placement;
+  out->anchor = spec.has_anchor ? data->anchor : 0;
+  out->generation = generation;
+  out->viewport = viewport;
+  out->anchor_rect = spec.anchor;
+  out->rect = solved.rect;
+  out->arrow_rect = solved.arrow;
+  out->collision_padding = static_cast<float>(data->collision_padding);
+  out->arrow_size = static_cast<float>(data->arrow_size);
+  out->gap = spec.gap;
+  (void)runtime;
+  return true;
+}
+
 void SyncOverlayPlacements(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx) || !ctx->layout_valid ||
       ctx->app.components == nullptr || !ctx->app.components->has_components) {
@@ -4550,35 +5361,38 @@ void SyncOverlayPlacements(wy_context* ctx) {
     return;
   }
   const wy_rect viewport = root->layout;
-  thread_local std::vector<Node*> stack;
+  ComponentRuntime& runtime = *ctx->app.components;
+  thread_local std::vector<ComponentOverlayLayer> layers;
   thread_local std::vector<Node*> notifications;
-  stack.clear();
+  layers.clear();
   notifications.clear();
-  stack.push_back(root);
-  while (!stack.empty()) {
-    Node* node = stack.back();
-    stack.pop_back();
-    if (node != root && node->style.display == WY_DISPLAY_NONE) {
+  try {
+    layers.assign(runtime.overlay_layers.begin(), runtime.overlay_layers.end());
+  } catch (...) {
+    return;
+  }
+  std::sort(layers.begin(), layers.end(),
+            [](const ComponentOverlayLayer& a, const ComponentOverlayLayer& b) {
+              return a.z_index != b.z_index ? a.z_index < b.z_index : a.order < b.order;
+            });
+  for (const ComponentOverlayLayer& entry : layers) {
+    if (!OverlayEntryValid(ctx, entry)) {
       continue;
     }
-    const ComponentData* data = node->extras != nullptr ? node->extras->component.get() : nullptr;
-    if (data != nullptr) {
-      if (data->type_id == WY_TYPE_TOOLTIP) {
-        PlaceTooltip(ctx, viewport, *node, *data);
-      } else if (data->type_id == WY_TYPE_POPUP) {
-        PlacePopup(ctx, viewport, *node, *data);
-      } else if (data->type_id == WY_TYPE_CONTEXT_MENU) {
-        PlaceContextMenu(ctx, *node, *data, viewport);
-      } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && node->visible &&
-                 node->style.display != WY_DISPLAY_NONE) {
-        notifications.push_back(node);
-      }
+    Node* node = FindNode(ctx, entry.id);
+    ComponentData* data = DataFor(ctx, entry.id);
+    if (node == nullptr || data == nullptr) {
+      continue;
     }
-    for (wy_node child_id : node->children) {
-      Node* child = FindNode(ctx, child_id);
-      if (child != nullptr) {
-        stack.push_back(child);
-      }
+    if (data->type_id == WY_TYPE_TOOLTIP) {
+      PlaceTooltip(ctx, viewport, *node, *data);
+    } else if (data->type_id == WY_TYPE_POPUP) {
+      PlacePopup(ctx, viewport, *node, *data);
+    } else if (data->type_id == WY_TYPE_CONTEXT_MENU) {
+      PlaceContextMenu(ctx, *node, *data, viewport);
+    } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && node->visible &&
+               node->style.display != WY_DISPLAY_NONE) {
+      notifications.push_back(node);
     }
   }
   PlaceNotificationStack(ctx, viewport, notifications);

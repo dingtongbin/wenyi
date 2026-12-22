@@ -411,6 +411,7 @@ bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node 
   ApplyStateStyle(ctx, menu, *data);
   MarkDirty(ctx, menu);
   InvalidateLayout(ctx);
+  OverlayLayerOpened(ctx, menu, WY_TYPE_CONTEXT_MENU);
   FocusNode(ctx, menu);
   DispatchMenuEvent(ctx, menu, WY_EVENT_OPENED, nullptr);
   DispatchMenuEvent(ctx, menu, WY_EVENT_SHOWN, nullptr);
@@ -419,50 +420,11 @@ bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node 
   return true;
 }
 
-void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed) {
-  Node* node = FindNode(ctx, menu);
-  ComponentData* data = DataFor(ctx, menu);
-  if (node == nullptr || data == nullptr || data->type_id != WY_TYPE_CONTEXT_MENU) {
-    ComponentRuntime& runtime = Runtime(ctx);
-    if (runtime.context_menu == menu) {
-      runtime.context_menu = 0;
-      runtime.context_menu_pressed_item = -1;
-      runtime.context_menu_pointer_id = -1;
-    }
-    return;
-  }
-  const bool was_open = data->open;
-  ComponentRuntime& runtime = Runtime(ctx);
-  if (runtime.context_menu == menu) {
-    runtime.context_menu = 0;
-    runtime.context_menu_pressed_item = -1;
-    runtime.context_menu_pointer_id = -1;
-  }
-  if (!was_open) {
-    return;
-  }
-  const wy_node focus_target = data->return_focus;
-  data->open = false;
-  data->selected_index = -1;
-  data->return_focus = 0;
-  if (data->menu_default_text) {
-    data->menu_target = 0;
-  }
-  ApplyStateStyle(ctx, menu, *data);
-  MarkDirty(ctx, menu);
-  InvalidateLayout(ctx);
-  if (dismissed) {
-    DispatchMenuEvent(ctx, menu, WY_EVENT_DISMISSED, nullptr);
-  }
-  DispatchMenuEvent(ctx, menu, WY_EVENT_CLOSED, nullptr);
-  DispatchMenuEvent(ctx, menu, WY_EVENT_HIDDEN, nullptr);
-  A11yNotifyStructure(ctx, menu);
-  if (restore_focus) {
-    Node* target_node = focus_target != 0 ? FindNode(ctx, focus_target) : nullptr;
-    const bool focusable = target_node != nullptr && target_node->enabled && target_node->visible &&
-                           (target_node->a11y_flags & WY_A11Y_FOCUSABLE) != 0;
-    FocusNode(ctx, focusable ? focus_target : 0);
-  }
+void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed,
+                      uint32_t reason) {
+  (void)OverlayRequestClose(ctx, menu, reason,
+                            dismissed ? kOverlayCloseEventDismissed : kOverlayCloseEventNone, false,
+                            restore_focus);
 }
 
 bool ActivateContextMenuItem(wy_context* ctx, wy_node menu, uint32_t index) {

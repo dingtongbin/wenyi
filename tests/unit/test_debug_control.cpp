@@ -1057,9 +1057,10 @@ void TestExpandedCheckpointRestore() {
 
 std::string CheckpointFingerprint(Runtime* runtime) {
   std::string text;
-  const uint32_t core_categories[] = {WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT,
-                                      WY_DIAG_CORE_DISPLAY, WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER,
-                                      WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT};
+  const uint32_t core_categories[] = {
+      WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT,
+      WY_DIAG_CORE_DISPLAY, WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER,
+      WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT, WY_DIAG_CORE_OVERLAY};
   for (uint32_t category : core_categories) {
     text += ContextJson(runtime->ctx, category);
     text += "\n";

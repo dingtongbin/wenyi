@@ -160,6 +160,30 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   return WY_EVENT_CONTINUE;
 }
 
+struct OverlayQueryCapture {
+  wy_overlay_placement placement = {};
+  wy_overlay_layer layer = {};
+  bool got_placement = false;
+  bool got_layer = false;
+};
+
+int32_t WY_CALL CaptureOverlayQuery(void* user, const wy_query_item* item) {
+  auto* capture = static_cast<OverlayQueryCapture*>(user);
+  if (capture == nullptr || item == nullptr || item->data == nullptr) {
+    return WY_QUERY_STOP;
+  }
+  if (item->query_id == WY_QUERY_OVERLAY_PLACEMENT &&
+      item->data_size >= sizeof(wy_overlay_placement)) {
+    capture->placement = *static_cast<const wy_overlay_placement*>(item->data);
+    capture->got_placement = true;
+  } else if (item->query_id == WY_QUERY_OVERLAY_LAYER &&
+             item->data_size >= sizeof(wy_overlay_layer)) {
+    capture->layer = *static_cast<const wy_overlay_layer*>(item->data);
+    capture->got_layer = true;
+  }
+  return WY_QUERY_STOP;
+}
+
 struct ReentrantLayoutState {
   wy_context* ctx = nullptr;
   wy_component area = 0;
@@ -2112,6 +2136,117 @@ void TestPopupGenericOverlayHost() {
     WY_TEST_CHECK(std::fabs(dpi_rect.w - 100.0f) < 0.01f);
     wy_context_destroy(dpi_ctx);
   }
+}
+
+void TestPopupOverlayMechanismAbi() {
+  wy_context* ctx = MakeContext(360, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style anchor_style = {};
+  wy_style_init(&anchor_style, sizeof(anchor_style));
+  anchor_style.position = WY_POSITION_ABSOLUTE;
+  anchor_style.left.kind = WY_LENGTH_PX;
+  anchor_style.left.value = 40.0f;
+  anchor_style.top.kind = WY_LENGTH_PX;
+  anchor_style.top.value = 40.0f;
+  anchor_style.width.kind = WY_LENGTH_PX;
+  anchor_style.width.value = 80.0f;
+  anchor_style.height.kind = WY_LENGTH_PX;
+  anchor_style.height.value = 30.0f;
+  const wy_component anchor = CreateType(ctx, WY_TYPE_BUTTON, root, &anchor_style);
+  const wy_component popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  wy_style content_style = {};
+  wy_style_init(&content_style, sizeof(content_style));
+  content_style.width.kind = WY_LENGTH_PX;
+  content_style.width.value = 100.0f;
+  content_style.height.kind = WY_LENGTH_PX;
+  content_style.height.value = 40.0f;
+  const wy_component content = CreateType(ctx, WY_TYPE_CONTAINER, popup, &content_style);
+  WY_TEST_CHECK(content != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, popup, WY_PROP_PLACEMENT, WY_POPUP_PLACEMENT_BOTTOM_START), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_COLLISION_PADDING, 5.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_ARROW_SIZE, 6.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_MATCH_ANCHOR_WIDTH, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_OVERLAY_RTL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, popup, WY_PROP_OVERLAY_Z, 120), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_CLOSE_ON_FOCUS_LOSS, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_SCROLL_LOCK, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_RETURN_FOCUS_FALLBACK, anchor),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+  auto get_value = [&](uint32_t prop) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, popup, prop, &value), WY_OK);
+    return value;
+  };
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_COLLISION_PADDING).f64, 5.0);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_ARROW_SIZE).f64, 6.0);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_MATCH_ANCHOR_WIDTH).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_OVERLAY_RTL).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_OVERLAY_Z).i64, 120);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_CLOSE_ON_FOCUS_LOSS).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_SCROLL_LOCK).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_RETURN_FOCUS_FALLBACK).handle, anchor);
+
+  EventCounter dismissed;
+  wy_subscription dismissed_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, popup, WY_EVENT_DISMISSED, CountEvent,
+                                                &dismissed, &dismissed_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, anchor, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  OverlayQueryCapture capture;
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_placement);
+  WY_TEST_CHECK((capture.placement.flags & WY_OVERLAY_PLACEMENT_FLAG_RTL) != 0);
+  WY_TEST_CHECK((capture.placement.flags & WY_OVERLAY_PLACEMENT_FLAG_MATCH_WIDTH) != 0);
+  WY_TEST_CHECK((capture.placement.flags & WY_OVERLAY_PLACEMENT_FLAG_ARROW) != 0);
+  WY_TEST_CHECK_EQ(capture.placement.requested_placement, WY_POPUP_PLACEMENT_BOTTOM_START);
+  WY_TEST_CHECK_EQ(capture.placement.resolved_placement, WY_POPUP_PLACEMENT_BOTTOM_END);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.w - 80.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(capture.placement.arrow_rect.w - 6.0f) < 0.01f);
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_OPEN) != 0);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_TOPMOST) != 0);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK) != 0);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_TOP_SCROLL_LOCK) != 0);
+  WY_TEST_CHECK_EQ(capture.layer.z_index, 120);
+  WY_TEST_CHECK_EQ(capture.layer.rank, 0);
+  WY_TEST_CHECK_EQ(capture.layer.scroll_lock_depth, 1u);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_ESCAPE) != 0);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS) != 0);
+  WY_TEST_CHECK_EQ(capture.layer.return_focus, anchor);
+  WY_TEST_CHECK_EQ(
+      wy_component_popup_dismiss_reason(ctx, popup, WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE),
+      WY_OK);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_OPEN).u64, 0u);
+  WY_TEST_CHECK_EQ(dismissed.total, 1);
+  WY_TEST_CHECK_EQ(dismissed.last_event, static_cast<uint32_t>(WY_EVENT_DISMISSED));
+  WY_TEST_CHECK_EQ(dismissed.last_i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_OVERLAY_INERT).u64, 0u);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK_EQ(capture.layer.rank, -1);
+  WY_TEST_CHECK_EQ(capture.layer.scroll_lock_depth, 0u);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, dismissed_sub), WY_OK);
+  wy_context_destroy(ctx);
 }
 
 void TestChoiceIndicatorTheming() {
@@ -4307,6 +4442,7 @@ int main() {
   TestReentrantLayoutChangedDispatch();
   TestTooltipWrappingAndClamping();
   TestPopupGenericOverlayHost();
+  TestPopupOverlayMechanismAbi();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();

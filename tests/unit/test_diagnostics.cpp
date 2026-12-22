@@ -201,11 +201,11 @@ void TestCoreSnapshotsAndNonMutation() {
   WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats_before), WY_OK);
 
   const uint32_t categories[] = {
-      WY_DIAG_CORE_SCENE,       WY_DIAG_CORE_STYLE,  WY_DIAG_CORE_LAYOUT,  WY_DIAG_CORE_DISPLAY,
-      WY_DIAG_CORE_FOCUS,       WY_DIAG_CORE_HOVER,  WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT,
-      WY_DIAG_CORE_A11Y,        WY_DIAG_CORE_WINDOW, WY_DIAG_CORE_DPI,     WY_DIAG_CORE_PRESENT,
-      WY_DIAG_CORE_PERFORMANCE, WY_DIAG_CORE_MEMORY, WY_DIAG_CORE_THREADS, WY_DIAG_CORE_ERRORS,
-      WY_DIAG_CORE_AUTOMATION,
+      WY_DIAG_CORE_SCENE,       WY_DIAG_CORE_STYLE,   WY_DIAG_CORE_LAYOUT,  WY_DIAG_CORE_DISPLAY,
+      WY_DIAG_CORE_FOCUS,       WY_DIAG_CORE_HOVER,   WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT,
+      WY_DIAG_CORE_A11Y,        WY_DIAG_CORE_WINDOW,  WY_DIAG_CORE_DPI,     WY_DIAG_CORE_PRESENT,
+      WY_DIAG_CORE_PERFORMANCE, WY_DIAG_CORE_MEMORY,  WY_DIAG_CORE_THREADS, WY_DIAG_CORE_ERRORS,
+      WY_DIAG_CORE_AUTOMATION,  WY_DIAG_CORE_OVERLAY,
   };
   for (uint32_t category : categories) {
     const std::string json = ContextJson(ctx, category);
@@ -266,6 +266,11 @@ void TestCoreSnapshotsAndNonMutation() {
   MaybeDump("core_automation", automation);
   WY_TEST_CHECK(Has(automation, "\"automation_id\":\"main.save\""));
   WY_TEST_CHECK(Has(automation, "\"name\":\"activate\""));
+  const std::string overlay = ContextJson(ctx, WY_DIAG_CORE_OVERLAY);
+  WY_TEST_CHECK(Has(overlay, "\"category\":\"overlay\""));
+  WY_TEST_CHECK(Has(overlay, "\"layer_count\":0"));
+  WY_TEST_CHECK(Has(overlay, "\"scroll_lock_depth\":0"));
+  WY_TEST_CHECK(Has(overlay, "\"layers\":[]"));
 
   const std::string hit = [&]() {
     wy_buffer* buffer = nullptr;

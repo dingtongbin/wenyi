@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "bcf0f612becb737dcfcead09b1774215bf104602ea49f27cf181c127ecacceeb";
+inline constexpr char kSchemaSha256[] = "3d7be5e3b5386969331ba5ecd445fad394fc48899f34518351b685983efbce2d";
 
 struct TypeDef {
   uint32_t id;
@@ -124,7 +124,7 @@ inline constexpr TypeDef kReservedTypes[1] = {
     {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[277] = {
+inline constexpr PropertyDef kProperties[287] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -276,6 +276,16 @@ inline constexpr PropertyDef kProperties[277] = {
     {1545u, 5u, 0u, 0u, 0u, 0u, 0u, 0u, "cancel_label", 0, 0.0, "", 0.0, 0.0},
     {1546u, 1u, 0u, 0u, 0u, 1u, 0u, 0u, "queue_max", 0, 0.0, "", 0.0, 0.0},
     {1547u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, "overlay_color", 0, 0.0, "", 0.0, 0.0},
+    {1548u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "collision_padding", 0, 0.0, "", 0.0, 0.0},
+    {1549u, 3u, 0u, 0u, 0u, 1u, 0u, 0u, "arrow_size", 0, 0.0, "", 0.0, 0.0},
+    {1550u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "match_anchor_width", 0, 0.0, "", 0.0, 0.0},
+    {1551u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "overlay_rtl", 0, 0.0, "", 0.0, 0.0},
+    {1552u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, "overlay_z", 0, 0.0, "", 0.0, 0.0},
+    {1553u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "close_on_focus_loss", 0, 0.0, "", 0.0, 0.0},
+    {1554u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "scroll_lock", 0, 0.0, "", 0.0, 0.0},
+    {1555u, 11u, 0u, 0u, 0u, 0u, 0u, 0u, "return_focus_fallback", 0, 0.0, "", 0.0, 0.0},
+    {1556u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, "last_dismiss_reason", 0, 0.0, "", 0.0, 0.0},
+    {1557u, 4u, 2u, 0u, 0u, 0u, 0u, 0u, "overlay_inert", 0, 0.0, "", 0.0, 0.0},
     {1793u, 7u, 2u, 0u, 0u, 0u, 0u, 0u, "caret_rect", 0, 0.0, "", 0.0, 0.0},
     {1794u, 7u, 2u, 0u, 0u, 0u, 0u, 0u, "ime_area", 0, 0.0, "", 0.0, 0.0},
     {1795u, 5u, 2u, 0u, 0u, 0u, 0u, 0u, "composition_text", 0, 0.0, "", 0.0, 0.0},
@@ -404,7 +414,7 @@ inline constexpr PropertyDef kProperties[277] = {
     {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[897] = {
+inline constexpr MemberDef kTypeProps[907] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -1297,6 +1307,16 @@ inline constexpr MemberDef kTypeProps[897] = {
     {30u, 1541u, 32u},
     {30u, 1542u, 32u},
     {30u, 1543u, 32u},
+    {30u, 1548u, 32u},
+    {30u, 1549u, 32u},
+    {30u, 1550u, 32u},
+    {30u, 1551u, 32u},
+    {30u, 1552u, 32u},
+    {30u, 1553u, 32u},
+    {30u, 1554u, 32u},
+    {30u, 1555u, 32u},
+    {30u, 1556u, 34u},
+    {30u, 1557u, 34u},
     {30u, 2817u, 0u},
     {30u, 2818u, 0u},
     {30u, 2819u, 0u},
@@ -1304,7 +1324,7 @@ inline constexpr MemberDef kTypeProps[897] = {
     {30u, 2821u, 0u},
 };
 
-inline constexpr MemberDef kTypeEvents[826] = {
+inline constexpr MemberDef kTypeEvents[827] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -2131,9 +2151,10 @@ inline constexpr MemberDef kTypeEvents[826] = {
     {30u, 280u, 0u},
     {30u, 281u, 0u},
     {30u, 283u, 0u},
+    {30u, 284u, 32u},
 };
 
-inline constexpr MemberDef kTypeActions[236] = {
+inline constexpr MemberDef kTypeActions[237] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {2u, 1u, 0u},
@@ -2370,9 +2391,10 @@ inline constexpr MemberDef kTypeActions[236] = {
     {30u, 38u, 32u},
     {30u, 39u, 32u},
     {30u, 56u, 32u},
+    {30u, 57u, 32u},
 };
 
-inline constexpr MemberDef kTypeQueries[386] = {
+inline constexpr MemberDef kTypeQueries[388] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -2759,9 +2781,11 @@ inline constexpr MemberDef kTypeQueries[386] = {
     {30u, 10u, 0u},
     {30u, 16u, 0u},
     {30u, 1283u, 0u},
+    {30u, 2561u, 32u},
+    {30u, 2562u, 32u},
 };
 
-inline constexpr EventDef kEvents[79] = {
+inline constexpr EventDef kEvents[80] = {
     {1u, 13u, 0u, "quit"},
     {2u, 13u, 0u, "close_requested"},
     {3u, 13u, 0u, "window_resized"},
@@ -2822,6 +2846,7 @@ inline constexpr EventDef kEvents[79] = {
     {281u, 6u, 0u, "expanded_changed"},
     {282u, 6u, 0u, "indeterminate_changed"},
     {283u, 13u, 0u, "layout_changed"},
+    {284u, 13u, 0u, "dismiss_requested"},
     {1537u, 16u, 0u, "camera_changed"},
     {1538u, 16u, 0u, "transform_changed"},
     {1539u, 16u, 0u, "picked"},
@@ -2843,7 +2868,7 @@ inline constexpr EventDef kEvents[79] = {
     {2055u, 19u, 0u, "media_backend_unavailable"},
 };
 
-inline constexpr ActionDef kActions[116] = {
+inline constexpr ActionDef kActions[117] = {
     {1u, 0u, 0u, 0u, 0u, "focus"},
     {2u, 0u, 0u, 0u, 0u, "blur"},
     {3u, 0u, 0u, 0u, 0u, "activate"},
@@ -2900,6 +2925,7 @@ inline constexpr ActionDef kActions[116] = {
     {54u, 1u, 1u, 0u, 0u, "set_zoom"},
     {55u, 1u, 1u, 0u, 0u, "advance"},
     {56u, 2u, 2u, 0u, 0u, "open_at"},
+    {57u, 1u, 1u, 0u, 0u, "dismiss_reason"},
     {257u, 0u, 0u, 0u, 0u, "tooltip_show"},
     {258u, 0u, 0u, 0u, 0u, "tooltip_hide"},
     {259u, 0u, 0u, 0u, 0u, "modal_show"},
@@ -2962,7 +2988,7 @@ inline constexpr ActionDef kActions[116] = {
     {1289u, 0u, 0u, 0u, 0u, "media_reload"},
 };
 
-inline constexpr QueryDef kQueries[78] = {
+inline constexpr QueryDef kQueries[80] = {
     {1u, 15u, 0u, "info"},
     {2u, 7u, 0u, "layout"},
     {3u, 7u, 0u, "bounds"},
@@ -3041,6 +3067,8 @@ inline constexpr QueryDef kQueries[78] = {
     {2306u, 1u, 0u, "media_position"},
     {2307u, 1u, 0u, "media_duration"},
     {2308u, 15u, 0u, "media_backend"},
+    {2561u, 15u, 0u, "overlay_layer"},
+    {2562u, 15u, 0u, "overlay_placement"},
 };
 
 inline constexpr StyleDef kStyleProperties[10] = {

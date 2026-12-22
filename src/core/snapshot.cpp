@@ -86,6 +86,8 @@ const char* CoreCategoryName(uint32_t category) {
       return "errors";
     case WY_DIAG_CORE_AUTOMATION:
       return "automation";
+    case WY_DIAG_CORE_OVERLAY:
+      return "overlay";
     default:
       return "unknown";
   }
@@ -2193,6 +2195,136 @@ std::string SnapshotAutomation(const wy_context* ctx) {
   return out.Take();
 }
 
+std::string SnapshotOverlay(const wy_context* ctx) {
+  JsonWriter out;
+  BeginCoreDocument(out, ctx, WY_DIAG_CORE_OVERLAY, true, nullptr);
+  wy_context* mutable_ctx = const_cast<wy_context*>(ctx);
+  const ComponentRuntime* runtime = ctx->app.components.get();
+  std::vector<wy_overlay_layer> layers;
+  if (runtime != nullptr) {
+    try {
+      layers.reserve(std::min<size_t>(runtime->overlay_layers.size(), kSnapshotItemLimit));
+    } catch (...) {
+      layers.clear();
+    }
+    for (const ComponentOverlayLayer& entry : runtime->overlay_layers) {
+      const Node* node = FindNode(ctx, entry.id);
+      const ComponentData* data = DataFor(ctx, entry.id);
+      if (node == nullptr || data == nullptr || !data->open) {
+        continue;
+      }
+      wy_overlay_layer layer = {};
+      if (!OverlayLayerInfo(mutable_ctx, entry.id, &layer)) {
+        continue;
+      }
+      layers.push_back(layer);
+      if (layers.size() >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+    }
+  }
+  std::sort(layers.begin(), layers.end(), [](const wy_overlay_layer& a, const wy_overlay_layer& b) {
+    if (a.z_index != b.z_index) {
+      return a.z_index < b.z_index;
+    }
+    return a.order < b.order;
+  });
+  const wy_node topmost = layers.empty() ? 0 : layers.back().component;
+  const wy_node top_interactive = TopInteractiveOverlayLayer(mutable_ctx);
+  const wy_node top_trapping = TopTrappingOverlayLayer(mutable_ctx);
+  const wy_node top_scroll_lock = TopScrollLockOverlayLayer(mutable_ctx);
+  out.BeginObject();
+  out.Key("layer_count");
+  out.UInt(layers.size());
+  out.Key("scroll_lock_depth");
+  out.UInt(runtime == nullptr ? 0u : runtime->overlay_scroll_lock_depth);
+  out.Key("topmost");
+  out.UInt(topmost);
+  out.Key("top_interactive");
+  out.UInt(top_interactive);
+  out.Key("top_trapping");
+  out.UInt(top_trapping);
+  out.Key("top_scroll_lock");
+  out.UInt(top_scroll_lock);
+  out.Key("layers");
+  out.BeginArray();
+  for (const wy_overlay_layer& layer : layers) {
+    const Node* node = FindNode(ctx, layer.component);
+    out.BeginObject();
+    out.Key("component");
+    out.UInt(layer.component);
+    out.Key("type_id");
+    out.UInt(layer.type_id);
+    out.Key("debug_name");
+    if (node == nullptr || CoreTextRedacted(false)) {
+      out.String("[redacted]");
+    } else {
+      out.String(node->DebugName());
+    }
+    out.Key("flags");
+    out.UInt(layer.flags);
+    out.Key("order");
+    out.UInt(layer.order);
+    out.Key("z_index");
+    out.Int(layer.z_index);
+    out.Key("rank");
+    out.Int(layer.rank);
+    out.Key("last_dismiss_reason");
+    out.UInt(layer.last_dismiss_reason);
+    out.Key("dismiss_policy");
+    out.UInt(layer.dismiss_policy);
+    out.Key("scroll_lock_depth");
+    out.UInt(layer.scroll_lock_depth);
+    out.Key("anchor");
+    out.UInt(layer.anchor);
+    out.Key("return_focus");
+    out.UInt(layer.return_focus);
+    out.Key("return_focus_fallback");
+    out.UInt(layer.return_focus_fallback);
+    out.Key("focused_inside");
+    out.Bool(ctx->focused != 0 &&
+             (ctx->focused == layer.component || IsDescendant(ctx, layer.component, ctx->focused)));
+    if (layer.type_id == WY_TYPE_POPUP) {
+      wy_overlay_placement placement = {};
+      if (OverlayPlacementForPopup(mutable_ctx, layer.component, &placement)) {
+        out.Key("placement");
+        out.BeginObject();
+        out.Key("flags");
+        out.UInt(placement.flags);
+        out.Key("requested_placement");
+        out.Int(placement.requested_placement);
+        out.Key("resolved_placement");
+        out.Int(placement.resolved_placement);
+        out.Key("anchor");
+        out.UInt(placement.anchor);
+        out.Key("generation");
+        out.UInt(placement.generation);
+        out.Key("viewport");
+        AppendRectJson(out, placement.viewport);
+        out.Key("anchor_rect");
+        AppendRectJson(out, placement.anchor_rect);
+        out.Key("rect");
+        AppendRectJson(out, placement.rect);
+        out.Key("arrow_rect");
+        AppendRectJson(out, placement.arrow_rect);
+        out.Key("collision_padding");
+        out.Double(placement.collision_padding);
+        out.Key("arrow_size");
+        out.Double(placement.arrow_size);
+        out.Key("gap");
+        out.Double(placement.gap);
+        out.EndObject();
+      }
+    }
+    out.EndObject();
+  }
+  out.EndArray();
+  out.EndObject();
+  EndDocument(out);
+  return out.Take();
+}
+
 bool IsRuntimeCondition(uint32_t condition) {
   return condition == WY_DIAG_WAIT_TRANSACTION || condition == WY_DIAG_WAIT_ROUTE ||
          condition == WY_DIAG_WAIT_MESSAGES || condition == WY_DIAG_WAIT_TASKS;
@@ -2326,7 +2458,7 @@ std::string DiagnosticsInfoJson() {
   out.EndObject();
   out.Key("core_categories");
   out.BeginArray();
-  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_AUTOMATION; ++category) {
+  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_OVERLAY; ++category) {
     out.BeginObject();
     out.Key("id");
     out.UInt(category);
@@ -2397,7 +2529,7 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
   if (wy_context_is_owner_thread(ctx) == 0) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (category > WY_DIAG_CORE_AUTOMATION) {
+  if (category > WY_DIAG_CORE_OVERLAY) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   const bool strict = (flags & WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0 ||
@@ -2458,6 +2590,9 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
         break;
       case WY_DIAG_CORE_AUTOMATION:
         document = wenyi::SnapshotAutomation(ctx);
+        break;
+      case WY_DIAG_CORE_OVERLAY:
+        document = wenyi::SnapshotOverlay(ctx);
         break;
       default:
         return WY_ERR_INVALID_ARGUMENT;

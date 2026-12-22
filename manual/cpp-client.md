@@ -35,7 +35,7 @@ wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
 wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
 wenyi/ui/term.hpp                Term wrapper over native terminal type 27
 wenyi/ui/data.hpp                List and ListModel adapter
-wenyi/ui/overlays.hpp            Tooltip, Modal, Notification, ContextMenu
+wenyi/ui/overlays.hpp            Popup, Tooltip, Modal, Notification, ContextMenu
 wenyi/ui/reactive.hpp            State<T> and bind_* helpers
 ```
 
@@ -76,14 +76,16 @@ Badge / ProgressBar / Spinner
 ScrollArea / ScrollBar / ScrollView
 Term
 List / ListModel
-Tooltip / Modal / Notification / ContextMenu
+Tooltip / Modal / Notification / ContextMenu / Popup
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
 ```
 
 `ScrollArea` and `ScrollBar` expose vertical/horizontal orientation through
 their public wrappers. `ScrollView` accepts an optional `horizontal` constructor
 flag for a horizontal viewport; both orientations share the same plain
-scrollbar defaults.
+scrollbar defaults. `Popup` is a thin wrapper over `WY_TYPE_POPUP` exposing the
+overlay placement, layer, dismissal/reason, focus-restore and query surface;
+content is ordinary child elements.
 
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate

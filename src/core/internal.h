@@ -19,6 +19,7 @@
 
 #include "core/component_extension.h"
 #include "core/debug_control.h"
+#include "core/overlay_placement.h"
 #include "core/resource_store.h"
 #include "paint/frame_analysis.h"
 #include "paint/frame_snapshot.h"
@@ -375,12 +376,30 @@ struct ComponentData {
   /* Overlay/focus/layout state. */
   wy_component anchor = 0;
   wy_component return_focus = 0;
+  wy_component return_focus_fallback = 0;
+  wy_component captured_return_focus = 0;
   wy_component focus_scope = 0;
   /* Generic Popup placement: wy_popup_placement, anchor-relative offsets or a
    * screen point when anchor is 0. */
   int32_t placement = 0;
   double offset_x = 0.0;
   double offset_y = 0.0;
+  double collision_padding = 0.0;
+  double arrow_size = 0.0;
+  bool match_anchor_width = false;
+  bool match_width_applied = false;
+  wy_length match_width_previous = {};
+  bool overlay_rtl = false;
+  int64_t overlay_z = 0;
+  bool close_on_focus_loss = false;
+  bool scroll_lock = false;
+  uint32_t last_dismiss_reason = 0;
+  struct OverlayPlacementCache {
+    bool valid = false;
+    uint32_t generation = 0;
+    OverlayPlacementSpec spec = {};
+    OverlayPlacementSolution solution = {};
+  } placement_cache;
   std::string title;
   std::string message;
   std::string description;

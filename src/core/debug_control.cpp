@@ -1763,10 +1763,10 @@ std::string DebugStateJson(wy_context* ctx) {
 }
 
 bool CoreCategoryId(std::string_view name, uint32_t* out) {
-  static const char* kNames[] = {"scene",   "style",  "layout",    "display",     "focus",
-                                 "hover",   "scroll", "hit_test",  "input",       "a11y",
-                                 "window",  "dpi",    "present",   "performance", "memory",
-                                 "threads", "errors", "automation"};
+  static const char* kNames[] = {"scene",   "style",  "layout",     "display",     "focus",
+                                 "hover",   "scroll", "hit_test",   "input",       "a11y",
+                                 "window",  "dpi",    "present",    "performance", "memory",
+                                 "threads", "errors", "automation", "overlay"};
   for (uint32_t index = 0; index < sizeof(kNames) / sizeof(kNames[0]); ++index) {
     if (name == kNames[index]) {
       *out = index;

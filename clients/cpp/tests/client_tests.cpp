@@ -1230,6 +1230,81 @@ void TestNativeWrappers() {
     }
   }
 
+  wenyi::ui::Popup popup(card);
+  check_type(popup, WY_TYPE_POPUP, "popup native type");
+  wenyi::ui::Text popup_label(popup, "Popup");
+  popup_label.width(120.0f).height(40.0f);
+  int popup_requested = 0;
+  int popup_dismissed = 0;
+  bool popup_veto = false;
+  CheckOk(popup.on_dismiss_requested(
+              [&popup_requested, &popup_veto](const wenyi::client::ComponentEvent&) -> int32_t {
+                ++popup_requested;
+                return popup_veto ? WY_EVENT_STOP : WY_EVENT_CONTINUE;
+              }),
+          "popup dismiss request subscription");
+  CheckOk(popup.on_dismissed(
+              [&popup_dismissed](const wenyi::client::ComponentEvent&) { ++popup_dismissed; }),
+          "popup dismissed subscription");
+  popup.anchor(button)
+      .placement(WY_POPUP_PLACEMENT_BOTTOM_START)
+      .collision_padding(4.0)
+      .arrow_size(6.0)
+      .match_anchor_width(true)
+      .rtl(false)
+      .layer_z(80)
+      .close_on_escape(true)
+      .close_on_backdrop(true)
+      .close_on_focus_loss(true)
+      .scroll_lock(true)
+      .focus_trap(true)
+      .modal(false)
+      .return_focus(button)
+      .return_focus_fallback(button);
+  popup.show();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup show commit");
+  const auto popup_placement = popup.placement_info();
+  CheckOk(popup_placement, "popup placement query");
+  if (popup_placement.ok()) {
+    Check((popup_placement.value().flags & WY_OVERLAY_PLACEMENT_FLAG_MATCH_WIDTH) != 0,
+          "popup match-anchor-width flag");
+    Check((popup_placement.value().flags & WY_OVERLAY_PLACEMENT_FLAG_ARROW) != 0,
+          "popup arrow geometry flag");
+    Check(popup_placement.value().requested_placement == WY_POPUP_PLACEMENT_BOTTOM_START,
+          "popup requested placement");
+  }
+  const auto popup_layer = popup.layer_info();
+  CheckOk(popup_layer, "popup layer query");
+  if (popup_layer.ok()) {
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_OPEN) != 0, "popup open layer flag");
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_FOCUS_TRAP) != 0,
+          "popup focus trap layer flag");
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK) != 0,
+          "popup scroll lock layer flag");
+    Check(popup_layer.value().z_index == 80, "popup explicit layer z");
+    Check(popup_layer.value().scroll_lock_depth == 1u, "popup scroll lock depth");
+    Check((popup_layer.value().dismiss_policy & WY_OVERLAY_DISMISS_POLICY_ESCAPE) != 0,
+          "popup escape dismiss policy");
+  }
+  popup.dismiss(WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS);
+  Check(!popup.open() && popup_requested == 1 && popup_dismissed == 1,
+        "popup dismiss reason action");
+  popup.show();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup reopen commit");
+  popup_veto = true;
+  popup.dismiss();
+  Check(popup.open() && popup_requested == 2 && popup_dismissed == 1,
+        "popup dismiss veto keeps layer open");
+  popup_veto = false;
+  popup.dismiss();
+  Check(!popup.open() && popup_requested == 3 && popup_dismissed == 2,
+        "popup dismiss after clearing veto");
+  popup.open_at(20.0, 30.0);
+  Check(popup.open(), "popup open-at action");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup open-at commit");
+  popup.hide();
+  Check(!popup.open(), "popup hide action");
+
   wenyi::ui::Tooltip tooltip(card, "Tooltip text");
   check_type(tooltip, WY_TYPE_TOOLTIP, "tooltip native type");
   int tooltip_shown = 0;

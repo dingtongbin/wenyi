@@ -56,7 +56,7 @@ endif()
 # Fuzz builds instrument the framework itself, not only the harness; otherwise
 # libFuzzer would explore just the thin entry point. The whole build therefore
 # carries SanitizerCoverage counters and the matching runtime.
-set(WY_FUZZ_TARGETS text path events image api term)
+set(WY_FUZZ_TARGETS text path events image api term overlay)
 set(WY_FUZZ_RUNTIME "")
 set(WY_FUZZ_EXTRA_LINK_FLAGS "")
 if(WY_BUILD_FUZZERS)
@@ -1919,6 +1919,24 @@ if(WY_BUILD_BENCH)
       COMMAND wenyi_bench_layout --out "${CMAKE_BINARY_DIR}/perf/layout.json")
   endif()
 
+  add_executable(wenyi_bench_overlay tests/bench/overlay_bench.cpp)
+  target_link_libraries(wenyi_bench_overlay PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_overlay PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_overlay PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_overlay PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_overlay PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_overlay
+      COMMAND wenyi_bench_overlay --out "${CMAKE_BINARY_DIR}/perf/overlay.json")
+    set_tests_properties(wenyi_bench_overlay PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
   add_executable(wenyi_term_bench term/tests/term_bench.cpp)
   target_link_libraries(wenyi_term_bench PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_term_bench PRIVATE
@@ -2041,7 +2059,7 @@ if(WY_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_fuzz_gate.py"
         --build-dir "${CMAKE_BINARY_DIR}"
         --out-dir "${CMAKE_BINARY_DIR}/fuzz-gate"
-        --targets text,path,events,image,api,term
+        --targets text,path,events,image,api,term,overlay
         --compiler "${CMAKE_CXX_COMPILER}"
         --runs 1200
         --seed 1)

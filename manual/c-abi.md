@@ -259,7 +259,12 @@ Component communication uses four operations:
 - **Event**: typed callbacks delivered to subscribers, with capture/target/bubble
   phase metadata for raw input events.
 - **Action**: invoke a named semantic operation such as activate, toggle,
-  increment, scroll, select, confirm or dismiss.
+  increment, scroll, select, confirm or dismiss. Generic overlay Popup type 30
+  adds `WY_ACTION_DISMISS_REASON` together with `WY_PROP_*` placement/layer/
+  dismissal properties, `WY_QUERY_OVERLAY_PLACEMENT`/`WY_QUERY_OVERLAY_LAYER`
+  record queries and `WY_EVENT_DISMISS_REQUESTED`; its two record structs
+  (`wy_overlay_placement`, `wy_overlay_layer`) are appended with `struct_size`
+  and frozen in the ABI lock.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
 `SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
 state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The

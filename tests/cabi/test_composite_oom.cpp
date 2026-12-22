@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 //
-// Fault-injection smoke for FocusScope composite C ABI entry points: the next
-// global allocation fails once and the operation must return
-// WY_ERR_OUT_OF_MEMORY without throwing or leaving partial selection state.
+// Fault-injection smoke for FocusScope composite C ABI entry points. A fail-once
+// (or fail-after-N) global allocation fault must return/record
+// WY_ERR_OUT_OF_MEMORY without throwing, roll back or preserve composite state,
+// and leave the scope usable afterwards.
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +16,7 @@
 
 namespace {
 
-std::atomic<bool> g_fail_next_allocation{false};
+std::atomic<int> g_fail_after{-1};
 int g_failures = 0;
 
 void Check(bool condition, const char* label) {
@@ -25,11 +26,18 @@ void Check(bool condition, const char* label) {
   }
 }
 
-void FailNextAllocation() { g_fail_next_allocation.store(true, std::memory_order_relaxed); }
+void FailNextAllocation() { g_fail_after.store(0, std::memory_order_relaxed); }
+void FailAllocationAfter(int skip) { g_fail_after.store(skip, std::memory_order_relaxed); }
+void ClearAllocationFault() { g_fail_after.store(-1, std::memory_order_relaxed); }
 
 void* Allocate(std::size_t size) {
-  if (g_fail_next_allocation.exchange(false, std::memory_order_relaxed)) {
-    throw std::bad_alloc();
+  int remaining = g_fail_after.load(std::memory_order_relaxed);
+  if (remaining >= 0) {
+    if (remaining == 0) {
+      ClearAllocationFault();
+      throw std::bad_alloc();
+    }
+    g_fail_after.store(remaining - 1, std::memory_order_relaxed);
   }
   if (void* pointer = std::malloc(size == 0 ? 1 : size)) {
     return pointer;
@@ -40,11 +48,20 @@ void* Allocate(std::size_t size) {
 wy_context* MakeContext() {
   wy_config config = {};
   wy_config_init(&config);
-  config.width = 320;
-  config.height = 200;
+  config.width = 360;
+  config.height = 240;
   config.headless = 1;
   config.renderer = WY_RENDERER_SOFTWARE;
   return wy_context_create(&config);
+}
+
+wy_component MakeScope(wy_context* ctx, wy_component root) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_FOCUS_SCOPE;
+  desc.parent = root;
+  wy_component component = 0;
+  wy_component_create(ctx, &desc, &component);
+  return component;
 }
 
 wy_component MakeButton(wy_context* ctx, wy_component parent, const char* label) {
@@ -94,6 +111,48 @@ bool IsSelected(wy_context* ctx, wy_component item) {
   return value.u64 != 0;
 }
 
+bool CheckOomError(wy_context* ctx, const char* label) {
+  wy_error error = {};
+  error.struct_size = sizeof(error);
+  const wy_status status = wy_context_get_error(ctx, &error);
+  if (status != WY_OK || error.status != WY_ERR_OUT_OF_MEMORY || error.domain != WY_DOMAIN_MEMORY ||
+      error.code != 1) {
+    std::fprintf(
+        stderr, "composite OOM check failed: %s (status=%d domain=%d code=%d error_status=%d)\n",
+        label, static_cast<int>(error.status), error.domain, error.code, static_cast<int>(status));
+    ++g_failures;
+    return false;
+  }
+  return true;
+}
+
+void WarmInputEventBuffer(wy_context* ctx) {
+  for (int index = 0; index < 16; ++index) {
+    wy_context_inject_key(ctx, WY_EVENT_KEY_UP, WY_KEY_F1, 0);
+  }
+  wy_context_clear_events(ctx);
+}
+
+struct EventCounts {
+  int active = 0;
+  int selection = 0;
+};
+
+int32_t WY_CALL CountActiveEvent(void* user, const wy_component_event* event) {
+  if (user != nullptr && event != nullptr && event->event_id == WY_EVENT_COMPOSITE_ACTIVE_CHANGED) {
+    ++static_cast<EventCounts*>(user)->active;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+int32_t WY_CALL CountSelectionEvent(void* user, const wy_component_event* event) {
+  if (user != nullptr && event != nullptr &&
+      event->event_id == WY_EVENT_COMPOSITE_SELECTION_CHANGED) {
+    ++static_cast<EventCounts*>(user)->selection;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 }  // namespace
 
 void* operator new(std::size_t size) { return Allocate(size); }
@@ -118,98 +177,374 @@ void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); 
 void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer); }
 
 int main() {
-  wy_context* ctx = MakeContext();
-  Check(ctx != nullptr, "context create");
-  if (ctx == nullptr) {
-    return 1;
+  // Event-dispatch preflight failure: selection state must not change and no
+  // callback may run.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "event OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_SINGLE) == WY_OK,
+            "event OOM mode");
+      wy_value arg = wy_value_i64(0);
+      Check(wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &arg, 1, nullptr) == WY_OK,
+            "event OOM initial select");
+      EventCounts counts;
+      wy_subscription selection_sub = 0;
+      Check(wy_component_subscribe_event(ctx, scope, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                         CountSelectionEvent, &counts, &selection_sub) == WY_OK,
+            "event OOM subscribe selection");
+      FailNextAllocation();
+      arg = wy_value_i64(1);
+      wy_status status =
+          wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &arg, 1, nullptr);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "event OOM status");
+      CheckOomError(ctx, "event OOM error domain");
+      wy_status query_status = WY_OK;
+      wy_composite_state state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.selected_count == 1 && IsSelected(ctx, a) &&
+                !IsSelected(ctx, b),
+            "event OOM selection unchanged");
+      Check(counts.selection == 0, "event OOM no callbacks");
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &arg, 1, nullptr);
+      Check(status == WY_OK, "event OOM recovered status");
+      state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.selected_count == 1 && IsSelected(ctx, b) &&
+                !IsSelected(ctx, a),
+            "event OOM recovered selection");
+      Check(counts.selection == 1, "event OOM recovered callback");
+      wy_component_unsubscribe(ctx, selection_sub);
+      wy_context_destroy(ctx);
+    }
   }
-  const wy_component root = wy_context_root(ctx);
-  const wy_component scope = [&]() {
-    wy_component_desc desc = wy_component_desc_zero();
-    desc.type_id = WY_TYPE_FOCUS_SCOPE;
-    desc.parent = root;
-    wy_component component = 0;
-    wy_component_create(ctx, &desc, &component);
-    return component;
-  }();
-  Check(scope != 0, "scope create");
-  const wy_component a = MakeButton(ctx, scope, "A");
-  const wy_component b = MakeButton(ctx, scope, "B");
-  const wy_component c = MakeButton(ctx, scope, "C");
-  Check(a != 0 && b != 0 && c != 0, "item create");
-  Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
-                             WY_COMPOSITE_SELECTION_SINGLE) == WY_OK,
-        "set single mode");
-  wy_status status = WY_OK;
-  (void)QueryState(ctx, scope, &status);
-  Check(status == WY_OK, "warm query state");
 
-  // Direct WY_PROP_SELECTED write allocation failure leaves selection empty.
-  FailNextAllocation();
-  status = wy_component_set_bool(ctx, a, WY_PROP_SELECTED, 1);
-  Check(status == WY_ERR_OUT_OF_MEMORY, "direct selected OOM status");
-  wy_composite_state state = QueryState(ctx, scope, &status);
-  Check(status == WY_OK, "state after direct selected OOM");
-  Check(state.selected_count == 0, "direct selected OOM selected count");
-  Check(!IsSelected(ctx, a), "direct selected OOM item state");
+  // Follow-focus RANGE Shift+Right: temporary range keys are allocated before
+  // active/focus/events, so failure leaves active/focus/selection unchanged.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "follow-focus OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      const wy_component c = MakeButton(ctx, scope, "C");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_RANGE) == WY_OK,
+            "follow-focus OOM mode");
+      Check(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_FOLLOW_FOCUS, 1) == WY_OK,
+            "follow-focus OOM follow flag");
+      Check(wy_component_invoke(ctx, a, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+            "follow-focus OOM focus a");
+      WarmInputEventBuffer(ctx);
+      FailNextAllocation();
+      const wy_status key_status =
+          wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_RIGHT, WY_MOD_SHIFT);
+      Check(key_status == WY_OK, "follow-focus OOM key status");
+      CheckOomError(ctx, "follow-focus OOM error domain");
+      wy_status query_status = WY_OK;
+      wy_composite_state state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_index == 0 && state.active_component == a &&
+                state.selected_count == 1 && state.anchor_index == 0 && IsSelected(ctx, a),
+            "follow-focus OOM state unchanged");
+      wy_value focused_value = wy_value_none();
+      Check(wy_component_get(ctx, a, WY_PROP_FOCUSED, &focused_value) == WY_OK &&
+                focused_value.u64 != 0,
+            "follow-focus OOM focus unchanged");
+      Check(wy_component_invoke(ctx, b, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+            "follow-focus OOM recovered focus");
+      state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_index == 1 && IsSelected(ctx, b),
+            "follow-focus OOM recovered active");
+      (void)c;
+      wy_context_destroy(ctx);
+    }
+  }
 
-  // COMPOSITE_SELECT preflight allocation failure leaves selection empty.
-  FailNextAllocation();
-  wy_value select_arg = wy_value_i64(0);
-  status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr);
-  Check(status == WY_ERR_OUT_OF_MEMORY, "composite select OOM status");
-  state = QueryState(ctx, scope, &status);
-  Check(status == WY_OK, "state after composite select OOM");
-  Check(state.selected_count == 0, "composite select OOM selected count");
-  Check(!IsSelected(ctx, a), "composite select OOM item state");
+  // Follow-selection RANGE EXTEND_RANGE and MULTIPLE EXTEND_RANGE: plan keys
+  // allocate before active/focus/selection commit.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "follow-selection range OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      const wy_component c = MakeButton(ctx, scope, "C");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_RANGE) == WY_OK,
+            "follow-selection range mode");
+      Check(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_FOLLOW_SELECTION, 1) == WY_OK,
+            "follow-selection range flag");
+      wy_value arg = wy_value_i64(0);
+      Check(wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &arg, 1, nullptr) == WY_OK,
+            "follow-selection range setup");
+      wy_value args[2] = {wy_value_i64(2), wy_value_i64(2)};
+      FailNextAllocation();
+      wy_status status =
+          wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, args, 2, nullptr);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "follow-selection range OOM status");
+      CheckOomError(ctx, "follow-selection range OOM error domain");
+      wy_status query_status = WY_OK;
+      wy_composite_state state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_component == a && state.selected_count == 1 &&
+                state.anchor_index == 0 && IsSelected(ctx, a) && !IsSelected(ctx, b) &&
+                !IsSelected(ctx, c),
+            "follow-selection range OOM transactional");
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, args, 2, nullptr);
+      Check(status == WY_OK, "follow-selection range recovered");
+      state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_component == c && state.selected_count == 3 &&
+                IsSelected(ctx, a) && IsSelected(ctx, b) && IsSelected(ctx, c),
+            "follow-selection range recovered state");
+      wy_context_destroy(ctx);
+    }
+  }
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "follow-selection multiple OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      const wy_component c = MakeButton(ctx, scope, "C");
+      const wy_component d = MakeButton(ctx, scope, "D");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_MULTIPLE) == WY_OK,
+            "follow-selection multiple mode");
+      Check(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_FOLLOW_SELECTION, 1) == WY_OK,
+            "follow-selection multiple flag");
+      wy_value seed = wy_value_i64(2);
+      Check(wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &seed, 1, nullptr) == WY_OK,
+            "follow-selection multiple setup");
+      wy_value args[2] = {wy_value_i64(0), wy_value_i64(2)};
+      FailNextAllocation();
+      wy_status status =
+          wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, args, 2, nullptr);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "follow-selection multiple OOM status");
+      CheckOomError(ctx, "follow-selection multiple OOM error domain");
+      wy_status query_status = WY_OK;
+      wy_composite_state state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_component == c && state.selected_count == 1 &&
+                state.anchor_index == 2 && IsSelected(ctx, c) && !IsSelected(ctx, a) &&
+                !IsSelected(ctx, b) && !IsSelected(ctx, d),
+            "follow-selection multiple OOM transactional");
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, args, 2, nullptr);
+      Check(status == WY_OK, "follow-selection multiple recovered");
+      state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.active_component == a && state.selected_count == 3 &&
+                state.anchor_index == 2 && IsSelected(ctx, a) && IsSelected(ctx, b) &&
+                IsSelected(ctx, c) && !IsSelected(ctx, d),
+            "follow-selection multiple recovered state");
+      wy_context_destroy(ctx);
+    }
+  }
 
-  // Operation remains usable after allocation failure.
-  status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr);
-  Check(status == WY_OK, "composite select after OOM");
-  state = QueryState(ctx, scope, &status);
-  Check(state.selected_count == 1 && IsSelected(ctx, a), "composite select recovered");
+  // Key-change preflight failure leaves the item key and scope state unchanged.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "key-change OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component item = MakeButton(ctx, scope, "Item");
+      wy_value key_value = wy_value_u64(555);
+      FailNextAllocation();
+      wy_status status = wy_component_set(ctx, item, WY_PROP_COMPOSITE_ITEM_KEY, &key_value);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "key-change OOM status");
+      CheckOomError(ctx, "key-change OOM error domain");
+      wy_value readback = wy_value_none();
+      Check(wy_component_get(ctx, item, WY_PROP_COMPOSITE_ITEM_KEY, &readback) == WY_OK &&
+                readback.u64 == 0,
+            "key-change OOM key unchanged");
+      status = wy_component_set(ctx, item, WY_PROP_COMPOSITE_ITEM_KEY, &key_value);
+      Check(status == WY_OK, "key-change recovered");
+      Check(wy_component_get(ctx, item, WY_PROP_COMPOSITE_ITEM_KEY, &readback) == WY_OK &&
+                readback.u64 == 555,
+            "key-change recovered key");
+      wy_context_destroy(ctx);
+    }
+  }
 
-  Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
-                             WY_COMPOSITE_SELECTION_MULTIPLE) == WY_OK,
-        "set multiple mode");
-  Check(wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr) == WY_OK,
-        "clear before select all OOM");
-  FailNextAllocation();
-  status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT_ALL, nullptr, 0, nullptr);
-  Check(status == WY_ERR_OUT_OF_MEMORY, "select all OOM status");
-  state = QueryState(ctx, scope, &status);
-  Check(status == WY_OK, "state after select all OOM");
-  Check(state.selected_count == 0, "select all OOM selected count");
+  // Existing single-entry OOM checks: direct selected, select, select-all,
+  // query state, and focusable-toggle rollback.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "single OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      const wy_component c = MakeButton(ctx, scope, "C");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_SINGLE) == WY_OK,
+            "single OOM mode");
+      wy_status status = WY_OK;
+      (void)QueryState(ctx, scope, &status);
+      Check(status == WY_OK, "single OOM warm query");
 
-  // Query-state candidate allocation failure returns OOM without throwing.
-  const wy_component fresh_scope = [&]() {
-    wy_component_desc desc = wy_component_desc_zero();
-    desc.type_id = WY_TYPE_FOCUS_SCOPE;
-    desc.parent = root;
-    wy_component component = 0;
-    wy_component_create(ctx, &desc, &component);
-    return component;
-  }();
-  Check(fresh_scope != 0, "fresh scope create");
-  const wy_component fresh_a = MakeButton(ctx, fresh_scope, "FreshA");
-  const wy_component fresh_b = MakeButton(ctx, fresh_scope, "FreshB");
-  Check(fresh_a != 0 && fresh_b != 0, "fresh items create");
-  FailNextAllocation();
-  state = QueryState(ctx, fresh_scope, &status);
-  Check(status == WY_ERR_OUT_OF_MEMORY, "query state OOM status");
-  state = QueryState(ctx, fresh_scope, &status);
-  Check(status == WY_OK && state.item_count == 2, "query state recovered");
-  FailNextAllocation();
-  status = wy_component_set_bool(ctx, fresh_a, WY_PROP_FOCUSABLE, 0);
-  Check(status == WY_ERR_OUT_OF_MEMORY, "focusable toggle OOM status");
-  wy_value focusable_value = wy_value_none();
-  Check(wy_component_get(ctx, fresh_a, WY_PROP_FOCUSABLE, &focusable_value) == WY_OK &&
-            focusable_value.u64 != 0,
-        "focusable toggle OOM rollback");
-  state = QueryState(ctx, fresh_scope, &status);
-  Check(status == WY_OK && state.item_count == 2, "candidate reconcile OOM rollback");
+      FailNextAllocation();
+      status = wy_component_set_bool(ctx, a, WY_PROP_SELECTED, 1);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "direct selected OOM status");
+      CheckOomError(ctx, "direct selected OOM error domain");
+      wy_composite_state state = QueryState(ctx, scope, &status);
+      Check(status == WY_OK && state.selected_count == 0 && !IsSelected(ctx, a),
+            "direct selected OOM state");
 
-  wy_context_destroy(ctx);
+      FailNextAllocation();
+      wy_value select_arg = wy_value_i64(0);
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "composite select OOM status");
+      CheckOomError(ctx, "composite select OOM error domain");
+      state = QueryState(ctx, scope, &status);
+      Check(status == WY_OK && state.selected_count == 0 && !IsSelected(ctx, a),
+            "composite select OOM state");
+
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr);
+      Check(status == WY_OK, "composite select recovered");
+      state = QueryState(ctx, scope, &status);
+      Check(state.selected_count == 1 && IsSelected(ctx, a), "composite select recovered state");
+
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_MULTIPLE) == WY_OK,
+            "select all OOM mode");
+      Check(
+          wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr) == WY_OK,
+          "select all OOM clear");
+      FailNextAllocation();
+      status = wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT_ALL, nullptr, 0, nullptr);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "select all OOM status");
+      CheckOomError(ctx, "select all OOM error domain");
+      state = QueryState(ctx, scope, &status);
+      Check(status == WY_OK && state.selected_count == 0, "select all OOM state");
+      (void)b;
+      (void)c;
+      wy_context_destroy(ctx);
+    }
+  }
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "query/focusable OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component a = MakeButton(ctx, scope, "A");
+      const wy_component b = MakeButton(ctx, scope, "B");
+      wy_status status = WY_OK;
+      FailNextAllocation();
+      wy_composite_state state = QueryState(ctx, scope, &status);
+      (void)state;
+      Check(status == WY_ERR_OUT_OF_MEMORY, "query state OOM status");
+      CheckOomError(ctx, "query state OOM error domain");
+      state = QueryState(ctx, scope, &status);
+      Check(status == WY_OK && state.item_count == 2, "query state recovered");
+      FailNextAllocation();
+      status = wy_component_set_bool(ctx, a, WY_PROP_FOCUSABLE, 0);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "focusable toggle OOM status");
+      CheckOomError(ctx, "focusable toggle OOM error domain");
+      wy_value focusable_value = wy_value_none();
+      Check(wy_component_get(ctx, a, WY_PROP_FOCUSABLE, &focusable_value) == WY_OK &&
+                focusable_value.u64 != 0,
+            "focusable toggle OOM rollback");
+      state = QueryState(ctx, scope, &status);
+      Check(status == WY_OK && state.item_count == 2, "candidate reconcile OOM rollback");
+      (void)b;
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Destroy cleanup: try failure at successive allocation points during
+  // destroy. Cleanup itself is allocation-free and prunes/queues state before
+  // any flush allocation; a failed pre-removal allocation leaves the item and
+  // state intact, while a failed pending-dispatch allocation leaves the pruned
+  // scope consistent with no events delivered.
+  bool saw_destroy_alive = false;
+  bool saw_destroy_pruned = false;
+  bool saw_destroy_pending_oom = false;
+  bool saw_destroy_normal = false;
+  for (int skip = 0; skip < 32; ++skip) {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "destroy OOM context");
+    if (ctx == nullptr) {
+      continue;
+    }
+    const wy_component root = wy_context_root(ctx);
+    const wy_component scope = MakeScope(ctx, root);
+    const wy_component a = MakeButton(ctx, scope, "A");
+    const wy_component b = MakeButton(ctx, scope, "B");
+    Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                               WY_COMPOSITE_SELECTION_SINGLE) == WY_OK,
+          "destroy OOM mode");
+    Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_ACTIVE_INDEX, 0) == WY_OK,
+          "destroy OOM active");
+    wy_value select_arg = wy_value_i64(0);
+    Check(wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr) ==
+              WY_OK,
+          "destroy OOM select");
+    EventCounts counts;
+    wy_subscription selection_sub = 0;
+    wy_subscription active_sub = 0;
+    Check(wy_component_subscribe_event(ctx, scope, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                       CountSelectionEvent, &counts, &selection_sub) == WY_OK,
+          "destroy OOM subscribe selection");
+    Check(wy_component_subscribe_event(ctx, scope, WY_EVENT_COMPOSITE_ACTIVE_CHANGED,
+                                       CountActiveEvent, &counts, &active_sub) == WY_OK,
+          "destroy OOM subscribe active");
+    FailAllocationAfter(skip);
+    const wy_status destroy_status = wy_component_destroy(ctx, a);
+    ClearAllocationFault();
+    const bool item_alive = wy_component_is_valid(ctx, a) != 0;
+    wy_error error = {};
+    error.struct_size = sizeof(error);
+    const wy_status error_read = wy_context_get_error(ctx, &error);
+    wy_status query_status = WY_OK;
+    const wy_composite_state state = QueryState(ctx, scope, &query_status);
+    Check(query_status == WY_OK, "destroy OOM scope query usable");
+    if (item_alive) {
+      saw_destroy_alive = true;
+      Check(destroy_status == WY_ERR_OUT_OF_MEMORY, "destroy OOM early failure status");
+      Check(error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY && error.code == 1 &&
+                (error.domain == WY_DOMAIN_COMPONENT || error.domain == WY_DOMAIN_MEMORY),
+            "destroy OOM early failure structured error");
+      Check(state.item_count == 2 && state.selected_count == 1 && state.active_component == a &&
+                IsSelected(ctx, a),
+            "destroy OOM early failure state intact");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_PAGE_STRIDE, 2) == WY_OK,
+            "destroy OOM early failure scope usable");
+    } else {
+      saw_destroy_pruned = true;
+      Check(destroy_status == WY_OK, "destroy OOM destroyed status");
+      Check(state.item_count == 1 && state.selected_count == 0 && state.active_component == b &&
+                !IsSelected(ctx, a),
+            "destroy OOM pruned state");
+      if (error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY) {
+        saw_destroy_pending_oom = true;
+        Check(error.domain == WY_DOMAIN_MEMORY && error.code == 1,
+              "destroy OOM pending event structured error");
+        Check(counts.active == 0 && counts.selection == 0,
+              "destroy OOM pending event callbacks suppressed");
+      } else {
+        saw_destroy_normal = true;
+        Check(counts.active == 1 && counts.selection == 1, "destroy OOM normal cleanup callbacks");
+      }
+      // Scope remains usable after a destroy-time OOM.
+      Check(wy_component_invoke(ctx, b, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+            "destroy OOM scope usable after failure");
+    }
+    wy_component_unsubscribe(ctx, active_sub);
+    wy_component_unsubscribe(ctx, selection_sub);
+    wy_context_destroy(ctx);
+  }
+  Check(saw_destroy_alive && saw_destroy_pruned && saw_destroy_pending_oom && saw_destroy_normal,
+        "destroy OOM allocation-stage coverage");
+
   if (g_failures != 0) {
     std::fprintf(stderr, "composite OOM failures: %d\n", g_failures);
     return 1;

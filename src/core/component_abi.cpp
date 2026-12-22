@@ -707,6 +707,9 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   }
   if (prop == WY_PROP_COMPOSITE_ITEM_KEY) {
     const wy_status item_status = wenyi::CompositeSetItemKeyProperty(lookup.ctx, lookup.id, value);
+    if (item_status == WY_ERR_OUT_OF_MEMORY) {
+      return item_status;
+    }
     if (item_status == WY_ERR_INVALID_ARGUMENT) {
       return Fail(lookup.ctx, item_status, "composite item key is invalid", 89, operation);
     }
@@ -719,6 +722,9 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   if (IsCompositeScopeProperty(prop)) {
     const wy_status composite_status =
         wenyi::CompositeSetProperty(lookup.ctx, lookup.id, prop, value);
+    if (composite_status == WY_ERR_OUT_OF_MEMORY) {
+      return composite_status;
+    }
     if (composite_status == WY_ERR_INVALID_ARGUMENT) {
       return Fail(lookup.ctx, composite_status, "composite property value is invalid", 89,
                   operation);
@@ -6490,25 +6496,30 @@ wy_status WY_CALL wy_component_destroy(wy_context* ctx, wy_component component) 
                 "cannot destroy the dispatching component or its ancestor from a callback", 54,
                 "component.destroy");
   }
-  const std::vector<wy_node> subtree = wenyi::CollectSubtree(ctx, component);
-  if (lookup.node->parent != 0) {
-    wenyi::ComponentData* parent_data = wenyi::DataFor(ctx, lookup.node->parent);
-    if (parent_data != nullptr) {
-      parent_data->slots.erase(std::remove_if(parent_data->slots.begin(), parent_data->slots.end(),
-                                              [&](const wenyi::ComponentSlotRecord& record) {
-                                                return record.child == component;
-                                              }),
-                               parent_data->slots.end());
+  const wy_node parent_id = lookup.node->parent;
+  try {
+    wenyi::DestroyNode(ctx, component);
+    if (parent_id != 0) {
+      wenyi::ComponentData* parent_data = wenyi::DataFor(ctx, parent_id);
+      if (parent_data != nullptr) {
+        parent_data->slots.erase(
+            std::remove_if(parent_data->slots.begin(), parent_data->slots.end(),
+                           [&](const wenyi::ComponentSlotRecord& record) {
+                             return record.child == component;
+                           }),
+            parent_data->slots.end());
+      }
     }
-  }
-  wenyi::InvalidateSubtreeSubscriptions(ctx, subtree);
-  if (wenyi::Runtime(ctx).context_menu == component) {
     wenyi::ComponentRuntime& active = wenyi::Runtime(ctx);
-    active.context_menu = 0;
-    active.context_menu_pressed_item = -1;
-    active.context_menu_pointer_id = -1;
+    if (active.context_menu == component) {
+      active.context_menu = 0;
+      active.context_menu_pressed_item = -1;
+      active.context_menu_pointer_id = -1;
+    }
+  } catch (...) {
+    return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "out of memory destroying component", 1,
+                "component.destroy");
   }
-  wenyi::DestroyNode(ctx, component);
   return WY_OK;
 }
 

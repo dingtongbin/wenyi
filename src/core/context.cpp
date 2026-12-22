@@ -548,7 +548,10 @@ void DestroyWindowScene(wy_context* scene) {
     return;
   }
   if (scene->scene_root != 0) {
-    wenyi::InvalidateComponentSubtree(scene, scene->scene_root);
+    try {
+      wenyi::InvalidateComponentSubtree(scene, scene->scene_root);
+    } catch (...) {
+    }
     scene->nodes.Destroy(scene->scene_root);
     scene->scene_root = 0;
   }

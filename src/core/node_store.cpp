@@ -28,6 +28,9 @@ wy_node NodeStore::Create(wy_node parent, wy_node_kind kind, const wy_style* sty
     if (next_index_ == blocks_.size() * kBlockSize) {
       blocks_.push_back(std::make_unique<Node[]>(kBlockSize));
     }
+    // Reserve the dead-slot index list before the node becomes visible so
+    // Destroy never allocates when returning the slot to the free list.
+    free_.reserve(static_cast<size_t>(next_index_) + 1);
     index = next_index_++;
   }
 
@@ -74,9 +77,15 @@ void NodeStore::Destroy(wy_node handle) {
     return;
   }
 
-  std::vector<wy_node> children = node->children;
-  for (wy_node child : children) {
+  // Recursively erase children from the live child list without copying it;
+  // destruction stays allocation-free after node creation.
+  while (!node->children.empty()) {
+    const wy_node child = node->children.front();
     Destroy(child);
+    node = Get(handle);
+    if (node == nullptr) {
+      return;
+    }
   }
 
   node = Get(handle);

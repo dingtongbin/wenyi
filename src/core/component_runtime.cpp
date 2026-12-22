@@ -519,14 +519,10 @@ std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root) {
   if (node == nullptr) {
     return result;
   }
-  try {
-    result.push_back(root);
-    for (wy_node child : node->children) {
-      std::vector<wy_node> nested = CollectSubtree(ctx, child);
-      result.insert(result.end(), nested.begin(), nested.end());
-    }
-  } catch (...) {
-    result.clear();
+  result.push_back(root);
+  for (wy_node child : node->children) {
+    std::vector<wy_node> nested = CollectSubtree(ctx, child);
+    result.insert(result.end(), nested.begin(), nested.end());
   }
   return result;
 }
@@ -577,10 +573,12 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
     return;
   }
   const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
-  OverlayHandleSubtreeDestroyed(ctx, subtree);
-  CompositeHandleSubtreeDestroyed(ctx, subtree);
+  // Deactivate subscriptions on the destroyed subtree before overlay/focus
+  // cleanup can dispatch events; surviving targets keep their subscriptions.
   InvalidateSubtreeSubscriptions(ctx, subtree);
   InvalidateSubtreeAnimations(ctx, subtree);
+  OverlayHandleSubtreeDestroyed(ctx, subtree);
+  CompositeHandleSubtreeDestroyed(ctx, subtree);
 }
 
 namespace {
@@ -676,6 +674,44 @@ const char* EventNameFor(uint32_t event_id) {
   return entry == nullptr ? "" : entry->name;
 }
 
+namespace {
+
+struct ComponentEventSnapshotPool {
+  std::vector<std::vector<uint64_t>> levels;
+};
+
+thread_local ComponentEventSnapshotPool g_component_event_snapshot_pool;
+
+wy_status ReserveComponentEventSnapshot(wy_context* ctx, const ComponentRuntime& runtime) {
+  if (runtime.subscriptions.empty()) {
+    return WY_OK;
+  }
+  try {
+    const size_t level = runtime.dispatch_depth;
+    if (g_component_event_snapshot_pool.levels.size() <= level) {
+      g_component_event_snapshot_pool.levels.resize(level + 1);
+    }
+    std::vector<uint64_t>& snapshot = g_component_event_snapshot_pool.levels[level];
+    if (snapshot.capacity() < runtime.subscriptions.size()) {
+      snapshot.reserve(runtime.subscriptions.size());
+    }
+  } catch (...) {
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "event dispatch allocation failed",
+                       WY_DOMAIN_MEMORY, 1, 2, "component.event_dispatch");
+    return WY_ERR_OUT_OF_MEMORY;
+  }
+  return WY_OK;
+}
+
+}  // namespace
+
+wy_status PrepareComponentEventDispatch(wy_context* ctx) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr) {
+    return WY_OK;
+  }
+  return ReserveComponentEventSnapshot(ctx, Runtime(ctx));
+}
+
 bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
@@ -729,8 +765,12 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
   }
   event.index = index;
 
-  std::vector<uint64_t> snapshot;
-  snapshot.reserve(runtime.subscriptions.size());
+  if (ReserveComponentEventSnapshot(ctx, runtime) != WY_OK) {
+    return false;
+  }
+  const size_t snapshot_level = runtime.dispatch_depth;
+  std::vector<uint64_t>& snapshot = g_component_event_snapshot_pool.levels[snapshot_level];
+  snapshot.clear();
   for (const ComponentSubscription& subscription : runtime.subscriptions) {
     if (!subscription.active || subscription.target != target) {
       continue;
@@ -743,7 +783,8 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
     }
     snapshot.push_back(subscription.id);
   }
-  if (snapshot.empty()) {
+  const size_t snapshot_count = snapshot.size();
+  if (snapshot_count == 0) {
     return false;
   }
 
@@ -752,7 +793,10 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
   ++runtime.dispatch_depth;
   runtime.dispatching_target = target;
   bool stopped = false;
-  for (uint64_t id : snapshot) {
+  for (size_t snapshot_index = 0; snapshot_index < snapshot_count; ++snapshot_index) {
+    // Re-fetch by level: callbacks can dispatch nested events, which may grow
+    // the thread-local level table and move outer vector objects.
+    const uint64_t id = g_component_event_snapshot_pool.levels[snapshot_level][snapshot_index];
     ComponentSubscription* subscription = nullptr;
     for (ComponentSubscription& candidate : runtime.subscriptions) {
       if (candidate.id == id && candidate.active) {

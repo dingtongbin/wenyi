@@ -206,25 +206,29 @@ order when no active item is set. `WY_ACTION_COMPOSITE_SET_ACTIVE(index[, focus]
 
 Selection follows the mode: `NONE` returns `WY_ERR_UNSUPPORTED` for select and
 select-all while `WY_ACTION_CLEAR_SELECTION` is a no-op; `SINGLE` replaces the
-selection; `MULTIPLE` supports `REPLACE` and `TOGGLE` plus `SELECT_ALL`;
-`RANGE` keeps an anchored contiguous interval with `EXTEND_RANGE` and resets on
-non-extend selection. `WY_ACTION_COMPOSITE_SELECT(index[, mode])` uses
-`0=REPLACE`, `1=TOGGLE`, `2=EXTEND_RANGE`. Selection state mirrors on each
+selection; `MULTIPLE` supports `REPLACE`, `TOGGLE`, anchored contiguous
+`EXTEND_RANGE` (adds the interval between the current anchor and target) plus
+`SELECT_ALL`; `RANGE` keeps an anchored contiguous interval with `EXTEND_RANGE`
+and resets on non-extend selection. `WY_ACTION_COMPOSITE_SELECT(index[, mode])`
+uses `0=REPLACE`, `1=TOGGLE`, `2=EXTEND_RANGE`. Selection state mirrors on each
 selected item's `WY_PROP_SELECTED`, `WY_COMPONENT_STATE_SELECTED` state bit and
 `WY_A11Y_SELECTED` accessibility flag (no relation fields yet). Direct
 `WY_PROP_SELECTED` writes on a composite candidate route through the owning
 FocusScope's selection mode (`NONE` rejects true with `WY_ERR_UNSUPPORTED`;
 `SINGLE`, `MULTIPLE` and `RANGE` update keys/anchor/mirrored flags/events and
-apply `follow_selection`); standalone items retain plain selected state.
+apply `follow_selection`; setting `false` on an unselected candidate preserves
+the live anchor. Standalone items retain plain selected state.
 `ADD_FOCUSABLE`/`REMOVE_FOCUSABLE`/`CLEAR_FOCUSABLES` and candidate
 `WY_PROP_FOCUSABLE` changes reconcile the candidate universe immediately
 (clearing removed selection visuals, anchors and active state with fallback and
 events); destroyed registered handles are pruned from `focusables`. Selection
-mode transitions clear stale anchors (`NONE`/`SINGLE`/`MULTIPLE`) and normalize
-`RANGE` selection to one anchored item. `follow_focus` selects as active moves (SINGLE replaces, MULTIPLE adds, RANGE
-uses `anchor=active` and extends with Shift+navigation; Shift+Home/End/Page also
-extend in RANGE); `follow_selection` moves and focuses the selected item for
-programmatic select/range updates. `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS
+mode transitions clear anchors for `NONE`/`SINGLE`, retain a live anchor in
+`MULTIPLE` for anchored range extension, and normalize `RANGE` selection to one
+anchored item. `follow_focus` selects as active moves (SINGLE replaces,
+MULTIPLE adds and anchors the added item, RANGE uses `anchor=active` and extends
+with Shift+navigation; Shift+Home/End/Page also extend in RANGE);
+`follow_selection` moves and focuses the selected item for programmatic
+select/range updates. `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS
 class) carries the new index in `payload.i64` and the previous index in
 `event.index`; `WY_EVENT_COMPOSITE_SELECTION_CHANGED` (SELECTION class) carries
 the selected count in `payload.i64` and the changed item index or `-1` for

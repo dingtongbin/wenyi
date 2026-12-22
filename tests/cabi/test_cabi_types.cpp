@@ -4507,14 +4507,14 @@ void TestCompositeReviewRegressions() {
       WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
                                             WY_COMPOSITE_SELECTION_MULTIPLE),
                        WY_OK);
-      WY_TEST_CHECK_EQ(query_state(ctx, scope).anchor_index, -1);
+      WY_TEST_CHECK_EQ(query_state(ctx, scope).anchor_index, 1);
       WY_TEST_CHECK_EQ(
           wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr), WY_OK);
       WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 0), WY_OK);
       WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 4, 1), WY_OK);
       state = query_state(ctx, scope);
       WY_TEST_CHECK_EQ(state.selected_count, 2);
-      WY_TEST_CHECK_EQ(state.anchor_index, -1);
+      WY_TEST_CHECK_EQ(state.anchor_index, 4);
       WY_TEST_CHECK(is_selected(ctx, items[0]) && is_selected(ctx, items[4]));
       log = CompositeEventLog{};
       WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
@@ -4537,6 +4537,120 @@ void TestCompositeReviewRegressions() {
       WY_TEST_CHECK_EQ(state.anchor_index, -1);
       WY_TEST_CHECK(is_selected(ctx, items[0]));
       WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // T1.2-fix2: anchored MULTIPLE range semantics and RANGE/direct-write edges.
+  {
+    wy_context* ctx = MakeContext(360, 240);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = CreateType(ctx, WY_TYPE_FOCUS_SCOPE, root);
+      const wy_component items[6] = {
+          make_button(ctx, scope, "0", box_style(30.0f, 20.0f)),
+          make_button(ctx, scope, "1", box_style(30.0f, 20.0f)),
+          make_button(ctx, scope, "2", box_style(30.0f, 20.0f)),
+          make_button(ctx, scope, "3", box_style(30.0f, 20.0f)),
+          make_button(ctx, scope, "4", box_style(30.0f, 20.0f)),
+          make_button(ctx, scope, "5", box_style(30.0f, 20.0f)),
+      };
+      auto expect_selection = [&](const bool expected[6], int64_t anchor) {
+        const wy_composite_state state = query_state(ctx, scope);
+        int64_t count = 0;
+        for (int index = 0; index < 6; ++index) {
+          WY_TEST_CHECK_EQ(is_selected(ctx, items[index]), expected[index]);
+          if (expected[index]) {
+            ++count;
+          }
+        }
+        WY_TEST_CHECK_EQ(state.selected_count, count);
+        WY_TEST_CHECK_EQ(state.anchor_index, anchor);
+      };
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                            WY_COMPOSITE_SELECTION_MULTIPLE),
+                       WY_OK);
+
+      const bool only4[6] = {false, false, false, false, true, false};
+      const bool range234[6] = {false, false, true, true, true, false};
+      const bool range1234[6] = {false, true, true, true, true, false};
+      const bool range12345[6] = {false, true, true, true, true, true};
+      WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 4), WY_OK);
+      expect_selection(only4, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 2, 2), WY_OK);
+      expect_selection(range234, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 1, 2), WY_OK);
+      expect_selection(range1234, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 5, 2), WY_OK);
+      expect_selection(range12345, 4);
+
+      // Empty selection EXTEND establishes anchor at target, not at prefix zero.
+      const bool empty[6] = {false, false, false, false, false, false};
+      const bool only2[6] = {false, false, true, false, false, false};
+      const bool range02[6] = {true, true, true, false, false, false};
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr), WY_OK);
+      expect_selection(empty, -1);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 2, 2), WY_OK);
+      expect_selection(only2, 2);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 0, 2), WY_OK);
+      expect_selection(range02, 2);
+
+      // MULTIPLE toggle sets/clears anchors and REPLACE anchors the target.
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr), WY_OK);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 4, 1), WY_OK);
+      expect_selection(only4, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 2, 2), WY_OK);
+      expect_selection(range234, 4);
+      const bool sparse24[6] = {false, false, true, false, true, false};
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 3, 1), WY_OK);
+      expect_selection(sparse24, 4);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 1), WY_OK);
+      const bool only1[6] = {false, true, false, false, false, false};
+      expect_selection(only1, 1);
+
+      // RANGE extension, toggle/replace, and direct WY_PROP_SELECTED behavior.
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                            WY_COMPOSITE_SELECTION_RANGE),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, scope, WY_ACTION_CLEAR_SELECTION, nullptr, 0, nullptr), WY_OK);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 4), WY_OK);
+      expect_selection(only4, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 2, 2), WY_OK);
+      expect_selection(range234, 4);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 4, 1), WY_OK);
+      expect_selection(only4, 4);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 1), WY_OK);
+      expect_selection(only1, 1);
+      WY_TEST_CHECK_EQ(invoke_i64_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 3, 2), WY_OK);
+      const bool range123[6] = {false, true, true, true, false, false};
+      expect_selection(range123, 1);
+
+      // Direct false on an unselected RANGE item preserves the live anchor;
+      // true on an already-selected item preserves the current interval.
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, items[0], WY_PROP_SELECTED, 0), WY_OK);
+      expect_selection(range123, 1);
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, items[2], WY_PROP_SELECTED, 1), WY_OK);
+      expect_selection(range123, 1);
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, items[1], WY_PROP_SELECTED, 0), WY_OK);
+      expect_selection(empty, -1);
+
+      // Standalone WY_PROP_SELECTED remains independent of sibling FocusScope
+      // mirroring and round-trips property/state/a11y.
+      const wy_component standalone = make_button(ctx, root, "Standalone", box_style(70.0f, 20.0f));
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, standalone, WY_PROP_SELECTED, 1), WY_OK);
+      WY_TEST_CHECK(is_selected(ctx, standalone));
+      WY_TEST_CHECK((component_state(ctx, standalone) & WY_COMPONENT_STATE_SELECTED) != 0);
+      WY_TEST_CHECK(a11y_selected(ctx, standalone));
+      WY_TEST_CHECK_EQ(invoke_i64(ctx, scope, WY_ACTION_COMPOSITE_SELECT, 0), WY_OK);
+      WY_TEST_CHECK(is_selected(ctx, standalone));
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, standalone, WY_PROP_SELECTED, 0), WY_OK);
+      WY_TEST_CHECK(!is_selected(ctx, standalone));
+      WY_TEST_CHECK((component_state(ctx, standalone) & WY_COMPONENT_STATE_SELECTED) == 0);
+      WY_TEST_CHECK(!a11y_selected(ctx, standalone));
       wy_context_destroy(ctx);
     }
   }

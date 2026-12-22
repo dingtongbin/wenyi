@@ -25,6 +25,8 @@ namespace {
 constexpr double kCompositeTypeaheadTimeoutSeconds = 0.5;
 constexpr size_t kMaxCompositeTypeaheadBytes = 256;
 
+void ReportCompositeAllocationFailure(wy_context* ctx, const char* operation);
+
 bool ReadCompositeInteger(const wy_value& value, int64_t* out) {
   if (out == nullptr) {
     return false;
@@ -856,18 +858,6 @@ int64_t FindTypeaheadTarget(wy_context* ctx, wy_node scope, ComponentData& data,
   return -1;
 }
 
-bool ReplaceSelectionKeys(ComponentData& data, std::vector<uint64_t> keys) {
-  std::sort(keys.begin(), keys.end());
-  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-  if (keys == data.composite_selected_keys) {
-    return false;
-  }
-  PreparePrimaryKeys(keys.size());
-  EnsureSelectedCapacity(data, keys.size());
-  data.composite_selected_keys.assign(keys.begin(), keys.end());
-  return true;
-}
-
 void MirrorSelection(wy_context* ctx, wy_node scope, ComponentData& data) {
   // Duplicate keys resolve to the first item in focusable order.
   if (data.composite_selected_keys.empty()) {
@@ -886,117 +876,225 @@ void MirrorSelection(wy_context* ctx, wy_node scope, ComponentData& data) {
   A11yNotifyStructure(ctx, scope);
 }
 
-bool QueueSelectionEvent(wy_context* ctx, wy_node scope, ComponentData& data,
-                         int64_t changed_index) {
-  if (ctx == nullptr || scope == 0) {
-    return false;
-  }
-  MirrorSelection(ctx, scope, data);
-  const int64_t count = SelectedCount(ctx, data);
-  DispatchSelectionChanged(ctx, scope, count, changed_index);
-  return true;
+enum class CompositeSelectionPlanKind : uint8_t {
+  kNone,
+  kReplaceSingle,
+  kAddSingle,
+  kRemoveSingle,
+  kClear,
+  kReplaceKeys,
+  kAddKeys
+};
+
+struct CompositeSelectionPlan {
+  CompositeSelectionPlanKind kind = CompositeSelectionPlanKind::kNone;
+  uint64_t single_key = 0;
+  std::vector<uint64_t> keys;
+  bool has_anchor = false;
+  uint64_t anchor_key = 0;
+  bool keys_changed = false;
+  bool anchor_changed = false;
+  int64_t event_index = -1;
+};
+
+void BaseSelectionPlan(const ComponentData& data, CompositeSelectionPlan* plan) {
+  plan->kind = CompositeSelectionPlanKind::kNone;
+  plan->single_key = 0;
+  plan->keys.clear();
+  plan->has_anchor = data.composite_has_anchor;
+  plan->anchor_key = data.composite_anchor_key;
+  plan->keys_changed = false;
+  plan->anchor_changed = false;
+  plan->event_index = -1;
 }
 
-int64_t SetActiveKeyInternal(wy_context* ctx, wy_node scope_id, uint64_t new_key, bool focus_target,
-                             bool apply_follow_focus, bool extend_selection, bool clear_typeahead,
-                             bool follow_when_unchanged = false) {
+void FinalizeSelectionPlan(ComponentData& data, CompositeSelectionPlan* plan) {
+  if (plan->kind == CompositeSelectionPlanKind::kReplaceKeys ||
+      plan->kind == CompositeSelectionPlanKind::kAddKeys) {
+    std::sort(plan->keys.begin(), plan->keys.end());
+    plan->keys.erase(std::unique(plan->keys.begin(), plan->keys.end()), plan->keys.end());
+  }
+  plan->anchor_changed = data.composite_has_anchor != plan->has_anchor ||
+                         (plan->has_anchor && data.composite_anchor_key != plan->anchor_key);
+  switch (plan->kind) {
+    case CompositeSelectionPlanKind::kNone:
+      plan->keys_changed = false;
+      break;
+    case CompositeSelectionPlanKind::kReplaceSingle:
+      plan->keys_changed = !(data.composite_selected_keys.size() == 1 &&
+                             data.composite_selected_keys[0] == plan->single_key);
+      break;
+    case CompositeSelectionPlanKind::kAddSingle:
+      plan->keys_changed = !SelectedContains(data, plan->single_key);
+      break;
+    case CompositeSelectionPlanKind::kRemoveSingle:
+      plan->keys_changed = SelectedContains(data, plan->single_key);
+      break;
+    case CompositeSelectionPlanKind::kClear:
+      plan->keys_changed = !data.composite_selected_keys.empty();
+      break;
+    case CompositeSelectionPlanKind::kReplaceKeys:
+      plan->keys_changed = plan->keys != data.composite_selected_keys;
+      break;
+    case CompositeSelectionPlanKind::kAddKeys:
+      plan->keys_changed = false;
+      for (uint64_t key : plan->keys) {
+        if (!SelectedContains(data, key)) {
+          plan->keys_changed = true;
+          break;
+        }
+      }
+      break;
+  }
+}
+
+wy_status PrepareSelectionPlanStorage(wy_context* ctx, ComponentData& data,
+                                      const CompositeSelectionPlan& plan) {
+  if (!plan.keys_changed) {
+    return WY_OK;
+  }
+  try {
+    size_t final_count = data.composite_selected_keys.size();
+    switch (plan.kind) {
+      case CompositeSelectionPlanKind::kNone:
+        break;
+      case CompositeSelectionPlanKind::kReplaceSingle:
+        final_count = 1;
+        break;
+      case CompositeSelectionPlanKind::kAddSingle:
+        if (!SelectedContains(data, plan.single_key)) {
+          ++final_count;
+        }
+        break;
+      case CompositeSelectionPlanKind::kRemoveSingle:
+        if (SelectedContains(data, plan.single_key)) {
+          --final_count;
+        }
+        break;
+      case CompositeSelectionPlanKind::kClear:
+        final_count = 0;
+        break;
+      case CompositeSelectionPlanKind::kReplaceKeys:
+        final_count = plan.keys.size();
+        break;
+      case CompositeSelectionPlanKind::kAddKeys:
+        final_count = data.composite_selected_keys.size();
+        for (uint64_t key : plan.keys) {
+          if (!SelectedContains(data, key)) {
+            ++final_count;
+          }
+        }
+        break;
+    }
+    EnsureSelectedCapacity(data, final_count);
+    if (final_count > 0) {
+      PreparePrimaryKeys(final_count);
+    }
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.selection_prepare");
+    return WY_ERR_OUT_OF_MEMORY;
+  }
+  return WY_OK;
+}
+
+void CommitSelectionPlan(wy_context* ctx, wy_node scope, ComponentData& data,
+                         const CompositeSelectionPlan& plan) {
+  if (plan.keys_changed) {
+    switch (plan.kind) {
+      case CompositeSelectionPlanKind::kNone:
+        break;
+      case CompositeSelectionPlanKind::kReplaceSingle:
+        SetSingleSelectionKey(data, plan.single_key);
+        break;
+      case CompositeSelectionPlanKind::kAddSingle:
+        SelectedInsert(data, plan.single_key);
+        break;
+      case CompositeSelectionPlanKind::kRemoveSingle:
+        SelectedErase(data, plan.single_key);
+        break;
+      case CompositeSelectionPlanKind::kClear:
+        data.composite_selected_keys.clear();
+        break;
+      case CompositeSelectionPlanKind::kReplaceKeys:
+        data.composite_selected_keys.assign(plan.keys.begin(), plan.keys.end());
+        break;
+      case CompositeSelectionPlanKind::kAddKeys:
+        for (uint64_t key : plan.keys) {
+          SelectedInsert(data, key);
+        }
+        break;
+    }
+  }
+  data.composite_has_anchor = plan.has_anchor;
+  data.composite_anchor_key = plan.anchor_key;
+  if (plan.keys_changed) {
+    MirrorSelection(ctx, scope, data);
+    const int64_t count = SelectedCount(ctx, data);
+    DispatchSelectionChanged(ctx, scope, count, plan.event_index);
+  } else if (plan.anchor_changed) {
+    A11yNotifyStructure(ctx, scope);
+  }
+}
+
+wy_status BuildRangeSelectionKeys(wy_context* ctx, wy_node scope, const ComponentData& data,
+                                  int64_t low, int64_t high, std::vector<uint64_t>* keys) {
+  keys->clear();
+  keys->reserve(static_cast<size_t>(high - low + 1));
+  for (int64_t index = low; index <= high; ++index) {
+    const wy_node item = data.composite_items[static_cast<size_t>(index)];
+    if (ItemNavigable(ctx, scope, item)) {
+      keys->push_back(EffectiveKey(ctx, item));
+    }
+  }
+  return WY_OK;
+}
+
+wy_status SetActiveKeyInternal(wy_context* ctx, wy_node scope_id, uint64_t new_key,
+                               bool focus_target, bool apply_follow_focus, bool extend_selection,
+                               bool clear_typeahead, bool follow_when_unchanged = false,
+                               int64_t* out_new_index = nullptr) {
+  if (out_new_index != nullptr) {
+    *out_new_index = -1;
+  }
   ComponentData* data = DataFor(ctx, scope_id);
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
-    return -1;
+    return WY_ERR_INVALID_STATE;
   }
-  RefreshItems(ctx, scope_id, *data);
-  const int64_t old_index = ActiveIndexInItems(ctx, *data);
-  const uint64_t old_key = data->composite_active_key;
-  int64_t new_index = -1;
-  wy_node target = 0;
-  if (new_key != 0) {
-    new_index = FirstIndexForKey(ctx, *data, new_key);
-    if (new_index < 0) {
-      return -1;
-    }
-    target = data->composite_items[static_cast<size_t>(new_index)];
-    if (!ItemNavigable(ctx, scope_id, target)) {
-      return -1;
-    }
-  }
-  const bool will_follow = apply_follow_focus && (new_key != old_key || follow_when_unchanged) &&
-                           new_key != 0 && data->composite_follow_focus &&
-                           data->composite_selection_mode != WY_COMPOSITE_SELECTION_NONE;
-  if (will_follow) {
-    size_t needed = data->composite_selected_keys.size();
-    if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_SINGLE) {
-      needed = 1;
-    } else if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-      needed = SelectedContains(*data, new_key) ? needed : needed + 1;
-    } else if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_RANGE) {
-      needed = 1;
-      if (extend_selection && data->composite_has_anchor) {
-        const int64_t anchor_index = FirstIndexForKey(ctx, *data, data->composite_anchor_key);
-        if (anchor_index >= 0) {
-          needed = static_cast<size_t>(std::max<int64_t>(anchor_index, new_index) -
-                                       std::min<int64_t>(anchor_index, new_index) + 1);
-        }
+  try {
+    RefreshItems(ctx, scope_id, *data);
+    const int64_t old_index = ActiveIndexInItems(ctx, *data);
+    const uint64_t old_key = data->composite_active_key;
+    int64_t new_index = -1;
+    wy_node target = 0;
+    if (new_key != 0) {
+      new_index = FirstIndexForKey(ctx, *data, new_key);
+      if (new_index < 0) {
+        return WY_ERR_INVALID_STATE;
+      }
+      target = data->composite_items[static_cast<size_t>(new_index)];
+      if (!ItemNavigable(ctx, scope_id, target)) {
+        return WY_ERR_INVALID_STATE;
       }
     }
-    EnsureSelectedCapacity(*data, needed);
-    PreparePrimaryKeys(needed);
-  }
-  if (new_key != old_key) {
-    data->composite_active_key = new_key;
-    if (clear_typeahead) {
-      ClearTypeahead(*data);
-    }
-    DispatchActiveChanged(ctx, scope_id, new_index, old_index);
-    data = DataFor(ctx, scope_id);
-    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE ||
-        data->composite_active_key != new_key) {
-      return -1;
-    }
-  }
-  if (focus_target && new_key != 0) {
-    RefreshItems(ctx, scope_id, *data);
-    const int64_t current_index = FirstIndexForKey(ctx, *data, new_key);
-    if (current_index < 0) {
-      return -1;
-    }
-    const wy_node current_target = data->composite_items[static_cast<size_t>(current_index)];
-    if (!ItemNavigable(ctx, scope_id, current_target)) {
-      return -1;
-    }
-    if (ctx->focused != current_target) {
-      FocusNode(ctx, current_target);
-      data = DataFor(ctx, scope_id);
-      if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE ||
-          data->composite_active_key != new_key) {
-        return -1;
-      }
-    }
-  }
-  if (apply_follow_focus && (new_key != old_key || follow_when_unchanged) && new_key != 0 &&
-      data->composite_follow_focus &&
-      data->composite_selection_mode != WY_COMPOSITE_SELECTION_NONE) {
-    RefreshItems(ctx, scope_id, *data);
-    const int64_t current_index = FirstIndexForKey(ctx, *data, new_key);
-    if (current_index >= 0 &&
-        ItemNavigable(ctx, scope_id, data->composite_items[static_cast<size_t>(current_index)])) {
+    const bool active_will_change = new_key != old_key;
+    const bool will_follow = apply_follow_focus && (active_will_change || follow_when_unchanged) &&
+                             new_key != 0 && data->composite_follow_focus &&
+                             data->composite_selection_mode != WY_COMPOSITE_SELECTION_NONE;
+    CompositeSelectionPlan plan;
+    BaseSelectionPlan(*data, &plan);
+    if (will_follow) {
+      plan.event_index = new_index;
       if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_SINGLE) {
-        const bool already = data->composite_selected_keys.size() == 1 &&
-                             data->composite_selected_keys[0] == new_key;
-        if (!already) {
-          SetSingleSelectionKey(*data, new_key);
-          data->composite_has_anchor = false;
-          data->composite_anchor_key = 0;
-          QueueSelectionEvent(ctx, scope_id, *data, current_index);
-        } else if (data->composite_has_anchor || data->composite_anchor_key != 0) {
-          data->composite_has_anchor = false;
-          data->composite_anchor_key = 0;
-        }
+        plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+        plan.single_key = new_key;
+        plan.has_anchor = false;
+        plan.anchor_key = 0;
       } else if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-        data->composite_has_anchor = false;
-        data->composite_anchor_key = 0;
         if (!SelectedContains(*data, new_key)) {
-          SelectedInsert(*data, new_key);
-          QueueSelectionEvent(ctx, scope_id, *data, current_index);
+          plan.kind = CompositeSelectionPlanKind::kAddSingle;
+          plan.single_key = new_key;
+          plan.has_anchor = true;
+          plan.anchor_key = new_key;
         }
       } else if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_RANGE) {
         bool anchor_valid = false;
@@ -1008,38 +1106,70 @@ int64_t SetActiveKeyInternal(wy_context* ctx, wy_node scope_id, uint64_t new_key
                                        data->composite_items[static_cast<size_t>(anchor_index)]);
         }
         if (!anchor_valid) {
-          const bool already = data->composite_selected_keys.size() == 1 &&
-                               data->composite_selected_keys[0] == new_key;
-          const bool anchor_changed =
-              !data->composite_has_anchor || data->composite_anchor_key != new_key;
-          data->composite_has_anchor = true;
-          data->composite_anchor_key = new_key;
-          if (!already) {
-            SetSingleSelectionKey(*data, new_key);
-            QueueSelectionEvent(ctx, scope_id, *data, current_index);
-          } else if (anchor_changed) {
-            data->composite_has_anchor = true;
-            data->composite_anchor_key = new_key;
-          }
+          plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+          plan.single_key = new_key;
+          plan.has_anchor = true;
+          plan.anchor_key = new_key;
         } else {
-          const int64_t low = std::min(anchor_index, current_index);
-          const int64_t high = std::max(anchor_index, current_index);
-          std::vector<uint64_t> keys;
-          keys.reserve(static_cast<size_t>(high - low + 1));
-          for (int64_t index = low; index <= high; ++index) {
-            const wy_node item = data->composite_items[static_cast<size_t>(index)];
-            if (ItemNavigable(ctx, scope_id, item)) {
-              keys.push_back(EffectiveKey(ctx, item));
-            }
-          }
-          if (ReplaceSelectionKeys(*data, std::move(keys))) {
-            QueueSelectionEvent(ctx, scope_id, *data, current_index);
-          }
+          plan.kind = CompositeSelectionPlanKind::kReplaceKeys;
+          plan.has_anchor = true;
+          plan.anchor_key = data->composite_anchor_key;
+          const int64_t low = std::min(anchor_index, new_index);
+          const int64_t high = std::max(anchor_index, new_index);
+          (void)BuildRangeSelectionKeys(ctx, scope_id, *data, low, high, &plan.keys);
+        }
+      }
+      FinalizeSelectionPlan(*data, &plan);
+      if (plan.keys_changed) {
+        const wy_status storage_status = PrepareSelectionPlanStorage(ctx, *data, plan);
+        if (storage_status != WY_OK) {
+          return storage_status;
         }
       }
     }
+    if (active_will_change || (will_follow && plan.keys_changed)) {
+      const wy_status event_status = PrepareComponentEventDispatch(ctx);
+      if (event_status != WY_OK) {
+        return event_status;
+      }
+    }
+    if (active_will_change) {
+      data->composite_active_key = new_key;
+      if (clear_typeahead) {
+        ClearTypeahead(*data);
+      }
+      DispatchActiveChanged(ctx, scope_id, new_index, old_index);
+      data = DataFor(ctx, scope_id);
+      if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE ||
+          data->composite_active_key != new_key) {
+        return WY_OK;
+      }
+    }
+    if (focus_target && new_key != 0) {
+      if (target == 0 || FindNode(ctx, target) == nullptr || EffectiveKey(ctx, target) != new_key ||
+          !ItemNavigable(ctx, scope_id, target)) {
+        return WY_ERR_INVALID_STATE;
+      }
+      if (ctx->focused != target) {
+        FocusNode(ctx, target);
+        data = DataFor(ctx, scope_id);
+        if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE ||
+            data->composite_active_key != new_key) {
+          return WY_OK;
+        }
+      }
+    }
+    if (will_follow && (plan.keys_changed || plan.anchor_changed)) {
+      CommitSelectionPlan(ctx, scope_id, *data, plan);
+    }
+    if (out_new_index != nullptr) {
+      *out_new_index = new_index;
+    }
+    return WY_OK;
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.active_update");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  return new_index;
 }
 
 wy_status SetActiveIndexInternal(wy_context* ctx, wy_node scope, int64_t index, bool focus_target,
@@ -1049,22 +1179,25 @@ wy_status SetActiveIndexInternal(wy_context* ctx, wy_node scope, int64_t index, 
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
   }
-  RefreshItems(ctx, scope, *data);
-  if (index < -1 || index >= static_cast<int64_t>(data->composite_items.size())) {
-    return WY_ERR_INVALID_ARGUMENT;
+  try {
+    RefreshItems(ctx, scope, *data);
+    if (index < -1 || index >= static_cast<int64_t>(data->composite_items.size())) {
+      return WY_ERR_INVALID_ARGUMENT;
+    }
+    if (index == -1) {
+      return SetActiveKeyInternal(ctx, scope, 0, false, false, false, clear_typeahead);
+    }
+    const wy_node item = data->composite_items[static_cast<size_t>(index)];
+    if (!ItemNavigable(ctx, scope, item)) {
+      return WY_ERR_INVALID_STATE;
+    }
+    const uint64_t key = EffectiveKey(ctx, item);
+    return SetActiveKeyInternal(ctx, scope, key, focus_target, apply_follow_focus, extend_selection,
+                                clear_typeahead, follow_when_unchanged);
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.active_index");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  if (index == -1) {
-    (void)SetActiveKeyInternal(ctx, scope, 0, false, false, false, clear_typeahead);
-    return WY_OK;
-  }
-  const wy_node item = data->composite_items[static_cast<size_t>(index)];
-  if (!ItemNavigable(ctx, scope, item)) {
-    return WY_ERR_INVALID_STATE;
-  }
-  const uint64_t key = EffectiveKey(ctx, item);
-  (void)SetActiveKeyInternal(ctx, scope, key, focus_target, apply_follow_focus, extend_selection,
-                             clear_typeahead, follow_when_unchanged);
-  return WY_OK;
 }
 
 wy_status MoveActiveStep(wy_context* ctx, wy_node scope, int64_t delta, bool extend_selection) {
@@ -1072,14 +1205,18 @@ wy_status MoveActiveStep(wy_context* ctx, wy_node scope, int64_t delta, bool ext
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
   }
-  RefreshItems(ctx, scope, *data);
-  const int64_t from = ActiveIndexInItems(ctx, *data);
-  const int64_t target = FindNavigableTarget(ctx, scope, *data, from, delta);
-  if (target < 0) {
-    return WY_OK;
+  try {
+    RefreshItems(ctx, scope, *data);
+    const int64_t from = ActiveIndexInItems(ctx, *data);
+    const int64_t target = FindNavigableTarget(ctx, scope, *data, from, delta);
+    if (target < 0) {
+      return WY_OK;
+    }
+    return SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.navigation");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  (void)SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
-  return WY_OK;
 }
 
 wy_status MoveActiveEdge(wy_context* ctx, wy_node scope, bool last, bool extend_selection) {
@@ -1087,13 +1224,17 @@ wy_status MoveActiveEdge(wy_context* ctx, wy_node scope, bool last, bool extend_
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
   }
-  RefreshItems(ctx, scope, *data);
-  const int64_t target = FindEdgeTarget(ctx, scope, *data, last);
-  if (target < 0) {
-    return WY_OK;
+  try {
+    RefreshItems(ctx, scope, *data);
+    const int64_t target = FindEdgeTarget(ctx, scope, *data, last);
+    if (target < 0) {
+      return WY_OK;
+    }
+    return SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.navigation");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  (void)SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
-  return WY_OK;
 }
 
 wy_status MoveActivePage(wy_context* ctx, wy_node scope, int64_t direction, bool extend_selection) {
@@ -1101,22 +1242,25 @@ wy_status MoveActivePage(wy_context* ctx, wy_node scope, int64_t direction, bool
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
   }
-  RefreshItems(ctx, scope, *data);
-  const int64_t from = ActiveIndexInItems(ctx, *data);
-  const int64_t target = FindPageTarget(ctx, scope, *data, from, direction);
-  if (target < 0) {
-    return WY_OK;
+  try {
+    RefreshItems(ctx, scope, *data);
+    const int64_t from = ActiveIndexInItems(ctx, *data);
+    const int64_t target = FindPageTarget(ctx, scope, *data, from, direction);
+    if (target < 0) {
+      return WY_OK;
+    }
+    return SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
+  } catch (...) {
+    ReportCompositeAllocationFailure(ctx, "composite.navigation");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  (void)SetActiveIndexInternal(ctx, scope, target, true, true, extend_selection, true);
-  return WY_OK;
 }
 
 wy_status MoveActiveForSelection(wy_context* ctx, wy_node scope, uint64_t key) {
-  (void)SetActiveKeyInternal(ctx, scope, key, true, false, false, true);
-  return WY_OK;
+  return SetActiveKeyInternal(ctx, scope, key, true, false, false, true);
 }
 
-wy_status SelectAction(wy_context* ctx, wy_node scope, int64_t index, int64_t mode) {
+wy_status SelectAction(wy_context* ctx, wy_node scope, int64_t index, int64_t mode) try {
   ComponentData* data = DataFor(ctx, scope);
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
@@ -1131,154 +1275,146 @@ wy_status SelectAction(wy_context* ctx, wy_node scope, int64_t index, int64_t mo
   if (index < 0 || index >= static_cast<int64_t>(data->composite_items.size())) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  wy_node item = data->composite_items[static_cast<size_t>(index)];
+  const wy_node item = data->composite_items[static_cast<size_t>(index)];
   if (!ItemNavigable(ctx, scope, item)) {
     return WY_ERR_INVALID_STATE;
   }
   const uint64_t key = EffectiveKey(ctx, item);
-  int32_t selection_mode = data->composite_selection_mode;
-  bool target_selected_after = true;
+  const int32_t selection_mode = data->composite_selection_mode;
+  CompositeSelectionPlan plan;
+  BaseSelectionPlan(*data, &plan);
+  plan.event_index = index;
   if (selection_mode == WY_COMPOSITE_SELECTION_SINGLE) {
-    if (mode == 1) {
-      target_selected_after =
-          !(data->composite_selected_keys.size() == 1 && SelectedContains(*data, key));
-    }
-  } else if (selection_mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-    if (mode == 1) {
-      target_selected_after = !SelectedContains(*data, key);
-    }
-  }
-  size_t needed_selection_keys = 1;
-  if (selection_mode == WY_COMPOSITE_SELECTION_SINGLE) {
-    needed_selection_keys =
-        (mode == 1 && data->composite_selected_keys.size() == 1 && SelectedContains(*data, key))
-            ? 0
-            : 1;
-  } else if (selection_mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-    if (mode == 0) {
-      needed_selection_keys = 1;
-    } else if (mode == 1) {
-      needed_selection_keys = SelectedContains(*data, key)
-                                  ? data->composite_selected_keys.size()
-                                  : data->composite_selected_keys.size() + 1;
-    } else {
-      needed_selection_keys = data->composite_selected_keys.size() + data->composite_items.size();
-    }
-  } else if (selection_mode == WY_COMPOSITE_SELECTION_RANGE && mode == 2 &&
-             data->composite_has_anchor) {
-    const int64_t anchor_index = FirstIndexForKey(ctx, *data, data->composite_anchor_key);
-    needed_selection_keys =
-        anchor_index >= 0
-            ? static_cast<size_t>(std::max(anchor_index, index) - std::min(anchor_index, index) + 1)
-            : 1;
-  }
-  EnsureSelectedCapacity(*data, needed_selection_keys);
-  PreparePrimaryKeys(needed_selection_keys);
-  if (data->composite_follow_selection && target_selected_after) {
-    (void)MoveActiveForSelection(ctx, scope, key);
-    data = DataFor(ctx, scope);
-    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
-      return WY_OK;
-    }
-    RefreshItems(ctx, scope, *data);
-    const int64_t current_index = FirstIndexForKey(ctx, *data, key);
-    if (current_index < 0) {
-      return WY_OK;
-    }
-    item = data->composite_items[static_cast<size_t>(current_index)];
-    if (!ItemNavigable(ctx, scope, item)) {
-      return WY_ERR_INVALID_STATE;
-    }
-    index = current_index;
-  }
-  bool changed = false;
-  const int32_t event_index = ClampEventIndex(index);
-  if (selection_mode == WY_COMPOSITE_SELECTION_SINGLE) {
-    data->composite_has_anchor = false;
-    data->composite_anchor_key = 0;
+    plan.has_anchor = false;
+    plan.anchor_key = 0;
     if (mode == 1 && data->composite_selected_keys.size() == 1 && SelectedContains(*data, key)) {
-      data->composite_selected_keys.clear();
-      changed = true;
-    } else if (!(data->composite_selected_keys.size() == 1 && SelectedContains(*data, key))) {
-      SetSingleSelectionKey(*data, key);
-      changed = true;
+      plan.kind = CompositeSelectionPlanKind::kClear;
+    } else {
+      plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+      plan.single_key = key;
     }
   } else if (selection_mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-    data->composite_has_anchor = false;
-    data->composite_anchor_key = 0;
     if (mode == 0) {
-      if (!(data->composite_selected_keys.size() == 1 && SelectedContains(*data, key))) {
-        SetSingleSelectionKey(*data, key);
-        changed = true;
-      }
+      plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+      plan.single_key = key;
+      plan.has_anchor = true;
+      plan.anchor_key = key;
     } else if (mode == 1) {
       if (SelectedContains(*data, key)) {
-        SelectedErase(*data, key);
-        changed = true;
+        plan.kind = CompositeSelectionPlanKind::kRemoveSingle;
+        plan.single_key = key;
+        if (plan.has_anchor && plan.anchor_key == key) {
+          plan.has_anchor = false;
+          plan.anchor_key = 0;
+        }
       } else {
-        SelectedInsert(*data, key);
-        changed = true;
+        plan.kind = CompositeSelectionPlanKind::kAddSingle;
+        plan.single_key = key;
+        plan.has_anchor = true;
+        plan.anchor_key = key;
       }
     } else {
-      // EXTEND_RANGE keeps an additive contiguous interval in MULTIPLE mode;
-      // range anchors remain a RANGE-mode concept.
-      std::vector<uint64_t> keys(data->composite_selected_keys.begin(),
-                                 data->composite_selected_keys.end());
-      for (int64_t i = 0; i <= index; ++i) {
-        const wy_node between = data->composite_items[static_cast<size_t>(i)];
-        if (!ItemNavigable(ctx, scope, between)) {
-          continue;
-        }
-        keys.push_back(EffectiveKey(ctx, between));
+      int64_t anchor_index = -1;
+      if (plan.has_anchor) {
+        anchor_index = FirstIndexForKey(ctx, *data, plan.anchor_key);
       }
-      changed = ReplaceSelectionKeys(*data, std::move(keys));
+      if (anchor_index < 0) {
+        plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+        plan.single_key = key;
+        plan.has_anchor = true;
+        plan.anchor_key = key;
+      } else {
+        const int64_t low = std::min(anchor_index, index);
+        const int64_t high = std::max(anchor_index, index);
+        plan.kind = CompositeSelectionPlanKind::kAddKeys;
+        (void)BuildRangeSelectionKeys(ctx, scope, *data, low, high, &plan.keys);
+      }
     }
   } else if (selection_mode == WY_COMPOSITE_SELECTION_RANGE) {
     if (mode == 2) {
       int64_t anchor_index = -1;
-      if (data->composite_has_anchor) {
-        anchor_index = FirstIndexForKey(ctx, *data, data->composite_anchor_key);
+      if (plan.has_anchor) {
+        anchor_index = FirstIndexForKey(ctx, *data, plan.anchor_key);
         if (anchor_index >= 0 &&
             !ItemNavigable(ctx, scope, data->composite_items[static_cast<size_t>(anchor_index)])) {
           anchor_index = -1;
         }
       }
       if (anchor_index < 0) {
-        if (!(data->composite_selected_keys.size() == 1 && SelectedContains(*data, key))) {
-          SetSingleSelectionKey(*data, key);
-          changed = true;
-        }
-        data->composite_has_anchor = true;
-        data->composite_anchor_key = key;
+        plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+        plan.single_key = key;
+        plan.has_anchor = true;
+        plan.anchor_key = key;
       } else {
         const int64_t low = std::min(anchor_index, index);
         const int64_t high = std::max(anchor_index, index);
-        std::vector<uint64_t> keys;
-        keys.reserve(static_cast<size_t>(high - low + 1));
-        for (int64_t i = low; i <= high; ++i) {
-          const wy_node between = data->composite_items[static_cast<size_t>(i)];
-          if (ItemNavigable(ctx, scope, between)) {
-            keys.push_back(EffectiveKey(ctx, between));
-          }
-        }
-        changed = ReplaceSelectionKeys(*data, std::move(keys));
+        plan.kind = CompositeSelectionPlanKind::kReplaceKeys;
+        (void)BuildRangeSelectionKeys(ctx, scope, *data, low, high, &plan.keys);
       }
     } else {
-      changed = !(data->composite_selected_keys.size() == 1 && SelectedContains(*data, key));
-      if (changed) {
-        SetSingleSelectionKey(*data, key);
-      }
-      data->composite_has_anchor = true;
-      data->composite_anchor_key = key;
+      plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+      plan.single_key = key;
+      plan.has_anchor = true;
+      plan.anchor_key = key;
     }
   }
-  if (changed) {
-    QueueSelectionEvent(ctx, scope, *data, event_index);
+  FinalizeSelectionPlan(*data, &plan);
+  bool target_selected_after = false;
+  switch (plan.kind) {
+    case CompositeSelectionPlanKind::kReplaceSingle:
+    case CompositeSelectionPlanKind::kAddSingle:
+      target_selected_after = plan.single_key == key;
+      break;
+    case CompositeSelectionPlanKind::kReplaceKeys:
+    case CompositeSelectionPlanKind::kAddKeys:
+      target_selected_after = std::binary_search(plan.keys.begin(), plan.keys.end(), key);
+      break;
+    case CompositeSelectionPlanKind::kRemoveSingle:
+    case CompositeSelectionPlanKind::kClear:
+      target_selected_after = false;
+      break;
+    case CompositeSelectionPlanKind::kNone:
+      target_selected_after = SelectedContains(*data, key);
+      break;
+  }
+  const bool follow_active = data->composite_follow_selection && target_selected_after;
+  if (plan.keys_changed) {
+    const wy_status storage_status = PrepareSelectionPlanStorage(ctx, *data, plan);
+    if (storage_status != WY_OK) {
+      return storage_status;
+    }
+  }
+  if (follow_active || plan.keys_changed) {
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+  }
+  if (follow_active) {
+    const wy_status active_status = MoveActiveForSelection(ctx, scope, key);
+    if (active_status != WY_OK) {
+      return active_status;
+    }
+    data = DataFor(ctx, scope);
+    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
+      return WY_OK;
+    }
+    const int64_t current_index = FirstIndexForKey(ctx, *data, key);
+    if (current_index < 0) {
+      return WY_OK;
+    }
+    plan.event_index = current_index;
+  }
+  if (plan.keys_changed || plan.anchor_changed) {
+    CommitSelectionPlan(ctx, scope, *data, plan);
   }
   return WY_OK;
+} catch (...) {
+  ReportCompositeAllocationFailure(ctx, "composite.select");
+  return WY_ERR_OUT_OF_MEMORY;
 }
 
-wy_status SelectAllAction(wy_context* ctx, wy_node scope) {
+wy_status SelectAllAction(wy_context* ctx, wy_node scope) try {
   ComponentData* data = DataFor(ctx, scope);
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
@@ -1288,8 +1424,11 @@ wy_status SelectAllAction(wy_context* ctx, wy_node scope) {
     return WY_ERR_UNSUPPORTED;
   }
   RefreshItems(ctx, scope, *data);
-  std::vector<uint64_t> keys;
-  keys.reserve(data->composite_items.size());
+  CompositeSelectionPlan plan;
+  BaseSelectionPlan(*data, &plan);
+  plan.kind = CompositeSelectionPlanKind::kReplaceKeys;
+  plan.event_index = -1;
+  plan.keys.reserve(data->composite_items.size());
   uint64_t first_key = 0;
   for (wy_node item : data->composite_items) {
     if (ItemNavigable(ctx, scope, item)) {
@@ -1297,25 +1436,34 @@ wy_status SelectAllAction(wy_context* ctx, wy_node scope) {
       if (first_key == 0) {
         first_key = key;
       }
-      keys.push_back(key);
+      plan.keys.push_back(key);
     }
   }
-  const bool range_mode = data->composite_selection_mode == WY_COMPOSITE_SELECTION_RANGE;
-  const bool changed = ReplaceSelectionKeys(*data, std::move(keys));
-  if (range_mode) {
-    data->composite_has_anchor = first_key != 0;
-    data->composite_anchor_key = first_key;
-  } else {
-    data->composite_has_anchor = false;
-    data->composite_anchor_key = 0;
+  if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_RANGE) {
+    plan.has_anchor = first_key != 0;
+    plan.anchor_key = first_key;
   }
-  if (changed) {
-    QueueSelectionEvent(ctx, scope, *data, -1);
+  FinalizeSelectionPlan(*data, &plan);
+  if (plan.keys_changed) {
+    const wy_status storage_status = PrepareSelectionPlanStorage(ctx, *data, plan);
+    if (storage_status != WY_OK) {
+      return storage_status;
+    }
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+  }
+  if (plan.keys_changed || plan.anchor_changed) {
+    CommitSelectionPlan(ctx, scope, *data, plan);
   }
   return WY_OK;
+} catch (...) {
+  ReportCompositeAllocationFailure(ctx, "composite.select_all");
+  return WY_ERR_OUT_OF_MEMORY;
 }
 
-wy_status ClearSelectionAction(wy_context* ctx, wy_node scope) {
+wy_status ClearSelectionAction(wy_context* ctx, wy_node scope) try {
   ComponentData* data = DataFor(ctx, scope);
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
@@ -1323,17 +1471,33 @@ wy_status ClearSelectionAction(wy_context* ctx, wy_node scope) {
   if (data->composite_selection_mode == WY_COMPOSITE_SELECTION_NONE) {
     return WY_OK;
   }
-  const bool changed = !data->composite_selected_keys.empty();
-  data->composite_selected_keys.clear();
-  data->composite_has_anchor = false;
-  data->composite_anchor_key = 0;
-  if (changed) {
-    QueueSelectionEvent(ctx, scope, *data, -1);
+  CompositeSelectionPlan plan;
+  BaseSelectionPlan(*data, &plan);
+  plan.kind = CompositeSelectionPlanKind::kClear;
+  plan.has_anchor = false;
+  plan.anchor_key = 0;
+  plan.event_index = -1;
+  FinalizeSelectionPlan(*data, &plan);
+  if (plan.keys_changed) {
+    const wy_status storage_status = PrepareSelectionPlanStorage(ctx, *data, plan);
+    if (storage_status != WY_OK) {
+      return storage_status;
+    }
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+  }
+  if (plan.keys_changed || plan.anchor_changed) {
+    CommitSelectionPlan(ctx, scope, *data, plan);
   }
   return WY_OK;
+} catch (...) {
+  ReportCompositeAllocationFailure(ctx, "composite.clear_selection");
+  return WY_ERR_OUT_OF_MEMORY;
 }
 
-wy_status TypeaheadAction(wy_context* ctx, wy_node scope, std::string_view text) {
+wy_status TypeaheadAction(wy_context* ctx, wy_node scope, std::string_view text) try {
   ComponentData* data = DataFor(ctx, scope);
   if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
     return WY_ERR_UNSUPPORTED;
@@ -1346,32 +1510,50 @@ wy_status TypeaheadAction(wy_context* ctx, wy_node scope, std::string_view text)
   const int64_t active = ActiveIndexInItems(ctx, *data);
   const int64_t target = FindTypeaheadTarget(ctx, scope, *data, text, active);
   if (target >= 0) {
-    (void)SetActiveIndexInternal(ctx, scope, target, true, true, false, true);
+    return SetActiveIndexInternal(ctx, scope, target, true, true, false, true);
   }
   return WY_OK;
+} catch (...) {
+  ReportCompositeAllocationFailure(ctx, "composite.typeahead");
+  return WY_ERR_OUT_OF_MEMORY;
 }
 
-wy_status ChangeSelectionMode(wy_context* ctx, wy_node scope, ComponentData& data, int32_t mode) {
+wy_status ChangeSelectionMode(wy_context* ctx, wy_node scope, ComponentData& data,
+                              int32_t mode) try {
   if (data.composite_selection_mode == mode) {
     return WY_OK;
   }
   if (mode == WY_COMPOSITE_SELECTION_NONE) {
-    const bool changed = !data.composite_selected_keys.empty();
-    if (changed) {
+    CompositeSelectionPlan plan;
+    BaseSelectionPlan(data, &plan);
+    plan.kind = CompositeSelectionPlanKind::kClear;
+    plan.has_anchor = false;
+    plan.anchor_key = 0;
+    plan.event_index = -1;
+    FinalizeSelectionPlan(data, &plan);
+    if (plan.keys_changed) {
       RefreshItems(ctx, scope, data);
+      const wy_status storage_status = PrepareSelectionPlanStorage(ctx, data, plan);
+      if (storage_status != WY_OK) {
+        return storage_status;
+      }
+      const wy_status event_status = PrepareComponentEventDispatch(ctx);
+      if (event_status != WY_OK) {
+        return event_status;
+      }
     }
-    data.composite_selected_keys.clear();
-    data.composite_has_anchor = false;
-    data.composite_anchor_key = 0;
     data.composite_selection_mode = mode;
-    if (changed) {
-      QueueSelectionEvent(ctx, scope, data, -1);
+    if (plan.keys_changed || plan.anchor_changed) {
+      CommitSelectionPlan(ctx, scope, data, plan);
     }
     return WY_OK;
   }
   if (mode == WY_COMPOSITE_SELECTION_SINGLE) {
-    data.composite_has_anchor = false;
-    data.composite_anchor_key = 0;
+    CompositeSelectionPlan plan;
+    BaseSelectionPlan(data, &plan);
+    plan.has_anchor = false;
+    plan.anchor_key = 0;
+    plan.event_index = -1;
     if (data.composite_selected_keys.size() > 1) {
       RefreshItems(ctx, scope, data);
       uint64_t keep = data.composite_selected_keys.front();
@@ -1382,17 +1564,30 @@ wy_status ChangeSelectionMode(wy_context* ctx, wy_node scope, ComponentData& dat
           break;
         }
       }
-      SetSingleSelectionKey(data, keep);
-      data.composite_selection_mode = mode;
-      QueueSelectionEvent(ctx, scope, data, -1);
+      plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+      plan.single_key = keep;
+      FinalizeSelectionPlan(data, &plan);
+      if (plan.keys_changed) {
+        const wy_status storage_status = PrepareSelectionPlanStorage(ctx, data, plan);
+        if (storage_status != WY_OK) {
+          return storage_status;
+        }
+        const wy_status event_status = PrepareComponentEventDispatch(ctx);
+        if (event_status != WY_OK) {
+          return event_status;
+        }
+      }
     } else {
-      data.composite_selection_mode = mode;
+      FinalizeSelectionPlan(data, &plan);
+    }
+    data.composite_selection_mode = mode;
+    if (plan.keys_changed || plan.anchor_changed) {
+      CommitSelectionPlan(ctx, scope, data, plan);
     }
     return WY_OK;
   }
   if (mode == WY_COMPOSITE_SELECTION_MULTIPLE) {
-    data.composite_has_anchor = false;
-    data.composite_anchor_key = 0;
+    // MULTIPLE retains a valid anchor for anchored EXTEND_RANGE semantics.
     data.composite_selection_mode = mode;
     return WY_OK;
   }
@@ -1406,25 +1601,38 @@ wy_status ChangeSelectionMode(wy_context* ctx, wy_node scope, ComponentData& dat
       break;
     }
   }
-  const bool selection_changed = target_key != 0 ? !(data.composite_selected_keys.size() == 1 &&
-                                                     data.composite_selected_keys[0] == target_key)
-                                                 : !data.composite_selected_keys.empty();
+  CompositeSelectionPlan plan;
+  BaseSelectionPlan(data, &plan);
+  plan.event_index = -1;
   if (target_key != 0) {
-    if (selection_changed) {
-      SetSingleSelectionKey(data, target_key);
-    }
-    data.composite_has_anchor = true;
-    data.composite_anchor_key = target_key;
+    plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+    plan.single_key = target_key;
+    plan.has_anchor = true;
+    plan.anchor_key = target_key;
   } else {
-    data.composite_selected_keys.clear();
-    data.composite_has_anchor = false;
-    data.composite_anchor_key = 0;
+    plan.kind = CompositeSelectionPlanKind::kClear;
+    plan.has_anchor = false;
+    plan.anchor_key = 0;
+  }
+  FinalizeSelectionPlan(data, &plan);
+  if (plan.keys_changed) {
+    const wy_status storage_status = PrepareSelectionPlanStorage(ctx, data, plan);
+    if (storage_status != WY_OK) {
+      return storage_status;
+    }
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
   }
   data.composite_selection_mode = mode;
-  if (selection_changed) {
-    QueueSelectionEvent(ctx, scope, data, -1);
+  if (plan.keys_changed || plan.anchor_changed) {
+    CommitSelectionPlan(ctx, scope, data, plan);
   }
   return WY_OK;
+} catch (...) {
+  ReportCompositeAllocationFailure(ctx, "composite.selection_mode");
+  return WY_ERR_OUT_OF_MEMORY;
 }
 
 void QueueDeferredActive(ComponentData& data, int64_t old_index, int64_t new_index) {
@@ -1576,7 +1784,8 @@ wy_status ReconcileCandidatesInternal(wy_context* ctx, wy_node scope) {
   bool new_has_anchor = data->composite_has_anchor;
   uint64_t new_anchor_key = data->composite_anchor_key;
   if (new_has_anchor &&
-      (data->composite_selection_mode != WY_COMPOSITE_SELECTION_RANGE ||
+      ((data->composite_selection_mode != WY_COMPOSITE_SELECTION_RANGE &&
+        data->composite_selection_mode != WY_COMPOSITE_SELECTION_MULTIPLE) ||
        !std::binary_search(surviving_keys.begin(), surviving_keys.end(), new_anchor_key))) {
     new_has_anchor = false;
     new_anchor_key = 0;
@@ -1584,6 +1793,14 @@ wy_status ReconcileCandidatesInternal(wy_context* ctx, wy_node scope) {
 
   PreparePrimaryKeys(new_selected_keys.size());
   EnsureSelectedCapacity(*data, new_selected_keys.size());
+  const bool active_changed =
+      new_active_key != old_active_key || old_active_index != new_active_index;
+  if (active_changed || selection_changed) {
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+  }
 
   for (wy_node item : old_items) {
     ApplyItemSelectedState(ctx, item, false);
@@ -1595,8 +1812,6 @@ wy_status ReconcileCandidatesInternal(wy_context* ctx, wy_node scope) {
   data->composite_anchor_key = new_anchor_key;
   MirrorSelection(ctx, scope, *data);
 
-  const bool active_changed =
-      new_active_key != old_active_key || old_active_index != new_active_index;
   if (active_changed) {
     QueueDeferredActive(*data, old_active_index, new_active_index);
   }
@@ -1637,102 +1852,94 @@ wy_status CompositeSetItemSelectedProperty(wy_context* ctx, wy_node item, bool s
   if (selected && !ItemNavigable(ctx, scope, item)) {
     return WY_ERR_INVALID_STATE;
   }
-  const auto build_plan = [&](ComponentData& current, const std::vector<wy_node>& items,
-                              uint64_t key, int64_t index, std::vector<uint64_t>* keys,
-                              bool* has_anchor, uint64_t* anchor_key,
-                              bool* target_selected) -> bool {
-    keys->assign(current.composite_selected_keys.begin(), current.composite_selected_keys.end());
-    bool has = false;
-    uint64_t anchor = 0;
-    bool result_selected = false;
-    switch (current.composite_selection_mode) {
-      case WY_COMPOSITE_SELECTION_SINGLE:
-        if (selected) {
-          keys->clear();
-          keys->push_back(key);
-          result_selected = true;
-        } else if (SelectedContains(current, key) && FirstIndexForKey(ctx, current, key) == index) {
-          keys->clear();
-        }
-        break;
-      case WY_COMPOSITE_SELECTION_MULTIPLE:
-        if (selected) {
-          if (!SelectedContains(current, key)) {
-            keys->push_back(key);
-          }
-          result_selected = true;
-        } else if (SelectedContains(current, key) && FirstIndexForKey(ctx, current, key) == index) {
-          keys->erase(std::remove(keys->begin(), keys->end(), key), keys->end());
-        }
-        break;
-      case WY_COMPOSITE_SELECTION_RANGE:
-        if (selected) {
-          keys->clear();
-          keys->push_back(key);
-          has = true;
-          anchor = key;
-          result_selected = true;
-        } else if (SelectedContains(current, key) && FirstIndexForKey(ctx, current, key) == index) {
-          keys->clear();
-        }
-        break;
-      default:
-        break;
-    }
-    std::sort(keys->begin(), keys->end());
-    keys->erase(std::unique(keys->begin(), keys->end()), keys->end());
-    *has_anchor = has;
-    *anchor_key = anchor;
-    *target_selected = result_selected;
-    (void)items;
-    return true;
-  };
-
   const uint64_t key = EffectiveKey(ctx, item);
-  std::vector<uint64_t> planned_keys;
-  bool planned_has_anchor = false;
-  uint64_t planned_anchor_key = 0;
-  bool target_selected = false;
-  build_plan(*data, data->composite_items, key, item_index, &planned_keys, &planned_has_anchor,
-             &planned_anchor_key, &target_selected);
-  if (selected && data->composite_follow_selection) {
-    EnsureSelectedCapacity(*data, planned_keys.size());
-    PreparePrimaryKeys(planned_keys.size());
-    (void)SetActiveKeyInternal(ctx, scope, key, true, false, false, true);
+  CompositeSelectionPlan plan;
+  BaseSelectionPlan(*data, &plan);
+  plan.event_index = item_index;
+  const bool is_primary =
+      SelectedContains(*data, key) && FirstIndexForKey(ctx, *data, key) == item_index;
+  switch (data->composite_selection_mode) {
+    case WY_COMPOSITE_SELECTION_SINGLE:
+      plan.has_anchor = false;
+      plan.anchor_key = 0;
+      if (selected) {
+        plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+        plan.single_key = key;
+      } else if (is_primary) {
+        plan.kind = CompositeSelectionPlanKind::kClear;
+      }
+      break;
+    case WY_COMPOSITE_SELECTION_MULTIPLE:
+      if (selected) {
+        if (!SelectedContains(*data, key)) {
+          plan.kind = CompositeSelectionPlanKind::kAddSingle;
+          plan.single_key = key;
+          plan.has_anchor = true;
+          plan.anchor_key = key;
+        }
+      } else if (is_primary) {
+        plan.kind = CompositeSelectionPlanKind::kRemoveSingle;
+        plan.single_key = key;
+        if (plan.has_anchor && plan.anchor_key == key) {
+          plan.has_anchor = false;
+          plan.anchor_key = 0;
+        }
+      }
+      break;
+    case WY_COMPOSITE_SELECTION_RANGE:
+      if (selected) {
+        if (!is_primary) {
+          plan.kind = CompositeSelectionPlanKind::kReplaceSingle;
+          plan.single_key = key;
+          plan.has_anchor = true;
+          plan.anchor_key = key;
+        }
+      } else if (is_primary) {
+        plan.kind = CompositeSelectionPlanKind::kClear;
+        plan.has_anchor = false;
+        plan.anchor_key = 0;
+      }
+      break;
+    default:
+      break;
+  }
+  FinalizeSelectionPlan(*data, &plan);
+  const bool follow_active = selected && data->composite_follow_selection;
+  if (plan.keys_changed) {
+    const wy_status storage_status = PrepareSelectionPlanStorage(ctx, *data, plan);
+    if (storage_status != WY_OK) {
+      return storage_status;
+    }
+  }
+  if (follow_active || plan.keys_changed) {
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+  }
+  if (follow_active) {
+    const wy_status active_status = SetActiveKeyInternal(ctx, scope, key, true, false, false, true);
+    if (active_status != WY_OK) {
+      return active_status;
+    }
     data = DataFor(ctx, scope);
-    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
+    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE || FindNode(ctx, item) == nullptr) {
       return WY_OK;
     }
-    RefreshItems(ctx, scope, *data);
-    item_index = -1;
+    int64_t current_index = -1;
     for (size_t index = 0; index < data->composite_items.size(); ++index) {
       if (data->composite_items[index] == item) {
-        item_index = static_cast<int64_t>(index);
+        current_index = static_cast<int64_t>(index);
         break;
       }
     }
-    if (item_index < 0) {
+    if (current_index < 0) {
       return WY_OK;
     }
-    planned_keys.clear();
-    build_plan(*data, data->composite_items, key, item_index, &planned_keys, &planned_has_anchor,
-               &planned_anchor_key, &target_selected);
+    plan.event_index = current_index;
   }
-  const bool keys_changed = planned_keys != data->composite_selected_keys;
-  const bool anchor_changed =
-      data->composite_has_anchor != planned_has_anchor ||
-      (planned_has_anchor && data->composite_anchor_key != planned_anchor_key);
-  EnsureSelectedCapacity(*data, planned_keys.size());
-  PreparePrimaryKeys(planned_keys.size());
-  if (keys_changed) {
-    data->composite_selected_keys.assign(planned_keys.begin(), planned_keys.end());
-  }
-  data->composite_has_anchor = planned_has_anchor;
-  data->composite_anchor_key = planned_anchor_key;
-  if (keys_changed) {
-    QueueSelectionEvent(ctx, scope, *data, ClampEventIndex(item_index));
-  } else if (anchor_changed) {
-    A11yNotifyStructure(ctx, scope);
+  if (plan.keys_changed || plan.anchor_changed) {
+    CommitSelectionPlan(ctx, scope, *data, plan);
   }
   return WY_OK;
 } catch (...) {
@@ -1898,6 +2105,23 @@ wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_va
     data->composite_item_key = explicit_key;
     return WY_OK;
   }
+  // Preflight every owning scope before mutating any key mapping or item state.
+  wy_node preflight_cursor = item;
+  while (preflight_cursor != 0) {
+    const Node* node = FindNode(ctx, preflight_cursor);
+    if (node == nullptr) {
+      break;
+    }
+    if (ComponentData* scope_data = DataFor(ctx, preflight_cursor);
+        scope_data != nullptr && scope_data->type_id == WY_TYPE_FOCUS_SCOPE) {
+      RefreshItems(ctx, preflight_cursor, *scope_data);
+      if (!scope_data->composite_selected_keys.empty()) {
+        PreparePrimaryKeys(scope_data->composite_selected_keys.size());
+      }
+    }
+    preflight_cursor = node->parent;
+  }
+
   wy_node cursor = item;
   while (cursor != 0) {
     const Node* node = FindNode(ctx, cursor);
@@ -1906,7 +2130,6 @@ wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_va
     }
     if (ComponentData* scope_data = DataFor(ctx, cursor);
         scope_data != nullptr && scope_data->type_id == WY_TYPE_FOCUS_SCOPE) {
-      RefreshItems(ctx, cursor, *scope_data);
       bool in_items = false;
       wy_node first_old = 0;
       for (wy_node candidate : scope_data->composite_items) {
@@ -1918,7 +2141,6 @@ wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_va
         }
       }
       if (in_items) {
-        PreparePrimaryKeys(scope_data->composite_selected_keys.size());
         if (scope_data->composite_active_key == old_effective && first_old == item) {
           scope_data->composite_active_key = new_effective;
         }
@@ -1943,7 +2165,6 @@ wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_va
     }
     if (ComponentData* scope_data = DataFor(ctx, cursor);
         scope_data != nullptr && scope_data->type_id == WY_TYPE_FOCUS_SCOPE) {
-      RefreshItems(ctx, cursor, *scope_data);
       MirrorSelection(ctx, cursor, *scope_data);
     }
     cursor = node->parent;
@@ -2320,7 +2541,10 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>
   auto contains = [&](wy_node id) {
     return id != 0 && std::find(nodes.begin(), nodes.end(), id) != nodes.end();
   };
-  std::vector<wy_node> scopes;
+  // This pre-removal pass is allocation-free: prune candidate/focusable handles,
+  // selection keys, anchors, active fallback, and pending event flags
+  // deterministically before node removal. Later pending dispatch may allocate
+  // event snapshots; a failure there cannot undo this cleanup.
   ctx->nodes.ForEach([&](const Node& node) {
     if (contains(node.id)) {
       return;
@@ -2329,84 +2553,77 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>
     if (data == nullptr) {
       return;
     }
-    if (data->type_id == WY_TYPE_FOCUS_SCOPE) {
-      scopes.push_back(node.id);
-    } else if (!data->focusables.empty()) {
-      data->focusables.erase(
-          std::remove_if(data->focusables.begin(), data->focusables.end(), contains),
-          data->focusables.end());
+    if (data->type_id != WY_TYPE_FOCUS_SCOPE) {
+      if (!data->focusables.empty()) {
+        data->focusables.erase(
+            std::remove_if(data->focusables.begin(), data->focusables.end(), contains),
+            data->focusables.end());
+      }
+      return;
     }
-  });
-  for (wy_node scope : scopes) {
-    if (contains(scope)) {
-      continue;
-    }
-    ComponentData* data = DataFor(ctx, scope);
-    if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE) {
-      continue;
-    }
-    RefreshItems(ctx, scope, *data);
-    const int64_t old_active_index = ActiveIndexInItems(ctx, *data);
+    const std::vector<wy_node>& items = data->composite_items;
     const uint64_t old_active_key = data->composite_active_key;
+    int64_t old_active_index = -1;
     wy_node old_active_handle = 0;
     if (old_active_key != 0) {
-      for (wy_node item : data->composite_items) {
-        if (EffectiveKey(ctx, item) == old_active_key) {
-          old_active_handle = item;
+      for (size_t index = 0; index < items.size(); ++index) {
+        if (EffectiveKey(ctx, items[index]) == old_active_key) {
+          old_active_index = static_cast<int64_t>(index);
+          old_active_handle = items[index];
           break;
         }
       }
     }
-    std::vector<uint64_t> surviving_keys;
-    surviving_keys.reserve(data->composite_items.size());
-    for (wy_node item : data->composite_items) {
-      if (!contains(item)) {
-        surviving_keys.push_back(EffectiveKey(ctx, item));
-      }
-    }
-    std::sort(surviving_keys.begin(), surviving_keys.end());
-    surviving_keys.erase(std::unique(surviving_keys.begin(), surviving_keys.end()),
-                         surviving_keys.end());
-    bool primary_selected_removed = false;
-    if (!data->composite_selected_keys.empty()) {
-      PreparePrimaryKeys(data->composite_selected_keys.size());
-      thread_local PrimaryKeySet selected_seen;
-      selected_seen.Prepare(data->composite_selected_keys.size());
-      for (wy_node item : data->composite_items) {
-        const uint64_t key = EffectiveKey(ctx, item);
-        if (!SelectedContains(*data, key)) {
-          continue;
-        }
-        const bool first = selected_seen.First(key);
-        if (first && contains(item) &&
-            std::binary_search(surviving_keys.begin(), surviving_keys.end(), key)) {
-          primary_selected_removed = true;
-        }
-      }
-    }
+
     const size_t selected_before = data->composite_selected_keys.size();
+    bool primary_selected_removed = false;
     if (!data->composite_selected_keys.empty()) {
       size_t write = 0;
       for (uint64_t key : data->composite_selected_keys) {
-        if (std::binary_search(surviving_keys.begin(), surviving_keys.end(), key)) {
+        wy_node old_primary = 0;
+        wy_node surviving_primary = 0;
+        for (wy_node item : items) {
+          if (EffectiveKey(ctx, item) != key) {
+            continue;
+          }
+          if (old_primary == 0) {
+            old_primary = item;
+          }
+          if (!contains(item)) {
+            surviving_primary = item;
+            break;
+          }
+        }
+        if (surviving_primary != 0) {
           data->composite_selected_keys[write++] = key;
+          if (old_primary != 0 && contains(old_primary)) {
+            primary_selected_removed = true;
+          }
         }
       }
       data->composite_selected_keys.resize(write);
     }
     const bool selection_changed =
         selected_before != data->composite_selected_keys.size() || primary_selected_removed;
+
+    bool active_key_survives = false;
+    if (old_active_key != 0) {
+      for (wy_node item : items) {
+        if (!contains(item) && EffectiveKey(ctx, item) == old_active_key) {
+          active_key_survives = true;
+          break;
+        }
+      }
+    }
     const bool active_component_changed =
-        old_active_handle != 0 && contains(old_active_handle) &&
-        std::binary_search(surviving_keys.begin(), surviving_keys.end(), old_active_key);
+        old_active_handle != 0 && contains(old_active_handle) && active_key_survives;
     uint64_t new_active_key = old_active_key;
-    if (old_active_key != 0 &&
-        !std::binary_search(surviving_keys.begin(), surviving_keys.end(), old_active_key)) {
+    if (old_active_key != 0 && !active_key_survives) {
       wy_node next_item = 0;
       wy_node previous_item = 0;
-      for (size_t index = 0; index < data->composite_items.size(); ++index) {
-        const wy_node item = data->composite_items[index];
-        if (contains(item) || !ItemNavigable(ctx, scope, item)) {
+      for (size_t index = 0; index < items.size(); ++index) {
+        const wy_node item = items[index];
+        if (contains(item) || !ItemNavigable(ctx, node.id, item)) {
           continue;
         }
         if (old_active_index >= 0 && static_cast<int64_t>(index) > old_active_index &&
@@ -2418,8 +2635,8 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>
         }
       }
       if (next_item == 0 && old_active_index < 0) {
-        for (wy_node item : data->composite_items) {
-          if (!contains(item) && ItemNavigable(ctx, scope, item)) {
+        for (wy_node item : items) {
+          if (!contains(item) && ItemNavigable(ctx, node.id, item)) {
             next_item = item;
             break;
           }
@@ -2431,16 +2648,23 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>
     if (new_active_key != old_active_key || active_component_changed) {
       data->composite_active_key = new_active_key;
     }
-    if (data->composite_has_anchor &&
-        !std::binary_search(surviving_keys.begin(), surviving_keys.end(),
-                            data->composite_anchor_key)) {
-      data->composite_has_anchor = false;
-      data->composite_anchor_key = 0;
+    if (data->composite_has_anchor) {
+      bool anchor_survives = false;
+      for (wy_node item : items) {
+        if (!contains(item) && EffectiveKey(ctx, item) == data->composite_anchor_key) {
+          anchor_survives = true;
+          break;
+        }
+      }
+      if (!anchor_survives) {
+        data->composite_has_anchor = false;
+        data->composite_anchor_key = 0;
+      }
     }
     int64_t new_active_index = -1;
     if (data->composite_active_key != 0) {
       int64_t surviving_index = 0;
-      for (wy_node item : data->composite_items) {
+      for (wy_node item : items) {
         if (contains(item)) {
           continue;
         }
@@ -2468,7 +2692,7 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>
     data->focusables.erase(
         std::remove_if(data->focusables.begin(), data->focusables.end(), contains),
         data->focusables.end());
-  }
+  });
 } catch (...) {
   ReportCompositeAllocationFailure(ctx, "composite.destroy_cleanup");
 }
@@ -2512,6 +2736,9 @@ void CompositeDispatchPendingEvents(wy_context* ctx) try {
     }
     ComponentData* scope_data = DataFor(ctx, scope);
     if (scope_data == nullptr || scope_data->type_id != WY_TYPE_FOCUS_SCOPE) {
+      continue;
+    }
+    if (PrepareComponentEventDispatch(ctx) != WY_OK) {
       continue;
     }
     RefreshItems(ctx, scope, *scope_data);

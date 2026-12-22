@@ -196,6 +196,9 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
                             uint64_t modifiers, uint32_t flags = 0);
+// Reserves the thread-local dispatch snapshot capacity needed for the current
+// subscription list so composite transactions can fail before mutating state.
+wy_status PrepareComponentEventDispatch(wy_context* ctx);
 
 // Maps a raw wy_event_type index (WY_EVENT_POINTER_DOWN, ...) to the matching
 // component contract event ID (WY_COMPONENT_EVENT_POINTER_DOWN, ...). Returns

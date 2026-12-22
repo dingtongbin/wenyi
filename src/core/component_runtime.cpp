@@ -1141,6 +1141,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
     data.match_width_applied = false;
     data.match_width_applied_value = {};
   }
+  data.match_width_suspended = false;
   const wy_style previous = node->style;
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
@@ -3423,6 +3424,21 @@ bool OverlayLayerIsTrapping(const wy_context* ctx, wy_node id) {
          OverlayLayerIsTrappingData(*data);
 }
 
+void OverlayEnsureTrapFocus(wy_context* ctx, wy_node id) {
+  if (ctx == nullptr || id == 0) {
+    return;
+  }
+  ComponentData* data = DataFor(ctx, id);
+  if (data == nullptr || !data->open || !IsOverlayLayerType(data->type_id) ||
+      !OverlayLayerIsTrappingData(*data)) {
+    return;
+  }
+  if (ctx->focused == id || (ctx->focused != 0 && IsDescendant(ctx, id, ctx->focused))) {
+    return;
+  }
+  OverlayFocusFirst(ctx, id, *data);
+}
+
 bool OverlayLayerIsModal(const wy_context* ctx, wy_node id) {
   const ComponentData* data = DataFor(ctx, id);
   if (data == nullptr || !data->open || !IsOverlayLayerType(data->type_id)) {
@@ -3668,6 +3684,7 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
   }
   data->tick_accum_ms = 0.0;
   data->auto_dismiss_requested = false;
+  data->match_width_suspended = false;
   data->placement_cache.valid = false;
   ApplyStateStyle(ctx, id, *data);
   MarkDirty(ctx, id);
@@ -5308,7 +5325,7 @@ OverlayPlacementSpec BuildPopupPlacementSpec(wy_context* ctx, Node& node, const 
   spec.gap = 4.0f;
   spec.arrow_size = static_cast<float>(data.arrow_size);
   spec.rtl = data.overlay_rtl;
-  spec.match_anchor_width = data.match_anchor_width;
+  spec.match_anchor_width = data.match_anchor_width && !data.match_width_suspended;
   const Node* anchor =
       data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
   if (anchor != nullptr) {
@@ -5321,6 +5338,10 @@ OverlayPlacementSpec BuildPopupPlacementSpec(wy_context* ctx, Node& node, const 
 void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentData& data) {
   if (!data.open || !node.visible || node.style.display == WY_DISPLAY_NONE) {
     return;
+  }
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (!runtime.overlay_relayout_frozen && data.match_width_suspended) {
+    data.match_width_suspended = false;
   }
   const Node* anchor =
       data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
@@ -5345,12 +5366,18 @@ void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentD
     const bool already = node.style.width.kind == WY_LENGTH_PX &&
                          std::fabs(node.style.width.value - desired) <= 0.01f;
     if (!already) {
-      node.style.width.kind = WY_LENGTH_PX;
-      node.style.width.value = desired;
-      data.match_width_applied_value = node.style.width;
-      MarkDirty(ctx, node.id);
-      Runtime(ctx).overlay_relayout_requested = true;
-      return;
+      if (runtime.overlay_relayout_frozen) {
+        // Bounded reflow exhausted: stop mutating styles and let placement use
+        // the committed layout width so styles, layout and placement agree.
+        data.match_width_suspended = true;
+      } else {
+        node.style.width.kind = WY_LENGTH_PX;
+        node.style.width.value = desired;
+        data.match_width_applied_value = node.style.width;
+        MarkDirty(ctx, node.id);
+        runtime.overlay_relayout_requested = true;
+        return;
+      }
     }
     data.match_width_applied_value = node.style.width;
   } else if (data.match_width_applied) {
@@ -5359,15 +5386,15 @@ void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentD
         node.style.width.kind == WY_LENGTH_PX &&
         std::fabs(node.style.width.value - data.match_width_applied_value.value) <= 0.01f;
     data.match_width_applied = false;
+    data.match_width_suspended = false;
     if (current_is_applied) {
       node.style.width = data.match_width_previous;
       MarkDirty(ctx, node.id);
-      Runtime(ctx).overlay_relayout_requested = true;
+      runtime.overlay_relayout_requested = true;
       return;
     }
   }
   const OverlayPlacementSpec spec = BuildPopupPlacementSpec(ctx, node, data, viewport);
-  ComponentRuntime& runtime = Runtime(ctx);
   if (!data.placement_cache.valid || !SameOverlayPlacementSpec(spec, data.placement_cache.spec)) {
     data.placement_cache.solution = ComputeOverlayPlacement(spec);
     data.placement_cache.spec = spec;

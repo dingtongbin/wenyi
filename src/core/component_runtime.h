@@ -134,6 +134,7 @@ struct ComponentRuntime {
   uint32_t overlay_scroll_lock_depth = 0;
   uint32_t overlay_placement_generation = 0;
   bool overlay_relayout_requested = false;
+  bool overlay_relayout_frozen = false;
   bool overlay_pointer_consumed = false;
   int32_t overlay_consumed_pointer_id = -1;
   /* Core-owned Range pointer drag state. Kept separate from the pressed
@@ -265,6 +266,7 @@ wy_node TopInteractiveOverlayLayer(wy_context* ctx);
 wy_node TopTrappingOverlayLayer(wy_context* ctx);
 wy_node TopScrollLockOverlayLayer(wy_context* ctx);
 bool OverlayLayerIsTrapping(const wy_context* ctx, wy_node id);
+void OverlayEnsureTrapFocus(wy_context* ctx, wy_node id);
 bool OverlayLayerIsModal(const wy_context* ctx, wy_node id);
 uint32_t OverlayScrollLockDepth(const wy_context* ctx);
 bool OverlayComponentIsInert(const wy_context* ctx, wy_node id);

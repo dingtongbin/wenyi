@@ -300,9 +300,9 @@ void ApplyDefaultKeyAction(wy_context* ctx, const DebugEvent& event, bool stoppe
   if (stopped || event.type != WY_EVENT_KEY_DOWN || event.repeat || event.key != WY_KEY_TAB) {
     return;
   }
-  if (event.target != 0 && wenyi::OverlayBlocksTarget(ctx, event.target)) {
-    return;
-  }
+  // When a trapping overlay owns key routing, wy_context_focus_next filters
+  // candidates to that layer, so Tab moves stale background focus into/within
+  // the trap instead of being suppressed.
   // Term consumes Tab itself so terminal key encoding can emit the byte or
   // modified CSI sequence instead of moving focus.
   for (wy_node node = ctx == nullptr ? 0 : ctx->focused; node != 0;) {
@@ -1045,6 +1045,7 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
                                       type == WY_EVENT_POINTER_UP ||
                                       type == WY_EVENT_POINTER_MOVE || type == WY_EVENT_WHEEL;
   bool overlay_consumed = false;
+  bool overlay_key_blocked = false;
   if (pointer_position_event) {
     const wy_node hit = HitTest(ctx, wenyi::SceneRoot(ctx), event.x, event.y);
     ctx->pointer_id = event.pointer_id;
@@ -1085,6 +1086,10 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     ctx->pointer_y = event.y;
   } else if (type == WY_EVENT_KEY_DOWN || type == WY_EVENT_KEY_UP) {
     event.target = ctx->focused;
+    overlay_key_blocked = ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused);
+  } else if (type == WY_EVENT_TEXT_INPUT || type == WY_EVENT_TEXT_EDITING ||
+             type == WY_EVENT_TEXT_CANDIDATES) {
+    event.target = ctx->focused;
     overlay_consumed = ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused);
   } else if (type == WY_EVENT_THEME_CHANGED) {
     event.target = wenyi::SceneRoot(ctx);
@@ -1099,8 +1104,17 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
   }
   bool stopped = false;
   if (!overlay_consumed) {
-    stopped = Dispatch(ctx, event);
-    ApplyDefaultKeyAction(ctx, event, stopped);
+    if (overlay_key_blocked) {
+      if (event.type == WY_EVENT_KEY_DOWN) {
+        // Do not dispatch raw/background widgets on stale focus, but keep
+        // overlay-level Escape/ContextMenu/Tab routing active.
+        wenyi::UpdateComponentInteractionState(ctx, event, true);
+        ApplyDefaultKeyAction(ctx, event, false);
+      }
+    } else {
+      stopped = Dispatch(ctx, event);
+      ApplyDefaultKeyAction(ctx, event, stopped);
+    }
   }
   DebugAfterEvent(ctx, event.type, event.target);
   if (!overlay_consumed && type == WY_EVENT_WHEEL && ctx->hover_node != 0) {
@@ -1209,10 +1223,15 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.target = ctx->focused;
         event.key = input.key;
         event.modifiers = input.modifiers;
-        const bool overlay_consumed =
+        const bool overlay_key_blocked =
             ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused);
         ctx->events.push_back(event);
-        if (!overlay_consumed) {
+        if (overlay_key_blocked) {
+          if (event.type == WY_EVENT_KEY_DOWN) {
+            wenyi::UpdateComponentInteractionState(ctx, event, true);
+            ApplyDefaultKeyAction(ctx, event, false);
+          }
+        } else {
           const bool stopped = Dispatch(ctx, event);
           ApplyDefaultKeyAction(ctx, event, stopped);
         }
@@ -1225,7 +1244,9 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.target = ctx->focused;
         event.text = input.text;
         ctx->events.push_back(event);
-        Dispatch(ctx, event);
+        if (!(ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused))) {
+          Dispatch(ctx, event);
+        }
         DebugAfterEvent(ctx, event.type, event.target);
         return WY_OK;
       }
@@ -1243,7 +1264,9 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.composition_end = std::clamp(input.composition_end, 0, max_offset);
         event.text = input.text;
         ctx->events.push_back(event);
-        Dispatch(ctx, event);
+        if (!(ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused))) {
+          Dispatch(ctx, event);
+        }
         DebugAfterEvent(ctx, event.type, event.target);
         return WY_OK;
       }
@@ -1264,7 +1287,9 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
           event.text = event.candidate_items[static_cast<size_t>(event.selected_candidate)];
         }
         ctx->events.push_back(event);
-        Dispatch(ctx, event);
+        if (!(ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused))) {
+          Dispatch(ctx, event);
+        }
         DebugAfterEvent(ctx, event.type, event.target);
         return WY_OK;
       }

@@ -388,6 +388,7 @@ struct ComponentData {
   double arrow_size = 0.0;
   bool match_anchor_width = false;
   bool match_width_applied = false;
+  bool match_width_suspended = false;
   wy_length match_width_previous = {};
   wy_length match_width_applied_value = {};
   bool overlay_rtl = false;

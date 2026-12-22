@@ -116,14 +116,15 @@ destruction closes affected overlays and releases their locks. Popup defaults
 to the `WY_A11Y_ROLE_GROUP` role and is focusable, and the common
 `WY_PROP_A11Y_ROLE`/a11y properties override its role and metadata.
 
-Popup-specific placement configuration (`WY_PROP_ANCHOR`,
+Popup-specific generic placement controls (`WY_PROP_ANCHOR`,
 `WY_PROP_PLACEMENT`, `WY_PROP_OFFSET_X/Y`, `WY_PROP_COLLISION_PADDING`,
-`WY_PROP_ARROW_SIZE`, `WY_PROP_MATCH_ANCHOR_WIDTH`, `WY_PROP_OVERLAY_RTL`,
-`WY_PROP_RETURN_FOCUS`, `WY_PROP_FOCUS_TRAP` and
-`WY_QUERY_OVERLAY_PLACEMENT`) is scoped to the Popup type contract; Modal,
-ContextMenu, Notification and Tooltip retain their existing type-specific
-contracts while sharing the layer, dismissal, focus-loss, scroll-lock, fallback,
-reason, veto and layer-query surface above.
+`WY_PROP_ARROW_SIZE`, `WY_PROP_MATCH_ANCHOR_WIDTH`, `WY_PROP_OVERLAY_RTL` and
+`WY_QUERY_OVERLAY_PLACEMENT`) are scoped to the Popup type contract. Modal keeps
+its existing `WY_PROP_FOCUS_TRAP`/`WY_PROP_RETURN_FOCUS` properties alongside
+the shared layer/dismissal surface; ContextMenu, Notification and Tooltip retain
+their existing type-specific controls while sharing the layer, dismissal,
+focus-loss, scroll-lock, fallback, reason, veto and layer-query surface above
+(Popup also exposes `WY_PROP_FOCUS_TRAP`/`WY_PROP_RETURN_FOCUS`).
 
 ## Generic component contract
 

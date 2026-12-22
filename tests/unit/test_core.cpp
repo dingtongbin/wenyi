@@ -4236,6 +4236,9 @@ struct OverlayEventProbe {
   int activated = 0;
   int raw_key_down = 0;
   int raw_pointer_enter = 0;
+  int raw_text_input = 0;
+  int raw_text_editing = 0;
+  int raw_text_candidates = 0;
   int node_key_down = 0;
   int64_t request_reason = -1;
   int64_t dismiss_reason = -1;
@@ -4260,6 +4263,18 @@ int32_t WY_CALL ObserveOverlayEvent(void* user, const wy_component_event* event)
   }
   if (event->event_id == WY_COMPONENT_EVENT_POINTER_ENTER) {
     ++probe->raw_pointer_enter;
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_COMPONENT_EVENT_TEXT_INPUT) {
+    ++probe->raw_text_input;
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_COMPONENT_EVENT_TEXT_EDITING) {
+    ++probe->raw_text_editing;
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_COMPONENT_EVENT_TEXT_CANDIDATES) {
+    ++probe->raw_text_candidates;
     return WY_EVENT_CONTINUE;
   }
   if (event->event_id == WY_EVENT_DISMISSED) {
@@ -8392,7 +8407,10 @@ void TestCoreOverlayInertBarriers() {
   WY_TEST_CHECK_EQ(bg_probe.node_key_down, 0);
   WY_TEST_CHECK_EQ(bg_probe.activated, 0);
   WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
-  WY_TEST_CHECK_EQ(ctx->focused, bg);
+  WY_TEST_CHECK_EQ(ctx->focused, modal);
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.node_key_down, 0);
+  ctx->focused = bg;
 
   // A11y actions on inert background controls are ignored.
   WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bg, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
@@ -8455,6 +8473,13 @@ void TestCoreOverlayTimerVetoOneShot() {
   WY_TEST_CHECK_EQ(notification_probe.dismiss_requested, 1);
   WY_TEST_CHECK_EQ(notification_probe.dismissed, 0);
   WY_TEST_CHECK_EQ(notification_probe.closed, 0);
+  // Extending duration_ms while open re-arms the one-shot timeout latch.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 20), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.03), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, notification, WY_PROP_OPEN), 1);
+  WY_TEST_CHECK_EQ(notification_probe.dismiss_requested, 2);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.03), WY_OK);
+  WY_TEST_CHECK_EQ(notification_probe.dismiss_requested, 2);
 
   // Tooltip anchor-leave auto-hide emits one request while vetoed, not per frame.
   const wy_style anchor_style = OverlayTestAbsStyle(30.0f, 180.0f, 80.0f, 24.0f);
@@ -8710,6 +8735,33 @@ void TestCoreOverlayPolicyLayoutAndDiagnostics() {
       WY_TEST_CHECK(scale_after.layout_passes > scale_before.layout_passes);
       WY_TEST_CHECK(scale_after.layout_passes <= scale_before.layout_passes + 4);
       WY_TEST_CHECK(layout_probe.layout_changed > 0);
+      const wy_component cycle_popups[] = {popup_a, popup_b};
+      wy_rect committed_layouts[2] = {};
+      for (int index = 0; index < 2; ++index) {
+        const wy_component popup = cycle_popups[index];
+        const wy_rect layout = wy_node_get_layout(ctx, popup);
+        committed_layouts[index] = layout;
+        const wenyi::Node* node = wenyi::FindNode(ctx, popup);
+        WY_TEST_CHECK(node != nullptr);
+        if (node != nullptr) {
+          WY_TEST_CHECK(node->style.width.kind == WY_LENGTH_PX);
+          WY_TEST_CHECK(std::fabs(layout.w - node->style.width.value) < 0.1f);
+        }
+        wy_overlay_placement placement = {};
+        WY_TEST_CHECK(QueryOverlayPlacement(ctx, popup, &placement));
+        WY_TEST_CHECK(std::fabs(placement.rect.w - layout.w) < 0.1f);
+      }
+      // A following commit preserves the same consistent layout and style state.
+      WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+      WY_TEST_CHECK(ctx->layout_valid);
+      for (int index = 0; index < 2; ++index) {
+        const wy_component popup = cycle_popups[index];
+        const wy_rect layout = wy_node_get_layout(ctx, popup);
+        WY_TEST_CHECK(std::fabs(layout.w - committed_layouts[index].w) < 0.1f);
+        wy_overlay_placement placement = {};
+        WY_TEST_CHECK(QueryOverlayPlacement(ctx, popup, &placement));
+        WY_TEST_CHECK(std::fabs(placement.rect.w - layout.w) < 0.1f);
+      }
       WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, layout_sub), WY_OK);
       wy_context_destroy(ctx);
     }
@@ -8804,6 +8856,119 @@ void TestCoreOverlayPolicyLayoutAndDiagnostics() {
   }
 }
 
+void TestCoreOverlayStaleFocusRouting() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 420;
+  config.height = 320;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_style bg_style = OverlayTestAbsStyle(20.0f, 20.0f, 100.0f, 30.0f);
+  const wy_component bg = OverlayTestCreate(ctx, WY_TYPE_BUTTON, root, &bg_style);
+  OverlayEventProbe bg_probe;
+  wy_subscription activation_sub = 0;
+  wy_subscription key_sub = 0;
+  wy_subscription text_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, ObserveOverlayEvent, &bg_probe, &activation_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_KEY),
+                             WY_COMPONENT_EVENT_KEY_DOWN, ObserveOverlayEvent, &bg_probe, &key_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_TEXT),
+                                          0, ObserveOverlayEvent, &bg_probe, &text_sub),
+                   WY_OK);
+
+  wy_component popup_content = 0;
+  const wy_component popup = OverlayTestCreatePopup(ctx, root, 140.0f, 60.0f, &popup_content);
+  const wy_style child1_style = OverlayTestAbsStyle(0.0f, 0.0f, 110.0f, 22.0f);
+  const wy_style child2_style = OverlayTestAbsStyle(0.0f, 26.0f, 110.0f, 22.0f);
+  const wy_component child1 = OverlayTestCreate(ctx, WY_TYPE_BUTTON, popup_content, &child1_style);
+  const wy_component child2 = OverlayTestCreate(ctx, WY_TYPE_BUTTON, popup_content, &child2_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+
+  // Supported sequence: open a non-trapping Popup with background focus, then
+  // enable focus_trap while open. Focus moves into the layer and Escape closes
+  // according to close_on_escape.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bg, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup, WY_PROP_OPEN), 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup, WY_PROP_LAST_DISMISS_REASON),
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_ESCAPE));
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.activated, 0);
+
+  // Stale background focus under an already trapping layer: Escape still
+  // closes the top layer without dispatching raw background keys.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  ctx->focused = bg;
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup, WY_PROP_OPEN), 0);
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+
+  // Stale background focus + Tab moves focus into/within the trap.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  ctx->focused = bg;
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, child2, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child2);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+
+  // Raw text/IME events must not dispatch to a stale inert background focus.
+  ctx->focused = bg;
+  const char* candidates[] = {"abc"};
+  WY_TEST_CHECK_EQ(wy_context_inject_text(ctx, "abc", 3), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text_editing(ctx, "a", 1, 0, 0, 0, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_text_candidates(ctx, candidates, 1, 0), WY_OK);
+  WY_TEST_CHECK_EQ(bg_probe.raw_text_input, 0);
+  WY_TEST_CHECK_EQ(bg_probe.raw_text_editing, 0);
+  WY_TEST_CHECK_EQ(bg_probe.raw_text_candidates, 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup, WY_PROP_OPEN), 0);
+
+  // Enabling modal while open also moves focus into the new trapping layer.
+  wy_component popup2_content = 0;
+  const wy_component popup2 = OverlayTestCreatePopup(ctx, root, 110.0f, 40.0f, &popup2_content);
+  const wy_style child3_style = OverlayTestAbsStyle(0.0f, 0.0f, 90.0f, 22.0f);
+  const wy_component child3 = OverlayTestCreate(ctx, WY_TYPE_BUTTON, popup2_content, &child3_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bg, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_MODAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child3);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup2, WY_PROP_OPEN), 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup2, WY_PROP_LAST_DISMISS_REASON),
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_ESCAPE));
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, key_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, text_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -8883,6 +9048,7 @@ int main() {
   TestCoreOverlayTimerVetoOneShot();
   TestCoreOverlaySharedContextMenuAndMatchWidth();
   TestCoreOverlayPolicyLayoutAndDiagnostics();
+  TestCoreOverlayStaleFocusRouting();
   TestMobileRootInsetsAndFocusedEditorReveal();
   TestCoreScrollPaintOnlyAndTouchFling();
   TestChoiceIndicatorVisuals();

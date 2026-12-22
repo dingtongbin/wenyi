@@ -145,7 +145,13 @@ uint32_t RunLayoutPass(wy_context* ctx) {
     wenyi::SyncComponentExtensions(ctx);
     wenyi::SyncInputCaretMetrics(ctx);
     wenyi::SyncScrollIndicators(ctx);
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_frozen = (attempt == 3);
+    }
     wenyi::SyncOverlayPlacements(ctx);
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_frozen = false;
+    }
     if (ctx->reveal_focused_editor) {
       ctx->reveal_focused_editor = false;
       if (wenyi::RevealFocusedEditorInScroll(ctx)) {

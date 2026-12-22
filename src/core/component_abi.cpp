@@ -4063,6 +4063,11 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       data->duration_ms = number;
       if (data->open) {
         data->remaining_ms = number;
+        if (number > 0) {
+          // Re-arm the one-shot timeout latch when an open notification gets a
+          // new positive timeout duration.
+          data->auto_dismiss_requested = false;
+        }
       }
       return WY_OK;
     }
@@ -4107,6 +4112,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       if (prop == WY_PROP_MATCH_ANCHOR_WIDTH) {
         data->match_anchor_width = parsed;
         data->placement_cache.valid = false;
+        data->match_width_suspended = false;
         if (!parsed && data->match_width_applied && lookup.node != nullptr) {
           const bool current_is_applied = data->match_width_applied_value.kind == WY_LENGTH_PX &&
                                           lookup.node->style.width.kind == WY_LENGTH_PX &&
@@ -4217,6 +4223,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       if (!ValidBoolValue(value, &parsed)) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "property expects bool", 10, operation);
       }
+      const bool was_trapping = wenyi::OverlayLayerIsTrapping(lookup.ctx, lookup.id);
       if (prop == WY_PROP_MODAL) {
         data->modal = parsed;
       } else if (prop == WY_PROP_CLOSE_ON_ESCAPE) {
@@ -4241,6 +4248,9 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       }
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
       wenyi::SyncOverlayLayerState(lookup.ctx, lookup.id);
+      if (!was_trapping && data->open && wenyi::OverlayLayerIsTrapping(lookup.ctx, lookup.id)) {
+        wenyi::OverlayEnsureTrapFocus(lookup.ctx, lookup.id);
+      }
       return WY_OK;
     }
     case WY_PROP_CONFIRM_LABEL:

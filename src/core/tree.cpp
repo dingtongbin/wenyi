@@ -675,7 +675,7 @@ wy_status wy_context_focus_next(wy_context* ctx, int32_t direction) {
     }
   }
   if (focusable.empty()) {
-    wenyi::FocusNode(ctx, 0);
+    wenyi::FocusNode(ctx, trapping_popup != 0 ? trapping_popup : 0);
     return WY_OK;
   }
   size_t index = focusable.size();

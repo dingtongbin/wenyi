@@ -122,7 +122,7 @@ int Run(const char* driver) {
   }
 
   wy_style root = {};
-  wy_style_init(&root);
+  wy_style_init(&root, sizeof(root));
   root.background = wy_color{18, 24, 36, 255};
   root.padding[0] = 12.0f;
   root.padding[1] = 12.0f;

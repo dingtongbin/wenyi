@@ -26,7 +26,7 @@ wy_context* MakeContext() {
 
 wy_component MakeTerm(wy_context* ctx) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.top.kind = WY_LENGTH_PX;

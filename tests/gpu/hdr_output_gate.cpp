@@ -11,11 +11,11 @@ namespace {
 
 void Populate(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 40, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 32.0f;
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
   wy_surface* surface = nullptr;
   const wy_status status = wy_surface_create_ex(ctx, &desc, &surface);
   wy_info info = {};
-  wy_context_get_info(ctx, &info);
+  wy_context_get_info(ctx, &info, sizeof(info));
   if (status != WY_OK || surface == nullptr) {
     std::printf("HDR gate blocked: HDR10 PQ swapchain unavailable: status=%d error=%s\n",
                 static_cast<int>(status), wy_context_last_error(ctx));

@@ -40,7 +40,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         wy_rect{0, 0, static_cast<float>(width), static_cast<float>(height)}, WY_FIT_STRETCH);
     if (image != 0) {
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       style.width.kind = WY_LENGTH_PX;
       style.height.kind = WY_LENGTH_PX;
       style.width.value = 120.0f;

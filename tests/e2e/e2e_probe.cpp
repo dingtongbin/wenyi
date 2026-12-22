@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
   wy_window* window = nullptr;
   if (!headless) {
     wy_window_desc window_desc = {};
-    wy_window_desc_init(&window_desc);
+    wy_window_desc_init(&window_desc, sizeof(window_desc));
     window_desc.title = "wenyi local E2E probe";
     window_desc.width = config.width;
     window_desc.height = config.height;

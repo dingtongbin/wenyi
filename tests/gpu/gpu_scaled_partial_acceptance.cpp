@@ -103,7 +103,7 @@ struct CaseEvidence {
 
 wy_style PanelStyle(float x, float y, float width, float height, wy_color background) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left = wy_length{WY_LENGTH_PX, x};
   style.top = wy_length{WY_LENGTH_PX, y};
@@ -123,7 +123,7 @@ wy_style PanelStyle(float x, float y, float width, float height, wy_color backgr
 
 wy_style BarStyle(float width) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left = wy_length{WY_LENGTH_PX, 18.0f};
   style.top = wy_length{WY_LENGTH_PX, 20.0f};
@@ -138,7 +138,7 @@ wy_style BarStyle(float width) {
 
 wy_style ChangeBoxStyle(bool changed) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left = wy_length{WY_LENGTH_PX, 24.0f};
   style.top = wy_length{WY_LENGTH_PX, 162.0f};
@@ -153,7 +153,7 @@ wy_style ChangeBoxStyle(bool changed) {
 
 Scene BuildScene(wy_context* ctx, bool changed) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{18, 24, 38, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -599,13 +599,13 @@ bool CheckTileHashIndex() {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 34, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_node first_box = 0;
   for (int index = 0; index < 144; ++index) {
     wy_style box_style = {};
-    wy_style_init(&box_style);
+    wy_style_init(&box_style, sizeof(box_style));
     box_style.position = WY_POSITION_ABSOLUTE;
     box_style.left = wy_length{WY_LENGTH_PX, 6.0f + static_cast<float>(index % 12) * 84.0f};
     box_style.top = wy_length{WY_LENGTH_PX, 6.0f + static_cast<float>(index / 12) * 60.0f};
@@ -658,7 +658,7 @@ bool CheckTileHashIndex() {
   if (ok && first_box != 0) {
     wy_image* changed_image = nullptr;
     wy_style changed_style = {};
-    wy_style_init(&changed_style);
+    wy_style_init(&changed_style, sizeof(changed_style));
     changed_style.position = WY_POSITION_ABSOLUTE;
     changed_style.left = wy_length{WY_LENGTH_PX, 6.0f};
     changed_style.top = wy_length{WY_LENGTH_PX, 6.0f};

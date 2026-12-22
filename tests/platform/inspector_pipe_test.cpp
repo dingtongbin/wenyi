@@ -72,11 +72,11 @@ int main() {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 40, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 64.0f;
   box_style.height.kind = WY_LENGTH_PX;

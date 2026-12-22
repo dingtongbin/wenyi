@@ -246,7 +246,7 @@ int main() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
     WY_TEST_CHECK(std::string_view(info.driver) == "software");
     WY_TEST_CHECK(std::string_view(info.adapter) == "cpu");

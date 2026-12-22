@@ -36,7 +36,7 @@ bool CaptureFrame(wy_context* ctx, Capture* out) {
   }
   out->rgba.assign(pixels, pixels + static_cast<size_t>(out->stride) * out->height);
   wy_info info = {};
-  wy_context_get_info(ctx, &info);
+  wy_context_get_info(ctx, &info, sizeof(info));
   out->renderer = info.renderer;
   out->driver = info.driver != nullptr ? info.driver : "";
   wy_image_release(image);
@@ -68,15 +68,15 @@ void Polyline(wy_canvas* canvas, const std::vector<wy_point>& points) {
 
 void BuildScene(wy_context* ctx, int width, int height) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 14, 22, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   const wy_node canvas_node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
   wy_style canvas_style = {};
-  wy_style_init(&canvas_style);
+  wy_style_init(&canvas_style, sizeof(canvas_style));
   canvas_style.position = WY_POSITION_ABSOLUTE;
   canvas_style.left.kind = WY_LENGTH_PX;
   canvas_style.top.kind = WY_LENGTH_PX;

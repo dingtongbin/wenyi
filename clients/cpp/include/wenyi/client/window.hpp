@@ -54,7 +54,7 @@ class Window {
 
   static Result<Window> create(Context& context, const WindowOptions& options) {
     wy_window_desc desc{};
-    wy_window_desc_init(&desc);
+    wy_window_desc_init(&desc, sizeof(desc));
     desc.title = options.title.empty() ? nullptr : options.title.c_str();
     desc.width = options.width;
     desc.height = options.height;
@@ -144,7 +144,7 @@ class Window {
     }
     wy_window_metrics value{};
     value.struct_size = static_cast<uint32_t>(sizeof(value));
-    const wy_status status = wy_window_get_metrics(native_, &value);
+    const wy_status status = wy_window_get_metrics(native_, &value, sizeof(value));
     if (status != WY_OK) {
       return Result<wy_window_metrics>(Status(status), context_.error());
     }

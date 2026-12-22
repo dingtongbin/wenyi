@@ -46,7 +46,7 @@ wy_texture CreateChecker(wy_context* ctx) {
 
 wy_node CreateSceneCanvas(wy_context* ctx) {
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style.width.kind = WY_LENGTH_PERCENT;
   canvas_desc.style.width.value = 100.0f;
   canvas_desc.style.height.kind = WY_LENGTH_PERCENT;
@@ -419,7 +419,7 @@ int RunHeadless(const std::string& output_dir, uint32_t debug_flags, const std::
     return 1;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.width.kind = WY_LENGTH_PERCENT;
   root_style.width.value = 100.0f;
   root_style.height.kind = WY_LENGTH_PERCENT;
@@ -584,7 +584,7 @@ int RunInteractive(const std::string& capture_path, uint32_t present_limit) {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi 2D";
   desc.width = kWindowWidth;
   desc.height = kWindowHeight;
@@ -603,7 +603,7 @@ int RunInteractive(const std::string& capture_path, uint32_t present_limit) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.width.kind = WY_LENGTH_PERCENT;
   root_style.width.value = 100.0f;
   root_style.height.kind = WY_LENGTH_PERCENT;
@@ -690,7 +690,7 @@ int RunInteractive(const std::string& capture_path, uint32_t present_limit) {
   wy_present_stats_init(&present);
   wy_context_get_present_stats(ctx, &present);
   wy_window_metrics metrics = {};
-  wy_window_get_metrics(window, &metrics);
+  wy_window_get_metrics(window, &metrics, sizeof(metrics));
   wy_scale_info final_scale = {};
   wy_context_get_scale_info(ctx, &final_scale);
   std::printf("window present: frames=%u software=%u size=%dx%d logical=%dx%d layout=%dx%d\n",

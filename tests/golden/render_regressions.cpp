@@ -67,7 +67,7 @@ wy_context* CreateContext(int width, int height, wy_color background) {
     return nullptr;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = background;
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   return ctx;
@@ -79,7 +79,7 @@ bool TestEllipticalRoundedRect() {
     return false;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 96.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -115,7 +115,7 @@ bool TestRoundedBoxBorder() {
     return false;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 8.0f;
@@ -173,7 +173,7 @@ bool TestMixedBorderColors() {
     return false;
   }
   wy_style square = {};
-  wy_style_init(&square);
+  wy_style_init(&square, sizeof(square));
   SetAbsoluteStyle(&square, 8.0f, 8.0f, 64.0f, 48.0f);
   square.background = fill;
   square.border_color = white;
@@ -189,7 +189,7 @@ bool TestMixedBorderColors() {
     return false;
   }
   wy_style fallback = {};
-  wy_style_init(&fallback);
+  wy_style_init(&fallback, sizeof(fallback));
   SetAbsoluteStyle(&fallback, 8.0f, 64.0f, 64.0f, 24.0f);
   fallback.background = fill;
   fallback.border_color = white;
@@ -220,7 +220,7 @@ bool TestMixedBorderColors() {
     return false;
   }
   wy_style rounded = {};
-  wy_style_init(&rounded);
+  wy_style_init(&rounded, sizeof(rounded));
   SetAbsoluteStyle(&rounded, 8.0f, 8.0f, 64.0f, 64.0f);
   rounded.background = fill;
   rounded.border_color = white;
@@ -266,7 +266,7 @@ bool TestPositionedCanvasGradient() {
     return false;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.position = WY_POSITION_ABSOLUTE;
   desc.style.left.kind = WY_LENGTH_PX;
   desc.style.left.value = 20.0f;
@@ -321,7 +321,7 @@ bool TestRotatedConicGradient() {
     return false;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 96.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -445,7 +445,7 @@ wy_context* CreateScaledContext(int logical_width, int logical_height, float sca
     return nullptr;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = background;
   if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
     wy_context_destroy(ctx);
@@ -490,7 +490,7 @@ bool TestSnappedRectFills() {
     }
     for (const RectCase& item : cases) {
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       SetAbsoluteStyle(&style, item.x, item.y, item.w, item.h);
       style.background = kFill;
       ok = Check(wy_box_create(ctx, wy_context_root(ctx), &style) != 0,
@@ -553,7 +553,7 @@ bool TestSnappedBorders() {
     }
     for (const BorderCase& item : cases) {
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       SetAbsoluteStyle(&style, item.x, item.y, item.w, item.h);
       style.background = kBoxFace;
       style.border_color = kBorder;
@@ -650,7 +650,7 @@ bool TestSnappedRoundedRectAndBorder() {
     }
     // Rounded fill at fractional logical bounds.
     wy_style fill_style = {};
-    wy_style_init(&fill_style);
+    wy_style_init(&fill_style, sizeof(fill_style));
     SetAbsoluteStyle(&fill_style, 20.3f, 13.4f, 60.2f, 30.3f);
     fill_style.background = kFill;
     for (float& radius : fill_style.border_radius) {
@@ -661,7 +661,7 @@ bool TestSnappedRoundedRectAndBorder() {
          ok;
     // Rounded border at fractional logical bounds.
     wy_style border_style = {};
-    wy_style_init(&border_style);
+    wy_style_init(&border_style, sizeof(border_style));
     SetAbsoluteStyle(&border_style, 130.0f, 51.0f, 70.0f, 40.0f);
     border_style.background = kFace;
     border_style.border_color = kBorder;
@@ -740,7 +740,7 @@ bool RenderRotatedBox(int x_offset, Raster* out) {
     return false;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   SetAbsoluteStyle(&style, 40.0f + (x_offset != 0 ? 0.3f : 0.0f), 30.0f, 40.0f, 40.0f);
   style.background = kFill;
   constexpr float kAngle = 0.5235987756f;  // 30 degrees
@@ -802,14 +802,14 @@ bool TestSnappedClipRect() {
       continue;
     }
     wy_style container_style = {};
-    wy_style_init(&container_style);
+    wy_style_init(&container_style, sizeof(container_style));
     SetAbsoluteStyle(&container_style, 101.0f, 21.0f, 40.0f, 20.0f);
     container_style.overflow_x = WY_OVERFLOW_HIDDEN;
     container_style.overflow_y = WY_OVERFLOW_HIDDEN;
     const wy_node container = wy_box_create(ctx, wy_context_root(ctx), &container_style);
     ok = Check(container != 0, "clip container creates") && ok;
     wy_style child_style = {};
-    wy_style_init(&child_style);
+    wy_style_init(&child_style, sizeof(child_style));
     SetAbsoluteStyle(&child_style, 0.0f, 0.0f, 80.0f, 20.0f);
     child_style.background = kChildFill;
     ok = Check(wy_box_create(ctx, container, &child_style) != 0, "clip child creates") && ok;
@@ -868,7 +868,7 @@ bool TestRoundedOverflowClipping() {
     }
     auto create_parent = [&](float x, float y, float w, float h, bool rounded) -> wy_node {
       wy_style parent = {};
-      wy_style_init(&parent);
+      wy_style_init(&parent, sizeof(parent));
       SetAbsoluteStyle(&parent, x, y, w, h);
       parent.background = kFace;
       parent.border_color = kBorder;
@@ -882,7 +882,7 @@ bool TestRoundedOverflowClipping() {
         return 0;
       }
       wy_style child = {};
-      wy_style_init(&child);
+      wy_style_init(&child, sizeof(child));
       SetAbsoluteStyle(&child, -24.0f, -24.0f, 160.0f, 120.0f);
       child.background = kChildFill;
       if (wy_box_create(ctx, box, &child) == 0) {
@@ -982,7 +982,7 @@ bool TestRoundedOverflowPerCorner() {
       continue;
     }
     wy_style parent = {};
-    wy_style_init(&parent);
+    wy_style_init(&parent, sizeof(parent));
     SetAbsoluteStyle(&parent, 24.0f, 20.0f, 120.0f, 64.0f);
     parent.background = kFace;
     parent.border_color = kBorder;
@@ -993,7 +993,7 @@ bool TestRoundedOverflowPerCorner() {
     const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &parent);
     ok = Check(box != 0, "per-corner overflow parent creates") && ok;
     wy_style child = {};
-    wy_style_init(&child);
+    wy_style_init(&child, sizeof(child));
     SetAbsoluteStyle(&child, -24.0f, -24.0f, 200.0f, 140.0f);
     child.background = kChildFill;
     ok = Check(box != 0 && wy_box_create(ctx, box, &child) != 0,
@@ -1095,7 +1095,7 @@ bool TestNestedRoundedOverflowClip() {
       continue;
     }
     wy_style parent = {};
-    wy_style_init(&parent);
+    wy_style_init(&parent, sizeof(parent));
     SetAbsoluteStyle(&parent, 24.0f, 24.0f, 140.0f, 96.0f);
     parent.background = kParentFace;
     SetCornerRadii(&parent, 24.0f, 0.0f, 0.0f, 0.0f);
@@ -1104,7 +1104,7 @@ bool TestNestedRoundedOverflowClip() {
     const wy_node outer = wy_box_create(ctx, wy_context_root(ctx), &parent);
     ok = Check(outer != 0, "nested rounded overflow parent creates") && ok;
     wy_style child = {};
-    wy_style_init(&child);
+    wy_style_init(&child, sizeof(child));
     SetAbsoluteStyle(&child, 0.0f, 0.0f, 120.0f, 80.0f);
     child.background = kChildFace;
     child.border_color = kBorder;
@@ -1115,7 +1115,7 @@ bool TestNestedRoundedOverflowClip() {
     const wy_node inner = wy_box_create(ctx, outer, &child);
     ok = Check(inner != 0, "nested rounded overflow child creates") && ok;
     wy_style grandchild = {};
-    wy_style_init(&grandchild);
+    wy_style_init(&grandchild, sizeof(grandchild));
     SetAbsoluteStyle(&grandchild, -20.0f, -20.0f, 200.0f, 200.0f);
     grandchild.background = kGrandchildFill;
     ok = Check(inner != 0 && wy_box_create(ctx, inner, &grandchild) != 0,
@@ -1205,7 +1205,7 @@ bool TestTransformedRoundedOverflowClip() {
       continue;
     }
     wy_style parent = {};
-    wy_style_init(&parent);
+    wy_style_init(&parent, sizeof(parent));
     SetAbsoluteStyle(&parent, 60.0f, 40.0f, 100.0f, 70.0f);
     parent.background = kFace;
     parent.border_color = kBorder;
@@ -1220,7 +1220,7 @@ bool TestTransformedRoundedOverflowClip() {
     const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &parent);
     ok = Check(box != 0, "transformed rounded overflow parent creates") && ok;
     wy_style child = {};
-    wy_style_init(&child);
+    wy_style_init(&child, sizeof(child));
     SetAbsoluteStyle(&child, -30.0f, -30.0f, 220.0f, 160.0f);
     child.background = kChildFill;
     ok = Check(box != 0 && wy_box_create(ctx, box, &child) != 0,
@@ -1267,7 +1267,7 @@ bool TestSnappedCanvasRectFill() {
       continue;
     }
     wy_canvas_desc desc = {};
-    wy_canvas_desc_init(&desc);
+    wy_canvas_desc_init(&desc, sizeof(desc));
     desc.style.width.kind = WY_LENGTH_PX;
     desc.style.width.value = 240.0f;
     desc.style.height.kind = WY_LENGTH_PX;
@@ -1342,7 +1342,7 @@ bool TestAmbientShadowLayers() {
       return false;
     }
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, 32.0f, 20.0f, 24.0f, 20.0f);
     style.background = kFill;
     if (primary) {
@@ -1420,7 +1420,7 @@ bool TestChoiceIndicatorThemingColors() {
   }
   auto make = [&](uint32_t type, float y, float width, float height) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, 10.0f, y, width, height);
     wy_component_desc desc = wy_component_desc_zero();
     desc.type_id = type;
@@ -1490,7 +1490,7 @@ bool TestScrollbarTheming() {
   auto create_area = [&](wy_context* ctx, float x, float y, float width, float height,
                          bool vertical, float content_width, float content_height) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, x, y, width, height);
     wy_component_desc desc = wy_component_desc_zero();
     desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -1508,7 +1508,7 @@ bool TestScrollbarTheming() {
     wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_HOVER_COLOR, kHover);
     wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_PRESSED_COLOR, kPressed);
     wy_style content_style = {};
-    wy_style_init(&content_style);
+    wy_style_init(&content_style, sizeof(content_style));
     SetAbsoluteStyle(&content_style, 0.0f, 0.0f, content_width, content_height);
     wy_component_desc content_desc = wy_component_desc_zero();
     content_desc.type_id = WY_TYPE_CONTAINER;
@@ -1588,7 +1588,7 @@ bool TestScrollbarTheming() {
   ok = Check(ctx != nullptr, "standalone scrollbar context creates") && ok;
   if (ctx != nullptr) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, 10.0f, 0.0f, 8.0f, 100.0f);
     wy_component_desc desc = wy_component_desc_zero();
     desc.type_id = WY_TYPE_SCROLLBAR;
@@ -1658,7 +1658,7 @@ bool TestIconButtonNativeTexture() {
   bool ok = Check(texture != 0, "icon texture created");
 
   wy_style base = {};
-  wy_style_init(&base);
+  wy_style_init(&base, sizeof(base));
   base.position = WY_POSITION_ABSOLUTE;
   base.left.kind = WY_LENGTH_PX;
   base.left.value = 16.0f;
@@ -1830,7 +1830,7 @@ bool TestScrollbarTrackColorReset() {
   };
   auto make_scrollbar = [&](wy_context* ctx, float x, float y, bool vertical) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, x, y, 8.0f, 8.0f);
     style.background = kExplicit;
     wy_component_desc desc = wy_component_desc_zero();
@@ -1849,7 +1849,7 @@ bool TestScrollbarTrackColorReset() {
   };
   auto make_area = [&](wy_context* ctx, float y, bool vertical) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetAbsoluteStyle(&style, 0.0f, y, 100.0f, 80.0f);
     style.background = kExplicit;
     wy_component_desc desc = wy_component_desc_zero();
@@ -1865,7 +1865,7 @@ bool TestScrollbarTrackColorReset() {
     wy_component_set_f64(ctx, area, WY_PROP_SCROLLBAR_RADIUS, 0.0);
     wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
     wy_style content_style = {};
-    wy_style_init(&content_style);
+    wy_style_init(&content_style, sizeof(content_style));
     SetAbsoluteStyle(&content_style, 0.0f, 0.0f, vertical ? 100.0f : 300.0f,
                      vertical ? 300.0f : 80.0f);
     wy_component_desc content_desc = wy_component_desc_zero();
@@ -1892,7 +1892,7 @@ bool TestScrollbarTrackColorReset() {
     wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
     wy_component_reset(ctx, bar, 0);
     wy_style restored = {};
-    wy_style_init(&restored);
+    wy_style_init(&restored, sizeof(restored));
     SetAbsoluteStyle(&restored, 10.0f, 0.0f, 8.0f, 8.0f);
     restored.background = kExplicit;
     wy_component_set_style(ctx, bar, &restored);
@@ -1932,7 +1932,7 @@ bool TestScrollbarTrackColorReset() {
     wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
     wy_component_reset(ctx, area, 0);
     wy_style restored = {};
-    wy_style_init(&restored);
+    wy_style_init(&restored, sizeof(restored));
     SetAbsoluteStyle(&restored, 0.0f, 0.0f, 100.0f, 80.0f);
     restored.background = kExplicit;
     wy_component_set_style(ctx, area, &restored);
@@ -1966,7 +1966,7 @@ bool TestListRowRecipeRendering() {
     return false;
   }
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   list_style.left.kind = WY_LENGTH_PX;
   list_style.left.value = 10.0f;
@@ -1997,14 +1997,14 @@ bool TestListRowRecipeRendering() {
              "row list setup") &&
        ok;
   wy_style normal = {};
-  wy_style_init(&normal);
+  wy_style_init(&normal, sizeof(normal));
   normal.background = wy_color{10, 20, 30, 255};
   wy_style selected = normal;
   selected.background = wy_color{220, 40, 20, 255};
   selected.border_radius[0] = selected.border_radius[1] = 4.0f;
   selected.border_radius[2] = selected.border_radius[3] = 4.0f;
   wy_style focus = {};
-  wy_style_init(&focus);
+  wy_style_init(&focus, sizeof(focus));
   focus.border_color = wy_color{40, 220, 60, 255};
   for (int corner = 0; corner < 4; ++corner) {
     focus.border_width[corner] = 3.0f;

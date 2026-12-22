@@ -452,7 +452,7 @@ void TestBindings() {
   component_desc.type_id = WY_TYPE_BUTTON;
   component_desc.parent = wy_context_root(ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 160.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -614,7 +614,7 @@ wy_status WY_CALL BuildButton(void* user, const wy_app_component_build_context* 
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 120.0f;
   style.height.kind = WY_LENGTH_PX;

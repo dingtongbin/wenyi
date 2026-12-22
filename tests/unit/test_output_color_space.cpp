@@ -36,7 +36,7 @@ int main() {
     WY_TEST_CHECK(ctx != nullptr);
     if (ctx != nullptr) {
       wy_info info = {};
-      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
       WY_TEST_CHECK_EQ(info.output_color_space, WY_OUTPUT_COLOR_SPACE_SDR_SRGB);
       WY_TEST_CHECK_EQ(info.hdr, 0);
       WY_TEST_CHECK_EQ(info.capabilities & WY_RENDER_CAP_HDR10, 0u);
@@ -54,7 +54,7 @@ int main() {
     WY_TEST_CHECK(ctx != nullptr);
     if (ctx != nullptr) {
       wy_info info = {};
-      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
       WY_TEST_CHECK_EQ(info.output_color_space, space);
       // No surface is attached in a headless context, so HDR is not active.
       WY_TEST_CHECK_EQ(info.hdr, 0);

@@ -64,7 +64,7 @@ void SetMediaCoreEnv(const char* path) {
 
 wy_style Abs(float x, float y, float w, float h) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -510,7 +510,7 @@ void TestCard02() {
   });
   Interaction(card, "state propagation", "state style set/get/clear", [&]() {
     wy_style state = {};
-    wy_style_init(&state);
+    wy_style_init(&state, sizeof(state));
     state.background = wy_color{10, 20, 30, 255};
     WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, row, WY_STYLE_STATE_HOVER, &state), WY_OK);
     wy_style out = {};
@@ -561,7 +561,7 @@ void TestCard03() {
   });
   Interaction(card, "style/context", "style/state/style-scope", [&]() {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.background = wy_color{40, 50, 60, 255};
     style.opacity = 0.8f;
     WY_TEST_CHECK_EQ(wy_component_set_style(ctx, column, &style), WY_OK);
@@ -574,7 +574,7 @@ void TestCard03() {
   });
   Interaction(card, "state propagation", "state style + applied style query", [&]() {
     wy_style state = {};
-    wy_style_init(&state);
+    wy_style_init(&state, sizeof(state));
     state.background = wy_color{12, 34, 56, 255};
     WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, column, WY_STYLE_STATE_FOCUS, &state),
                      WY_OK);
@@ -764,7 +764,7 @@ void TestCard06() {
   });
   Interaction(card, "flex grow", "style primitive flex_grow", [&]() {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.flex_grow = 1.0f;
     WY_TEST_CHECK_EQ(wy_component_set_style(ctx, spacer, &style), WY_OK);
     wy_style out = {};
@@ -2223,7 +2223,7 @@ void TestCard25() {
   const wy_component sibling = Create(ctx, WY_TYPE_BUTTON, root);
   Interaction(card, "palettes", "generic style primitives", [&]() {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.background = wy_color{240, 240, 250, 255};
     style.opacity = 0.9f;
     WY_TEST_CHECK_EQ(wy_component_set_style(ctx, row, &style), WY_OK);
@@ -2238,7 +2238,7 @@ void TestCard25() {
     WY_TEST_CHECK_EQ(wy_context_get_system_theme(ctx, &theme), WY_ERR_UNSUPPORTED);
     wy_info info = {};
     info.struct_size = sizeof(info);
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info, sizeof(info)), WY_OK);
     WY_TEST_CHECK(info.system_theme.struct_size >= sizeof(uint32_t));
   });
   Interaction(card, "SystemTheme", "wy_system_theme_init/OS snapshot metadata", [&]() {
@@ -2249,7 +2249,7 @@ void TestCard25() {
   });
   Interaction(card, "controls", "state styles + applied style query", [&]() {
     wy_style state = {};
-    wy_style_init(&state);
+    wy_style_init(&state, sizeof(state));
     state.background = wy_color{30, 60, 90, 255};
     for (uint32_t state_id = WY_STYLE_STATE_NORMAL; state_id <= WY_STYLE_STATE_ERROR; ++state_id) {
       WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, state_id, &state), WY_OK);
@@ -2295,7 +2295,7 @@ void TestCard25() {
   });
   Interaction(card, "dark switch", "per-subtree explicit style change without global theme", [&]() {
     wy_style dark = {};
-    wy_style_init(&dark);
+    wy_style_init(&dark, sizeof(dark));
     dark.background = wy_color{20, 20, 30, 255};
     WY_TEST_CHECK_EQ(wy_component_set_style(ctx, row, &dark), WY_OK);
     wy_style out = {};
@@ -2307,7 +2307,7 @@ void TestCard25() {
     ctx->system_theme.flags |= static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST);
     wy_info info = {};
     info.struct_size = sizeof(info);
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info, sizeof(info)), WY_OK);
     WY_TEST_CHECK(
         (info.system_theme.flags & static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST)) != 0);
     ctx->system_theme.flags &= ~static_cast<uint32_t>(WY_SYSTEM_THEME_HIGH_CONTRAST);
@@ -3798,7 +3798,7 @@ void TestCoreDefectRegressions() {
   wy_component parent = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
   wy_style modal_style = {};
-  wy_style_init(&modal_style);
+  wy_style_init(&modal_style, sizeof(modal_style));
   modal_style.width.kind = WY_LENGTH_PX;
   modal_style.width.value = 240.0f;
   modal_style.height.kind = WY_LENGTH_PX;
@@ -3872,7 +3872,7 @@ void TestOverlayPlacementRegressions() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &anchor_desc, &anchor), WY_OK);
 
   wy_style tooltip_style = {};
-  wy_style_init(&tooltip_style);
+  wy_style_init(&tooltip_style, sizeof(tooltip_style));
   tooltip_style.width.kind = WY_LENGTH_PX;
   tooltip_style.width.value = 120.0f;
   tooltip_style.height.kind = WY_LENGTH_PX;
@@ -3926,7 +3926,7 @@ void TestOverlayPlacementRegressions() {
   // Notification default top-right placement, stacking, nested parent
   // independence, explicit override and resize/clamp reflow.
   wy_style notice_one_style = {};
-  wy_style_init(&notice_one_style);
+  wy_style_init(&notice_one_style, sizeof(notice_one_style));
   notice_one_style.width.kind = WY_LENGTH_PX;
   notice_one_style.width.value = 200.0f;
   notice_one_style.height.kind = WY_LENGTH_PX;

@@ -71,7 +71,7 @@ const char* ModeName(int32_t mode) {
 
 bool BuildScene(wy_context* ctx, wy_node* moving_box) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 34, 255};
   root_style.padding[0] = 20.0f;
   root_style.padding[1] = 20.0f;
@@ -81,7 +81,7 @@ bool BuildScene(wy_context* ctx, wy_node* moving_box) {
 
   for (int index = 0; index < 12; ++index) {
     wy_style box = {};
-    wy_style_init(&box);
+    wy_style_init(&box, sizeof(box));
     box.position = WY_POSITION_ABSOLUTE;
     box.left.kind = WY_LENGTH_PX;
     box.left.value = 32.0f + static_cast<float>(index) * 92.0f;
@@ -135,7 +135,7 @@ bool RunMode(int32_t mode, const char* driver, ModeResult* result) {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi present benchmark";
   desc.width = kWidth;
   desc.height = kHeight;
@@ -149,7 +149,7 @@ bool RunMode(int32_t mode, const char* driver, ModeResult* result) {
   }
   result->supported = true;
   wy_info info = {};
-  wy_context_get_info(ctx, &info);
+  wy_context_get_info(ctx, &info, sizeof(info));
   result->renderer = static_cast<int>(info.renderer);
   result->software_fallback = static_cast<int>(info.software_fallback);
   result->driver = info.driver != nullptr ? info.driver : "";
@@ -191,7 +191,7 @@ bool RunMode(int32_t mode, const char* driver, ModeResult* result) {
   bool ok = true;
   for (int frame = 0; frame < kWarmup + kSamples && ok; ++frame) {
     wy_style animated = {};
-    wy_style_init(&animated);
+    wy_style_init(&animated, sizeof(animated));
     animated.position = WY_POSITION_ABSOLUTE;
     animated.left.kind = WY_LENGTH_PX;
     animated.left.value = 32.0f + static_cast<float>(frame % 120);

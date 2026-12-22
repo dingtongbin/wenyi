@@ -71,7 +71,7 @@ CaseResult RunFlat(int node_count) {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 200.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -95,7 +95,7 @@ int BuildDeep(wy_context* ctx, wy_node parent, int depth, int width) {
   int created = 0;
   for (int i = 0; i < width; ++i) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.width.kind = WY_LENGTH_PX;
     style.width.value = 80.0f;
     style.height.kind = WY_LENGTH_PX;
@@ -145,14 +145,14 @@ CaseResult RunTextReflow(int text_count) {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.width.kind = WY_LENGTH_PERCENT;
   root_style.width.value = 100.0f;
   wy_node_set_style(ctx, root, &root_style);
 
   wy_style spacer_style = {};
-  wy_style_init(&spacer_style);
+  wy_style_init(&spacer_style, sizeof(spacer_style));
   spacer_style.width.kind = WY_LENGTH_PERCENT;
   spacer_style.width.value = 100.0f;
   spacer_style.height.kind = WY_LENGTH_PX;
@@ -175,7 +175,7 @@ CaseResult RunTextReflow(int text_count) {
     const wy_node node =
         wy_text_create(ctx, root, text.data(), static_cast<uint32_t>(text.size()), &text_style);
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.display = WY_DISPLAY_BLOCK;
     style.width.kind = WY_LENGTH_PX;
     style.width.value = 960.0f;

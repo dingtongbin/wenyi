@@ -593,7 +593,7 @@ void PushKey(int one_based_window, int32_t type, int32_t key, double timestamp) 
 
 void SetRootColor(wy_context* scene, wy_color color) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = color;
   WY_TEST_CHECK(wy_node_set_style(scene, wy_context_root(scene), &style) == WY_OK);
 }
@@ -624,7 +624,7 @@ void CreateTextInput(wy_context* scene, wy_node* out_node) {
 
 wy_style AbsoluteComponent(float x, float y, float w, float h) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -701,7 +701,7 @@ void TestAppMultiwindow() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.hidden = 1;
   desc.width = 320;
   desc.height = 200;
@@ -1053,7 +1053,7 @@ void TestComponentImeAcrossWindows() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.hidden = 1;
   desc.title = "ime main";
   desc.width = 240;

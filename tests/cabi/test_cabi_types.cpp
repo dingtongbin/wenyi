@@ -27,13 +27,13 @@ namespace {
 #define WY_TEST_NOINLINE
 #endif
 
-#if WY_WENYI_HAS_OBJECT_SIZE
-WY_TEST_NOINLINE void InitStyleThroughPointer(wy_style* style) { wy_style_init(style); }
-
-WY_TEST_NOINLINE void InitCanvasDescThroughPointer(wy_canvas_desc* desc) {
-  wy_canvas_desc_init(desc);
+WY_TEST_NOINLINE void InitStyleThroughPointer(wy_style* style, uint32_t bytes) {
+  wy_style_init(style, bytes);
 }
-#endif
+
+WY_TEST_NOINLINE void InitCanvasDescThroughPointer(wy_canvas_desc* desc, uint32_t bytes) {
+  wy_canvas_desc_init(desc, bytes);
+}
 
 wy_context* MakeContext(int width = 320, int height = 240) {
   wy_config config = {};
@@ -246,7 +246,7 @@ void TestCompositionAndSlots() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style row_style = {};
-  wy_style_init(&row_style);
+  wy_style_init(&row_style, sizeof(row_style));
   row_style.height.kind = WY_LENGTH_PX;
   row_style.height.value = 80.0f;
   const wy_component row = CreateType(ctx, WY_TYPE_ROW, root, &row_style);
@@ -328,14 +328,14 @@ void TestContainerExplicitDisplay() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 200.0f;
   box_style.height.kind = WY_LENGTH_PX;
   box_style.height.value = 80.0f;
 
   wy_style child_style = {};
-  wy_style_init(&child_style);
+  wy_style_init(&child_style, sizeof(child_style));
   child_style.width.kind = WY_LENGTH_PX;
   child_style.width.value = 40.0f;
   child_style.height.kind = WY_LENGTH_PX;
@@ -422,7 +422,7 @@ void TestButtonExplicitGap() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style button_style = {};
-  wy_style_init(&button_style);
+  wy_style_init(&button_style, sizeof(button_style));
   button_style.position = WY_POSITION_ABSOLUTE;
   button_style.left.kind = WY_LENGTH_PX;
   button_style.left.value = 10.0f;
@@ -434,7 +434,7 @@ void TestButtonExplicitGap() {
   button_style.height.value = 32.0f;
 
   wy_style child_style = {};
-  wy_style_init(&child_style);
+  wy_style_init(&child_style, sizeof(child_style));
   child_style.width.kind = WY_LENGTH_PX;
   child_style.width.value = 20.0f;
   child_style.height.kind = WY_LENGTH_PX;
@@ -492,7 +492,7 @@ void TestButtonExplicitGap() {
   /* State styles that leave gap unset inherit the explicit base gap, while a
    * default button keeps its 6px intrinsic gap through state changes. */
   wy_style hover_style = {};
-  wy_style_init(&hover_style);
+  wy_style_init(&hover_style, sizeof(hover_style));
   hover_style.background = wy_color{0xDD, 0xEE, 0xFF, 0xFF};
   WY_TEST_CHECK_EQ(
       wy_component_set_state_style(ctx, wide_button, WY_STYLE_STATE_HOVER, &hover_style), WY_OK);
@@ -620,7 +620,7 @@ void TestCheckboxIndeterminateEventsAndA11y() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style checkbox_style = {};
-  wy_style_init(&checkbox_style);
+  wy_style_init(&checkbox_style, sizeof(checkbox_style));
   checkbox_style.position = WY_POSITION_ABSOLUTE;
   checkbox_style.left.kind = WY_LENGTH_PX;
   checkbox_style.left.value = 20.0f;
@@ -711,7 +711,7 @@ void TestProgressBarIndeterminateEvents() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style bar_style = {};
-  wy_style_init(&bar_style);
+  wy_style_init(&bar_style, sizeof(bar_style));
   bar_style.position = WY_POSITION_ABSOLUTE;
   bar_style.left.kind = WY_LENGTH_PX;
   bar_style.left.value = 20.0f;
@@ -802,7 +802,7 @@ void TestScrollAndList() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.height.kind = WY_LENGTH_PX;
   list_style.height.value = 100.0f;
   const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
@@ -904,7 +904,7 @@ void TestListProvider() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.height.kind = WY_LENGTH_PX;
   list_style.height.value = 100.0f;
   const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
@@ -972,7 +972,7 @@ void TestListKeyboardSelection() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   list_style.left.kind = WY_LENGTH_PX;
   list_style.left.value = 10.0f;
@@ -1185,7 +1185,7 @@ void TestListHostStateStylesCompatibility() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   list_style.left.kind = WY_LENGTH_PX;
   list_style.left.value = 10.0f;
@@ -1273,7 +1273,7 @@ void TestListKeyboardSelectionSkipsDisabledRows() {
   const wy_component root = wy_context_root(ctx);
   auto make_list_style = [](float top) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.left.value = 10.0f;
@@ -1405,7 +1405,7 @@ void TestListRowStateStyles() {
   const wy_component root = wy_context_root(ctx);
   auto make_style = [](wy_color color, float radius) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.background = color;
     for (int corner = 0; corner < 4; ++corner) {
       style.border_radius[corner] = radius;
@@ -1437,7 +1437,7 @@ void TestListRowStateStyles() {
                      WY_OK);
   };
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   list_style.left.kind = WY_LENGTH_PX;
   list_style.left.value = 10.0f;
@@ -1598,7 +1598,7 @@ void TestLayoutChangedEvents() {
            std::fabs(a.w - b.w) < 1e-3f && std::fabs(a.h - b.h) < 1e-3f;
   };
   wy_style target_style = {};
-  wy_style_init(&target_style);
+  wy_style_init(&target_style, sizeof(target_style));
   target_style.position = WY_POSITION_ABSOLUTE;
   target_style.left.kind = WY_LENGTH_PX;
   target_style.left.value = 10.0f;
@@ -1645,7 +1645,7 @@ void TestLayoutChangedEvents() {
 
   /* Window resize reflows percent-sized geometry and reports the new rect. */
   wy_style percent_style = {};
-  wy_style_init(&percent_style);
+  wy_style_init(&percent_style, sizeof(percent_style));
   percent_style.position = WY_POSITION_ABSOLUTE;
   percent_style.left.kind = WY_LENGTH_PX;
   percent_style.left.value = 0.0f;
@@ -1671,7 +1671,7 @@ void TestLayoutChangedEvents() {
 
   /* Scrolling an ancestor shifts descendant rects and emits only on change. */
   wy_style viewport_style = {};
-  wy_style_init(&viewport_style);
+  wy_style_init(&viewport_style, sizeof(viewport_style));
   viewport_style.position = WY_POSITION_ABSOLUTE;
   viewport_style.left.kind = WY_LENGTH_PX;
   viewport_style.left.value = 0.0f;
@@ -1683,7 +1683,7 @@ void TestLayoutChangedEvents() {
   viewport_style.height.value = 50.0f;
   const wy_component area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &viewport_style);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.position = WY_POSITION_ABSOLUTE;
   content_style.left.kind = WY_LENGTH_PX;
   content_style.left.value = 0.0f;
@@ -1728,7 +1728,7 @@ void TestReentrantLayoutChangedDispatch() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style area_style = {};
-  wy_style_init(&area_style);
+  wy_style_init(&area_style, sizeof(area_style));
   area_style.position = WY_POSITION_ABSOLUTE;
   area_style.left.kind = WY_LENGTH_PX;
   area_style.left.value = 10.0f;
@@ -1740,7 +1740,7 @@ void TestReentrantLayoutChangedDispatch() {
   area_style.height.value = 60.0f;
   const wy_component area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &area_style);
   wy_style moving_style = {};
-  wy_style_init(&moving_style);
+  wy_style_init(&moving_style, sizeof(moving_style));
   moving_style.position = WY_POSITION_ABSOLUTE;
   moving_style.left.kind = WY_LENGTH_PX;
   moving_style.left.value = 0.0f;
@@ -1752,7 +1752,7 @@ void TestReentrantLayoutChangedDispatch() {
   moving_style.height.value = 200.0f;
   const wy_component moving = CreateType(ctx, WY_TYPE_CONTAINER, area, &moving_style);
   wy_style other_style = {};
-  wy_style_init(&other_style);
+  wy_style_init(&other_style, sizeof(other_style));
   other_style.position = WY_POSITION_ABSOLUTE;
   other_style.left.kind = WY_LENGTH_PX;
   other_style.left.value = 150.0f;
@@ -1822,7 +1822,7 @@ void TestTooltipWrappingAndClamping() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style anchor_style = {};
-  wy_style_init(&anchor_style);
+  wy_style_init(&anchor_style, sizeof(anchor_style));
   anchor_style.position = WY_POSITION_ABSOLUTE;
   anchor_style.left.kind = WY_LENGTH_PX;
   anchor_style.left.value = 150.0f;
@@ -1880,7 +1880,7 @@ void TestTooltipWrappingAndClamping() {
 
   /* Explicit max_width constrains wrapping to a configurable width. */
   wy_style constrained = {};
-  wy_style_init(&constrained);
+  wy_style_init(&constrained, sizeof(constrained));
   constrained.max_width.kind = WY_LENGTH_PX;
   constrained.max_width.value = 80.0f;
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, tooltip, &constrained), WY_OK);
@@ -1940,7 +1940,7 @@ void TestPopupGenericOverlayHost() {
   const wy_component root = wy_context_root(ctx);
   auto make_abs = [](float x, float y, float w, float h) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.left.value = x;
@@ -1954,7 +1954,7 @@ void TestPopupGenericOverlayHost() {
   };
   auto make_box = [](float w, float h) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.width.kind = WY_LENGTH_PX;
     style.width.value = w;
     style.height.kind = WY_LENGTH_PX;
@@ -2123,7 +2123,7 @@ void TestChoiceIndicatorTheming() {
   const wy_component root = wy_context_root(ctx);
   auto style_at = [](float top, float width, float height) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.left.value = 10.0f;
@@ -2466,7 +2466,7 @@ void TestDividerExplicitSizing() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style parent_style = {};
-  wy_style_init(&parent_style);
+  wy_style_init(&parent_style, sizeof(parent_style));
   parent_style.position = WY_POSITION_ABSOLUTE;
   parent_style.left.kind = WY_LENGTH_PX;
   parent_style.left.value = 0.0f;
@@ -2483,7 +2483,7 @@ void TestDividerExplicitSizing() {
   const wy_component default_row = CreateType(ctx, WY_TYPE_COLUMN, parent);
   const wy_component default_vertical_parent = CreateType(ctx, WY_TYPE_COLUMN, parent);
   wy_style row_parent_style = {};
-  wy_style_init(&row_parent_style);
+  wy_style_init(&row_parent_style, sizeof(row_parent_style));
   row_parent_style.width.kind = WY_LENGTH_PX;
   row_parent_style.width.value = 120.0f;
   row_parent_style.height.kind = WY_LENGTH_PX;
@@ -2505,7 +2505,7 @@ void TestDividerExplicitSizing() {
   /* Explicit width/height are authoritative on both orientations; auto axes
    * still receive the intrinsic defaults. */
   wy_style explicit_horizontal_style = {};
-  wy_style_init(&explicit_horizontal_style);
+  wy_style_init(&explicit_horizontal_style, sizeof(explicit_horizontal_style));
   explicit_horizontal_style.width.kind = WY_LENGTH_PX;
   explicit_horizontal_style.width.value = 60.0f;
   explicit_horizontal_style.height.kind = WY_LENGTH_PX;
@@ -2513,12 +2513,12 @@ void TestDividerExplicitSizing() {
   const wy_component explicit_horizontal =
       CreateType(ctx, WY_TYPE_DIVIDER, parent, &explicit_horizontal_style);
   wy_style auto_height_style = {};
-  wy_style_init(&auto_height_style);
+  wy_style_init(&auto_height_style, sizeof(auto_height_style));
   auto_height_style.width.kind = WY_LENGTH_PX;
   auto_height_style.width.value = 50.0f;
   const wy_component auto_height = CreateType(ctx, WY_TYPE_DIVIDER, parent, &auto_height_style);
   wy_style explicit_vertical_style = {};
-  wy_style_init(&explicit_vertical_style);
+  wy_style_init(&explicit_vertical_style, sizeof(explicit_vertical_style));
   explicit_vertical_style.width.kind = WY_LENGTH_PX;
   explicit_vertical_style.width.value = 6.0f;
   explicit_vertical_style.height.kind = WY_LENGTH_PX;
@@ -2527,7 +2527,7 @@ void TestDividerExplicitSizing() {
       CreateType(ctx, WY_TYPE_DIVIDER, parent, &explicit_vertical_style);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, explicit_vertical, WY_PROP_VERTICAL, 1), WY_OK);
   wy_style auto_height_vertical_style = {};
-  wy_style_init(&auto_height_vertical_style);
+  wy_style_init(&auto_height_vertical_style, sizeof(auto_height_vertical_style));
   auto_height_vertical_style.width.kind = WY_LENGTH_PX;
   auto_height_vertical_style.width.value = 4.0f;
   auto_height_vertical_style.height.kind = WY_LENGTH_PX;
@@ -2554,7 +2554,7 @@ void TestDividerExplicitSizing() {
   /* An inline divider in a Row honors explicit flex shrink/grow instead of
    * the old forced 100% width. */
   wy_style row_style = {};
-  wy_style_init(&row_style);
+  wy_style_init(&row_style, sizeof(row_style));
   row_style.position = WY_POSITION_ABSOLUTE;
   row_style.left.kind = WY_LENGTH_PX;
   row_style.left.value = 0.0f;
@@ -2567,7 +2567,7 @@ void TestDividerExplicitSizing() {
   row_style.display = WY_DISPLAY_ROW;
   const wy_component row = CreateType(ctx, WY_TYPE_ROW, root, &row_style);
   wy_style fixed_style = {};
-  wy_style_init(&fixed_style);
+  wy_style_init(&fixed_style, sizeof(fixed_style));
   fixed_style.width.kind = WY_LENGTH_PX;
   fixed_style.width.value = 90.0f;
   fixed_style.height.kind = WY_LENGTH_PX;
@@ -2575,7 +2575,7 @@ void TestDividerExplicitSizing() {
   fixed_style.flex_shrink = 0.0f;
   const wy_component fixed_child = CreateType(ctx, WY_TYPE_CONTAINER, row, &fixed_style);
   wy_style shrink_style = {};
-  wy_style_init(&shrink_style);
+  wy_style_init(&shrink_style, sizeof(shrink_style));
   shrink_style.width.kind = WY_LENGTH_PX;
   shrink_style.width.value = 20.0f;
   shrink_style.flex_shrink = 1.0f;
@@ -2593,7 +2593,7 @@ void TestDividerExplicitSizing() {
   fixed_style.width.value = 40.0f;
   const wy_component grow_fixed = CreateType(ctx, WY_TYPE_CONTAINER, grow_row, &fixed_style);
   wy_style grow_style = {};
-  wy_style_init(&grow_style);
+  wy_style_init(&grow_style, sizeof(grow_style));
   grow_style.width.kind = WY_LENGTH_PX;
   grow_style.width.value = 10.0f;
   grow_style.flex_grow = 1.0f;
@@ -2922,7 +2922,7 @@ void TestTypedComponentEvents() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style button_style = {};
-  wy_style_init(&button_style);
+  wy_style_init(&button_style, sizeof(button_style));
   button_style.position = WY_POSITION_ABSOLUTE;
   button_style.left.kind = WY_LENGTH_PX;
   button_style.left.value = 10.0f;
@@ -3011,7 +3011,7 @@ void TestTypedComponentEvents() {
 
   /* ScrollArea applies the offset to its content and reports the real extent. */
   wy_style viewport_style = {};
-  wy_style_init(&viewport_style);
+  wy_style_init(&viewport_style, sizeof(viewport_style));
   viewport_style.position = WY_POSITION_ABSOLUTE;
   viewport_style.left.kind = WY_LENGTH_PX;
   viewport_style.left.value = 0.0f;
@@ -3023,7 +3023,7 @@ void TestTypedComponentEvents() {
   viewport_style.height.value = 60.0f;
   const wy_component scroll_area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &viewport_style);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.position = WY_POSITION_ABSOLUTE;
   content_style.left.kind = WY_LENGTH_PX;
   content_style.left.value = 0.0f;
@@ -3063,7 +3063,7 @@ void TestTypedComponentEvents() {
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, scroll_sub), WY_OK);
 
   wy_style scrollbar_style = {};
-  wy_style_init(&scrollbar_style);
+  wy_style_init(&scrollbar_style, sizeof(scrollbar_style));
   scrollbar_style.position = WY_POSITION_ABSOLUTE;
   scrollbar_style.left.kind = WY_LENGTH_PX;
   scrollbar_style.left.value = 120.0f;
@@ -3100,7 +3100,7 @@ void TestTypedComponentEvents() {
 
   /* Text editing/candidates are delivered with the IME payload. */
   wy_style input_style = {};
-  wy_style_init(&input_style);
+  wy_style_init(&input_style, sizeof(input_style));
   input_style.position = WY_POSITION_ABSOLUTE;
   input_style.left.kind = WY_LENGTH_PX;
   input_style.left.value = 0.0f;
@@ -3292,7 +3292,7 @@ void TestTypedComponentEvents() {
 
 wy_style ComputedStyle(wy_context* ctx, wy_component component) {
   wy_style out = {};
-  wy_style_init(&out);
+  wy_style_init(&out, sizeof(out));
   WY_TEST_CHECK_EQ(wy_component_query(
                        ctx, component, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
                        [](void* user, const wy_query_item* item) -> wy_status {
@@ -3317,7 +3317,7 @@ void TestStyleStateTransitions() {
   auto make_base = [](float top, uint32_t duration_ms, int32_t easing, uint32_t delay_ms,
                       uint32_t flags) {
     wy_style base = {};
-    wy_style_init(&base);
+    wy_style_init(&base, sizeof(base));
     base.position = WY_POSITION_ABSOLUTE;
     base.left.kind = WY_LENGTH_PX;
     base.left.value = 10.0f;
@@ -3526,7 +3526,7 @@ void TestStateStyleOpacityPresence() {
   const wy_component root = wy_context_root(ctx);
   auto make_base = [](float left, float top) {
     wy_style base = {};
-    wy_style_init(&base);
+    wy_style_init(&base, sizeof(base));
     base.position = WY_POSITION_ABSOLUTE;
     base.left.kind = WY_LENGTH_PX;
     base.left.value = left;
@@ -3547,7 +3547,7 @@ void TestStateStyleOpacityPresence() {
   const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &base);
   WY_TEST_CHECK(button != 0);
   wy_style partial_hover = {};
-  wy_style_init(&partial_hover);
+  wy_style_init(&partial_hover, sizeof(partial_hover));
   partial_hover.background = wy_color{200, 40, 80, 255};
   WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &partial_hover),
                    WY_OK);
@@ -3564,7 +3564,7 @@ void TestStateStyleOpacityPresence() {
   WY_TEST_CHECK(near(computed.opacity, 0.25f));
 
   wy_style explicit_one = {};
-  wy_style_init(&explicit_one);
+  wy_style_init(&explicit_one, sizeof(explicit_one));
   explicit_one.background = wy_color{200, 40, 80, 255};
   wy_style_set_opacity(&explicit_one, 1.0f);
   WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &explicit_one),
@@ -3587,7 +3587,7 @@ void TestStateStyleOpacityPresence() {
   transition_base.transition_properties = WY_STYLE_TRANSITION_OPACITY;
   const wy_component transition_button = CreateType(ctx, WY_TYPE_BUTTON, root, &transition_base);
   wy_style transition_hover = {};
-  wy_style_init(&transition_hover);
+  wy_style_init(&transition_hover, sizeof(transition_hover));
   transition_hover.background = wy_color{20, 30, 40, 255};
   wy_style_set_opacity(&transition_hover, 1.0f);
   WY_TEST_CHECK_EQ(
@@ -3614,7 +3614,7 @@ void TestLegacyStyleCompatibility() {
     std::memset(storage, 0xAB, sizeof(storage));
     std::memcpy(storage, &declared, sizeof(declared));
     wy_style* style = reinterpret_cast<wy_style*>(storage);
-    wy_style_init_for_size(style, declared);
+    wy_style_init(style, declared);
     return style;
   };
   for (uint32_t size : {268u, 284u, 300u}) {
@@ -3630,12 +3630,28 @@ void TestLegacyStyleCompatibility() {
   }
   WY_TEST_CHECK_EQ(sizeof(wy_style), 320u);
   wy_style fresh = {};
-  wy_style_init(&fresh);
+  wy_style_init(&fresh, sizeof(fresh));
   WY_TEST_CHECK_EQ(fresh.struct_size, sizeof(wy_style));
   WY_TEST_CHECK_EQ(fresh.border_colors[0].a, 0);
   WY_TEST_CHECK_EQ(fresh.shadow_ambient_blur, 0.0f);
   WY_TEST_CHECK_EQ(fresh.transition_properties, 0u);
   WY_TEST_CHECK(std::signbit(fresh.gap));
+
+  /* Direct canvas objects: current and legacy explicit layouts (#104/#105). */
+  wy_canvas_desc fresh_canvas = {};
+  wy_canvas_desc_init(&fresh_canvas, sizeof(fresh_canvas));
+  WY_TEST_CHECK_EQ(fresh_canvas.struct_size, sizeof(wy_canvas_desc));
+  WY_TEST_CHECK_EQ(fresh_canvas.style.struct_size, sizeof(wy_style));
+  WY_TEST_CHECK_EQ(fresh_canvas.antialias, 1);
+  alignas(wy_canvas_desc) unsigned char direct_legacy_canvas[276 + 32];
+  std::memset(direct_legacy_canvas, 0xAB, sizeof(direct_legacy_canvas));
+  wy_canvas_desc_init(reinterpret_cast<wy_canvas_desc*>(direct_legacy_canvas), 276u);
+  WY_TEST_CHECK_EQ(reinterpret_cast<const wy_canvas_desc*>(direct_legacy_canvas)->struct_size,
+                   276u);
+  WY_TEST_CHECK_EQ(reinterpret_cast<const wy_style*>(direct_legacy_canvas + 4)->struct_size, 268u);
+  for (size_t index = 276; index < sizeof(direct_legacy_canvas); ++index) {
+    WY_TEST_CHECK_EQ(direct_legacy_canvas[index], static_cast<unsigned char>(0xAB));
+  }
 
   /* Uninitialized struct_size garbage and canary safety (#92). */
   void (*legacy_init_symbol)(wy_style*) = &wy_style_init;
@@ -3654,7 +3670,7 @@ void TestLegacyStyleCompatibility() {
   }
   alignas(wy_style) unsigned char current_storage[sizeof(wy_style) + 32];
   std::memset(current_storage, 0x5A, sizeof(current_storage));
-  wy_style_init(reinterpret_cast<wy_style*>(current_storage));
+  wy_style_init(reinterpret_cast<wy_style*>(current_storage), sizeof(wy_style));
   auto* current_style = reinterpret_cast<wy_style*>(current_storage);
   WY_TEST_CHECK_EQ(current_style->struct_size, sizeof(wy_style));
   WY_TEST_CHECK_EQ(current_style->transition_properties, 0u);
@@ -3663,19 +3679,47 @@ void TestLegacyStyleCompatibility() {
     WY_TEST_CHECK_EQ(current_storage[index], static_cast<unsigned char>(0x5A));
   }
 
-  /* Legacy style/canvas macros through a pointer helper never write past the
-   * minimal historical layouts when object size is unknown (#101). */
+  /* Current and legacy style/canvas heap/pointer-helper paths use explicit
+   * sizes and never truncate current layouts or overrun legacy buffers (#104/#105). */
   {
     auto* heap_style = static_cast<wy_style*>(std::malloc(sizeof(wy_style) + 32));
     WY_TEST_CHECK(heap_style != nullptr);
     if (heap_style != nullptr) {
       auto* raw = reinterpret_cast<unsigned char*>(heap_style);
       std::memset(raw, 0xAB, sizeof(wy_style) + 32);
-#if WY_WENYI_HAS_OBJECT_SIZE
-      InitStyleThroughPointer(heap_style);
-#else
-      wy_style_init_for_size(heap_style, 268u);
-#endif
+      InitStyleThroughPointer(heap_style, sizeof(wy_style));
+      WY_TEST_CHECK_EQ(heap_style->struct_size, sizeof(wy_style));
+      WY_TEST_CHECK_EQ(heap_style->transition_properties, 0u);
+      WY_TEST_CHECK(std::signbit(heap_style->gap));
+      for (size_t index = sizeof(wy_style); index < sizeof(wy_style) + 32u; ++index) {
+        WY_TEST_CHECK_EQ(raw[index], static_cast<unsigned char>(0xAB));
+      }
+      std::free(heap_style);
+    }
+  }
+  {
+    auto* heap_canvas = static_cast<wy_canvas_desc*>(std::malloc(sizeof(wy_canvas_desc) + 32));
+    WY_TEST_CHECK(heap_canvas != nullptr);
+    if (heap_canvas != nullptr) {
+      auto* raw = reinterpret_cast<unsigned char*>(heap_canvas);
+      std::memset(raw, 0xAB, sizeof(wy_canvas_desc) + 32);
+      InitCanvasDescThroughPointer(heap_canvas, sizeof(wy_canvas_desc));
+      WY_TEST_CHECK_EQ(heap_canvas->struct_size, sizeof(wy_canvas_desc));
+      WY_TEST_CHECK_EQ(heap_canvas->style.struct_size, sizeof(wy_style));
+      WY_TEST_CHECK_EQ(heap_canvas->antialias, 1);
+      for (size_t index = sizeof(wy_canvas_desc); index < sizeof(wy_canvas_desc) + 32u; ++index) {
+        WY_TEST_CHECK_EQ(raw[index], static_cast<unsigned char>(0xAB));
+      }
+      std::free(heap_canvas);
+    }
+  }
+  {
+    auto* heap_style = static_cast<wy_style*>(std::malloc(sizeof(wy_style) + 32));
+    WY_TEST_CHECK(heap_style != nullptr);
+    if (heap_style != nullptr) {
+      auto* raw = reinterpret_cast<unsigned char*>(heap_style);
+      std::memset(raw, 0xAB, sizeof(wy_style) + 32);
+      InitStyleThroughPointer(heap_style, 268u);
       WY_TEST_CHECK_EQ(heap_style->struct_size, 268u);
       WY_TEST_CHECK_EQ(heap_style->display, WY_DISPLAY_BLOCK);
       WY_TEST_CHECK(heap_style->opacity == 1.0f);
@@ -3692,11 +3736,7 @@ void TestLegacyStyleCompatibility() {
     if (heap_canvas != nullptr) {
       auto* raw = reinterpret_cast<unsigned char*>(heap_canvas);
       std::memset(raw, 0xAB, sizeof(wy_canvas_desc) + 32);
-#if WY_WENYI_HAS_OBJECT_SIZE
-      InitCanvasDescThroughPointer(heap_canvas);
-#else
-      wy_canvas_desc_init_for_size(heap_canvas, 276u);
-#endif
+      InitCanvasDescThroughPointer(heap_canvas, 276u);
       WY_TEST_CHECK_EQ(heap_canvas->struct_size, 276u);
       WY_TEST_CHECK_EQ(heap_canvas->style.struct_size, 268u);
       WY_TEST_CHECK_EQ(heap_canvas->style.display, WY_DISPLAY_BLOCK);
@@ -3833,7 +3873,7 @@ void TestLegacyStyleCompatibility() {
     WY_TEST_CHECK_EQ(out_storage[index], static_cast<unsigned char>(0xCD));
   }
   wy_style full_state = {};
-  wy_style_init(&full_state);
+  wy_style_init(&full_state, sizeof(full_state));
   WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &full_state),
                    WY_OK);
   WY_TEST_CHECK_EQ(full_state.struct_size, sizeof(wy_style));
@@ -3879,7 +3919,7 @@ void TestPointerFocusStateStyles() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style base = {};
-  wy_style_init(&base);
+  wy_style_init(&base, sizeof(base));
   base.position = WY_POSITION_ABSOLUTE;
   base.left.kind = WY_LENGTH_PX;
   base.left.value = 20.0f;
@@ -4025,7 +4065,7 @@ void TestFocusVisibleStateFlag() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style button_style = {};
-  wy_style_init(&button_style);
+  wy_style_init(&button_style, sizeof(button_style));
   button_style.position = WY_POSITION_ABSOLUTE;
   button_style.left.kind = WY_LENGTH_PX;
   button_style.left.value = 20.0f;
@@ -4123,7 +4163,7 @@ void TestFocusChangedCarriesFocusVisibleFlag() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style button_style = {};
-  wy_style_init(&button_style);
+  wy_style_init(&button_style, sizeof(button_style));
   button_style.position = WY_POSITION_ABSOLUTE;
   button_style.left.kind = WY_LENGTH_PX;
   button_style.left.value = 10.0f;

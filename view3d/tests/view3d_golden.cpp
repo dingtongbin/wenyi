@@ -106,12 +106,12 @@ RenderResult RenderView3DGolden() {
     return result;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{6, 8, 12, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style view_style = {};
-  wy_style_init(&view_style);
+  wy_style_init(&view_style, sizeof(view_style));
   view_style.position = WY_POSITION_ABSOLUTE;
   view_style.left.kind = WY_LENGTH_PX;
   view_style.left.value = 0.0f;

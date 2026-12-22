@@ -714,7 +714,7 @@ wy_component MakeComponent(wy_context* ctx, uint32_t type, wy_node parent, const
 bool BuildUi(Gui* gui) {
   gui->root = wy_context_root(gui->ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{8, 12, 20, 255};
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.padding[0] = 8;
@@ -737,7 +737,7 @@ bool BuildUi(Gui* gui) {
     return false;
   }
   wy_style header_style = {};
-  wy_style_init(&header_style);
+  wy_style_init(&header_style, sizeof(header_style));
   header_style.height.kind = WY_LENGTH_PX;
   header_style.height.value = 44.0f;
   wy_component_set_style(gui->ctx, gui->header, &header_style);
@@ -748,7 +748,7 @@ bool BuildUi(Gui* gui) {
   wy_component_set_text_style(gui->ctx, gui->header, &text_style);
 
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style.width.kind = WY_LENGTH_PERCENT;
   canvas_desc.style.width.value = 100.0f;
   canvas_desc.style.height.kind = WY_LENGTH_PX;
@@ -765,7 +765,7 @@ bool BuildUi(Gui* gui) {
     return false;
   }
   wy_style scroll_style = {};
-  wy_style_init(&scroll_style);
+  wy_style_init(&scroll_style, sizeof(scroll_style));
   scroll_style.flex_grow = 1.0f;
   scroll_style.height.kind = WY_LENGTH_PX;
   scroll_style.height.value = 280.0f;

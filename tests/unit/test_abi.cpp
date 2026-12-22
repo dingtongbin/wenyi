@@ -388,7 +388,7 @@ int main() {
   WY_TEST_CHECK_EQ(config.output_color_space, WY_OUTPUT_COLOR_SPACE_AUTO);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   WY_TEST_CHECK_EQ(style.struct_size, sizeof(style));
   WY_TEST_CHECK_EQ(style.shadow_ambient_color.a, 0);
   WY_TEST_CHECK_EQ(style.shadow_ambient_offset_x, 0.0f);
@@ -437,7 +437,7 @@ int main() {
   WY_TEST_CHECK_EQ(present_stats.present_downloads, 0);
 
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   WY_TEST_CHECK_EQ(canvas_desc.struct_size, sizeof(canvas_desc));
   WY_TEST_CHECK_EQ(canvas_desc.style.struct_size, sizeof(canvas_desc.style));
 

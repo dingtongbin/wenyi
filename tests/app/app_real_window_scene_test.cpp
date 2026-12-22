@@ -40,7 +40,7 @@ wy_status WY_CALL BuildScenePage(void* user, const wy_app_page_context* context,
   desc.type_id = WY_TYPE_COMPONENT;
   desc.parent = context->parent;
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 160.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -121,7 +121,7 @@ int main() {
   }
 
   wy_window_desc window_desc = {};
-  wy_window_desc_init(&window_desc);
+  wy_window_desc_init(&window_desc, sizeof(window_desc));
   window_desc.title = "wenyi app scene association";
   window_desc.width = 360;
   window_desc.height = 240;

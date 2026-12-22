@@ -788,7 +788,7 @@ wy_component CreateScrollArea(wy_context* ctx, wy_component parent, const char* 
   desc.type_id = WY_TYPE_SCROLL_AREA;
   desc.parent = parent;
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 180.0f;
   style.height.kind = WY_LENGTH_PX;

@@ -52,11 +52,11 @@ wy_surface* CreateSurface(wy_context* ctx, SDL_Window* window, wy_status* status
 
 void Populate(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 40, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 32.0f;
@@ -74,7 +74,7 @@ bool HasHdr10(const wy_info& info) { return (info.capabilities & WY_RENDER_CAP_H
 
 void RecordDriver(wy_context* ctx, Matrix* matrix) {
   wy_info info = {};
-  if (wy_context_get_info(ctx, &info) == WY_OK && info.driver != nullptr) {
+  if (wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK && info.driver != nullptr) {
     matrix->context_driver = info.driver;
   }
 }
@@ -97,7 +97,7 @@ bool CheckSdr(SDL_Window* window, const char* driver, Matrix* matrix) {
   }
   bool ok = status == WY_OK && surface != nullptr;
   wy_info info = {};
-  ok = ok && wy_context_get_info(ctx, &info) == WY_OK;
+  ok = ok && wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK;
   if (info.output_color_space != WY_OUTPUT_COLOR_SPACE_SDR_SRGB || info.hdr != 0) {
     std::fprintf(stderr, "sdr info mismatch: color=%d hdr=%u\n",
                  static_cast<int>(info.output_color_space), static_cast<unsigned>(info.hdr));
@@ -117,7 +117,7 @@ bool CheckSdr(SDL_Window* window, const char* driver, Matrix* matrix) {
     wy_surface_destroy(surface);
   }
   wy_info detached = {};
-  ok = ok && wy_context_get_info(ctx, &detached) == WY_OK;
+  ok = ok && wy_context_get_info(ctx, &detached, sizeof(detached)) == WY_OK;
   ok = ok && detached.hdr == 0 && detached.output_color_space == WY_OUTPUT_COLOR_SPACE_SDR_SRGB &&
        !HasHdr10(detached);
   matrix->sdr = ok ? "pass" : "fail";
@@ -134,7 +134,7 @@ bool CheckUnsupportedHlg(SDL_Window* window, const char* driver, Matrix* matrix)
   wy_surface* surface = CreateSurface(ctx, window, &status);
   RecordDriver(ctx, matrix);
   wy_info info = {};
-  const bool info_ok = wy_context_get_info(ctx, &info) == WY_OK;
+  const bool info_ok = wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK;
   const bool ok = status == WY_ERR_UNSUPPORTED && surface == nullptr && info_ok && info.hdr == 0 &&
                   !HasHdr10(info);
   matrix->hlg = ok ? "unsupported" : "fail";
@@ -153,7 +153,7 @@ bool CheckDisplayP3(SDL_Window* window, const char* driver, Matrix* matrix) {
   RecordDriver(ctx, matrix);
   matrix->p3_surface_status = static_cast<int>(status);
   wy_info info = {};
-  const bool info_ok = wy_context_get_info(ctx, &info) == WY_OK;
+  const bool info_ok = wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK;
   matrix->p3_capability = HasHdr10(info);
   bool ok = true;
   if (status == WY_OK) {
@@ -173,7 +173,7 @@ bool CheckDisplayP3(SDL_Window* window, const char* driver, Matrix* matrix) {
     matrix->p3 = ok ? "not-wired" : "fail";
   }
   wy_info detached = {};
-  ok = ok && wy_context_get_info(ctx, &detached) == WY_OK;
+  ok = ok && wy_context_get_info(ctx, &detached, sizeof(detached)) == WY_OK;
   ok = ok && detached.hdr == 0 && !HasHdr10(detached);
   if (!ok) {
     matrix->p3 = "fail";
@@ -193,7 +193,7 @@ bool CheckHdr10(SDL_Window* window, const char* driver, Matrix* matrix) {
   RecordDriver(ctx, matrix);
   matrix->hdr10_surface_status = static_cast<int>(status);
   wy_info info = {};
-  const bool info_ok = wy_context_get_info(ctx, &info) == WY_OK;
+  const bool info_ok = wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK;
   matrix->hdr10_capability = HasHdr10(info);
   bool ok = true;
   if (status == WY_OK) {
@@ -206,7 +206,7 @@ bool CheckHdr10(SDL_Window* window, const char* driver, Matrix* matrix) {
       wy_surface_destroy(surface);
     }
     wy_info detached = {};
-    ok = ok && wy_context_get_info(ctx, &detached) == WY_OK;
+    ok = ok && wy_context_get_info(ctx, &detached, sizeof(detached)) == WY_OK;
     ok = ok && detached.hdr == 0 && detached.output_color_space == WY_OUTPUT_COLOR_SPACE_SDR_SRGB &&
          !HasHdr10(detached);
     matrix->hdr10 = ok ? "pass" : "fail";

@@ -488,7 +488,7 @@ wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas_desc* 
       return 0;
     }
   } else {
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
   }
   return wenyi::CreateNode(ctx, parent, WY_NODE_CANVAS, &style);
 }

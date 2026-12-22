@@ -24,12 +24,12 @@ struct Raster {
 
 void Populate(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 40, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   for (int index = 0; index < 12; ++index) {
     wy_style box_style = {};
-    wy_style_init(&box_style);
+    wy_style_init(&box_style, sizeof(box_style));
     box_style.position = WY_POSITION_ABSOLUTE;
     box_style.left.kind = WY_LENGTH_PX;
     box_style.left.value = 12.0f + static_cast<float>((index % 4) * 70);

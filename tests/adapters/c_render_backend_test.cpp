@@ -336,14 +336,14 @@ void TestRegistrationValidation(bool* ok) {
 
 void BuildScene(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 12, 16, 255};
   root_style.overflow_x = WY_OVERFLOW_HIDDEN;
   root_style.overflow_y = WY_OVERFLOW_HIDDEN;
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.top.kind = WY_LENGTH_PX;
@@ -356,7 +356,7 @@ void BuildScene(wy_context* ctx) {
   wy_box_create(ctx, wy_context_root(ctx), &box_style);
 
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style.position = WY_POSITION_ABSOLUTE;
   canvas_desc.style.left.kind = WY_LENGTH_PX;
   canvas_desc.style.top.kind = WY_LENGTH_PX;
@@ -457,7 +457,7 @@ void TestSoftwareTier(bool* ok) {
 
   wy_info info = {};
   info.struct_size = sizeof(info);
-  *ok = Check(wy_context_get_info(ctx, &info) == WY_OK, "software info") && *ok;
+  *ok = Check(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK, "software info") && *ok;
   *ok = Check(info.renderer == WY_RENDERER_SOFTWARE, "software renderer") && *ok;
   *ok = Check(std::strcmp(info.backend_id, "fake-c-software") == 0, "software backend id") && *ok;
   *ok = Check((info.capabilities & WY_RENDER_CAP_2D) != 0, "software 2d capability") && *ok;
@@ -517,7 +517,7 @@ void TestAcceleratedTier(bool* ok) {
 
   wy_info info = {};
   info.struct_size = sizeof(info);
-  *ok = Check(wy_context_get_info(ctx, &info) == WY_OK, "accelerated info") && *ok;
+  *ok = Check(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK, "accelerated info") && *ok;
   *ok = Check(info.renderer == WY_RENDERER_GPU, "accelerated renderer") && *ok;
   *ok = Check(std::strcmp(info.backend_id, "fake-c-accelerated") == 0, "accelerated backend id") &&
         *ok;

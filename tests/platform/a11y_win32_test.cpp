@@ -34,7 +34,7 @@ wy_context* CreateTestContext() {
 wy_node CreatePositionedBox(wy_context* ctx, wy_node parent, float x, float y, float width,
                             float height) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;

@@ -175,7 +175,7 @@ void RightClick(wy_context* ctx, float x, float y) {
 
 wy_style FluentInputStyle() {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 260.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -200,7 +200,7 @@ wy_style FluentInputStyle() {
 
 wy_style FluentAreaStyle() {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 280.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -234,7 +234,7 @@ wy_text_style EditorTextStyle() {
 void AddFluentOverlayChildren(wy_context* ctx, wy_component host, float host_height,
                               wy_component* out_underline = nullptr) {
   wy_style bar_style = {};
-  wy_style_init(&bar_style);
+  wy_style_init(&bar_style, sizeof(bar_style));
   bar_style.display = WY_DISPLAY_BLOCK;
   bar_style.position = WY_POSITION_ABSOLUTE;
   bar_style.left.kind = WY_LENGTH_PX;
@@ -255,7 +255,7 @@ void AddFluentOverlayChildren(wy_context* ctx, wy_component host, float host_hei
   // Validation icon overlay: a passive absolute child on the right edge that
   // overlaps the field hit area like Fluent's invalid indicator.
   wy_style icon_style = {};
-  wy_style_init(&icon_style);
+  wy_style_init(&icon_style, sizeof(icon_style));
   icon_style.display = WY_DISPLAY_BLOCK;
   icon_style.position = WY_POSITION_ABSOLUTE;
   icon_style.right.kind = WY_LENGTH_PX;
@@ -411,7 +411,7 @@ void TestPointerDragSelectionWithFluentOverlays() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style column_style = {};
-  wy_style_init(&column_style);
+  wy_style_init(&column_style, sizeof(column_style));
   column_style.display = WY_DISPLAY_COLUMN;
   column_style.padding[0] = 16.0f;
   column_style.padding[1] = 16.0f;
@@ -447,7 +447,7 @@ void TestPointerDragSelectionWithFluentOverlays() {
   FluentUnderlineSync underline_sync;
   underline_sync.ctx = ctx;
   underline_sync.underline = underline;
-  wy_style_init(&underline_sync.style);
+  wy_style_init(&underline_sync.style, sizeof(underline_sync.style));
   underline_sync.style.display = WY_DISPLAY_BLOCK;
   underline_sync.style.position = WY_POSITION_ABSOLUTE;
   underline_sync.style.left.kind = WY_LENGTH_PX;
@@ -665,7 +665,7 @@ void TestSelectableReadOnlyText() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style plain_style = {};
-  wy_style_init(&plain_style);
+  wy_style_init(&plain_style, sizeof(plain_style));
   plain_style.width.kind = WY_LENGTH_PX;
   plain_style.width.value = 230.0f;
   plain_style.height.kind = WY_LENGTH_PX;
@@ -1047,7 +1047,7 @@ void TestPublicContextMenuAndBusinessMenu() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style row_style = {};
-  wy_style_init(&row_style);
+  wy_style_init(&row_style, sizeof(row_style));
   row_style.width.kind = WY_LENGTH_PX;
   row_style.width.value = 200.0f;
   row_style.height.kind = WY_LENGTH_PX;

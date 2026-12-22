@@ -85,7 +85,7 @@ void Commit(wy_context* ctx) { (void)wy_context_commit(ctx, WY_COMMIT_FORCE); }
 wy_component CreateTerm(wy_context* ctx, wy_component parent, int cols, int rows,
                         float cell_width = 8.0f, float cell_height = 16.0f) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = static_cast<float>(cols) * cell_width;
   style.height.kind = WY_LENGTH_PX;

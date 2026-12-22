@@ -598,7 +598,7 @@ void TestWindowFrameAndWrongThread() {
   WY_TEST_CHECK_EQ(wrong_info.load(), static_cast<int>(WY_ERR_WRONG_THREAD));
 
   wy_window_desc window_desc = {};
-  wy_window_desc_init(&window_desc);
+  wy_window_desc_init(&window_desc, sizeof(window_desc));
   window_desc.width = 240;
   window_desc.height = 160;
   window_desc.hidden = 1;

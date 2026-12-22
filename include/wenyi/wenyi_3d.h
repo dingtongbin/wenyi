@@ -62,7 +62,9 @@ WY_API void WY_CALL wy3d_material_desc_init(wy_material_desc* desc);
 /// Initializes an instance descriptor with an identity column-major transform.
 WY_API void WY_CALL wy3d_instance_desc_init(wy_instance_desc* desc);
 /// Initializes a View3D descriptor with its default camera, transparent clear
-/// color, 4x MSAA, depth enabled, continuous off and render scale 1.
+/// color, 4x MSAA, depth enabled, continuous off and render scale 1. The
+/// exported symbol writes the legacy 376-byte layout; source calls use
+/// wy3d_view3d_desc_init(desc, bytes) or wy3d_view3d_desc_init_for_size.
 WY_API void WY_CALL wy3d_view3d_desc_init(wy_view3d_desc* desc);
 
 /// Copies vertices/indices into app-shared storage and returns a live mesh
@@ -142,25 +144,7 @@ static inline void wy3d_view3d_desc_init_for_size(wy_view3d_desc* desc, uint32_t
   memcpy((uint8_t*)desc + bytes - 4u, &render_scale, sizeof(render_scale));
 }
 
-static inline uint32_t wy3d_view3d_desc_effective_size(wy_view3d_desc* desc, size_t known) {
-  if (desc == NULL) {
-    return (uint32_t)sizeof(wy_view3d_desc);
-  }
-  if (known != (size_t)-1 && known != 0) {
-    if (known == (size_t)sizeof(wy_view3d_desc) || known >= (size_t)sizeof(wy_view3d_desc) + 32u) {
-      return (uint32_t)sizeof(wy_view3d_desc);
-    }
-    if (known >= 376u) {
-      return 376u;
-    }
-    return known >= 360u ? 360u : 344u;
-  }
-  return (uint32_t)sizeof(wy_view3d_desc);
-}
-
-#define wy3d_view3d_desc_init(desc) \
-  wy3d_view3d_desc_init_for_size(   \
-      (desc), wy3d_view3d_desc_effective_size(desc, WY_WENYI_OBJECT_SIZE_SIZE(desc)))
+#define wy3d_view3d_desc_init(desc, bytes) wy3d_view3d_desc_init_for_size((desc), (bytes))
 
 #ifdef __cplusplus
 } /* extern "C" */

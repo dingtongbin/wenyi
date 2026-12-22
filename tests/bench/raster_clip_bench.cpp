@@ -69,14 +69,14 @@ void SetAbsoluteBoxStyle(wy_style* style, float x, float y, float width, float h
 
 wy_style RootStyle(wy_color color) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = color;
   return style;
 }
 
 wy_style CardStyle() {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   SetAbsoluteBoxStyle(&style, static_cast<float>(kCardX), static_cast<float>(kCardY),
                       static_cast<float>(kCardWidth), static_cast<float>(kCardHeight));
   style.background = wy_color{243, 243, 243, 255};
@@ -90,7 +90,7 @@ wy_style CardStyle() {
 
 wy_style ButtonStyle(int index, bool hovered) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   SetAbsoluteBoxStyle(&style, 18.0f, 16.0f + static_cast<float>(index) * kButtonStep,
                       static_cast<float>(kButtonWidth), static_cast<float>(kButtonHeight));
   if (hovered) {
@@ -108,7 +108,7 @@ wy_style ButtonStyle(int index, bool hovered) {
 
 wy_style TextBoxStyle() {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   SetAbsoluteBoxStyle(&style, 16.0f, 7.0f, 340.0f, 20.0f);
   return style;
 }
@@ -167,7 +167,7 @@ bool BuildScene(VariantScene* scene, const Variant& variant) {
   wy_node content_parent = scene->card;
   if (variant.outer_clip) {
     wy_style clip_style = {};
-    wy_style_init(&clip_style);
+    wy_style_init(&clip_style, sizeof(clip_style));
     SetAbsoluteBoxStyle(&clip_style, 0.0f, 0.0f, static_cast<float>(kCardWidth),
                         static_cast<float>(kCardHeight));
     clip_style.overflow_x = WY_OVERFLOW_HIDDEN;
@@ -181,7 +181,7 @@ bool BuildScene(VariantScene* scene, const Variant& variant) {
     desc.type_id = WY_TYPE_SCROLL_AREA;
     desc.parent = scene->card;
     wy_style scroll_style = {};
-    wy_style_init(&scroll_style);
+    wy_style_init(&scroll_style, sizeof(scroll_style));
     SetAbsoluteBoxStyle(&scroll_style, 0.0f, 0.0f, static_cast<float>(kCardWidth),
                         static_cast<float>(kCardHeight));
     desc.style = &scroll_style;

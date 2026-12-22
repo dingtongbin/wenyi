@@ -76,7 +76,7 @@ wy_context* CreateContext(int logical_width, int logical_height, float scale, wy
     return nullptr;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = background;
   if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
     wy_context_destroy(ctx);
@@ -133,7 +133,7 @@ constexpr float kInnerHeight = 92.0f;
 
 bool BuildClippedScene(wy_context* ctx, ClipMode mode) {
   wy_style parent_style = {};
-  wy_style_init(&parent_style);
+  wy_style_init(&parent_style, sizeof(parent_style));
   SetAbsoluteBoxStyle(&parent_style, kParentX, kParentY, kParentWidth, kParentHeight);
   parent_style.background = kParentFace;
   const bool rounded = mode == ClipMode::kRounded || mode == ClipMode::kNested;
@@ -152,7 +152,7 @@ bool BuildClippedScene(wy_context* ctx, ClipMode mode) {
   wy_node content_parent = parent;
   if (mode == ClipMode::kNested || mode == ClipMode::kUnclippedNested) {
     wy_style inner_style = {};
-    wy_style_init(&inner_style);
+    wy_style_init(&inner_style, sizeof(inner_style));
     SetAbsoluteBoxStyle(&inner_style, kInnerX, kInnerY, kInnerWidth, kInnerHeight);
     inner_style.background = kInnerFace;
     for (float& radius : inner_style.border_radius) {
@@ -168,14 +168,14 @@ bool BuildClippedScene(wy_context* ctx, ClipMode mode) {
     }
   }
   wy_style fill_style = {};
-  wy_style_init(&fill_style);
+  wy_style_init(&fill_style, sizeof(fill_style));
   SetAbsoluteBoxStyle(&fill_style, -24.0f, -24.0f, 260.0f, 220.0f);
   fill_style.background = kChildFill;
   if (wy_box_create(ctx, content_parent, &fill_style) == 0) {
     return false;
   }
   wy_style rounded_style = {};
-  wy_style_init(&rounded_style);
+  wy_style_init(&rounded_style, sizeof(rounded_style));
   SetAbsoluteBoxStyle(&rounded_style, 10.0f, 10.0f, 64.0f, 30.0f);
   rounded_style.background = wy_color{206, 62, 74, 255};
   for (float& radius : rounded_style.border_radius) {
@@ -196,7 +196,7 @@ bool BuildClippedScene(wy_context* ctx, ClipMode mode) {
     return false;
   }
   wy_style text_box = {};
-  wy_style_init(&text_box);
+  wy_style_init(&text_box, sizeof(text_box));
   SetAbsoluteBoxStyle(&text_box, 110.0f, 88.0f, 140.0f, 24.0f);
   wy_node_set_style(ctx, text, &text_box);
 
@@ -205,7 +205,7 @@ bool BuildClippedScene(wy_context* ctx, ClipMode mode) {
     return false;
   }
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   SetAbsoluteBoxStyle(&canvas_desc.style, 76.0f, 48.0f, 56.0f, 32.0f);
   const wy_node canvas_node = wy_canvas_create(ctx, content_parent, &canvas_desc);
   if (canvas_node == 0) {
@@ -368,7 +368,7 @@ bool TestClipsMatchUnclippedInterior() {
 
 bool BuildEffectsScene(wy_context* ctx, bool clipped) {
   wy_style parent_style = {};
-  wy_style_init(&parent_style);
+  wy_style_init(&parent_style, sizeof(parent_style));
   SetAbsoluteBoxStyle(&parent_style, 30.0f, 25.0f, 180.0f, 140.0f);
   parent_style.background = kParentFace;
   for (float& radius : parent_style.border_radius) {
@@ -383,7 +383,7 @@ bool BuildEffectsScene(wy_context* ctx, bool clipped) {
     return false;
   }
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   SetAbsoluteBoxStyle(&canvas_desc.style, 0.0f, 0.0f, 180.0f, 140.0f);
   const wy_node canvas_node = wy_canvas_create(ctx, parent, &canvas_desc);
   if (canvas_node == 0) {
@@ -458,7 +458,7 @@ bool TestClippedGradientMatchesUnclipped() {
     }
     auto build = [&](wy_context* ctx, bool clipped) {
       wy_style parent_style = {};
-      wy_style_init(&parent_style);
+      wy_style_init(&parent_style, sizeof(parent_style));
       SetAbsoluteBoxStyle(&parent_style, 20.0f, 15.0f, 120.0f, 90.0f);
       parent_style.background = wy_color{10, 10, 10, 255};
       for (float& radius : parent_style.border_radius) {
@@ -473,7 +473,7 @@ bool TestClippedGradientMatchesUnclipped() {
         return false;
       }
       wy_canvas_desc desc = {};
-      wy_canvas_desc_init(&desc);
+      wy_canvas_desc_init(&desc, sizeof(desc));
       SetAbsoluteBoxStyle(&desc.style, -10.0f, -10.0f, 200.0f, 150.0f);
       const wy_node node = wy_canvas_create(ctx, parent, &desc);
       wy_canvas* canvas = node != 0 ? wy_canvas_begin(ctx, node) : nullptr;
@@ -557,7 +557,7 @@ bool TestPathClipSpansAndEvenOdd() {
           return false;
         }
         wy_canvas_desc desc = {};
-        wy_canvas_desc_init(&desc);
+        wy_canvas_desc_init(&desc, sizeof(desc));
         SetAbsoluteBoxStyle(&desc.style, 0.0f, 0.0f, 240.0f, 200.0f);
         const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
         if (node == 0) {
@@ -646,7 +646,7 @@ bool TestPathClipSpansAndEvenOdd() {
       continue;
     }
     wy_canvas_desc desc = {};
-    wy_canvas_desc_init(&desc);
+    wy_canvas_desc_init(&desc, sizeof(desc));
     SetAbsoluteBoxStyle(&desc.style, 0.0f, 0.0f, 200.0f, 160.0f);
     const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
     wy_canvas* canvas = node != 0 ? wy_canvas_begin(ctx, node) : nullptr;

@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 0.0f;

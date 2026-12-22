@@ -115,7 +115,7 @@ int OnEvent(void* user, const wy_event* event) {
 
 wy_node CreateTextInput(wy_context* ctx) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 160.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -291,7 +291,7 @@ void TestSecureSuppression() {
     return;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   const wy_node input = wy_box_create(ctx, wy_context_root(ctx), &style);
   wy_a11y_info info = {};
   wy_a11y_info_init(&info);
@@ -348,7 +348,7 @@ void TestComponentAutoImeState() {
     return;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 20.0f;
@@ -433,7 +433,7 @@ void TestComponentAutoImeFontSize() {
   auto create_editor = [&](uint32_t type, float x, float y, float width, float height,
                            float font_size) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.left.value = x;

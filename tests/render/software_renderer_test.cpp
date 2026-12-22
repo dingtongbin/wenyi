@@ -86,13 +86,13 @@ void SetAbsoluteBoxStyle(wy_style* style, float x, float y, float width, float h
 
 void BuildRichScene(wy_context* ctx, uint32_t width, uint32_t height) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{9, 13, 26, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   // Layer node with opacity, blur, shadow and clipped children.
   wy_style layer_style = {};
-  wy_style_init(&layer_style);
+  wy_style_init(&layer_style, sizeof(layer_style));
   SetAbsoluteBoxStyle(&layer_style, 14.0f, 14.0f, 170.0f, 96.0f);
   layer_style.background = wy_color{38, 84, 150, 220};
   layer_style.border_color = wy_color{230, 238, 255, 255};
@@ -110,14 +110,14 @@ void BuildRichScene(wy_context* ctx, uint32_t width, uint32_t height) {
   layer_style.shadow_blur = 2.0f;
   const wy_node layer = wy_box_create(ctx, wy_context_root(ctx), &layer_style);
   wy_style child_style = {};
-  wy_style_init(&child_style);
+  wy_style_init(&child_style, sizeof(child_style));
   SetAbsoluteBoxStyle(&child_style, 132.0f, 18.0f, 72.0f, 60.0f);
   child_style.background = wy_color{250, 196, 64, 255};
   child_style.border_radius[0] = 10.0f;
   wy_box_create(ctx, layer, &child_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = static_cast<float>(width);
   desc.style.height.kind = WY_LENGTH_PX;
@@ -392,12 +392,12 @@ bool TestScratchReusePaddedStrideAndTextCache() {
 void BuildDamageScene(wy_context* ctx, uint32_t width, uint32_t height, wy_color box_color,
                       const char* text, wy_node* box_out, wy_node* text_out) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 36, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   SetAbsoluteBoxStyle(&box_style, static_cast<float>(width) - 58.0f,
                       static_cast<float>(height) - 52.0f, 36.0f, 36.0f);
   box_style.background = box_color;
@@ -405,7 +405,7 @@ void BuildDamageScene(wy_context* ctx, uint32_t width, uint32_t height, wy_color
   const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
 
   wy_style text_box_style = {};
-  wy_style_init(&text_box_style);
+  wy_style_init(&text_box_style, sizeof(text_box_style));
   SetAbsoluteBoxStyle(&text_box_style, 14.0f, 46.0f, 280.0f, 28.0f);
   const wy_node text_box = wy_box_create(ctx, wy_context_root(ctx), &text_box_style);
   wy_text_style text_style = {};
@@ -463,7 +463,7 @@ bool TestExactDamageAndTextUpdates() {
   // Repaint the small box outside the static text: exact damage must skip
   // building the frame text cache and still match a clean full render.
   wy_style changed = {};
-  wy_style_init(&changed);
+  wy_style_init(&changed, sizeof(changed));
   SetAbsoluteBoxStyle(&changed, static_cast<float>(kWidth) - 58.0f,
                       static_cast<float>(kHeight) - 52.0f, 36.0f, 36.0f);
   changed.background = wy_color{64, 184, 120, 255};

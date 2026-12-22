@@ -478,7 +478,7 @@ wy_context* CreateWindowScene(wy_context* app, int32_t logical_width, int32_t lo
       return nullptr;
     }
     wy_style root_style = {};
-    wy_style_init(&root_style);
+    wy_style_init(&root_style, sizeof(root_style));
     root_style.width.kind = WY_LENGTH_PERCENT;
     root_style.width.value = 100.0f;
     root_style.height.kind = WY_LENGTH_PERCENT;
@@ -652,7 +652,7 @@ wy_status wy_context_create_ex(const wy_config* config, wy_context** out) {
     wy_system_theme_init(&ctx->system_theme);
 
     wy_style root_style = {};
-    wy_style_init(&root_style);
+    wy_style_init(&root_style, sizeof(root_style));
     root_style.width.kind = WY_LENGTH_PERCENT;
     root_style.width.value = 100.0f;
     root_style.height.kind = WY_LENGTH_PERCENT;

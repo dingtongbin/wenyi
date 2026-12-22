@@ -282,7 +282,7 @@ void RefreshContextMenu(wy_context* ctx, wy_node menu) {
     const bool separator = (item.flags & WY_DATA_ITEM_FLAG_SEPARATOR) != 0;
     const float row_height = separator ? kMenuSeparatorHeight : base_row_height;
     wy_style item_style = {};
-    wy_style_init(&item_style);
+    wy_style_init(&item_style, sizeof(item_style));
     item_style.display = WY_DISPLAY_BLOCK;
     item_style.position = WY_POSITION_ABSOLUTE;
     item_style.left.kind = WY_LENGTH_PX;

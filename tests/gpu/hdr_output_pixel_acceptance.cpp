@@ -58,7 +58,7 @@ struct ColorCase {
 
 void Populate(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   const ColorCase cases[] = {
@@ -69,7 +69,7 @@ void Populate(wy_context* ctx) {
   };
   for (const ColorCase& item : cases) {
     wy_style box_style = {};
-    wy_style_init(&box_style);
+    wy_style_init(&box_style, sizeof(box_style));
     box_style.position = WY_POSITION_ABSOLUTE;
     box_style.left.kind = WY_LENGTH_PX;
     box_style.left.value = item.x;
@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
       return 77;
     }
     wy_info info = {};
-    wy_context_get_info(ctx, &info);
+    wy_context_get_info(ctx, &info, sizeof(info));
     if (info.output_color_space != WY_OUTPUT_COLOR_SPACE_HDR10_PQ || info.hdr != 1) {
       std::fprintf(stderr, "HDR pixel gate info mismatch: color_space=%d hdr=%u\n",
                    static_cast<int>(info.output_color_space), static_cast<unsigned>(info.hdr));

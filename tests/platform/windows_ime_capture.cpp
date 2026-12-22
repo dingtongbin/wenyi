@@ -349,7 +349,7 @@ int main(int argc, char** argv) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.padding[0] = 24.0f;
   root_style.padding[1] = 24.0f;

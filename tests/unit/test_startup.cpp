@@ -360,7 +360,7 @@ void TestExplicitSelection() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
     WY_TEST_CHECK(std::string_view(info.platform_id) == "headless");
     WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
@@ -373,7 +373,7 @@ void TestExplicitSelection() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.backend_id) == "test-c-backend");
     WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_GPU);
     WY_TEST_CHECK((info.capabilities & WY_RENDER_CAP_2D) != 0);
@@ -404,7 +404,7 @@ void TestExplicitSelection() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.platform_id) == "test-c-platform");
     WY_TEST_CHECK(ctx->platform != nullptr);
     if (ctx->platform != nullptr) {
@@ -461,7 +461,7 @@ void TestExplicitSelection() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.backend_id) == "null");
     WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_NULL);
     WY_TEST_CHECK_EQ(info.capabilities, 0u);
@@ -480,7 +480,7 @@ void TestTruncatedConfig() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.platform_id) == "headless");
     WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
     wy_context_destroy(ctx);
@@ -500,7 +500,7 @@ void TestExplicitGpuFallback() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
     WY_TEST_CHECK_EQ(info.software_fallback, 1);
     wy_context_destroy(ctx);
@@ -516,7 +516,7 @@ void TestExplicitGpuFallback() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
     WY_TEST_CHECK_EQ(info.software_fallback, 1);
     wy_context_destroy(ctx);
@@ -537,7 +537,7 @@ void TestAutoSelection() {
     WY_TEST_CHECK(ctx != nullptr);
     if (ctx != nullptr) {
       wy_info info = {};
-      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
       WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
       WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
       WY_TEST_CHECK_EQ(info.software_fallback, 0);
@@ -561,7 +561,7 @@ void TestAutoSelection() {
     WY_TEST_CHECK(ctx != nullptr);
     if (ctx != nullptr) {
       wy_info info = {};
-      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
       WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
       WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
       WY_TEST_CHECK_EQ(info.software_fallback, 1);
@@ -600,7 +600,7 @@ void TestAutoSelection() {
     WY_TEST_CHECK(ctx != nullptr);
     if (ctx != nullptr) {
       wy_info info = {};
-      WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
       WY_TEST_CHECK(std::string_view(info.backend_id) == "software");
       WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
       WY_TEST_CHECK_EQ(info.software_fallback, 0);

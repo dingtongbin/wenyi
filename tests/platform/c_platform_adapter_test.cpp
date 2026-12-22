@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 
+#include "adapters/c_adapter_registry.h"
 #include "adapters/c_platform_adapter.h"
 #include "adapters/platform_adapter.h"
 #include "adapters/platform_registry.h"
@@ -366,6 +367,54 @@ wy_platform_adapter MakeFakeAdapter() {
   return adapter;
 }
 
+int FakeBackdropCaps(void*, wy_platform_window*, uint32_t* out) {
+  *out = WY_WINDOW_BACKDROP_BLUR;
+  return 1;
+}
+
+int FakeSetBackdrop(void*, wy_platform_window*, const wy_window_backdrop_desc*, uint32_t* out) {
+  *out = WY_WINDOW_BACKDROP_BLUR;
+  return 1;
+}
+
+void TestLegacyPlatformAdapterDescriptors() {
+  alignas(wy_platform_adapter) unsigned char storage[392 + 32];
+  std::memset(storage, 0xAB, sizeof(storage));
+  std::memset(storage, 0, 392);
+  auto* legacy = reinterpret_cast<wy_platform_adapter*>(storage);
+  legacy->struct_size = 0;
+  legacy->abi_version = WY_VERSION_PACKED;
+  legacy->id = "legacy-zero-392";
+  legacy->capabilities = WY_PLATFORM_CAPABILITY_EVENTS;
+  legacy->poll_event = &FakePoll;
+  WY_TEST_CHECK(wy_register_platform_adapter(legacy) == WY_OK);
+  const wy_platform_adapter* stored = wenyi::FindCPlatformAdapter("legacy-zero-392");
+  WY_TEST_CHECK(stored != nullptr);
+  if (stored != nullptr) {
+    WY_TEST_CHECK_EQ(stored->struct_size, sizeof(wy_platform_adapter));
+    WY_TEST_CHECK(stored->id != nullptr && std::string(stored->id) == "legacy-zero-392");
+    WY_TEST_CHECK(stored->window_backdrop_capabilities == nullptr);
+    WY_TEST_CHECK(stored->set_window_backdrop == nullptr);
+  }
+  for (size_t index = 392; index < sizeof(storage); ++index) {
+    WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
+  }
+
+  wy_platform_adapter full = MakeFakeAdapter();
+  full.id = "legacy-full-408";
+  full.capabilities |= WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP;
+  full.window_backdrop_capabilities = &FakeBackdropCaps;
+  full.set_window_backdrop = &FakeSetBackdrop;
+  WY_TEST_CHECK(wy_register_platform_adapter(&full) == WY_OK);
+  const wy_platform_adapter* stored_full = wenyi::FindCPlatformAdapter("legacy-full-408");
+  WY_TEST_CHECK(stored_full != nullptr);
+  if (stored_full != nullptr) {
+    WY_TEST_CHECK_EQ(stored_full->struct_size, sizeof(wy_platform_adapter));
+    WY_TEST_CHECK(stored_full->window_backdrop_capabilities == &FakeBackdropCaps);
+    WY_TEST_CHECK(stored_full->set_window_backdrop == &FakeSetBackdrop);
+  }
+}
+
 void TestFakeContract() {
   wy_platform_adapter descriptor = MakeFakeAdapter();
   WY_TEST_CHECK(wy_register_platform_adapter(&descriptor) == WY_OK);
@@ -611,6 +660,7 @@ int TestSdl3CAdapter() {
 
 int main(int argc, char** argv) {
   const bool fake_only = argc > 1 && std::strcmp(argv[1], "--fake-only") == 0;
+  TestLegacyPlatformAdapterDescriptors();
   TestFakeContract();
   if (wenyi_test::Failures() != 0) {
     return 1;

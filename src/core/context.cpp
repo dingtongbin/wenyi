@@ -18,6 +18,8 @@
 #include "core/backend_selection.h"
 #include "core/events_internal.h"
 #include "layout/box_layout.h"
+
+#undef wy_context_get_info
 #include "render/render_backend.h"
 #include "render/render_backend_registry.h"
 #include "wenyi/wenyi.h"
@@ -927,67 +929,78 @@ const char* wy_context_last_error(wy_context* ctx) {
 wy_node wy_context_root(wy_context* ctx) { return ctx == nullptr ? 0 : wenyi::SceneRoot(ctx); }
 
 wy_status wy_context_get_info(wy_context* ctx, wy_info* out) {
-  if (ctx == nullptr || out == nullptr || !wenyi::ValidStruct(out, sizeof(*out))) {
+  constexpr uint32_t kLegacySize =
+      static_cast<uint32_t>(offsetof(wy_info, window_backdrop_capabilities));
+  if (ctx == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  out->struct_size = sizeof(*out);
-  if (ctx->null_renderer) {
-    out->renderer = WY_RENDERER_NULL;
-    out->driver = kNullDriver;
-    out->adapter = kNullAdapter;
-  } else if (ctx->gpu && ctx->backend != nullptr) {
-    out->renderer = WY_RENDERER_GPU;
-    out->driver = ctx->backend->driver();
-    out->adapter = ctx->backend->adapter();
-  } else {
-    out->renderer = WY_RENDERER_SOFTWARE;
-    out->driver = ctx->backend != nullptr ? ctx->backend->driver() : kSoftwareDriver;
-    out->adapter = ctx->backend != nullptr ? ctx->backend->adapter() : kSoftwareAdapter;
+  const uint32_t declared = out->struct_size == 0 ? kLegacySize : out->struct_size;
+  if (declared < kLegacySize ||
+      (declared > kLegacySize && declared < static_cast<uint32_t>(sizeof(wy_info)))) {
+    return WY_ERR_INVALID_ARGUMENT;
   }
-  out->pixel_width = ctx->pixel_width > 0
+  wy_info info = {};
+  info.struct_size = sizeof(info);
+  if (ctx->null_renderer) {
+    info.renderer = WY_RENDERER_NULL;
+    info.driver = kNullDriver;
+    info.adapter = kNullAdapter;
+  } else if (ctx->gpu && ctx->backend != nullptr) {
+    info.renderer = WY_RENDERER_GPU;
+    info.driver = ctx->backend->driver();
+    info.adapter = ctx->backend->adapter();
+  } else {
+    info.renderer = WY_RENDERER_SOFTWARE;
+    info.driver = ctx->backend != nullptr ? ctx->backend->driver() : kSoftwareDriver;
+    info.adapter = ctx->backend != nullptr ? ctx->backend->adapter() : kSoftwareAdapter;
+  }
+  info.pixel_width = ctx->pixel_width > 0
                          ? ctx->pixel_width
                          : static_cast<int32_t>(std::lround(static_cast<float>(ctx->config.width) *
                                                             ctx->device_scale));
-  out->pixel_height = ctx->pixel_height > 0
+  info.pixel_height = ctx->pixel_height > 0
                           ? ctx->pixel_height
                           : static_cast<int32_t>(std::lround(
                                 static_cast<float>(ctx->config.height) * ctx->device_scale));
-  out->display_scale = ctx->device_scale;
-  out->hdr = ctx->hdr_active ? 1 : 0;
-  out->output_color_space = ctx->output_color_space;
-  out->capabilities =
+  info.display_scale = ctx->device_scale;
+  info.hdr = ctx->hdr_active ? 1 : 0;
+  info.output_color_space = ctx->output_color_space;
+  info.capabilities =
       ctx->null_renderer ? 0 : (ctx->backend != nullptr ? ctx->backend->capabilities() : 0);
   if (ctx->hdr_active) {
-    out->capabilities |= WY_RENDER_CAP_HDR10;
+    info.capabilities |= WY_RENDER_CAP_HDR10;
   }
   const bool accelerated_requested = ctx->gpu_requested;
-  out->software_fallback =
+  info.software_fallback =
       accelerated_requested && (!ctx->gpu || ctx->software_fallback_active) ? 1 : 0;
-  out->platform_id = ctx->platform_id.c_str();
-  out->backend_id = ctx->backend_id.c_str();
-  out->input_capabilities = ctx->platform != nullptr ? ctx->platform->input_capabilities() : 0;
-  out->service_capabilities = ctx->platform != nullptr ? ctx->platform->service_capabilities() : 0;
-  out->system_theme = ctx->system_theme;
-  out->system_theme.struct_size = sizeof(out->system_theme);
-  out->font_capabilities = 0;
+  info.platform_id = ctx->platform_id.c_str();
+  info.backend_id = ctx->backend_id.c_str();
+  info.input_capabilities = ctx->platform != nullptr ? ctx->platform->input_capabilities() : 0;
+  info.service_capabilities = ctx->platform != nullptr ? ctx->platform->service_capabilities() : 0;
+  info.system_theme = ctx->system_theme;
+  info.system_theme.struct_size = sizeof(info.system_theme);
+  info.font_capabilities = 0;
   if (!ctx->font_provider.system_paths.empty()) {
-    out->font_capabilities |= WY_FONT_CAP_SYSTEM_FALLBACK;
+    info.font_capabilities |= WY_FONT_CAP_SYSTEM_FALLBACK;
   }
   if (ctx->font_provider.font_dir_configured && ctx->font_provider.font_dir_available) {
-    out->font_capabilities |= WY_FONT_CAP_FONT_DIR;
+    info.font_capabilities |= WY_FONT_CAP_FONT_DIR;
   }
   if (ctx->font_provider.color_emoji) {
-    out->font_capabilities |= WY_FONT_CAP_COLOR_EMOJI;
+    info.font_capabilities |= WY_FONT_CAP_COLOR_EMOJI;
   }
-  out->window_backdrop_capabilities = 0;
+  info.window_backdrop_capabilities = 0;
   if (ctx->platform != nullptr) {
     uint32_t backdrop_flags = 0;
     if (ctx->platform->window_backdrop_capabilities(ctx->native_window, &backdrop_flags)) {
-      out->window_backdrop_capabilities =
+      info.window_backdrop_capabilities =
           backdrop_flags & (WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT |
                             WY_WINDOW_BACKDROP_NOISE | WY_WINDOW_BACKDROP_DESATURATE);
     }
   }
+  const uint32_t written = std::min<uint32_t>(declared, static_cast<uint32_t>(sizeof(info)));
+  std::memcpy(out, &info, written);
+  out->struct_size = written;
   return WY_OK;
 }
 

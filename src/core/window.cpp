@@ -18,6 +18,9 @@
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_diagnostics.h"
 
+#undef wy_window_desc_init
+#undef wy_window_get_metrics
+
 namespace wenyi {
 namespace {
 
@@ -94,6 +97,7 @@ void ApplyWindowBackdrop(wy_window* window, const wy_window_backdrop_desc& reque
   state.supported_flags = native_caps;
   state.supported = native_caps != 0 ? 1 : 0;
   if (state.requested_flags != 0) {
+    const bool was_native_active = window->backdrop_state.native_active != 0;
     const uint32_t theme_flags = window->scene->system_theme.flags |
                                  (window->ctx != nullptr ? window->ctx->system_theme.flags : 0u);
     const bool high_contrast = (theme_flags & WY_SYSTEM_THEME_HIGH_CONTRAST) != 0;
@@ -115,6 +119,13 @@ void ApplyWindowBackdrop(wy_window* window, const wy_window_backdrop_desc& reque
       state.active = 1;
       state.active_flags = active_flags;
     } else {
+      if (platform != nullptr && (was_native_active || (high_contrast && native_caps != 0))) {
+        wy_window_backdrop_desc disabled = request;
+        disabled.struct_size = sizeof(disabled);
+        disabled.flags = 0;
+        uint32_t ignored = 0;
+        (void)platform->set_window_backdrop(window->platform_window, disabled, &ignored);
+      }
       state.fallback_active = 1;
       state.active = 1;
       state.active_flags = 0;
@@ -498,17 +509,8 @@ void wy_window_desc_init(wy_window_desc* desc) {
   if (desc == nullptr) {
     return;
   }
-  *desc = {};
-  desc->struct_size = sizeof(*desc);
-  desc->title = "wenyi";
-  desc->width = 800;
-  desc->height = 600;
-  desc->resizable = 1;
-  desc->high_dpi = 1;
-  desc->present_mode = WY_PRESENT_MODE_DEFAULT;
-  desc->display_index = WY_WINDOW_DISPLAY_PRIMARY;
-  desc->centered = 1;
-  wy_window_backdrop_desc_init(&desc->backdrop);
+  // Legacy-safe exported symbol: old binaries pass the 72-byte descriptor.
+  wy_window_desc_init_for_size(desc, 72u);
 }
 
 wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out) {
@@ -519,8 +521,9 @@ wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_windo
   if (ctx == nullptr || desc == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const uint32_t declared_desc_size =
-      desc->struct_size == 0 ? static_cast<uint32_t>(sizeof(*desc)) : desc->struct_size;
+  const uint32_t declared_desc_size = desc->struct_size == 0
+                                          ? static_cast<uint32_t>(wenyi::kLegacyWindowDescSize)
+                                          : desc->struct_size;
   if (declared_desc_size < wenyi::kLegacyWindowDescSize) {
     wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "window descriptor is truncated");
     return WY_ERR_INVALID_ARGUMENT;
@@ -1071,9 +1074,11 @@ wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out) {
   if (window == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  const uint32_t declared =
-      out->struct_size == 0 ? static_cast<uint32_t>(sizeof(*out)) : out->struct_size;
-  if (declared < wenyi::kLegacyWindowMetricsSize) {
+  const uint32_t declared = out->struct_size == 0
+                                ? static_cast<uint32_t>(wenyi::kLegacyWindowMetricsSize)
+                                : out->struct_size;
+  if (declared < wenyi::kLegacyWindowMetricsSize ||
+      (declared > wenyi::kLegacyWindowMetricsSize && declared < sizeof(wy_window_metrics))) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   wenyi::QueryWindowMetrics(window);

@@ -272,6 +272,33 @@ void TestResourceLifecycle() {
     WY_TEST_CHECK(std::fabs(render_scale - 1.0f) < 1e-6f);
   }
 
+  /* Unseeded legacy 376-byte buffers must not rely on struct_size or write
+   * past byte 376 (#96). */
+  void (*desc_init_symbol)(wy_view3d_desc*) = &wy3d_view3d_desc_init;
+  for (int fill = 0; fill < 2; ++fill) {
+    alignas(wy_view3d_desc) unsigned char storage[376 + 32];
+    std::memset(storage, fill == 0 ? 0 : 0xAB, sizeof(storage));
+    if (fill == 0) {
+      std::memset(storage, 0, 376);
+      desc_init_symbol(reinterpret_cast<wy_view3d_desc*>(storage));
+    } else {
+      wy3d_view3d_desc_init(reinterpret_cast<wy_view3d_desc*>(storage));
+    }
+    uint32_t written_size = 0;
+    std::memcpy(&written_size, storage, sizeof(written_size));
+    WY_TEST_CHECK_EQ(written_size, 376u);
+    for (size_t index = 376; index < sizeof(storage); ++index) {
+      WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(fill == 0 ? 0 : 0xAB));
+    }
+    const auto* style = reinterpret_cast<const wy_style*>(storage + 4);
+    WY_TEST_CHECK_EQ(style->struct_size, 300u);
+    const auto* camera = reinterpret_cast<const wy_camera*>(storage + 304);
+    WY_TEST_CHECK_EQ(camera->struct_size, sizeof(wy_camera));
+    WY_TEST_CHECK(std::fabs(camera->fov_y_degrees - 45.0f) < 1e-6f);
+    WY_TEST_CHECK_EQ(storage[368], static_cast<unsigned char>(4));
+    WY_TEST_CHECK_EQ(storage[369], static_cast<unsigned char>(1));
+  }
+
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx == nullptr) {

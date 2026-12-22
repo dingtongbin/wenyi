@@ -12,6 +12,8 @@
 #include "core/component_runtime.h"
 #include "wenyi/wenyi_3d.h"
 
+#undef wy3d_view3d_desc_init
+
 namespace {
 
 constexpr uint32_t kMaxMeshVertices = 1000000u;
@@ -113,35 +115,10 @@ void WY_CALL wy3d_view3d_desc_init(wy_view3d_desc* desc) {
   if (desc == nullptr) {
     return;
   }
-  constexpr uint32_t kCurrentSize = static_cast<uint32_t>(sizeof(wy_view3d_desc));
-  constexpr uint32_t kStyleSize = static_cast<uint32_t>(sizeof(wy_style));
-  constexpr uint32_t kOverhead = kCurrentSize - kStyleSize;
-  const uint32_t declared = desc->struct_size;
-  uint32_t limit = kCurrentSize;
-  if (declared == 344u || declared == 360u || declared == 376u || declared == kCurrentSize) {
-    limit = declared;
-  }
-  auto* bytes = reinterpret_cast<uint8_t*>(desc);
-  std::memset(bytes, 0, limit);
-  std::memcpy(bytes, &limit, sizeof(limit));
-  const uint32_t style_size = limit - kOverhead;
-  auto* style = reinterpret_cast<wy_style*>(bytes + offsetof(wy_view3d_desc, style));
-  wy_style_init_for_size(style, style_size);
-  const uint32_t camera_offset =
-      static_cast<uint32_t>(offsetof(wy_view3d_desc, style)) + style_size;
-  wy_camera camera = {};
-  wy3d_camera_init(&camera);
-  std::memcpy(bytes + camera_offset, &camera, sizeof(camera));
-  const wy_color clear_color = wy_color{0, 0, 0, 0};
-  std::memcpy(bytes + limit - 12u, &clear_color, sizeof(clear_color));
-  const uint8_t msaa = 4;
-  const uint8_t depth = 1;
-  const uint8_t continuous = 0;
-  const float render_scale = 1.0f;
-  std::memcpy(bytes + limit - 8u, &msaa, sizeof(msaa));
-  std::memcpy(bytes + limit - 7u, &depth, sizeof(depth));
-  std::memcpy(bytes + limit - 6u, &continuous, sizeof(continuous));
-  std::memcpy(bytes + limit - 4u, &render_scale, sizeof(render_scale));
+  // Exported-symbol legacy-safe default: callers compiled against the last
+  // 376-byte layout never get writes past byte 376; source callers use the
+  // size-aware macro above for current 396-byte layout/declared legacy sizes.
+  wy3d_view3d_desc_init_for_size(desc, 376u);
 }
 
 wy_status WY_CALL wy3d_mesh_create(wy_context* ctx, const wy_mesh_desc* desc, wy_mesh* out) {

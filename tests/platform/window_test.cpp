@@ -110,6 +110,7 @@ uint32_t g_fake_backdrop_supported = 0;
 uint32_t g_fake_backdrop_active = 0;
 uint32_t g_fake_backdrop_requested = 0;
 int g_fake_backdrop_set_calls = 0;
+int g_fake_backdrop_disable_calls = 0;
 bool g_fake_backdrop_fail = false;
 
 int FakeWindowBackdropCapabilities(void* handle, wy_platform_window* window, uint32_t* out_flags) {
@@ -130,6 +131,9 @@ int FakeSetWindowBackdrop(void* handle, wy_platform_window* window,
     return 0;
   }
   ++g_fake_backdrop_set_calls;
+  if (desc->flags == 0) {
+    ++g_fake_backdrop_disable_calls;
+  }
   g_fake_backdrop_requested = desc->flags;
   g_fake_backdrop_active = desc->flags & g_fake_backdrop_supported;
   *out_active_flags = g_fake_backdrop_active;
@@ -1291,6 +1295,7 @@ void TestWindowBackdropContract() {
   g_fake_backdrop_active = 0;
   g_fake_backdrop_requested = 0;
   g_fake_backdrop_set_calls = 0;
+  g_fake_backdrop_disable_calls = 0;
   g_fake_backdrop_fail = false;
   g_next_window = 0;
   for (FakeWindowState& state : g_windows) {
@@ -1434,6 +1439,209 @@ void TestWindowBackdropContract() {
   wy_context_destroy(ctx);
   g_fake_backdrop_fail = false;
   g_fake_backdrop_supported = 0;
+}
+
+void TestWindowBackdropTransitionsAndLegacyDescriptors() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 40;
+  config.height = 30;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.platform_id = "window-test-platform";
+  config.backend_id = "software";
+  config.font_dir = WY_TEST_FONT_DIR;
+
+  g_fake_backdrop_supported = WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT;
+  g_fake_backdrop_requested = 0;
+  g_fake_backdrop_set_calls = 0;
+  g_fake_backdrop_disable_calls = 0;
+  g_fake_backdrop_fail = false;
+  g_next_window = 0;
+  for (FakeWindowState& state : g_windows) {
+    state = FakeWindowState{};
+  }
+  wy_system_theme_init(&g_fake_system_theme);
+  g_fake_system_theme.flags = WY_SYSTEM_THEME_SYSTEM_COLORS;
+
+  /* Legacy 72-byte wy_window_desc init/creation compatibility (#95). */
+  wy_window_desc current_desc = {};
+  wy_window_desc_init(&current_desc);
+  WY_TEST_CHECK_EQ(current_desc.struct_size, sizeof(wy_window_desc));
+  WY_TEST_CHECK(std::strcmp(current_desc.title, "wenyi") == 0);
+  WY_TEST_CHECK_EQ(current_desc.width, 800);
+  WY_TEST_CHECK_EQ(current_desc.height, 600);
+  WY_TEST_CHECK_EQ(current_desc.backdrop.struct_size, sizeof(wy_window_backdrop_desc));
+  WY_TEST_CHECK_EQ(current_desc.backdrop.flags, 0u);
+  WY_TEST_CHECK_EQ(current_desc.backdrop.fallback_color.a, 255);
+
+  alignas(wy_window_desc) unsigned char legacy_desc_buffer[72 + 32];
+  std::memset(legacy_desc_buffer, 0xAB, sizeof(legacy_desc_buffer));
+  auto* legacy_desc = reinterpret_cast<wy_window_desc*>(legacy_desc_buffer);
+  wy_window_desc_init(legacy_desc);
+  WY_TEST_CHECK_EQ(legacy_desc->struct_size, 72u);
+  WY_TEST_CHECK(std::strcmp(legacy_desc->title, "wenyi") == 0);
+  WY_TEST_CHECK_EQ(legacy_desc->width, 800);
+  WY_TEST_CHECK_EQ(legacy_desc->height, 600);
+  for (size_t index = 72; index < sizeof(legacy_desc_buffer); ++index) {
+    WY_TEST_CHECK_EQ(legacy_desc_buffer[index], static_cast<unsigned char>(0xAB));
+  }
+  void (*legacy_desc_init_symbol)(wy_window_desc*) = &wy_window_desc_init;
+  alignas(wy_window_desc) unsigned char legacy_symbol_buffer[72 + 32];
+  std::memset(legacy_symbol_buffer, 0xAB, sizeof(legacy_symbol_buffer));
+  legacy_desc_init_symbol(reinterpret_cast<wy_window_desc*>(legacy_symbol_buffer));
+  WY_TEST_CHECK_EQ(reinterpret_cast<wy_window_desc*>(legacy_symbol_buffer)->struct_size, 72u);
+  for (size_t index = 72; index < sizeof(legacy_symbol_buffer); ++index) {
+    WY_TEST_CHECK_EQ(legacy_symbol_buffer[index], static_cast<unsigned char>(0xAB));
+  }
+
+  wy_context* ctx = nullptr;
+  WY_TEST_CHECK(wy_context_create_ex(&config, &ctx) == WY_OK && ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  alignas(wy_window_desc) unsigned char zero_legacy_desc[72 + 32];
+  std::memset(zero_legacy_desc, 0xAB, sizeof(zero_legacy_desc));
+  std::memset(zero_legacy_desc, 0, 72);
+  auto* legacy_create_desc = reinterpret_cast<wy_window_desc*>(zero_legacy_desc);
+  legacy_create_desc->title = "legacy";
+  legacy_create_desc->width = 40;
+  legacy_create_desc->height = 30;
+  legacy_create_desc->hidden = 1;
+  wy_window* window = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, legacy_create_desc, &window) == WY_OK && window != nullptr);
+  for (size_t index = 72; index < sizeof(zero_legacy_desc); ++index) {
+    WY_TEST_CHECK_EQ(zero_legacy_desc[index], static_cast<unsigned char>(0xAB));
+  }
+  if (window != nullptr) {
+    /* Legacy 36-byte and current 64-byte wy_window_metrics outputs (#97). */
+    alignas(wy_window_metrics) unsigned char legacy_metrics_buffer[36 + 32];
+    std::memset(legacy_metrics_buffer, 0xEF, sizeof(legacy_metrics_buffer));
+    std::memset(legacy_metrics_buffer, 0, 36);
+    auto* legacy_metrics = reinterpret_cast<wy_window_metrics*>(legacy_metrics_buffer);
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, legacy_metrics), WY_OK);
+    WY_TEST_CHECK_EQ(legacy_metrics->struct_size, 36u);
+    WY_TEST_CHECK_EQ(legacy_metrics->logical_width, 40);
+    WY_TEST_CHECK_EQ(legacy_metrics->logical_height, 30);
+    for (size_t index = 36; index < sizeof(legacy_metrics_buffer); ++index) {
+      WY_TEST_CHECK_EQ(legacy_metrics_buffer[index], static_cast<unsigned char>(0xEF));
+    }
+    wy_window_metrics current_metrics = {};
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &current_metrics), WY_OK);
+    WY_TEST_CHECK_EQ(current_metrics.struct_size, sizeof(wy_window_metrics));
+    WY_TEST_CHECK_EQ(current_metrics.backdrop.supported_flags,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    WY_TEST_CHECK_EQ(current_metrics.logical_width, 40);
+
+    /* Native active -> high contrast disables it; leaving high contrast reapplies (#99). */
+    g_fake_backdrop_set_calls = 0;
+    g_fake_backdrop_disable_calls = 0;
+    g_fake_backdrop_requested = 0;
+    wy_window_destroy(window);
+    window = nullptr;
+    g_next_window = 0;
+    for (FakeWindowState& state : g_windows) {
+      state = FakeWindowState{};
+    }
+    wy_context_destroy(ctx);
+    ctx = nullptr;
+    WY_TEST_CHECK(wy_context_create_ex(&config, &ctx) == WY_OK && ctx != nullptr);
+    if (ctx == nullptr) {
+      return;
+    }
+    wy_window_desc backdrop_desc = {};
+    wy_window_desc_init(&backdrop_desc);
+    backdrop_desc.title = "backdrop-transition";
+    backdrop_desc.width = 40;
+    backdrop_desc.height = 30;
+    backdrop_desc.hidden = 1;
+    backdrop_desc.backdrop.flags = WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT;
+    WY_TEST_CHECK(wy_window_create(ctx, &backdrop_desc, &window) == WY_OK && window != nullptr);
+    if (window != nullptr) {
+      wy_window_metrics metrics = {};
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 1);
+      WY_TEST_CHECK_EQ(metrics.backdrop.active_flags,
+                       WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+      WY_TEST_CHECK_EQ(g_fake_backdrop_disable_calls, 0);
+      g_fake_system_theme.flags |= WY_SYSTEM_THEME_HIGH_CONTRAST;
+      PushEvent(0, WY_PLATFORM_EVENT_SYSTEM_THEME_CHANGED, 1.25);
+      wy_window_event event = {};
+      WY_TEST_CHECK_EQ(wy_window_poll_event(window, &event), WY_OK);
+      WY_TEST_CHECK_EQ(event.type, WY_WINDOW_EVENT_THEME_CHANGED);
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 1);
+      WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
+      WY_TEST_CHECK_EQ(metrics.backdrop.active_flags, 0u);
+      WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 1);
+      WY_TEST_CHECK(g_fake_backdrop_disable_calls >= 1);
+      WY_TEST_CHECK_EQ(g_fake_backdrop_requested, 0u);
+      g_fake_system_theme.flags &= ~WY_SYSTEM_THEME_HIGH_CONTRAST;
+      PushEvent(0, WY_PLATFORM_EVENT_SYSTEM_THEME_CHANGED, 2.0);
+      WY_TEST_CHECK_EQ(wy_window_poll_event(window, &event), WY_OK);
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 0);
+      WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 1);
+      WY_TEST_CHECK_EQ(metrics.backdrop.active_flags,
+                       WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+      WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 0);
+      WY_TEST_CHECK_EQ(g_fake_backdrop_requested,
+                       WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+      wy_window_destroy(window);
+    }
+  }
+
+  /* Legacy 104-byte and current 112-byte wy_info outputs (#97). */
+  if (ctx != nullptr) {
+    wy_info info = {};
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK_EQ(info.struct_size, sizeof(wy_info));
+    WY_TEST_CHECK(info.platform_id != nullptr &&
+                  std::strcmp(info.platform_id, "window-test-platform") == 0);
+    WY_TEST_CHECK_EQ(info.window_backdrop_capabilities,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    alignas(wy_info) unsigned char legacy_info_buffer[104 + 32];
+    std::memset(legacy_info_buffer, 0xCD, sizeof(legacy_info_buffer));
+    std::memset(legacy_info_buffer, 0, 104);
+    auto* legacy_info = reinterpret_cast<wy_info*>(legacy_info_buffer);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, legacy_info), WY_OK);
+    WY_TEST_CHECK_EQ(legacy_info->struct_size, 104u);
+    WY_TEST_CHECK(legacy_info->platform_id != nullptr &&
+                  std::strcmp(legacy_info->platform_id, "window-test-platform") == 0);
+    for (size_t index = 104; index < sizeof(legacy_info_buffer); ++index) {
+      WY_TEST_CHECK_EQ(legacy_info_buffer[index], static_cast<unsigned char>(0xCD));
+    }
+    alignas(wy_info) unsigned char declared_info_buffer[104 + 32];
+    std::memset(declared_info_buffer, 0xCD, sizeof(declared_info_buffer));
+    std::memset(declared_info_buffer, 0, 104);
+    auto* declared_info = reinterpret_cast<wy_info*>(declared_info_buffer);
+    declared_info->struct_size = 104;
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, declared_info), WY_OK);
+    WY_TEST_CHECK_EQ(declared_info->struct_size, 104u);
+    for (size_t index = 104; index < sizeof(declared_info_buffer); ++index) {
+      WY_TEST_CHECK_EQ(declared_info_buffer[index], static_cast<unsigned char>(0xCD));
+    }
+    alignas(wy_info) unsigned char current_info_buffer[112 + 32];
+    std::memset(current_info_buffer, 0xCD, sizeof(current_info_buffer));
+    std::memset(current_info_buffer, 0, 112);
+    auto* current_info = reinterpret_cast<wy_info*>(current_info_buffer);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, current_info), WY_OK);
+    WY_TEST_CHECK_EQ(current_info->struct_size, sizeof(wy_info));
+    WY_TEST_CHECK_EQ(current_info->window_backdrop_capabilities,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    for (size_t index = 112; index < sizeof(current_info_buffer); ++index) {
+      WY_TEST_CHECK_EQ(current_info_buffer[index], static_cast<unsigned char>(0xCD));
+    }
+    wy_context_destroy(ctx);
+  }
+  g_next_window = 0;
+  for (FakeWindowState& state : g_windows) {
+    state = FakeWindowState{};
+  }
+  g_fake_backdrop_supported = 0;
+  g_fake_backdrop_requested = 0;
+  g_fake_backdrop_disable_calls = 0;
+  g_fake_backdrop_fail = false;
 }
 
 void TestFakeInputContract() {
@@ -2638,6 +2846,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   TestWindowBackdropContract();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  TestWindowBackdropTransitionsAndLegacyDescriptors();
   if (wenyi_test::Failures() != 0) {
     return 1;
   }

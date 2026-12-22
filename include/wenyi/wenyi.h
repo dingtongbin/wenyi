@@ -1709,6 +1709,23 @@ static inline void wy_style_set_opacity(wy_style* style, float opacity) {
   style->transition_flags |= WY_STYLE_FLAG_OPACITY_EXPLICIT;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+#define WY_WENYI_OBJECT_SIZE_SIZE(expr) __builtin_object_size((expr), 1)
+#else
+#define WY_WENYI_OBJECT_SIZE_SIZE(expr) ((size_t)-1)
+#endif
+
+static inline uint32_t wy_effective_size_for_known(size_t known, uint32_t current,
+                                                   uint32_t legacy) {
+  if (known != (size_t)-1 && known != 0) {
+    if (known == (size_t)current || known >= (size_t)current + 32u) {
+      return current;
+    }
+    return legacy;
+  }
+  return current;
+}
+
 static inline uint32_t wy_init_effective_size(const void* ptr, uint32_t current,
                                               uint32_t minimum_legacy) {
 #if defined(__GNUC__) || defined(__clang__)
@@ -1725,12 +1742,13 @@ static inline uint32_t wy_init_effective_size(const void* ptr, uint32_t current,
 
 /* Source-compatible size-aware initialization macros. Taking the address (for
  * example resolving the exported symbol from an old binary) does not expand. */
-#define wy_style_init(style) \
-  wy_style_init_for_size(    \
-      (style), wy_init_effective_size((const void*)(style), (uint32_t)sizeof(wy_style), 268u))
-#define wy_canvas_desc_init(desc) \
-  wy_canvas_desc_init_for_size(   \
-      (desc), wy_init_effective_size((const void*)(desc), (uint32_t)sizeof(wy_canvas_desc), 276u))
+#define wy_style_init(style)                                                                    \
+  wy_style_init_for_size((style), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(style), \
+                                                              (uint32_t)sizeof(wy_style), 268u))
+#define wy_canvas_desc_init(desc)                                          \
+  wy_canvas_desc_init_for_size(                                            \
+      (desc), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
+                                          (uint32_t)sizeof(wy_canvas_desc), 276u))
 /// Initializes a texture descriptor with RGBA8_UNORM.
 WY_API void wy_texture_desc_init(wy_texture_desc* desc);
 
@@ -2067,6 +2085,73 @@ static inline void wy_a11y_info_init(wy_a11y_info* info) {
   info->role = WY_A11Y_ROLE_NONE;
   info->input_scope = WY_INPUT_SCOPE_TEXT;
 }
+
+static inline void wy_window_desc_init_for_size(wy_window_desc* desc, uint32_t bytes) {
+  if (desc == NULL || bytes < 72u) {
+    return;
+  }
+  if (bytes > (uint32_t)sizeof(wy_window_desc)) {
+    bytes = (uint32_t)sizeof(wy_window_desc);
+  }
+  memset(desc, 0, bytes);
+  desc->struct_size = bytes;
+  desc->title = "wenyi";
+  desc->width = 800;
+  desc->height = 600;
+  desc->resizable = 1;
+  desc->high_dpi = 1;
+  desc->present_mode = WY_PRESENT_MODE_DEFAULT;
+  desc->display_index = WY_WINDOW_DISPLAY_PRIMARY;
+  desc->centered = 1;
+  if (bytes >= (uint32_t)sizeof(wy_window_desc)) {
+    desc->backdrop.struct_size = (uint32_t)sizeof(wy_window_backdrop_desc);
+    desc->backdrop.flags = 0;
+    desc->backdrop.blur_radius = 0.0f;
+    desc->backdrop.tint.r = 0;
+    desc->backdrop.tint.g = 0;
+    desc->backdrop.tint.b = 0;
+    desc->backdrop.tint.a = 0;
+    desc->backdrop.noise_opacity = 0.0f;
+    desc->backdrop.desaturate = 0.0f;
+    desc->backdrop.fallback_color.r = 0;
+    desc->backdrop.fallback_color.g = 0;
+    desc->backdrop.fallback_color.b = 0;
+    desc->backdrop.fallback_color.a = 255;
+  }
+}
+
+static inline void wy_prepare_legacy_output_size(void* out, size_t known, uint32_t current,
+                                                 uint32_t legacy) {
+  if (out == NULL) {
+    return;
+  }
+  uint32_t* size = (uint32_t*)out;
+  if (*size == 0) {
+    *size = wy_effective_size_for_known(known, current, legacy);
+  }
+}
+
+static inline wy_status wy_context_get_info_prepare(wy_context* ctx, wy_info* out, size_t known) {
+  wy_prepare_legacy_output_size(out, known, (uint32_t)sizeof(wy_info),
+                                (uint32_t)offsetof(wy_info, window_backdrop_capabilities));
+  return wy_context_get_info(ctx, out);
+}
+
+static inline wy_status wy_window_get_metrics_prepare(wy_window* window, wy_window_metrics* out,
+                                                      size_t known) {
+  wy_prepare_legacy_output_size(out, known, (uint32_t)sizeof(wy_window_metrics),
+                                (uint32_t)offsetof(wy_window_metrics, backdrop));
+  return wy_window_get_metrics(window, out);
+}
+
+#define wy_window_desc_init(desc)                                                           \
+  wy_window_desc_init_for_size((desc),                                                      \
+                               wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
+                                                           (uint32_t)sizeof(wy_window_desc), 72u))
+#define wy_context_get_info(ctx, out) \
+  wy_context_get_info_prepare((ctx), (out), WY_WENYI_OBJECT_SIZE_SIZE(out))
+#define wy_window_get_metrics(window, out) \
+  wy_window_get_metrics_prepare((window), (out), WY_WENYI_OBJECT_SIZE_SIZE(out))
 
 #ifdef __cplusplus
 } /* extern "C" */

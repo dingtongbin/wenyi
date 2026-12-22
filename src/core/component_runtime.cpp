@@ -4807,6 +4807,11 @@ bool HasActiveTimeBasedMotion(wy_context* ctx) {
       !ctx->app.components->style_transitions.empty()) {
     return true;
   }
+  for (const ComponentAnimation& animation : ctx->app.components->animations) {
+    if (animation.active && animation.state == WY_ANIMATION_STATE_PLAYING) {
+      return true;
+    }
+  }
   const wy_node focused = ctx->focused;
   ComponentData* data = DataFor(ctx, focused);
   if (data != nullptr && data->type_id != WY_TYPE_MEDIA_VIEW && data->extension_ops != nullptr &&

@@ -1130,10 +1130,11 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   const wy_style previous = node->style;
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
-  // List state-style slots are per-row recipes applied by the list runtime;
-  // the host node itself keeps its base style instead of painting the whole
-  // list for hover/pressed/focus states.
-  const wy_style* chosen = data.type_id == WY_TYPE_LIST ? nullptr : SelectStateStyle(*node, data);
+  // List state-style slots apply to the host by default (pre-row-recipe
+  // behavior). WY_PROP_ROW_STATE_STYLES opts the List into per-row recipes;
+  // the host then keeps its base style instead of painting the whole list.
+  const bool list_row_recipes = data.type_id == WY_TYPE_LIST && data.row_state_styles;
+  const wy_style* chosen = list_row_recipes ? nullptr : SelectStateStyle(*node, data);
   if (chosen == nullptr && !data.explicit_style.has_value() && data.type_id == 0) {
     // A raw Canvas/Image/legacy box keeps its scene style; only the common
     // primitive fields this API owns are updated.

@@ -1083,6 +1083,270 @@ int32_t WY_CALL DisabledRowProviderItem(void* user, uint32_t index, wy_data_item
   return WY_OK;
 }
 
+int32_t WY_CALL MixedDisabledProviderCount(void* user, uint32_t* out_count) {
+  (void)user;
+  *out_count = 6;
+  return WY_OK;
+}
+
+int32_t WY_CALL MixedDisabledProviderItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  if (index == 0 || index == 2 || index == 5) {
+    out->flags = WY_DATA_ITEM_FLAG_DISABLED;
+  }
+  out->height = 20.0f;
+  return WY_OK;
+}
+
+int32_t WY_CALL VariableDisabledProviderCount(void* user, uint32_t* out_count) {
+  (void)user;
+  *out_count = 4;
+  return WY_OK;
+}
+
+int32_t WY_CALL VariableDisabledProviderItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  static const float heights[4] = {20.0f, 40.0f, 30.0f, 50.0f};
+  if (index == 0 || index == 2) {
+    out->flags = WY_DATA_ITEM_FLAG_DISABLED;
+  }
+  out->height = heights[index < 4 ? index : 0];
+  return WY_OK;
+}
+
+int32_t WY_CALL AllDisabledProviderCount(void* user, uint32_t* out_count) {
+  (void)user;
+  *out_count = 3;
+  return WY_OK;
+}
+
+int32_t WY_CALL AllDisabledProviderItem(void* user, uint32_t index, wy_data_item* out) {
+  (void)user;
+  (void)index;
+  out->flags = WY_DATA_ITEM_FLAG_DISABLED;
+  out->height = 20.0f;
+  return WY_OK;
+}
+
+void TestListHostStateStylesCompatibility() {
+  wy_context* ctx = MakeContext(300, 260);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.position = WY_POSITION_ABSOLUTE;
+  list_style.left.kind = WY_LENGTH_PX;
+  list_style.left.value = 10.0f;
+  list_style.top.kind = WY_LENGTH_PX;
+  list_style.top.value = 10.0f;
+  list_style.width.kind = WY_LENGTH_PX;
+  list_style.width.value = 180.0f;
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 100.0f;
+  const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  wy_value count = wy_value_i64(6);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_SET_ITEM_COUNT, &count, 1, nullptr),
+                   WY_OK);
+  auto make_style = [&](wy_color color) {
+    wy_style style = list_style;
+    style.background = color;
+    return style;
+  };
+  const wy_style normal_style = make_style(wy_color{10, 10, 10, 255});
+  const wy_style hover_style = make_style(wy_color{20, 20, 20, 255});
+  const wy_style pressed_style = make_style(wy_color{30, 30, 30, 255});
+  const wy_style focus_style = make_style(wy_color{40, 40, 40, 255});
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_NORMAL, &normal_style),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_HOVER, &hover_style),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_PRESSED, &pressed_style),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_FOCUS, &focus_style),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  auto host_background = [&]() { return wenyi::FindNode(ctx, list)->style.background; };
+  auto row_background = [&](int64_t index) {
+    auto* host = wenyi::FindNode(ctx, list);
+    auto* data =
+        host != nullptr && host->extras != nullptr ? host->extras->component.get() : nullptr;
+    WY_TEST_CHECK(data != nullptr);
+    if (data == nullptr || index < data->first_materialized || index > data->last_materialized) {
+      return wy_color{0, 0, 0, 0};
+    }
+    const size_t slot = static_cast<size_t>(index - data->first_materialized);
+    WY_TEST_CHECK(slot < data->item_nodes.size());
+    auto* row = wenyi::FindNode(ctx, data->item_nodes[slot]);
+    return row != nullptr ? row->style.background : wy_color{0, 0, 0, 0};
+  };
+  WY_TEST_CHECK_EQ(host_background().r, 10);
+  WY_TEST_CHECK_EQ(row_background(0).a, 0);
+
+  /* Default List keeps host hover/pressed/focus state styles. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 45.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 20);
+  WY_TEST_CHECK_EQ(row_background(1).a, 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 60.0f, 45.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 30);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 60.0f, 45.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 20);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 280.0f, 240.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 10);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 40);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 10);
+
+  /* Opting into row recipes restores the host base style and applies state
+   * styles to materialized rows instead. Toggling back restores host styles. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 45.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 20);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_ROW_STATE_STYLES, 1), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().a, 0);
+  WY_TEST_CHECK_EQ(row_background(1).r, 20);
+  WY_TEST_CHECK_EQ(row_background(0).r, 10);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_ROW_STATE_STYLES, 0), WY_OK);
+  WY_TEST_CHECK_EQ(host_background().r, 20);
+  WY_TEST_CHECK_EQ(row_background(1).a, 0);
+  wy_context_destroy(ctx);
+}
+
+void TestListKeyboardSelectionSkipsDisabledRows() {
+  wy_context* ctx = MakeContext(320, 340);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_list_style = [](float top) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.position = WY_POSITION_ABSOLUTE;
+    style.left.kind = WY_LENGTH_PX;
+    style.left.value = 10.0f;
+    style.top.kind = WY_LENGTH_PX;
+    style.top.value = top;
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = 180.0f;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = 100.0f;
+    return style;
+  };
+  auto key = [&](int32_t key_code) {
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, key_code, 0), WY_OK);
+  };
+  auto selected_index = [&](wy_component component) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_SELECTED_INDEX, &value), WY_OK);
+    return value.i64;
+  };
+  auto list_offset = [&](wy_component component) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_OFFSET, &value), WY_OK);
+    return value.f64;
+  };
+  wy_style list_style = make_list_style(10.0f);
+  const wy_component list = CreateType(ctx, WY_TYPE_LIST, root, &list_style);
+  wy_data_provider provider = {};
+  provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  provider.count = MixedDisabledProviderCount;
+  provider.item = MixedDisabledProviderItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, list, &provider), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  EventCounter selection_events;
+  wy_subscription selection_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, list, WY_EVENT_SELECTION_CHANGED, CountEvent,
+                                                &selection_events, &selection_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(list), 1);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(list), 3);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(list), 4);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(list), 4);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected_index(list), 3);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected_index(list), 1);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected_index(list), 1);
+  key(WY_KEY_END);
+  WY_TEST_CHECK_EQ(selected_index(list), 4);
+  key(WY_KEY_HOME);
+  WY_TEST_CHECK_EQ(selected_index(list), 1);
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(list), 4);
+  key(WY_KEY_PAGE_UP);
+  WY_TEST_CHECK_EQ(selected_index(list), 1);
+  WY_TEST_CHECK_EQ(selection_events.total, 9);
+
+  /* Variable-height rows skip disabled rows and reveal the real row offset. */
+  wy_style variable_style = make_list_style(140.0f);
+  const wy_component variable = CreateType(ctx, WY_TYPE_LIST, root, &variable_style);
+  wy_data_provider variable_provider = {};
+  variable_provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  variable_provider.count = VariableDisabledProviderCount;
+  variable_provider.item = VariableDisabledProviderItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, variable, &variable_provider), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, variable, WY_PROP_VARIABLE_HEIGHT, 1), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, variable, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  key(WY_KEY_HOME);
+  WY_TEST_CHECK_EQ(selected_index(variable), 1);
+  WY_TEST_CHECK(std::fabs(list_offset(variable)) < 1e-6);
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(variable), 3);
+  WY_TEST_CHECK(std::fabs(list_offset(variable) - 40.0) < 1e-6);
+  key(WY_KEY_PAGE_UP);
+  WY_TEST_CHECK_EQ(selected_index(variable), 1);
+  WY_TEST_CHECK(std::fabs(list_offset(variable) - 20.0) < 1e-6);
+  key(WY_KEY_END);
+  WY_TEST_CHECK_EQ(selected_index(variable), 3);
+  WY_TEST_CHECK(std::fabs(list_offset(variable) - 40.0) < 1e-6);
+  key(WY_KEY_UP);
+  WY_TEST_CHECK_EQ(selected_index(variable), 1);
+  key(WY_KEY_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(variable), 3);
+
+  /* An all-disabled provider list never changes selection or emits events. */
+  wy_style all_disabled_style = make_list_style(260.0f);
+  const wy_component all_disabled = CreateType(ctx, WY_TYPE_LIST, root, &all_disabled_style);
+  wy_data_provider all_disabled_provider = {};
+  all_disabled_provider.struct_size = WY_DATA_PROVIDER_MIN_SIZE;
+  all_disabled_provider.count = AllDisabledProviderCount;
+  all_disabled_provider.item = AllDisabledProviderItem;
+  WY_TEST_CHECK_EQ(wy_component_set_data_provider(ctx, all_disabled, &all_disabled_provider),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, all_disabled, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
+  EventCounter disabled_events;
+  wy_subscription disabled_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, all_disabled, WY_EVENT_SELECTION_CHANGED,
+                                                CountEvent, &disabled_events, &disabled_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, all_disabled, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                   WY_OK);
+  key(WY_KEY_UP);
+  key(WY_KEY_DOWN);
+  key(WY_KEY_HOME);
+  key(WY_KEY_END);
+  key(WY_KEY_PAGE_UP);
+  key(WY_KEY_PAGE_DOWN);
+  WY_TEST_CHECK_EQ(selected_index(all_disabled), -1);
+  WY_TEST_CHECK_EQ(disabled_events.total, 0);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, disabled_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, selection_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestListRowStateStyles() {
   wy_context* ctx = MakeContext(260, 340);
   WY_TEST_CHECK(ctx != nullptr);
@@ -1104,7 +1368,11 @@ void TestListRowStateStyles() {
   const wy_style pressed_style = make_style(wy_color{50, 60, 70, 255}, 3.0f);
   const wy_style selected_style = make_style(wy_color{80, 90, 100, 255}, 4.0f);
   const wy_style disabled_style = make_style(wy_color{110, 120, 130, 255}, 5.0f);
-  const wy_style focus_style = make_style(wy_color{140, 150, 160, 255}, 6.0f);
+  wy_style focus_style = make_style(wy_color{140, 150, 160, 255}, 6.0f);
+  focus_style.border_color = wy_color{250, 0, 250, 255};
+  for (int corner = 0; corner < 4; ++corner) {
+    focus_style.border_width[corner] = 2.0f;
+  }
   auto set_states = [&](wy_component list) {
     WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_NORMAL, &normal_style),
                      WY_OK);
@@ -1137,6 +1405,7 @@ void TestListRowStateStyles() {
   WY_TEST_CHECK_EQ(
       wy_component_invoke(ctx, list, WY_ACTION_SET_ITEM_COUNT, &item_count, 1, nullptr), WY_OK);
   set_states(list);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, list, WY_PROP_ROW_STATE_STYLES, 1), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   auto row_node = [&](wy_component target, int64_t content_index) -> wenyi::Node* {
     wenyi::Node* host = wenyi::FindNode(ctx, target);
@@ -1209,17 +1478,28 @@ void TestListRowStateStyles() {
   check_row(list, 2, hover_style.background, 2.0f);
   WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 5.0f, 5.0f, 0), WY_OK);
 
-  /* Keyboard/programmatic focus applies the focus row recipe when selected
-   * recipe is not overriding it. */
-  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_SELECTED, nullptr),
-                   WY_OK);
+  /* Focus layers over the selected row without clearing the Selected recipe:
+   * the selected fill stays visible and the focus border is painted on top. */
   WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, list, WY_PROP_SELECTED_INDEX, 1), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
-  check_row(list, 1, normal_style.background, 1.0f);
+  check_row(list, 1, selected_style.background, 4.0f);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
-  check_row(list, 1, focus_style.background, 6.0f);
+  wenyi::Node* focused_row = row_node(list, 1);
+  WY_TEST_CHECK(focused_row != nullptr);
+  if (focused_row != nullptr) {
+    WY_TEST_CHECK(focused_row->style.background.r == selected_style.background.r &&
+                  focused_row->style.background.g == selected_style.background.g &&
+                  focused_row->style.background.b == selected_style.background.b &&
+                  focused_row->style.background.a == selected_style.background.a);
+    WY_TEST_CHECK(focused_row->style.border_color.r == focus_style.border_color.r &&
+                  focused_row->style.border_color.g == focus_style.border_color.g &&
+                  focused_row->style.border_color.b == focus_style.border_color.b);
+    WY_TEST_CHECK(std::fabs(focused_row->style.border_width[0] - 2.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(focused_row->style.border_radius[0] - 6.0f) < 0.01f);
+  }
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, list, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
-  check_row(list, 1, normal_style.background, 1.0f);
+  check_row(list, 1, selected_style.background, 4.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, list, WY_PROP_SELECTED_INDEX, -1), WY_OK);
 
   /* Provider-disabled rows use the disabled recipe, ignore hover/press and do
    * not change selection on click. */
@@ -1235,6 +1515,7 @@ void TestListRowStateStyles() {
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, provider_list, WY_PROP_ITEM_HEIGHT, 20.0), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, provider_list, WY_PROP_FOCUSABLE, 1), WY_OK);
   set_states(provider_list);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, provider_list, WY_PROP_ROW_STATE_STYLES, 1), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
   check_row(provider_list, 0, normal_style.background, 1.0f);
   check_row(provider_list, 1, disabled_style.background, 5.0f);
@@ -3344,6 +3625,8 @@ int main() {
   TestListProvider();
   TestListKeyboardSelection();
   TestListRowStateStyles();
+  TestListHostStateStylesCompatibility();
+  TestListKeyboardSelectionSkipsDisabledRows();
   TestLayoutChangedEvents();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();

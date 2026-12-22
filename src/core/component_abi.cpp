@@ -2826,6 +2826,150 @@ void ComputeListVisibleRange(Lookup& lookup, int64_t* first, int64_t* last) {
   *last = last_index;
 }
 
+bool SameRowColor(const wy_color& a, const wy_color& b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+bool FocusRecipeHasBorder(const wy_style& focus) {
+  if (focus.border_color.a != 0) {
+    return true;
+  }
+  for (int index = 0; index < 4; ++index) {
+    if (focus.border_colors[index].a != 0 || focus.border_width[index] != 0.0f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool FocusRecipeHasShadow(const wy_style& focus) {
+  return focus.shadow_color.a != 0 || focus.shadow_ambient_color.a != 0 ||
+         focus.shadow_offset_x != 0.0f || focus.shadow_offset_y != 0.0f ||
+         focus.shadow_blur != 0.0f || focus.shadow_ambient_offset_x != 0.0f ||
+         focus.shadow_ambient_offset_y != 0.0f || focus.shadow_ambient_blur != 0.0f;
+}
+
+bool FocusRecipeHasTransform(const wy_style& focus) {
+  return focus.transform[0] != 1.0f || focus.transform[1] != 0.0f || focus.transform[2] != 0.0f ||
+         focus.transform[3] != 1.0f || focus.transform[4] != 0.0f || focus.transform[5] != 0.0f;
+}
+
+void ResetRowVisualStyle(wy_style& style) {
+  style.background = wy_color{};
+  style.border_color = wy_color{};
+  for (int index = 0; index < 4; ++index) {
+    style.border_colors[index] = wy_color{};
+    style.border_width[index] = 0.0f;
+    style.border_radius[index] = 0.0f;
+  }
+  style.shadow_color = wy_color{};
+  style.shadow_offset_x = 0.0f;
+  style.shadow_offset_y = 0.0f;
+  style.shadow_blur = 0.0f;
+  style.shadow_ambient_color = wy_color{};
+  style.shadow_ambient_offset_x = 0.0f;
+  style.shadow_ambient_offset_y = 0.0f;
+  style.shadow_ambient_blur = 0.0f;
+  style.opacity = 1.0f;
+  style.transform[0] = 1.0f;
+  style.transform[1] = 0.0f;
+  style.transform[2] = 0.0f;
+  style.transform[3] = 1.0f;
+  style.transform[4] = 0.0f;
+  style.transform[5] = 0.0f;
+  style.blend_mode = WY_BLEND_SRC_OVER;
+  style.blur_radius = 0.0f;
+}
+
+void CopyRowVisualRecipe(wy_style& target, const wy_style& recipe) {
+  target.background = recipe.background;
+  target.border_color = recipe.border_color;
+  for (int index = 0; index < 4; ++index) {
+    target.border_colors[index] = recipe.border_colors[index];
+    target.border_width[index] = recipe.border_width[index];
+    target.border_radius[index] = recipe.border_radius[index];
+  }
+  target.shadow_color = recipe.shadow_color;
+  target.shadow_offset_x = recipe.shadow_offset_x;
+  target.shadow_offset_y = recipe.shadow_offset_y;
+  target.shadow_blur = recipe.shadow_blur;
+  target.shadow_ambient_color = recipe.shadow_ambient_color;
+  target.shadow_ambient_offset_x = recipe.shadow_ambient_offset_x;
+  target.shadow_ambient_offset_y = recipe.shadow_ambient_offset_y;
+  target.shadow_ambient_blur = recipe.shadow_ambient_blur;
+  target.opacity = recipe.opacity;
+  for (int index = 0; index < 6; ++index) {
+    target.transform[index] = recipe.transform[index];
+  }
+  target.blend_mode = recipe.blend_mode;
+  target.blur_radius = recipe.blur_radius;
+}
+
+void OverlayFocusRecipe(wy_style& recipe, const wy_style& focus, bool keep_background) {
+  const bool has_border = FocusRecipeHasBorder(focus);
+  if (has_border) {
+    recipe.border_color = focus.border_color;
+    bool any_width = false;
+    for (int index = 0; index < 4; ++index) {
+      recipe.border_colors[index] = focus.border_colors[index];
+      recipe.border_width[index] = focus.border_width[index];
+      any_width = any_width || recipe.border_width[index] > 0.0f;
+    }
+    if (!any_width && (focus.border_color.a != 0 || focus.border_colors[0].a != 0 ||
+                       focus.border_colors[1].a != 0 || focus.border_colors[2].a != 0 ||
+                       focus.border_colors[3].a != 0)) {
+      for (int index = 0; index < 4; ++index) {
+        recipe.border_width[index] = 1.0f;
+      }
+    }
+  } else if (keep_background && recipe.background.a != 0 && focus.background.a != 0) {
+    // A focus recipe with only a fill color overlays a ring around the
+    // selected row fill so both the selection and focus visual stay visible.
+    recipe.border_color = focus.background;
+    for (int index = 0; index < 4; ++index) {
+      recipe.border_width[index] = 1.0f;
+    }
+  }
+  if (!keep_background) {
+    recipe.background = focus.background;
+  }
+  bool has_radius = false;
+  for (int index = 0; index < 4; ++index) {
+    if (focus.border_radius[index] != 0.0f) {
+      has_radius = true;
+    }
+  }
+  if (has_radius) {
+    for (int index = 0; index < 4; ++index) {
+      recipe.border_radius[index] = focus.border_radius[index];
+    }
+  }
+  if (FocusRecipeHasShadow(focus)) {
+    recipe.shadow_color = focus.shadow_color;
+    recipe.shadow_offset_x = focus.shadow_offset_x;
+    recipe.shadow_offset_y = focus.shadow_offset_y;
+    recipe.shadow_blur = focus.shadow_blur;
+    recipe.shadow_ambient_color = focus.shadow_ambient_color;
+    recipe.shadow_ambient_offset_x = focus.shadow_ambient_offset_x;
+    recipe.shadow_ambient_offset_y = focus.shadow_ambient_offset_y;
+    recipe.shadow_ambient_blur = focus.shadow_ambient_blur;
+  }
+  if (FocusRecipeHasTransform(focus)) {
+    for (int index = 0; index < 6; ++index) {
+      recipe.transform[index] = focus.transform[index];
+    }
+  }
+  if (focus.opacity != 1.0f) {
+    recipe.opacity = focus.opacity;
+  }
+  if (focus.blur_radius != 0.0f) {
+    recipe.blur_radius = focus.blur_radius;
+  }
+  if (focus.blend_mode != WY_BLEND_SRC_OVER) {
+    recipe.blend_mode = focus.blend_mode;
+  }
+}
+
 void ApplyListRowStyles(Lookup& lookup) {
   ComponentData* data = lookup.data;
   if (lookup.ctx == nullptr || data == nullptr || lookup.type != WY_TYPE_LIST) {
@@ -2846,52 +2990,84 @@ void ApplyListRowStyles(Lookup& lookup) {
     if (row == nullptr) {
       continue;
     }
+    const wy_style previous = row->style;
     const int64_t row_index = data->first_materialized + static_cast<int64_t>(index);
     const bool row_disabled = !host_enabled || ListItemDisabledInLookup(lookup, row_index);
-    const wy_style* chosen = nullptr;
-    auto pick = [&](uint32_t state) {
-      if (chosen == nullptr) {
-        chosen = pick_style(state);
+    const bool row_selected = row_index >= 0 && row_index == data->selected_index;
+    ResetRowVisualStyle(row->style);
+    if (data->row_state_styles) {
+      const wy_style* chosen = nullptr;
+      uint32_t chosen_state = 0;
+      auto pick = [&](uint32_t state) {
+        if (chosen == nullptr) {
+          chosen = pick_style(state);
+          if (chosen != nullptr) {
+            chosen_state = state;
+          }
+        }
+      };
+      if (row_disabled) {
+        pick(WY_STYLE_STATE_DISABLED);
       }
-    };
-    if (row_disabled) {
-      pick(WY_STYLE_STATE_DISABLED);
-    }
-    if (row_index >= 0 && row_index == data->selected_index) {
-      pick(WY_STYLE_STATE_SELECTED);
-    }
-    if (row_index >= 0 && row_index == data->pressed_row) {
-      pick(WY_STYLE_STATE_PRESSED);
-    }
-    if (host_focused && row_index >= 0 && row_index == data->selected_index) {
-      pick(WY_STYLE_STATE_FOCUS);
-    }
-    if (row_index >= 0 && row_index == data->hovered_row) {
-      pick(WY_STYLE_STATE_HOVER);
-    }
-    pick(WY_STYLE_STATE_NORMAL);
-    const wy_color background = chosen != nullptr ? chosen->background : wy_color{};
-    float radius[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    if (chosen != nullptr) {
-      for (int corner = 0; corner < 4; ++corner) {
-        radius[corner] = chosen->border_radius[corner];
+      if (row_selected) {
+        pick(WY_STYLE_STATE_SELECTED);
+      }
+      if (row_index >= 0 && row_index == data->pressed_row) {
+        pick(WY_STYLE_STATE_PRESSED);
+      }
+      if (row_index >= 0 && row_index == data->hovered_row) {
+        pick(WY_STYLE_STATE_HOVER);
+      }
+      pick(WY_STYLE_STATE_NORMAL);
+      if (chosen != nullptr) {
+        CopyRowVisualRecipe(row->style, *chosen);
+      }
+      const wy_style* focus = pick_style(WY_STYLE_STATE_FOCUS);
+      if (host_focused && row_selected && !row_disabled && focus != nullptr) {
+        const bool keep_background =
+            chosen_state == WY_STYLE_STATE_SELECTED && row->style.background.a != 0;
+        OverlayFocusRecipe(row->style, *focus, keep_background);
       }
     }
+    row->style.struct_size = sizeof(row->style);
     bool row_changed = false;
-    if (row->style.background.r != background.r || row->style.background.g != background.g ||
-        row->style.background.b != background.b || row->style.background.a != background.a) {
-      row->style.background = background;
+    bool row_layout_changed = false;
+    if (!SameRowColor(previous.background, row->style.background) ||
+        !SameRowColor(previous.border_color, row->style.border_color) ||
+        previous.opacity != row->style.opacity || previous.blend_mode != row->style.blend_mode ||
+        previous.blur_radius != row->style.blur_radius ||
+        !SameRowColor(previous.shadow_color, row->style.shadow_color) ||
+        previous.shadow_offset_x != row->style.shadow_offset_x ||
+        previous.shadow_offset_y != row->style.shadow_offset_y ||
+        previous.shadow_blur != row->style.shadow_blur ||
+        !SameRowColor(previous.shadow_ambient_color, row->style.shadow_ambient_color) ||
+        previous.shadow_ambient_offset_x != row->style.shadow_ambient_offset_x ||
+        previous.shadow_ambient_offset_y != row->style.shadow_ambient_offset_y ||
+        previous.shadow_ambient_blur != row->style.shadow_ambient_blur) {
       row_changed = true;
     }
     for (int corner = 0; corner < 4; ++corner) {
-      if (row->style.border_radius[corner] != radius[corner]) {
-        row->style.border_radius[corner] = radius[corner];
+      if (previous.border_radius[corner] != row->style.border_radius[corner] ||
+          !SameRowColor(previous.border_colors[corner], row->style.border_colors[corner])) {
+        row_changed = true;
+      }
+      if (previous.border_width[corner] != row->style.border_width[corner]) {
+        row_changed = true;
+        row_layout_changed = true;
+      }
+    }
+    for (int transform_index = 0; transform_index < 6; ++transform_index) {
+      if (previous.transform[transform_index] != row->style.transform[transform_index]) {
         row_changed = true;
       }
     }
     if (row_changed) {
       wenyi::RefreshPaintFlags(*row);
-      wenyi::MarkPaintDirty(lookup.ctx, data->item_nodes[index]);
+      if (row_layout_changed) {
+        wenyi::MarkDirty(lookup.ctx, data->item_nodes[index]);
+      } else {
+        wenyi::MarkPaintDirty(lookup.ctx, data->item_nodes[index]);
+      }
       changed = true;
     }
   }
@@ -3156,15 +3332,23 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       return WY_OK;
     }
     case WY_PROP_RECYCLE:
-    case WY_PROP_VARIABLE_HEIGHT: {
+    case WY_PROP_VARIABLE_HEIGHT:
+    case WY_PROP_ROW_STATE_STYLES: {
       bool parsed = false;
       if (!ValidBoolValue(value, &parsed)) {
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "list flag expects bool", 10, operation);
       }
       if (prop == WY_PROP_RECYCLE) {
         data->recycle = parsed;
-      } else {
+      } else if (prop == WY_PROP_VARIABLE_HEIGHT) {
         data->variable_height = parsed;
+      } else {
+        if (data->row_state_styles == parsed) {
+          return WY_OK;
+        }
+        data->row_state_styles = parsed;
+        wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+        return WY_OK;
       }
       return WY_OK;
     }
@@ -4582,6 +4766,9 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
     case WY_PROP_VARIABLE_HEIGHT:
       result = MakeBool(data != nullptr && data->variable_height);
       break;
+    case WY_PROP_ROW_STATE_STYLES:
+      result = MakeBool(data != nullptr && data->row_state_styles);
+      break;
     case WY_PROP_ANCHOR:
       result = MakeHandle(data == nullptr ? 0 : data->anchor);
       break;
@@ -5165,34 +5352,87 @@ bool HandleListKeyboardSelection(wy_context* ctx, wy_node list, int32_t key) {
     }
     return std::max<int64_t>(1, rows);
   };
+  auto selectable = [&](int64_t index) {
+    return index >= 0 && index < count && !ListItemDisabledInLookup(lookup, index);
+  };
+  auto find_forward = [&](int64_t start) {
+    start = std::clamp<int64_t>(start, 0, count - 1);
+    for (int64_t index = start; index < count; ++index) {
+      if (selectable(index)) {
+        return index;
+      }
+    }
+    return int64_t{-1};
+  };
+  auto find_backward = [&](int64_t start) {
+    start = std::clamp<int64_t>(start, 0, count - 1);
+    for (int64_t index = start; index >= 0; --index) {
+      if (selectable(index)) {
+        return index;
+      }
+    }
+    return int64_t{-1};
+  };
   int64_t target = current;
   switch (key) {
     case WY_KEY_UP:
-      target = current < 0 ? count - 1 : current - 1;
+      if (current == 0) {
+        return true;
+      }
+      target = find_backward(current < 0 ? count - 1 : current - 1);
+      if (target < 0) {
+        return true;
+      }
       break;
     case WY_KEY_DOWN:
-      target = current < 0 ? 0 : current + 1;
+      if (current == count - 1) {
+        return true;
+      }
+      target = find_forward(current < 0 ? 0 : current + 1);
+      if (target < 0) {
+        return true;
+      }
       break;
     case WY_KEY_HOME:
-      target = 0;
+      target = find_forward(0);
+      if (target < 0) {
+        return true;
+      }
       break;
     case WY_KEY_END:
-      target = count - 1;
+      target = find_backward(count - 1);
+      if (target < 0) {
+        return true;
+      }
       break;
     case WY_KEY_PAGE_UP: {
       const int64_t page = page_rows();
-      target = current < 0 ? 0 : current - page;
+      const int64_t raw = std::clamp<int64_t>(current < 0 ? 0 : current - page, 0, count - 1);
+      target = find_backward(raw);
+      if (target < 0) {
+        target = find_forward(raw);
+      }
+      if (target < 0) {
+        return true;
+      }
       break;
     }
     case WY_KEY_PAGE_DOWN: {
       const int64_t page = page_rows();
-      target = current < 0 ? page - 1 : current + page;
+      const int64_t raw =
+          std::clamp<int64_t>(current < 0 ? page - 1 : current + page, 0, count - 1);
+      target = find_forward(raw);
+      if (target < 0) {
+        target = find_backward(raw);
+      }
+      if (target < 0) {
+        return true;
+      }
       break;
     }
     default:
       return false;
   }
-  target = std::clamp<int64_t>(target, 0, count - 1);
   if (target != current) {
     wy_value argument = wy_value_index(target);
     if (wy_component_invoke(ctx, list, WY_ACTION_SELECT_INDEX, &argument, 1, nullptr) != WY_OK) {

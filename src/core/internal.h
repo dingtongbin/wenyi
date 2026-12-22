@@ -351,6 +351,7 @@ struct ComponentData {
   int64_t overscan = 0;
   bool variable_height = false;
   bool recycle = false;
+  bool row_state_styles = false;
   int32_t orientation = 0;
   int64_t queue_count = 0;
   int64_t queue_max = 0;

@@ -116,25 +116,39 @@ clears the track-color override so explicit backgrounds and intrinsic defaults
 show through again in both vertical and horizontal modes.
 `ProgressBar` indeterminate segments advance along the active axis.
 
-`List` treats its state-style slots as per-row recipes:
-`WY_STYLE_STATE_NORMAL`, `HOVER`, `PRESSED`, `SELECTED`, `DISABLED` and `FOCUS`
-apply background and corner radius only to rows in that state (precedence:
-disabled, selected, pressed, focus, hover, normal). Pointer hover and press
-track the row under the pointer, keyboard/programmatic focus applies the focus
-recipe to the selected row, provider-disabled rows (and all rows while the
-list is disabled) use the disabled recipe and ignore pointer selection, and
-scrolling clears stale hover/press state before rows rematerialize. The list
-host itself keeps its base style instead of painting hover/press across the
-whole list.
+By default `List` state-style slots apply to the List host exactly as before
+the per-row recipe feature (`NORMAL`, `HOVER`, `PRESSED`, `DISABLED`, `FOCUS`,
+`SELECTED` and `ERROR` selected with the normal state precedence). Setting
+`WY_PROP_ROW_STATE_STYLES` to true opts the List into per-row recipes; the host
+then keeps its base explicit style and the state-style slots are applied to
+materialized rows instead. Toggling the property back restores host state
+styles and resets row visuals.
+
+Per-row recipes support visual paint fields: `background`, `border_color`,
+`border_colors[4]`, `border_width[4]`, `border_radius[4]`, primary and ambient
+shadows, `opacity`, `transform[6]`, `blend_mode` and `blur_radius`. Layout
+fields owned by the list (row position, width, height and padding) are
+preserved. Base recipe precedence is disabled, selected, pressed, hover,
+normal, skipping a state slot when it is not set. A focused List overlays the
+`FOCUS` recipe on the selected row without clearing the selected fill: the
+selected background stays visible and focus borders/shadows/transforms layer
+over it; a focus recipe with only a fill color draws a 1px focus ring around
+the selected fill, and when no selected recipe is set the focus recipe styles
+the row directly. Provider-disabled rows (and all rows while the list is
+disabled) prefer the disabled recipe and ignore pointer selection. Scrolling
+clears stale hover/press state before rows rematerialize.
 
 A focused `List` handles Up/Down/Home/End/PageUp/PageDown as selection
-navigation: Down from no selection selects the first row, Up selects the last,
-Home/End select the first/last row, and PageUp/PageDown move by a viewport page
-computed from the effective row heights (including variable-height data
-providers). Selection changes emit `WY_EVENT_SELECTION_CHANGED` and
-`WY_EVENT_ITEM_SELECTED` with the new index, and the selected row is scrolled
-into view. Empty or disabled lists leave selection unchanged and retain the
-generic scroll-key behavior.
+navigation and skips provider-disabled rows in the direction of travel: Down
+from no selection selects the first enabled row, Up selects the last enabled
+row, Home/End land on the first/last enabled row, and PageUp/PageDown move by a
+viewport page computed from the effective row heights (including
+variable-height data providers) and land on the nearest enabled row. Arrow
+navigation clamps at enabled boundaries; when no selectable row exists,
+selection remains unchanged and no selection event is emitted. Selection
+changes emit `WY_EVENT_SELECTION_CHANGED` and `WY_EVENT_ITEM_SELECTED` with the
+new index, and the selected row is scrolled into view. Empty or disabled lists
+leave selection unchanged and retain the generic scroll-key behavior.
 
 `wy_data_provider.row_builder` is an optional List row-template builder. When
 set, each materialized row is a public Box host node instead of a text-only

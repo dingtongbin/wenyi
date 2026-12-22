@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
   }
 
   wy_window_desc window_desc = {};
-  wy_window_desc_init(&window_desc);
+  wy_window_desc_init(&window_desc, sizeof(window_desc));
   window_desc.title = "wenyi Windows compatibility matrix";
   window_desc.width = 640;
   window_desc.height = 420;
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
   wy_window_show(window, 1);
 
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK(info.platform_id != nullptr && std::strcmp(info.platform_id, "sdl3") == 0);
   WY_TEST_CHECK(info.backend_id != nullptr && std::strcmp(info.backend_id, "software") == 0);
   WY_TEST_CHECK(HasAll(info.capabilities, kSoftware2DCaps));
@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
   WY_TEST_CHECK(found_primary);
 
   wy_window_metrics metrics = {};
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width > 0 && metrics.logical_height > 0);
   WY_TEST_CHECK(metrics.pixel_width > 0 && metrics.pixel_height > 0);
   WY_TEST_CHECK(metrics.display_scale > 0.0f && metrics.scale > 0.0f);
@@ -152,12 +152,12 @@ int main(int argc, char** argv) {
   WY_TEST_CHECK(theme.color_scheme != WY_COLOR_SCHEME_UNKNOWN ||
                 (theme.flags & WY_SYSTEM_THEME_HIGH_CONTRAST) != 0);
   wy_info themed_info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &themed_info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &themed_info, sizeof(themed_info)) == WY_OK);
   WY_TEST_CHECK(themed_info.system_theme.color_scheme == theme.color_scheme);
   WY_TEST_CHECK(themed_info.system_theme.flags == theme.flags);
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{18, 52, 86, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);

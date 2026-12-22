@@ -59,7 +59,7 @@ bool Capture(wy_context* ctx, Captured* captured) {
   }
   captured->rgba.assign(pixels, pixels + static_cast<size_t>(captured->stride) * captured->height);
   wy_info info = {};
-  wy_context_get_info(ctx, &info);
+  wy_context_get_info(ctx, &info, sizeof(info));
   captured->renderer = info.renderer;
   captured->fallback = info.software_fallback;
   captured->driver = info.driver != nullptr ? info.driver : "";
@@ -100,15 +100,15 @@ void FillRoundedRect(wy_canvas* canvas, wy_rect rect, float radius, wy_color col
 
 void BuildScene(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{255, 255, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   const wy_node canvas_node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
   wy_style canvas_style = {};
-  wy_style_init(&canvas_style);
+  wy_style_init(&canvas_style, sizeof(canvas_style));
   canvas_style.position = WY_POSITION_ABSOLUTE;
   canvas_style.left.kind = WY_LENGTH_PX;
   canvas_style.top.kind = WY_LENGTH_PX;

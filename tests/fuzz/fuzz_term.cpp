@@ -22,7 +22,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     return 0;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 160.0f;
   style.height.kind = WY_LENGTH_PX;

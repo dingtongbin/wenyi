@@ -108,12 +108,14 @@ bool PumpUntilLayout(wy_window* window, wy_context* ctx, wy_window_metrics* metr
     if (wy_window_pump_events(window, nullptr, nullptr) != WY_OK) {
       return false;
     }
-    if (wy_window_get_metrics(window, metrics) == WY_OK && LayoutMatchesWindow(ctx, *metrics)) {
+    if (wy_window_get_metrics(window, metrics, sizeof(*metrics)) == WY_OK &&
+        LayoutMatchesWindow(ctx, *metrics)) {
       return true;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  return wy_window_get_metrics(window, metrics) == WY_OK && LayoutMatchesWindow(ctx, *metrics);
+  return wy_window_get_metrics(window, metrics, sizeof(*metrics)) == WY_OK &&
+         LayoutMatchesWindow(ctx, *metrics);
 }
 
 bool FrameHasCornerColor(wy_context* ctx, const wy_window_metrics& metrics, wy_color color,
@@ -202,7 +204,7 @@ int main() {
   WY_TEST_CHECK(primary.work_area.h <= primary.bounds.h);
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi Windows lifecycle gate";
   desc.width = 960;
   desc.height = 640;
@@ -225,7 +227,7 @@ int main() {
   // The root fills the framework-owned layout viewport. Its painted extent is
   // the pixel evidence that the layout reflowed with the real client area.
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.width.kind = WY_LENGTH_PERCENT;
   root_style.width.value = 100.0f;
   root_style.height.kind = WY_LENGTH_PERCENT;
@@ -234,7 +236,7 @@ int main() {
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
 
   wy_style probe_style = {};
-  wy_style_init(&probe_style);
+  wy_style_init(&probe_style, sizeof(probe_style));
   probe_style.position = WY_POSITION_ABSOLUTE;
   probe_style.left.kind = WY_LENGTH_PX;
   probe_style.left.value = 0.0f;
@@ -248,7 +250,7 @@ int main() {
   WY_TEST_CHECK(reflow_probe != 0);
 
   wy_window_metrics metrics = {};
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width > 0 && metrics.logical_height > 0);
   WY_TEST_CHECK(metrics.pixel_width > 0 && metrics.pixel_height > 0);
   WY_TEST_CHECK(metrics.display_scale > 0.0f);
@@ -299,7 +301,7 @@ int main() {
   WY_TEST_CHECK(wy_window_resize(window, resize_width, resize_height) == WY_OK);
   // Programmatic resize must also reflow, commit and present immediately
   // instead of waiting for the next caller-driven frame iteration.
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(LayoutMatchesWindow(ctx, metrics));
   WY_TEST_CHECK(ProbeTracksLayout(ctx, reflow_probe));
   wy_scale_info immediate_resize_scale = {};
@@ -315,7 +317,7 @@ int main() {
                 present_before_resize.software_presents);
   WY_TEST_CHECK(FrameHasCornerColor(ctx, metrics, kResponsiveFill, "programmatic live resize"));
   WY_TEST_CHECK(PumpUntil(window, &probe, &EventProbe::resized, 2000));
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width > 0 && metrics.logical_height > 0);
   WY_TEST_CHECK(metrics.pixel_width >= resize_width && metrics.pixel_height >= resize_height);
   WY_TEST_CHECK(std::fabs(metrics.scale - metrics.display_scale) < 0.02f);
@@ -358,7 +360,7 @@ int main() {
     const int outer_height = (window_rect.bottom - window_rect.top) + 48;
     WY_TEST_CHECK(SetWindowPos(native_hwnd, nullptr, 0, 0, outer_width, outer_height,
                                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0);
-    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
     WY_TEST_CHECK(metrics.pixel_width > before_native_width &&
                   metrics.pixel_height > before_native_height);
     WY_TEST_CHECK(LayoutMatchesWindow(ctx, metrics));

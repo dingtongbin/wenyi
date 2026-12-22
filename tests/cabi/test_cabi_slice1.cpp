@@ -473,32 +473,32 @@ void TestQueryAndStyleState() {
   WY_TEST_CHECK_EQ(wy_text_set_text(ctx, text, "Metrics", 7), WY_OK);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = wy_color{10, 20, 30, 255};
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &style), WY_OK);
   wy_style read_style = {};
-  wy_style_init(&read_style);
+  wy_style_init(&read_style, sizeof(read_style));
   WY_TEST_CHECK_EQ(wy_component_get_style(ctx, button, &read_style), WY_OK);
   WY_TEST_CHECK_EQ(read_style.background.r, 10);
 
   wy_style hover = {};
-  wy_style_init(&hover);
+  wy_style_init(&hover, sizeof(hover));
   hover.background = wy_color{40, 50, 60, 255};
   WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &hover), WY_OK);
   wy_style read_hover = {};
-  wy_style_init(&read_hover);
+  wy_style_init(&read_hover, sizeof(read_hover));
   WY_TEST_CHECK_EQ(wy_component_get_state_style(ctx, button, WY_STYLE_STATE_HOVER, &read_hover),
                    WY_OK);
   WY_TEST_CHECK_EQ(read_hover.background.r, 40);
 
   wy_style focus = {};
-  wy_style_init(&focus);
+  wy_style_init(&focus, sizeof(focus));
   focus.background = wy_color{70, 80, 90, 255};
   WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_FOCUS, &focus), WY_OK);
   wy_value focused = wy_value_bool(1);
   WY_TEST_CHECK_EQ(wy_component_set(ctx, button, WY_PROP_FOCUSED, &focused), WY_OK);
   wy_style computed = {};
-  wy_style_init(&computed);
+  wy_style_init(&computed, sizeof(computed));
   int seen = 0;
   WY_TEST_CHECK_EQ(wy_component_query(
                        ctx, button, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
@@ -560,7 +560,7 @@ void TestWindowRootPath() {
     return;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.width = 200;
   desc.height = 120;
   desc.hidden = 1;

@@ -172,8 +172,8 @@ void LogProbeState(ProbeState* state, const char* stage) {
   wy_present_stats_init(&present);
   wy_scale_info scale = {};
   scale.struct_size = sizeof(scale);
-  (void)wy_context_get_info(state->ctx, &info);
-  (void)wy_window_get_metrics(state->window, &metrics);
+  (void)wy_context_get_info(state->ctx, &info, sizeof(info));
+  (void)wy_window_get_metrics(state->window, &metrics, sizeof(metrics));
   (void)wy_context_get_present_stats(state->ctx, &present);
   (void)wy_context_get_scale_info(state->ctx, &scale);
   SDL_Log(
@@ -203,7 +203,7 @@ int RunProbe() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi-e2e";
   desc.width = 800;
   desc.height = 600;

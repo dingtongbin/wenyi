@@ -169,7 +169,7 @@ void AttachManualWindow(wy_context* ctx, wy_window* window) {
 
 wy_node CreateButton(wy_context* ctx, wy_node parent, const char* name) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 10.0f;

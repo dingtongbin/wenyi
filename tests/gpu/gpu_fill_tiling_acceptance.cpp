@@ -119,7 +119,7 @@ wy_context* CreateContext(wy_renderer renderer, int32_t logical_width, int32_t l
     return nullptr;
   }
   wy_style root = {};
-  wy_style_init(&root);
+  wy_style_init(&root, sizeof(root));
   root.background = wy_color{10, 14, 22, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root);
   return ctx;
@@ -248,10 +248,10 @@ void DrawStressCanvas(wy_canvas* canvas, float phase, wy_color chart_tint) {
 
 wy_node BuildStressScene(wy_context* ctx, float phase, wy_color chart_tint) {
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.top.kind = WY_LENGTH_PX;
@@ -553,10 +553,10 @@ bool RunBoundedClipCase(const char* driver, CaseEvidence* out) {
   const int32_t height = 320;
   const auto create_scene = [](wy_context* ctx) {
     wy_canvas_desc desc = {};
-    wy_canvas_desc_init(&desc);
+    wy_canvas_desc_init(&desc, sizeof(desc));
     const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.top.kind = WY_LENGTH_PX;
@@ -679,10 +679,10 @@ bool RunLayerBoundsCase(const char* driver, CaseEvidence* out) {
   const int32_t height = 320;
   const auto create_scene = [](wy_context* ctx) {
     wy_canvas_desc desc = {};
-    wy_canvas_desc_init(&desc);
+    wy_canvas_desc_init(&desc, sizeof(desc));
     const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.top.kind = WY_LENGTH_PX;

@@ -43,7 +43,7 @@ wy_node NodeStore::Create(wy_node parent, wy_node_kind kind, const wy_style* sty
   node->alive = true;
   node->parent = parent;
   node->kind = kind;
-  wy_style_init(&node->style);
+  wy_style_init(&node->style, sizeof(node->style));
   node->text_style = NodeTextStyle{};
   if (style != nullptr) {
     node->style = *style;

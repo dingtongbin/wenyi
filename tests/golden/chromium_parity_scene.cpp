@@ -31,7 +31,7 @@ bool WriteFile(const char* path, const void* data, size_t size) {
 
 wy_style StyleWithRect(float x, float y, float w, float h, wy_color background) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -60,14 +60,14 @@ void FillRounded(wy_canvas* canvas, float x, float y, float w, float h, float ra
 
 bool BuildScene(wy_context* ctx, wy_node* layout_box, wy_node cells[3], wy_texture* out_texture) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{8, 12, 24, 255};
   if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
     return false;
   }
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = static_cast<float>(kWidth);
   desc.style.height.kind = WY_LENGTH_PX;
@@ -198,7 +198,7 @@ bool BuildScene(wy_context* ctx, wy_node* layout_box, wy_node cells[3], wy_textu
   };
   for (int index = 0; index < 3; ++index) {
     wy_style cell_style = {};
-    wy_style_init(&cell_style);
+    wy_style_init(&cell_style, sizeof(cell_style));
     cell_style.flex_grow = 1.0f;
     cell_style.flex_shrink = 1.0f;
     cell_style.flex_basis.kind = WY_LENGTH_PX;

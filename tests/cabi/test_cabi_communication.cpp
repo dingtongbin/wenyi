@@ -45,7 +45,7 @@ wy_component CreateType(wy_context* ctx, uint32_t type, wy_component parent,
 
 wy_style AbsoluteStyle(float x, float y, float w, float h) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -163,7 +163,7 @@ void TestPropertyContact() {
 
   /* Style, state style, text style and a11y set/get. */
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = wy_color{1, 2, 3, 255};
   style.opacity = 0.75f;
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &style), WY_OK);

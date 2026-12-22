@@ -44,12 +44,12 @@ RenderResult RenderTermGolden() {
     return result;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{5, 6, 7, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style term_style = {};
-  wy_style_init(&term_style);
+  wy_style_init(&term_style, sizeof(term_style));
   term_style.position = WY_POSITION_ABSOLUTE;
   term_style.left.kind = WY_LENGTH_PX;
   term_style.left.value = 0.0f;

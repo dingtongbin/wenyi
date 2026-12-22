@@ -79,7 +79,7 @@ wy_color ReadColor(Reader* reader) {
 
 wy_style ReadStyle(Reader* reader) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.display = reader->U8() % 4;
   style.background = ReadColor(reader);
   style.padding[0] = reader->F(0.0f, 24.0f);
@@ -132,7 +132,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   bool canvas_open = false;
 
   wy_style root = {};
-  wy_style_init(&root);
+  wy_style_init(&root, sizeof(root));
   root.background = wy_color{8, 12, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root);
 
@@ -194,7 +194,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       case 4: {  // Create and begin a canvas.
         if (canvas == nullptr) {
           wy_canvas_desc desc = {};
-          wy_canvas_desc_init(&desc);
+          wy_canvas_desc_init(&desc, sizeof(desc));
           desc.style.width.kind = WY_LENGTH_PX;
           desc.style.width.value = static_cast<float>(config.width);
           desc.style.height.kind = WY_LENGTH_PX;
@@ -427,7 +427,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         wy_context_get_damage_rects(ctx, damage, 4);
         wy_info info = {};
         info.struct_size = sizeof(info);
-        wy_context_get_info(ctx, &info);
+        wy_context_get_info(ctx, &info, sizeof(info));
         break;
       }
       case 22: {  // Diagnostics: buffers must be released.

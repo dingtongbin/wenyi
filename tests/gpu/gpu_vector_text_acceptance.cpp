@@ -112,7 +112,7 @@ wy_context* CreateContext(wy_renderer renderer, int32_t logical_width, int32_t l
     return nullptr;
   }
   wy_style root = {};
-  wy_style_init(&root);
+  wy_style_init(&root, sizeof(root));
   root.background = wy_color{12, 16, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root);
   return ctx;
@@ -120,10 +120,10 @@ wy_context* CreateContext(wy_renderer renderer, int32_t logical_width, int32_t l
 
 wy_node CreateCanvas(wy_context* ctx, int32_t width, int32_t height) {
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   const wy_node node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.top.kind = WY_LENGTH_PX;
@@ -808,7 +808,7 @@ Captured RenderNodeText(wy_context* ctx, float x, const char* sample) {
   const wy_node node = wy_text_create(ctx, wy_context_root(ctx), sample,
                                       static_cast<uint32_t>(std::strlen(sample)), &style);
   wy_style node_style = {};
-  wy_style_init(&node_style);
+  wy_style_init(&node_style, sizeof(node_style));
   node_style.position = WY_POSITION_ABSOLUTE;
   node_style.left.kind = WY_LENGTH_PX;
   node_style.left.value = x;
@@ -1064,7 +1064,7 @@ int main(int argc, char** argv) {
     return 77;
   }
   std::string driver_label;
-  if (wy_context_get_info(probe, &info) == WY_OK && info.driver != nullptr) {
+  if (wy_context_get_info(probe, &info, sizeof(info)) == WY_OK && info.driver != nullptr) {
     driver_label = info.driver;
   }
   wy_context_destroy(probe);

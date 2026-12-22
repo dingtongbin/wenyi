@@ -57,12 +57,12 @@ RenderResult RenderMediaGolden() {
     return result;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{6, 8, 12, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style media_style = {};
-  wy_style_init(&media_style);
+  wy_style_init(&media_style, sizeof(media_style));
   media_style.position = WY_POSITION_ABSOLUTE;
   media_style.left.kind = WY_LENGTH_PX;
   media_style.left.value = 0.0f;

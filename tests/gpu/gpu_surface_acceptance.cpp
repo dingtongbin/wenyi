@@ -73,12 +73,12 @@ int main(int argc, char** argv) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{18, 24, 38, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 32.0f;
@@ -301,7 +301,7 @@ int main(int argc, char** argv) {
 
   wy_info info = {};
   wy_frame_stats stats = {};
-  wy_context_get_info(ctx, &info);
+  wy_context_get_info(ctx, &info, sizeof(info));
   wy_context_get_frame_stats(ctx, &stats);
   std::printf(
       "surface present status=%d renderer=%d fallback=%u frames=%llu dirty_rects=%u "

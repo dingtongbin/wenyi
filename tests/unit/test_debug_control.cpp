@@ -234,7 +234,7 @@ bool BuildRuntime(Runtime* runtime) {
   wy_component_set_str(runtime->ctx, runtime->text, WY_PROP_TEXT, "hello", 5);
   wy_component_set_str(runtime->ctx, runtime->button, WY_PROP_TEXT, "Save", 4);
   wy_style button_style = {};
-  wy_style_init(&button_style);
+  wy_style_init(&button_style, sizeof(button_style));
   button_style.width.kind = WY_LENGTH_PX;
   button_style.width.value = 88.0f;
   button_style.height.kind = WY_LENGTH_PX;
@@ -1124,7 +1124,7 @@ void TestExpandedTopologyCheckpointV3() {
   WY_TEST_CHECK_EQ(wy_component_set(runtime.ctx, scroll, WY_PROP_OFFSET, &offset), WY_OK);
 
   wy_style raw_style = {};
-  wy_style_init(&raw_style);
+  wy_style_init(&raw_style, sizeof(raw_style));
   raw_style.width.kind = WY_LENGTH_PX;
   raw_style.width.value = 100.0f;
   raw_style.height.kind = WY_LENGTH_PX;

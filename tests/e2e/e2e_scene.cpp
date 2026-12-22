@@ -188,7 +188,7 @@ FrameScale CurrentScale(wy_context* ctx, const CaptureImage& capture) {
 
 wy_style AbsoluteStyle(float x, float y, float w, float h) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -652,7 +652,7 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
   (void)wy_context_get_scale_info(ctx, &scale);
   float width = scale.layout_width > 0 ? static_cast<float>(scale.layout_width) : 800.0f;
   float height = scale.layout_height > 0 ? static_cast<float>(scale.layout_height) : 600.0f;
-  if (probe->window != nullptr && wy_window_get_metrics(probe->window, &metrics) == WY_OK &&
+  if (probe->window != nullptr && wy_window_get_metrics(probe->window, &metrics, sizeof(metrics)) == WY_OK &&
       metrics.logical_width > 0 && metrics.logical_height > 0) {
     width = static_cast<float>(metrics.logical_width);
     height = static_cast<float>(metrics.logical_height);
@@ -697,7 +697,7 @@ bool ProbeBuildScene(ProbeState* probe, bool reserve_status_strip) {
            static_cast<double>(media_rect.w), static_cast<double>(media_rect.h));
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.width.kind = WY_LENGTH_PERCENT;
   root_style.width.value = 100.0f;
   root_style.height.kind = WY_LENGTH_PERCENT;
@@ -1113,14 +1113,14 @@ bool ProbeRunSceneChecks(ProbeState* probe, bool present, const char* out_dir, b
 
   wy_info info = {};
   info.struct_size = sizeof(info);
-  const bool info_ok = wy_context_get_info(ctx, &info) == WY_OK;
+  const bool info_ok = wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK;
   wy_present_stats present_stats = {};
   wy_present_stats_init(&present_stats);
   const bool present_ok = wy_context_get_present_stats(ctx, &present_stats) == WY_OK;
   wy_window_metrics metrics = {};
   metrics.struct_size = sizeof(metrics);
   const bool metrics_ok =
-      probe->window != nullptr && wy_window_get_metrics(probe->window, &metrics) == WY_OK;
+      probe->window != nullptr && wy_window_get_metrics(probe->window, &metrics, sizeof(metrics)) == WY_OK;
   const uint32_t present_delta = present_stats.present_frames >= probe->present_frames_before
                                      ? present_stats.present_frames - probe->present_frames_before
                                      : 0u;
@@ -1198,7 +1198,7 @@ void ProbeLogInputHints(ProbeState* probe) {
   }
   wy_window_metrics metrics = {};
   metrics.struct_size = sizeof(metrics);
-  if (wy_window_get_metrics(probe->window, &metrics) != WY_OK || metrics.logical_width <= 0 ||
+  if (wy_window_get_metrics(probe->window, &metrics, sizeof(metrics)) != WY_OK || metrics.logical_width <= 0 ||
       metrics.logical_height <= 0) {
     return;
   }

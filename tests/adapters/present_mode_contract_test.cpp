@@ -262,7 +262,7 @@ wy_context* CreateContext(int32_t present_mode, uint8_t max_frames_in_flight, ui
 
 wy_status CreateWindow(wy_context* ctx, int32_t present_mode, wy_window** out) {
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.width = 96;
   desc.height = 64;
   desc.hidden = 1;
@@ -272,7 +272,7 @@ wy_status CreateWindow(wy_context* ctx, int32_t present_mode, wy_window** out) {
 
 void BuildScene(wy_context* ctx) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = wy_color{20, 30, 40, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &style);
   wy_context_commit(ctx, WY_COMMIT_FORCE);
@@ -289,7 +289,7 @@ void TestDefaults() {
   WY_TEST_CHECK_EQ(surface.present_mode, static_cast<int32_t>(WY_PRESENT_MODE_DEFAULT));
 
   wy_window_desc window = {};
-  wy_window_desc_init(&window);
+  wy_window_desc_init(&window, sizeof(window));
   WY_TEST_CHECK_EQ(window.present_mode, static_cast<int32_t>(WY_PRESENT_MODE_DEFAULT));
 
   config.present_mode = 9;

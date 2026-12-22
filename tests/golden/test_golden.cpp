@@ -34,12 +34,12 @@ Raster RenderGoldenScene() {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{8, 12, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 640.0f;
   desc.style.height.kind = WY_LENGTH_PX;

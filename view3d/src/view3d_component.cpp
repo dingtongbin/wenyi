@@ -230,7 +230,7 @@ bool PickLocal(wy_context* ctx, View3DState& state, float x, float y,
 }  // namespace
 
 void InitDefaults(View3DState& state) {
-  wy3d_view3d_desc_init(&state.desc);
+  wy3d_view3d_desc_init(&state.desc, sizeof(state.desc));
   state.picking = true;
 }
 
@@ -344,7 +344,7 @@ wy_status CreateView3D(wy_context* ctx, wy_node host, ComponentData& data,
   data.extension_state = state;
 
   wy_style view_style = {};
-  wy_style_init(&view_style);
+  wy_style_init(&view_style, sizeof(view_style));
   view_style.position = WY_POSITION_ABSOLUTE;
   view_style.display = WY_DISPLAY_BLOCK;
   view_style.left.kind = WY_LENGTH_PX;

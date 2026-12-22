@@ -99,7 +99,7 @@ int main() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi custom chrome gate A";
   desc.width = 520;
   desc.height = 360;
@@ -133,7 +133,7 @@ int main() {
   // Frameless means the client area covers the whole native window: the
   // titlebar is drawn by the framework, not by Windows non-client chrome.
   wy_window_metrics window_metrics = {};
-  WY_TEST_CHECK(wy_window_get_metrics(main, &window_metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(main, &window_metrics, sizeof(window_metrics)) == WY_OK);
   const int width = window_metrics.pixel_width;
   const int height = window_metrics.pixel_height;
   WY_TEST_CHECK(width > 0 && height > 0);
@@ -152,14 +152,14 @@ int main() {
 
   WY_TEST_CHECK(PumpFrames(main, 2));
   wy_window_metrics presented = {};
-  WY_TEST_CHECK(wy_window_get_metrics(main, &presented) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(main, &presented, sizeof(presented)) == WY_OK);
   WY_TEST_CHECK(presented.visible == 1);
 
   // Maximize uses the monitor work area, not the full monitor bounds.
   WY_TEST_CHECK(wy_window_maximize(main) == WY_OK);
   wy_window_event event = {};
   PumpUntil(main, WY_WINDOW_EVENT_MAXIMIZED, &event, 2000);
-  WY_TEST_CHECK(wy_window_get_metrics(main, &presented) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(main, &presented, sizeof(presented)) == WY_OK);
   RECT window_rect = {};
   // DWM's extended frame bounds describe the visible window and exclude the
   // invisible resize border that GetWindowRect includes for a maximized window.
@@ -178,11 +178,11 @@ int main() {
 
   // Fullscreen must not strand the custom-chrome hit-test state or the scene.
   WY_TEST_CHECK(wy_window_set_fullscreen(main, 1) == WY_OK);
-  WY_TEST_CHECK(wy_window_get_metrics(main, &presented) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(main, &presented, sizeof(presented)) == WY_OK);
   WY_TEST_CHECK(presented.fullscreen == 1);
   WY_TEST_CHECK(PumpFrames(main, 1));
   WY_TEST_CHECK(wy_window_set_fullscreen(main, 0) == WY_OK);
-  WY_TEST_CHECK(wy_window_get_metrics(main, &presented) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(main, &presented, sizeof(presented)) == WY_OK);
   WY_TEST_CHECK(presented.fullscreen == 0);
 
   // A second independent custom window keeps its own scene and present target.
@@ -196,7 +196,7 @@ int main() {
     WY_TEST_CHECK(wy_window_show(secondary, 1) == WY_OK);
     WY_TEST_CHECK(PumpFrames(secondary, 2));
     wy_style root_style = {};
-    wy_style_init(&root_style);
+    wy_style_init(&root_style, sizeof(root_style));
     root_style.background = wy_color{30, 140, 80, 255};
     WY_TEST_CHECK(wy_node_set_style(wy_window_context(secondary), wy_window_root(secondary),
                                     &root_style) == WY_OK);
@@ -213,7 +213,7 @@ int main() {
   // Native-chrome fallback remains intact: custom-only requests report
   // unsupported instead of silently changing to a frameless window.
   wy_window_desc native_desc = {};
-  wy_window_desc_init(&native_desc);
+  wy_window_desc_init(&native_desc, sizeof(native_desc));
   native_desc.title = "wenyi native chrome gate";
   native_desc.width = 240;
   native_desc.height = 160;

@@ -40,16 +40,17 @@ namespace {
 #define WY_TEST_NOINLINE
 #endif
 
-WY_TEST_NOINLINE void InitWindowDescThroughPointer(wy_window_desc* desc) {
-  wy_window_desc_init(desc);
+WY_TEST_NOINLINE void InitWindowDescThroughPointer(wy_window_desc* desc, uint32_t bytes) {
+  wy_window_desc_init(desc, bytes);
 }
 
-WY_TEST_NOINLINE wy_status GetInfoThroughPointer(wy_context* ctx, wy_info* out) {
-  return wy_context_get_info(ctx, out);
+WY_TEST_NOINLINE wy_status GetInfoThroughPointer(wy_context* ctx, wy_info* out, uint32_t bytes) {
+  return wy_context_get_info(ctx, out, bytes);
 }
 
-WY_TEST_NOINLINE wy_status GetMetricsThroughPointer(wy_window* window, wy_window_metrics* out) {
-  return wy_window_get_metrics(window, out);
+WY_TEST_NOINLINE wy_status GetMetricsThroughPointer(wy_window* window, wy_window_metrics* out,
+                                                    uint32_t bytes) {
+  return wy_window_get_metrics(window, out, bytes);
 }
 
 struct FakeWindowState {
@@ -617,7 +618,7 @@ void PushResizeEvent(int window_index, int32_t width, int32_t height, double tim
 
 wy_style AbsoluteComponentStyle(float x, float y, float w, float h) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -671,7 +672,7 @@ ExpectedIme ExpectedComponentIme(wy_context* ctx, wy_window* window, wy_componen
   wy_scale_info scale = {};
   WY_TEST_CHECK_EQ(wy_context_get_scale_info(ctx, &scale), WY_OK);
   wy_window_metrics metrics = {};
-  WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+  WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics, sizeof(metrics)), WY_OK);
   const float window_scale_x =
       static_cast<float>(metrics.logical_width) / static_cast<float>(metrics.pixel_width);
   const float window_scale_y =
@@ -717,7 +718,7 @@ int RecordPumpEvent(void* user, const wy_window_event* event) {
 
 void SetRootColor(wy_context* ctx, wy_color color) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.background = color;
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &style) == WY_OK);
 }
@@ -754,7 +755,7 @@ void TestFakeWindowContract() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "fake window";
   desc.width = 40;
   desc.height = 30;
@@ -803,7 +804,7 @@ void TestFakeWindowContract() {
   }
 
   wy_window_metrics metrics = {};
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width == 40 && metrics.logical_height == 30);
   WY_TEST_CHECK(metrics.pixel_width == 80 && metrics.pixel_height == 60);
   WY_TEST_CHECK(metrics.display_scale == 2.0f && metrics.scale == 2.0f);
@@ -822,7 +823,7 @@ void TestFakeWindowContract() {
   WY_TEST_CHECK(theme.accent.r == 1 && theme.accent.g == 2 && theme.accent.b == 3);
   WY_TEST_CHECK(theme.background.r == 4 && theme.surface.g == 8 && theme.text.b == 12);
   wy_info theme_info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &theme_info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &theme_info, sizeof(theme_info)) == WY_OK);
   WY_TEST_CHECK((theme_info.service_capabilities & WY_SERVICE_CAP_SYSTEM_THEME) != 0);
   WY_TEST_CHECK(theme_info.system_theme.color_scheme == WY_COLOR_SCHEME_DARK);
   WY_TEST_CHECK((theme_info.system_theme.flags & WY_SYSTEM_THEME_HIGH_CONTRAST) != 0);
@@ -1006,7 +1007,7 @@ void TestFakeWindowContract() {
 
   WY_TEST_CHECK(wy_window_resize(window, 50, 40) == WY_OK);
   WY_TEST_CHECK(g_resize_calls == 1);
-  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
   WY_TEST_CHECK(metrics.logical_width == 50 && metrics.logical_height == 40);
   WY_TEST_CHECK(metrics.pixel_width == 50 && metrics.pixel_height == 40);
   WY_TEST_CHECK(metrics.scale == 1.0f);
@@ -1024,7 +1025,7 @@ void TestFakeWindowContract() {
   WY_TEST_CHECK(wy_window_set_fullscreen(window, 0) == WY_OK && g_last_fullscreen == 0);
 
   wy_style probe_style = {};
-  wy_style_init(&probe_style);
+  wy_style_init(&probe_style, sizeof(probe_style));
   probe_style.position = WY_POSITION_ABSOLUTE;
   probe_style.left.kind = WY_LENGTH_PX;
   probe_style.left.value = 0.0f;
@@ -1053,7 +1054,7 @@ void TestFakeWindowContract() {
   WY_TEST_CHECK(stats.software_presents == 1);
   WY_TEST_CHECK(stats.present_readbacks == 0 && stats.present_downloads == 0);
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK(info.software_fallback == 0);
 
   wy_config second_config = config;
@@ -1075,7 +1076,7 @@ void TestFakeWindowContract() {
       WY_TEST_CHECK(g_last_create_desc.width == 800 && g_last_create_desc.height == 600);
       WY_TEST_CHECK(g_last_create_desc.x == 1200 && g_last_create_desc.y == 50);
       wy_window_metrics second_metrics = {};
-      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics, sizeof(second_metrics)) == WY_OK);
       WY_TEST_CHECK(second_metrics.logical_width == 800 && second_metrics.pixel_width == 1600);
       WY_TEST_CHECK(second_metrics.display_scale == 2.0f);
       wy_scale_info second_scale = {};
@@ -1112,14 +1113,14 @@ void TestFakeWindowContract() {
       WY_TEST_CHECK(wy_window_poll_event(second_window, &event) == WY_OK &&
                     event.type == WY_WINDOW_EVENT_DPI_CHANGED);
       WY_TEST_CHECK(event.scale == 1.5f);
-      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics, sizeof(second_metrics)) == WY_OK);
       WY_TEST_CHECK(second_metrics.pixel_width == 1200 && second_metrics.pixel_height == 900);
       WY_TEST_CHECK(second_metrics.display_scale == 1.5f);
       WY_TEST_CHECK(g_last_area.x == 10.0f && g_last_area.y == 20.0f);
       WY_TEST_CHECK(g_last_area.w == 100.0f && g_last_area.h == 20.0f);
       WY_TEST_CHECK(g_last_cursor == 5);
       wy_info second_info = {};
-      WY_TEST_CHECK(wy_context_get_info(second, &second_info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(second, &second_info, sizeof(second_info)) == WY_OK);
       WY_TEST_CHECK(second_info.pixel_width == 1200 && second_info.pixel_height == 900);
 
       const int stop_before = g_stop_text_calls;
@@ -1141,7 +1142,7 @@ void TestFakeWindowContract() {
       PushResizeEvent(2, 1000, 700, 3.3);
       WY_TEST_CHECK(wy_window_poll_event(second_window, &event) == WY_OK &&
                     event.type == WY_WINDOW_EVENT_RESIZED);
-      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics, sizeof(second_metrics)) == WY_OK);
       WY_TEST_CHECK(second_metrics.logical_width == 1000 && second_metrics.pixel_width == 1500);
       WY_TEST_CHECK(second_metrics.display_scale == 1.5f);
       WY_TEST_CHECK(wy_context_get_scale_info(second, &second_scale) == WY_OK);
@@ -1164,7 +1165,7 @@ void TestFakeWindowContract() {
       PushEvent(2, WY_PLATFORM_EVENT_WINDOW_MAXIMIZED, 3.4);
       WY_TEST_CHECK(wy_window_poll_event(second_window, &event) == WY_OK &&
                     event.type == WY_WINDOW_EVENT_MAXIMIZED);
-      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics, sizeof(second_metrics)) == WY_OK);
       WY_TEST_CHECK(second_metrics.maximized == 1);
       WY_TEST_CHECK(second_metrics.logical_width == 1200 && second_metrics.pixel_width == 1800);
 
@@ -1175,7 +1176,7 @@ void TestFakeWindowContract() {
       PushEvent(2, WY_PLATFORM_EVENT_WINDOW_RESTORED, 3.5);
       WY_TEST_CHECK(wy_window_poll_event(second_window, &event) == WY_OK &&
                     event.type == WY_WINDOW_EVENT_RESTORED);
-      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(second_window, &second_metrics, sizeof(second_metrics)) == WY_OK);
       WY_TEST_CHECK(second_metrics.maximized == 0);
       WY_TEST_CHECK(wy_context_get_scale_info(second, &second_scale) == WY_OK);
       WY_TEST_CHECK(second_scale.layout_width == 1000 && second_scale.layout_height == 700);
@@ -1332,12 +1333,12 @@ void TestWindowBackdropContract() {
   }
   wy_info info = {};
   info.struct_size = sizeof(info);
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK_EQ(info.window_backdrop_capabilities,
                    WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   WY_TEST_CHECK_EQ(desc.backdrop.struct_size, sizeof(wy_window_backdrop_desc));
   desc.title = "backdrop";
   desc.width = 40;
@@ -1354,7 +1355,7 @@ void TestWindowBackdropContract() {
   WY_TEST_CHECK(wy_window_create(ctx, &desc, &window) == WY_OK && window != nullptr);
   if (window != nullptr) {
     wy_window_metrics metrics = {};
-    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
     WY_TEST_CHECK_EQ(metrics.backdrop.supported_flags,
                      WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
     WY_TEST_CHECK_EQ(metrics.backdrop.supported, 1);
@@ -1383,7 +1384,7 @@ void TestWindowBackdropContract() {
   WY_TEST_CHECK(wy_window_create(ctx, &fallback_desc, &window) == WY_OK && window != nullptr);
   if (window != nullptr) {
     wy_window_metrics metrics = {};
-    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
     WY_TEST_CHECK_EQ(metrics.backdrop.requested_flags, WY_WINDOW_BACKDROP_TINT);
     WY_TEST_CHECK_EQ(metrics.backdrop.active_flags, 0);
     WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
@@ -1423,7 +1424,7 @@ void TestWindowBackdropContract() {
                   window != nullptr);
     if (window != nullptr) {
       wy_window_metrics metrics = {};
-      WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+      WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
       WY_TEST_CHECK_EQ(metrics.backdrop.supported_flags, WY_WINDOW_BACKDROP_BLUR);
       WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 1);
       WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
@@ -1440,7 +1441,7 @@ void TestWindowBackdropContract() {
   window = nullptr;
   WY_TEST_CHECK_EQ(wy_window_create(ctx, &invalid, &window), WY_ERR_INVALID_ARGUMENT);
   wy_window_desc plain = {};
-  wy_window_desc_init(&plain);
+  wy_window_desc_init(&plain, sizeof(plain));
   plain.title = "plain";
   plain.width = 40;
   plain.height = 30;
@@ -1449,7 +1450,7 @@ void TestWindowBackdropContract() {
   WY_TEST_CHECK(wy_window_create(ctx, &plain, &window) == WY_OK && window != nullptr);
   if (window != nullptr) {
     wy_window_metrics metrics = {};
-    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
     WY_TEST_CHECK_EQ(metrics.backdrop.requested_flags, 0u);
     WY_TEST_CHECK_EQ(metrics.backdrop.active, 0);
     WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 0);
@@ -1486,7 +1487,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
 
   /* Legacy 72-byte wy_window_desc init/creation compatibility (#95). */
   wy_window_desc current_desc = {};
-  wy_window_desc_init(&current_desc);
+  wy_window_desc_init(&current_desc, sizeof(current_desc));
   WY_TEST_CHECK_EQ(current_desc.struct_size, sizeof(wy_window_desc));
   WY_TEST_CHECK(std::strcmp(current_desc.title, "wenyi") == 0);
   WY_TEST_CHECK_EQ(current_desc.width, 800);
@@ -1508,7 +1509,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       std::memset(raw, 0, sizeof(wy_window_desc));
     }
     std::memset(raw + sizeof(wy_window_desc), 0xAB, 32);
-    InitWindowDescThroughPointer(heap);
+    InitWindowDescThroughPointer(heap, sizeof(wy_window_desc));
     WY_TEST_CHECK_EQ(heap->struct_size, sizeof(wy_window_desc));
     WY_TEST_CHECK(std::strcmp(heap->title, "wenyi") == 0);
     WY_TEST_CHECK_EQ(heap->width, 800);
@@ -1524,11 +1525,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
 
   alignas(wy_window_desc) unsigned char legacy_desc_buffer[72 + 32];
   std::memset(legacy_desc_buffer, 0xAB, sizeof(legacy_desc_buffer));
-#if WY_WENYI_HAS_OBJECT_SIZE
-  wy_window_desc_init(reinterpret_cast<wy_window_desc*>(legacy_desc_buffer));
-#else
-  wy_window_desc_init_for_size(reinterpret_cast<wy_window_desc*>(legacy_desc_buffer), 72u);
-#endif
+  wy_window_desc_init(reinterpret_cast<wy_window_desc*>(legacy_desc_buffer), 72u);
   auto* legacy_desc = reinterpret_cast<wy_window_desc*>(legacy_desc_buffer);
   WY_TEST_CHECK_EQ(legacy_desc->struct_size, 72u);
   WY_TEST_CHECK(std::strcmp(legacy_desc->title, "wenyi") == 0);
@@ -1536,6 +1533,13 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
   WY_TEST_CHECK_EQ(legacy_desc->height, 600);
   for (size_t index = 72; index < sizeof(legacy_desc_buffer); ++index) {
     WY_TEST_CHECK_EQ(legacy_desc_buffer[index], static_cast<unsigned char>(0xAB));
+  }
+  alignas(wy_window_desc) unsigned char legacy_desc_helper_buffer[72 + 32];
+  std::memset(legacy_desc_helper_buffer, 0xAB, sizeof(legacy_desc_helper_buffer));
+  InitWindowDescThroughPointer(reinterpret_cast<wy_window_desc*>(legacy_desc_helper_buffer), 72u);
+  WY_TEST_CHECK_EQ(reinterpret_cast<wy_window_desc*>(legacy_desc_helper_buffer)->struct_size, 72u);
+  for (size_t index = 72; index < sizeof(legacy_desc_helper_buffer); ++index) {
+    WY_TEST_CHECK_EQ(legacy_desc_helper_buffer[index], static_cast<unsigned char>(0xAB));
   }
   void (*legacy_desc_init_symbol)(wy_window_desc*) = &wy_window_desc_init;
   alignas(wy_window_desc) unsigned char legacy_symbol_buffer[72 + 32];
@@ -1583,32 +1587,31 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
     WY_TEST_CHECK_EQ(
         metrics_symbol(window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_buffer)), WY_OK);
     verify_legacy_metrics(legacy_metrics_buffer);
-#if WY_WENYI_HAS_OBJECT_SIZE
-    alignas(wy_window_metrics) unsigned char legacy_metrics_macro_buffer[36 + 32];
-    std::memset(legacy_metrics_macro_buffer, 0xEF, sizeof(legacy_metrics_macro_buffer));
-    std::memset(legacy_metrics_macro_buffer, 0, 36);
-    WY_TEST_CHECK_EQ(wy_window_get_metrics(
-                         window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_macro_buffer)),
-                     WY_OK);
-    verify_legacy_metrics(legacy_metrics_macro_buffer);
-#else
     alignas(wy_window_metrics) unsigned char legacy_metrics_macro_buffer[36 + 32];
     std::memset(legacy_metrics_macro_buffer, 0xEF, sizeof(legacy_metrics_macro_buffer));
     std::memset(legacy_metrics_macro_buffer, 0, 36);
     WY_TEST_CHECK_EQ(
-        metrics_symbol(window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_macro_buffer)),
+        wy_window_get_metrics(window,
+                              reinterpret_cast<wy_window_metrics*>(legacy_metrics_macro_buffer), 36u),
         WY_OK);
     verify_legacy_metrics(legacy_metrics_macro_buffer);
-#endif
+    alignas(wy_window_metrics) unsigned char legacy_metrics_helper_buffer[36 + 32];
+    std::memset(legacy_metrics_helper_buffer, 0xEF, sizeof(legacy_metrics_helper_buffer));
+    std::memset(legacy_metrics_helper_buffer, 0, 36);
+    WY_TEST_CHECK_EQ(GetMetricsThroughPointer(
+                         window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_helper_buffer),
+                         36u),
+                     WY_OK);
+    verify_legacy_metrics(legacy_metrics_helper_buffer);
     alignas(wy_window_metrics) unsigned char declared_metrics_buffer[36 + 32];
     std::memset(declared_metrics_buffer, 0xEF, sizeof(declared_metrics_buffer));
     std::memset(declared_metrics_buffer, 0, 36);
     auto* declared_metrics = reinterpret_cast<wy_window_metrics*>(declared_metrics_buffer);
     declared_metrics->struct_size = 36;
-    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, declared_metrics), WY_OK);
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, declared_metrics, 36u), WY_OK);
     verify_legacy_metrics(declared_metrics_buffer);
     wy_window_metrics current_metrics = {};
-    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &current_metrics), WY_OK);
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &current_metrics, sizeof(current_metrics)), WY_OK);
     WY_TEST_CHECK_EQ(current_metrics.struct_size, sizeof(wy_window_metrics));
     WY_TEST_CHECK_EQ(current_metrics.backdrop.supported_flags,
                      WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
@@ -1622,7 +1625,8 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       auto* raw = reinterpret_cast<unsigned char*>(heap_metrics);
       std::memset(raw, 0xEF, sizeof(wy_window_metrics) + 32);
       std::memset(raw, 0, sizeof(wy_window_metrics));
-      WY_TEST_CHECK_EQ(GetMetricsThroughPointer(window, heap_metrics), WY_OK);
+      WY_TEST_CHECK_EQ(GetMetricsThroughPointer(window, heap_metrics, sizeof(wy_window_metrics)),
+                       WY_OK);
       WY_TEST_CHECK_EQ(heap_metrics->struct_size, sizeof(wy_window_metrics));
       WY_TEST_CHECK_EQ(heap_metrics->logical_width, 40);
       WY_TEST_CHECK_EQ(heap_metrics->backdrop.supported_flags,
@@ -1651,7 +1655,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       return;
     }
     wy_window_desc backdrop_desc = {};
-    wy_window_desc_init(&backdrop_desc);
+    wy_window_desc_init(&backdrop_desc, sizeof(backdrop_desc));
     backdrop_desc.title = "backdrop-transition";
     backdrop_desc.width = 40;
     backdrop_desc.height = 30;
@@ -1660,7 +1664,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
     WY_TEST_CHECK(wy_window_create(ctx, &backdrop_desc, &window) == WY_OK && window != nullptr);
     if (window != nullptr) {
       wy_window_metrics metrics = {};
-      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics, sizeof(metrics)), WY_OK);
       WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 1);
       WY_TEST_CHECK_EQ(metrics.backdrop.active_flags,
                        WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
@@ -1670,7 +1674,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       wy_window_event event = {};
       WY_TEST_CHECK_EQ(wy_window_poll_event(window, &event), WY_OK);
       WY_TEST_CHECK_EQ(event.type, WY_WINDOW_EVENT_THEME_CHANGED);
-      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics, sizeof(metrics)), WY_OK);
       WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 1);
       WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
       WY_TEST_CHECK_EQ(metrics.backdrop.active_flags, 0u);
@@ -1680,7 +1684,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       g_fake_system_theme.flags &= ~WY_SYSTEM_THEME_HIGH_CONTRAST;
       PushEvent(0, WY_PLATFORM_EVENT_SYSTEM_THEME_CHANGED, 2.0);
       WY_TEST_CHECK_EQ(wy_window_poll_event(window, &event), WY_OK);
-      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics), WY_OK);
+      WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &metrics, sizeof(metrics)), WY_OK);
       WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 0);
       WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 1);
       WY_TEST_CHECK_EQ(metrics.backdrop.active_flags,
@@ -1695,7 +1699,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
   /* Legacy 104-byte and current 112-byte wy_info outputs (#97). */
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, &info, sizeof(info)), WY_OK);
     WY_TEST_CHECK_EQ(info.struct_size, sizeof(wy_info));
     WY_TEST_CHECK(info.platform_id != nullptr &&
                   std::strcmp(info.platform_id, "window-test-platform") == 0);
@@ -1717,33 +1721,33 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
     std::memset(legacy_info_buffer, 0, 104);
     WY_TEST_CHECK_EQ(info_symbol(ctx, reinterpret_cast<wy_info*>(legacy_info_buffer)), WY_OK);
     verify_legacy_info(legacy_info_buffer);
-#if WY_WENYI_HAS_OBJECT_SIZE
     alignas(wy_info) unsigned char legacy_info_macro_buffer[104 + 32];
     std::memset(legacy_info_macro_buffer, 0xCD, sizeof(legacy_info_macro_buffer));
     std::memset(legacy_info_macro_buffer, 0, 104);
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, reinterpret_cast<wy_info*>(legacy_info_macro_buffer)),
-                     WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_context_get_info(ctx, reinterpret_cast<wy_info*>(legacy_info_macro_buffer), 104u),
+        WY_OK);
     verify_legacy_info(legacy_info_macro_buffer);
-#else
-    alignas(wy_info) unsigned char legacy_info_macro_buffer[104 + 32];
-    std::memset(legacy_info_macro_buffer, 0xCD, sizeof(legacy_info_macro_buffer));
-    std::memset(legacy_info_macro_buffer, 0, 104);
-    WY_TEST_CHECK_EQ(info_symbol(ctx, reinterpret_cast<wy_info*>(legacy_info_macro_buffer)), WY_OK);
-    verify_legacy_info(legacy_info_macro_buffer);
-#endif
+    alignas(wy_info) unsigned char legacy_info_helper_buffer[104 + 32];
+    std::memset(legacy_info_helper_buffer, 0xCD, sizeof(legacy_info_helper_buffer));
+    std::memset(legacy_info_helper_buffer, 0, 104);
+    WY_TEST_CHECK_EQ(
+        GetInfoThroughPointer(ctx, reinterpret_cast<wy_info*>(legacy_info_helper_buffer), 104u),
+        WY_OK);
+    verify_legacy_info(legacy_info_helper_buffer);
     alignas(wy_info) unsigned char declared_info_buffer[104 + 32];
     std::memset(declared_info_buffer, 0xCD, sizeof(declared_info_buffer));
     std::memset(declared_info_buffer, 0, 104);
     auto* declared_info = reinterpret_cast<wy_info*>(declared_info_buffer);
     declared_info->struct_size = 104;
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, declared_info), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, declared_info, 104u), WY_OK);
     verify_legacy_info(declared_info_buffer);
     alignas(wy_info) unsigned char current_info_buffer[112 + 32];
     std::memset(current_info_buffer, 0xCD, sizeof(current_info_buffer));
     std::memset(current_info_buffer, 0, 112);
     auto* current_info = reinterpret_cast<wy_info*>(current_info_buffer);
     current_info->struct_size = 112;
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, current_info), WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, current_info, 112u), WY_OK);
     WY_TEST_CHECK_EQ(current_info->struct_size, sizeof(wy_info));
     WY_TEST_CHECK_EQ(current_info->window_backdrop_capabilities,
                      WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
@@ -1758,7 +1762,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
       auto* raw = reinterpret_cast<unsigned char*>(heap_info);
       std::memset(raw, 0xCD, sizeof(wy_info) + 32);
       std::memset(raw, 0, sizeof(wy_info));
-      WY_TEST_CHECK_EQ(GetInfoThroughPointer(ctx, heap_info), WY_OK);
+      WY_TEST_CHECK_EQ(GetInfoThroughPointer(ctx, heap_info, sizeof(wy_info)), WY_OK);
       WY_TEST_CHECK_EQ(heap_info->struct_size, sizeof(wy_info));
       WY_TEST_CHECK(heap_info->platform_id != nullptr &&
                     std::strcmp(heap_info->platform_id, "window-test-platform") == 0);
@@ -1798,12 +1802,12 @@ void TestFakeInputContract() {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.gap = 0.0f;
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width = wy_length{WY_LENGTH_PX, 60.0f};
   box_style.height = wy_length{WY_LENGTH_PX, 30.0f};
   const wy_node first = wy_box_create(ctx, wy_context_root(ctx), &box_style);
@@ -1820,7 +1824,7 @@ void TestFakeInputContract() {
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "fake input";
   desc.width = 120;
   desc.height = 80;
@@ -1834,7 +1838,7 @@ void TestFakeInputContract() {
   WY_TEST_CHECK(wy_window_show(window, 1) == WY_OK);
 
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK((info.input_capabilities & WY_INPUT_CAP_TOUCH) != 0);
   WY_TEST_CHECK((info.input_capabilities & WY_INPUT_CAP_PEN) != 0);
   WY_TEST_CHECK((info.input_capabilities & WY_INPUT_CAP_GESTURE) != 0);
@@ -2027,7 +2031,7 @@ void TestRealImeFontSync() {
     return;
   }
   wy_info info = {};
-  if (wy_context_get_info(ctx, &info) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
+  if (wy_context_get_info(ctx, &info, sizeof(info)) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
     std::printf("real Windows IME font check skipped: SDL3 platform adapter unavailable\n");
     wy_context_destroy(ctx);
     return;
@@ -2035,7 +2039,7 @@ void TestRealImeFontSync() {
   const std::string title = "wenyi ime font " + std::to_string(GetCurrentProcessId());
   const std::wstring wide_title(title.begin(), title.end());
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = title.c_str();
   desc.width = 360;
   desc.height = 220;
@@ -2225,7 +2229,7 @@ void TestRealImeAreaFollowsTransform() {
     return;
   }
   wy_info info = {};
-  if (wy_context_get_info(ctx, &info) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
+  if (wy_context_get_info(ctx, &info, sizeof(info)) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
     std::printf("real Windows IME area check skipped: SDL3 platform adapter unavailable\n");
     wy_context_destroy(ctx);
     return;
@@ -2233,7 +2237,7 @@ void TestRealImeAreaFollowsTransform() {
   const std::string title = "wenyi ime area " + std::to_string(GetCurrentProcessId());
   const std::wstring wide_title(title.begin(), title.end());
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = title.c_str();
   desc.width = 360;
   desc.height = 220;
@@ -2339,7 +2343,7 @@ int TestRealTwoWindows() {
     return 77;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi window A";
   desc.width = 320;
   desc.height = 200;
@@ -2383,8 +2387,8 @@ int TestRealTwoWindows() {
   WY_TEST_CHECK(stats_a.present_frames >= 2 && stats_a.software_presents >= 2);
   wy_window_metrics metrics_a = {};
   wy_window_metrics metrics_b = {};
-  WY_TEST_CHECK(wy_window_get_metrics(window_a, &metrics_a) == WY_OK);
-  WY_TEST_CHECK(wy_window_get_metrics(window_b, &metrics_b) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window_a, &metrics_a, sizeof(metrics_a)) == WY_OK);
+  WY_TEST_CHECK(wy_window_get_metrics(window_b, &metrics_b, sizeof(metrics_b)) == WY_OK);
   WY_TEST_CHECK(metrics_a.pixel_width > 0 && metrics_b.pixel_width > 0);
   WY_TEST_CHECK(metrics_a.logical_width == 320 && metrics_b.logical_width == 240);
   WY_TEST_CHECK(wy_context_get_window_count(first) == 2);
@@ -2419,13 +2423,13 @@ int TestRealTwoGpuWindows() {
     return 0;
   }
   wy_info info = {};
-  if (wy_context_get_info(first, &info) != WY_OK || info.renderer != WY_RENDERER_GPU) {
+  if (wy_context_get_info(first, &info, sizeof(info)) != WY_OK || info.renderer != WY_RENDERER_GPU) {
     wy_context_destroy(first);
     std::printf("real two-window GPU section skipped: software selected\n");
     return 0;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi GPU window A";
   desc.width = 240;
   desc.height = 160;
@@ -2531,7 +2535,7 @@ void TestFakeScaleWindowContract() {
     return;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "fake scale";
   desc.width = 40;
   desc.height = 30;
@@ -2575,7 +2579,7 @@ void TestFakeScaleWindowContract() {
     ++expected_skips;
     WY_TEST_CHECK(scale.layout_skips == expected_skips);
     wy_window_metrics metrics = {};
-    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics, sizeof(metrics)) == WY_OK);
     WY_TEST_CHECK(std::fabs(metrics.display_scale - dpi) < 1e-5f);
     WY_TEST_CHECK(std::fabs(metrics.scale - dpi) < 1e-5f);
   }
@@ -2678,7 +2682,7 @@ void TestComponentImeAreaPropagation() {
     return;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "component ime";
   desc.width = 400;
   desc.height = 300;

@@ -336,7 +336,7 @@ int main(int argc, char** argv) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = kBackground;
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -381,7 +381,7 @@ int main(int argc, char** argv) {
   }
 
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style.width.kind = WY_LENGTH_PX;
   canvas_desc.style.width.value = static_cast<float>(kWidth);
   canvas_desc.style.height.kind = WY_LENGTH_PX;

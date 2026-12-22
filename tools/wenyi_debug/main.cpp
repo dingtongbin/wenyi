@@ -185,7 +185,7 @@ bool InitFixture(Fixture* fixture) {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 16, 28, 255};
   wy_node_set_style(fixture->ctx, wy_context_root(fixture->ctx), &root_style);
   fixture->greeting =

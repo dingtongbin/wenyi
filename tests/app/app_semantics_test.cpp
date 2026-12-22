@@ -134,7 +134,7 @@ wy_status WY_CALL BuildProbeButton(void* user, const wy_app_component_build_cont
   desc.type_id = WY_TYPE_BUTTON;
   desc.parent = context->parent;
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 80.0f;
   style.height.kind = WY_LENGTH_PX;

@@ -95,7 +95,7 @@ Rig MakeRig() {
   }
   const wy_node root = wy_context_root(rig.ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 24.0f;
   style.height.kind = WY_LENGTH_PX;

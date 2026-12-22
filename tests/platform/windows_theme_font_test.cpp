@@ -70,7 +70,7 @@ int main() {
   }
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi theme/font gate";
   desc.width = 420;
   desc.height = 220;
@@ -134,7 +134,7 @@ int main() {
   }
 
   wy_info info = {};
-  if (wy_context_get_info(ctx, &info) != WY_OK ||
+  if (wy_context_get_info(ctx, &info, sizeof(info)) != WY_OK ||
       (info.service_capabilities & WY_SERVICE_CAP_SYSTEM_THEME) == 0 ||
       info.system_theme.color_scheme != theme.color_scheme ||
       info.system_theme.flags != theme.flags) {
@@ -178,7 +178,7 @@ int main() {
   // provider path, fallback setup and mixed-script rasterization stay alive.
   const wy_font font = wy_font_default(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 12, 16, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_text_style text_style = {};

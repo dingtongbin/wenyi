@@ -402,7 +402,7 @@ void TestFamilyWeightStyleSelection() {
   // Node layout and paint resolve the selected family face through the public
   // retained-node path.
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
   wy_text_style selected_style = style_for("Wenyi", 600, WY_FONT_STYLE_NORMAL);
@@ -495,7 +495,7 @@ RenderResult RenderCjk(const std::vector<uint8_t>& font_bytes, const char* text,
     return result;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   const wy_font font = wy_font_load(ctx, font_bytes.data(), font_bytes.size());
@@ -558,7 +558,7 @@ RenderResult RenderStyleScenario(const std::vector<uint8_t>* load_bytes, bool re
     return result;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_font loaded = 0;

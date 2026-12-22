@@ -2512,7 +2512,7 @@ bool ParseCheckpointStyle(const JsonValue& value, wy_style* out) {
     return false;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   int64_t number = 0;
   if (!ReadInt(value, "display", &number)) return false;
   style.display = static_cast<int32_t>(number);

@@ -21,7 +21,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     return 0;
   }
   wy_style root = {};
-  wy_style_init(&root);
+  wy_style_init(&root, sizeof(root));
   root.background = wy_color{8, 12, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root);
 

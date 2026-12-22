@@ -2108,17 +2108,17 @@ void TestDefaultStyleContract() {
           "default button label line box is vertically centered");
   }
   wy_style hover = {};
-  wy_style_init(&hover);
+  wy_style_init(&hover, sizeof(hover));
   Check(state_style(default_button, WY_STYLE_STATE_HOVER, &hover), "button hover style present");
   Check(hover.background.r < 0xEF, "button hover is darker than the face");
   grayscale_raw(hover.background, "button hover is grayscale");
   wy_style pressed = {};
-  wy_style_init(&pressed);
+  wy_style_init(&pressed, sizeof(pressed));
   Check(state_style(default_button, WY_STYLE_STATE_PRESSED, &pressed), "button pressed style");
   Check(pressed.background.r < hover.background.r, "button pressed is darker than hover");
   grayscale_raw(pressed.background, "button pressed is grayscale");
   wy_style focus = {};
-  wy_style_init(&focus);
+  wy_style_init(&focus, sizeof(focus));
   Check(state_style(default_button, WY_STYLE_STATE_FOCUS, &focus), "button focus style");
   Check(focus.border_width[0] == 1.0f, "button focus ring is 1px");
   grayscale_raw(focus.border_color, "button focus ring is grayscale");
@@ -2148,18 +2148,18 @@ void TestDefaultStyleContract() {
           "input text is black");
   }
   wy_style input_focus = {};
-  wy_style_init(&input_focus);
+  wy_style_init(&input_focus, sizeof(input_focus));
   Check(state_style(input, WY_STYLE_STATE_FOCUS, &input_focus), "input focus style");
   Check(input_focus.border_width[0] == 1.0f, "input focus ring is 1px");
   grayscale_raw(input_focus.border_color, "input focus ring is grayscale");
 
   wenyi::ui::TextArea area(page, "Notes");
   wy_style area_focus = {};
-  wy_style_init(&area_focus);
+  wy_style_init(&area_focus, sizeof(area_focus));
   Check(state_style(area, WY_STYLE_STATE_FOCUS, &area_focus), "text area focus style");
   Check(area_focus.border_width[0] == 1.0f, "text area focus ring is 1px");
   wy_style area_disabled = {};
-  wy_style_init(&area_disabled);
+  wy_style_init(&area_disabled, sizeof(area_disabled));
   Check(state_style(area, WY_STYLE_STATE_DISABLED, &area_disabled), "text area disabled style");
 
   wenyi::ui::Checkbox checkbox(page, "Checkbox", true);
@@ -3584,7 +3584,7 @@ void TestPagesRouterWrappers() {
       return wenyi::client::Result<wy_component>(wenyi::client::Status(WY_ERR_INVALID_STATE));
     }
     wy_style area_style = {};
-    wy_style_init(&area_style);
+    wy_style_init(&area_style, sizeof(area_style));
     area_style.width.kind = WY_LENGTH_PX;
     area_style.width.value = 180.0f;
     area_style.height.kind = WY_LENGTH_PX;
@@ -4102,7 +4102,7 @@ void TestButtonPointerFeedback() {
   const float cy = layout.value().y + layout.value().h * 0.5f;
   auto computed = [&]() {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     const wy_status status = wy_component_query(
         window->context().native_handle(), button.handle(), WY_QUERY_COMPUTED_STYLE, nullptr, 0,
         [](void* user, const wy_query_item* item) -> wy_status {
@@ -4220,18 +4220,18 @@ void TestVariantSizeStateContract() {
     }
     wy_style hover = {};
     wy_style hover_init = {};
-    wy_style_init(&hover_init);
+    wy_style_init(&hover_init, sizeof(hover_init));
     hover = hover_init;
     Check(state_style(button, WY_STYLE_STATE_HOVER, &hover), "button variant hover style");
     Check(hover.background.r != 0 || hover.background.a != 0, "button hover style has color");
     wy_style pressed = {};
-    wy_style_init(&pressed);
+    wy_style_init(&pressed, sizeof(pressed));
     Check(state_style(button, WY_STYLE_STATE_PRESSED, &pressed), "button variant pressed style");
     wy_style focus = {};
-    wy_style_init(&focus);
+    wy_style_init(&focus, sizeof(focus));
     Check(state_style(button, WY_STYLE_STATE_FOCUS, &focus), "button variant focus style");
     wy_style disabled = {};
-    wy_style_init(&disabled);
+    wy_style_init(&disabled, sizeof(disabled));
     Check(state_style(button, WY_STYLE_STATE_DISABLED, &disabled), "button variant disabled style");
   }
   wenyi::ui::Button small_button(page, "Small", wenyi::ui::ButtonVariant::kOutline,
@@ -4259,10 +4259,10 @@ void TestVariantSizeStateContract() {
           "input size heights increase");
   }
   wy_style input_focus = {};
-  wy_style_init(&input_focus);
+  wy_style_init(&input_focus, sizeof(input_focus));
   Check(state_style(input_small, WY_STYLE_STATE_FOCUS, &input_focus), "input focus state style");
   wy_style input_disabled = {};
-  wy_style_init(&input_disabled);
+  wy_style_init(&input_disabled, sizeof(input_disabled));
   Check(state_style(input_small, WY_STYLE_STATE_DISABLED, &input_disabled),
         "input disabled state style");
 
@@ -4276,7 +4276,7 @@ void TestVariantSizeStateContract() {
           "text area size heights increase");
   }
   wy_style area_focus = {};
-  wy_style_init(&area_focus);
+  wy_style_init(&area_focus, sizeof(area_focus));
   Check(state_style(text_area_small, WY_STYLE_STATE_FOCUS, &area_focus),
         "text area focus state style");
 
@@ -4286,10 +4286,10 @@ void TestVariantSizeStateContract() {
   Check(icon.control_size() == wenyi::ui::ControlSize::kLarge && icon.diameter() > 36.0f,
         "icon button size variant");
   wy_style icon_hover = {};
-  wy_style_init(&icon_hover);
+  wy_style_init(&icon_hover, sizeof(icon_hover));
   Check(state_style(icon, WY_STYLE_STATE_HOVER, &icon_hover), "icon button hover state style");
   wy_style icon_disabled = {};
-  wy_style_init(&icon_disabled);
+  wy_style_init(&icon_disabled, sizeof(icon_disabled));
   Check(state_style(icon, WY_STYLE_STATE_DISABLED, &icon_disabled),
         "icon button disabled state style");
 
@@ -4563,7 +4563,7 @@ void RunIconButtonGlyphPointerScenario(float content_scale, const char* tag) {
   auto property = [&](uint32_t prop) { return icon.component().get_bool(prop).value_or(false); };
   auto computed_background = [&]() -> uint8_t {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     const wy_status status = wy_component_query(
         ctx, icon.handle(), WY_QUERY_COMPUTED_STYLE, nullptr, 0,
         [](void* user, const wy_query_item* item) -> wy_status {

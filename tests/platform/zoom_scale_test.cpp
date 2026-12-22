@@ -33,14 +33,14 @@ wy_context* CreateContext() {
     return nullptr;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = kBackground;
   if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
     wy_context_destroy(ctx);
     return nullptr;
   }
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 10.0f;

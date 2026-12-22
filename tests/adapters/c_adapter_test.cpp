@@ -172,7 +172,7 @@ int main() {
   if (ctx != nullptr) {
     wy_info info = {};
     info.struct_size = sizeof(info);
-    ok = Check(wy_context_get_info(ctx, &info) == WY_OK, "get info") && ok;
+    ok = Check(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK, "get info") && ok;
     ok = Check(info.platform_id != nullptr && std::strcmp(info.platform_id, "c-test-platform") == 0,
                "selected platform id") &&
          ok;

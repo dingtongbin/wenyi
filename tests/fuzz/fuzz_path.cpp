@@ -40,7 +40,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     return 0;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 160.0f;
   desc.style.height.kind = WY_LENGTH_PX;

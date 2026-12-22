@@ -34,7 +34,7 @@ bool WriteFile(const char* path, const void* data, size_t size) {
 
 wy_style StyleWithRect(float x, float y, float w, float h, wy_color background) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -84,7 +84,7 @@ void StrokePolyline(wy_canvas* canvas, const wy_point* points, size_t count, flo
 bool BuildScene(wy_context* ctx, wy_node* out_boxes, wy_node* out_texts,
                 wy_texture* texture_handle) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{8, 12, 24, 255};
   if (wy_node_set_style(ctx, wy_context_root(ctx), &root_style) != WY_OK) {
     return false;
@@ -111,7 +111,7 @@ bool BuildScene(wy_context* ctx, wy_node* out_boxes, wy_node* out_texts,
   *texture_handle = texture;
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = static_cast<float>(kWidth);
   desc.style.height.kind = WY_LENGTH_PX;
@@ -256,7 +256,7 @@ bool BuildScene(wy_context* ctx, wy_node* out_boxes, wy_node* out_texts,
 
   // T10: positioned canvas node (local coordinates offset by its layout origin).
   wy_canvas_desc positioned_desc = {};
-  wy_canvas_desc_init(&positioned_desc);
+  wy_canvas_desc_init(&positioned_desc, sizeof(positioned_desc));
   positioned_desc.style.position = WY_POSITION_ABSOLUTE;
   positioned_desc.style.left.kind = WY_LENGTH_PX;
   positioned_desc.style.left.value = 168.0f;

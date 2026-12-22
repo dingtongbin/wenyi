@@ -74,7 +74,7 @@ wy_context* CreateTextTestContext(int width, int height) {
   wy_context* ctx = wy_context_create(&config);
   if (ctx != nullptr) {
     wy_style root_style = {};
-    wy_style_init(&root_style);
+    wy_style_init(&root_style, sizeof(root_style));
     root_style.background = wy_color{0, 0, 0, 255};
     wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   }
@@ -368,7 +368,7 @@ void TestTextNodeWrappedLayoutAndEllipsis() {
       wy_text_create(ctx, wy_context_root(ctx), cjk_text, sizeof(cjk_text) - 1, &text_style);
   WY_TEST_CHECK(wrapped != 0);
   wy_style node_style = {};
-  wy_style_init(&node_style);
+  wy_style_init(&node_style, sizeof(node_style));
   node_style.width.kind = WY_LENGTH_PX;
   node_style.width.value = 60.0f;
   WY_TEST_CHECK(wy_node_set_style(ctx, wrapped, &node_style) == WY_OK);
@@ -384,7 +384,7 @@ void TestTextNodeWrappedLayoutAndEllipsis() {
       wy_text_create(ctx, wy_context_root(ctx), hello, 11, &ellipsis_style);
   WY_TEST_CHECK(ellipsis_node != 0);
   wy_style ellipsis_layout_style = {};
-  wy_style_init(&ellipsis_layout_style);
+  wy_style_init(&ellipsis_layout_style, sizeof(ellipsis_layout_style));
   ellipsis_layout_style.position = WY_POSITION_ABSOLUTE;
   ellipsis_layout_style.left.kind = WY_LENGTH_PX;
   ellipsis_layout_style.left.value = 0.0f;
@@ -506,7 +506,7 @@ void TestTextMeasureMetrics() {
       wy_text_create(ctx, wy_context_root(ctx), long_text, long_len, &node_text_style);
   WY_TEST_CHECK(node != 0);
   wy_style node_style = {};
-  wy_style_init(&node_style);
+  wy_style_init(&node_style, sizeof(node_style));
   node_style.width.kind = WY_LENGTH_PX;
   node_style.width.value = 80.0f;
   WY_TEST_CHECK(wy_node_set_style(ctx, node, &node_style) == WY_OK);

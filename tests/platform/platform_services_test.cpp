@@ -531,7 +531,7 @@ FakeContext CreateFakeContext(const char* platform_id) {
     return result;
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "service fake window";
   desc.width = 320;
   desc.height = 200;
@@ -582,7 +582,7 @@ void TestFakeServicesContract() {
   }
 
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(fake.ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(fake.ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_CLIPBOARD_TEXT) != 0);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_DRAG_DROP) != 0);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_DIALOG_OPEN) != 0);
@@ -605,7 +605,7 @@ void TestFakeServicesContract() {
   // A node receives native drops at the mapped position. The root also sees
   // drag hover transitions.
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width = wy_length{WY_LENGTH_PX, 100.0f};
   style.height = wy_length{WY_LENGTH_PX, 60.0f};
   const wy_node drop_target = wy_box_create(fake.ctx, wy_context_root(fake.ctx), &style);
@@ -828,7 +828,7 @@ void TestUnsupportedServices() {
     return;
   }
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(fake.ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(fake.ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK(info.service_capabilities == 0);
   wy_buffer* buffer = nullptr;
   WY_TEST_CHECK(wy_context_clipboard_read_text(fake.ctx, &buffer) == WY_ERR_UNSUPPORTED);
@@ -1017,7 +1017,7 @@ void TestRealWindowsServices() {
     std::exit(77);
   }
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = "wenyi platform services gate";
   desc.width = 360;
   desc.height = 240;
@@ -1031,7 +1031,7 @@ void TestRealWindowsServices() {
   }
 
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_CLIPBOARD_TEXT) != 0);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_DIALOG_OPEN) != 0);
   WY_TEST_CHECK((info.service_capabilities & WY_SERVICE_CAP_DIALOG_SAVE) != 0);

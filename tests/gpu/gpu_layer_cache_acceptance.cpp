@@ -74,7 +74,7 @@ wy_context* CreateContext(bool cache_enabled) {
 wy_style PanelStyle(float x, float y, float width, float height, wy_color background,
                     float opacity) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left = wy_length{WY_LENGTH_PX, x};
   style.top = wy_length{WY_LENGTH_PX, y};
@@ -94,7 +94,7 @@ wy_style PanelStyle(float x, float y, float width, float height, wy_color backgr
 
 std::vector<wy_node> BuildScene(wy_context* ctx) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{18, 24, 38, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -110,7 +110,7 @@ std::vector<wy_node> BuildScene(wy_context* ctx) {
     panels.push_back(panel);
 
     wy_style bar_style = {};
-    wy_style_init(&bar_style);
+    wy_style_init(&bar_style, sizeof(bar_style));
     bar_style.position = WY_POSITION_ABSOLUTE;
     bar_style.left = wy_length{WY_LENGTH_PX, 14.0f};
     bar_style.top = wy_length{WY_LENGTH_PX, 14.0f};
@@ -496,7 +496,7 @@ bool CheckStaticAndTranslatedLayer(wy_context* reference, wy_context* cached,
     return false;
   }
   wy_style changed_root = {};
-  wy_style_init(&changed_root);
+  wy_style_init(&changed_root, sizeof(changed_root));
   changed_root.background = wy_color{30, 40, 60, 255};
   wy_node_set_style(cached, wy_context_root(cached), &changed_root);
   wy_node_set_style(reference, wy_context_root(reference), &changed_root);
@@ -572,7 +572,7 @@ bool CheckZoomScale(wy_context* cached, const std::vector<wy_node>& cached_panel
       return false;
     }
     wy_style root_style = {};
-    wy_style_init(&root_style);
+    wy_style_init(&root_style, sizeof(root_style));
     root_style.background = wy_color{30, 40, 60, 255};
     wy_node_set_style(reference, wy_context_root(reference), &root_style);
     // Rebuild the same scene on the fresh context.
@@ -592,7 +592,7 @@ bool CheckZoomScale(wy_context* cached, const std::vector<wy_node>& cached_panel
         second_panel = panel;
       }
       wy_style bar = {};
-      wy_style_init(&bar);
+      wy_style_init(&bar, sizeof(bar));
       bar.position = WY_POSITION_ABSOLUTE;
       bar.left = wy_length{WY_LENGTH_PX, 14.0f};
       bar.top = wy_length{WY_LENGTH_PX, 14.0f};
@@ -672,7 +672,7 @@ bool CheckMemoryBound() {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{12, 16, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   for (int index = 0; index < 120; ++index) {
@@ -712,12 +712,12 @@ bool CheckPartialEffectLayerExactness() {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 34, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style card_style = {};
-  wy_style_init(&card_style);
+  wy_style_init(&card_style, sizeof(card_style));
   card_style.position = WY_POSITION_ABSOLUTE;
   card_style.left = wy_length{WY_LENGTH_PX, 40.0f};
   card_style.top = wy_length{WY_LENGTH_PX, 40.0f};
@@ -737,7 +737,7 @@ bool CheckPartialEffectLayerExactness() {
   }
   const wy_node card = wy_box_create(ctx, wy_context_root(ctx), &card_style);
   wy_style bar_style = {};
-  wy_style_init(&bar_style);
+  wy_style_init(&bar_style, sizeof(bar_style));
   bar_style.position = WY_POSITION_ABSOLUTE;
   bar_style.left = wy_length{WY_LENGTH_PX, 14.0f};
   bar_style.top = wy_length{WY_LENGTH_PX, 18.0f};

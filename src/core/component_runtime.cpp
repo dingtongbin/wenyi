@@ -1156,7 +1156,7 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   } else if (data.explicit_style.has_value()) {
     desired = *data.explicit_style;
   } else {
-    wy_style_init(&desired);
+    wy_style_init(&desired, sizeof(desired));
   }
   desired.struct_size = sizeof(desired);
   // Common style primitives are independent of the optional state style. A

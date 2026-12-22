@@ -86,7 +86,7 @@ bool RectContains(const wy_rect& rect, float x, float y) {
 
 wy_style MakeBoxStyle(float x, float y, float width, float height, wy_color color, bool shadow) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = x;
@@ -109,7 +109,7 @@ wy_style MakeBoxStyle(float x, float y, float width, float height, wy_color colo
 Scene BuildScene(wy_context* ctx, wy_color a_color, wy_color b_color, float c_opacity = 0.75f,
                  float c_blur = 0.0f, bool c_clip = false, float c_child_width = 0.0f) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 36, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -118,7 +118,7 @@ Scene BuildScene(wy_context* ctx, wy_color a_color, wy_color b_color, float c_op
   // With a single union scissor it would be composited twice in the gap and
   // change pixels that no command touched.
   wy_style overlay_style = {};
-  wy_style_init(&overlay_style);
+  wy_style_init(&overlay_style, sizeof(overlay_style));
   overlay_style.position = WY_POSITION_ABSOLUTE;
   overlay_style.left.kind = WY_LENGTH_PX;
   overlay_style.width.kind = WY_LENGTH_PX;
@@ -224,7 +224,7 @@ bool RunTextDamageTest(const wy_config& config) {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 36, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -235,7 +235,7 @@ bool RunTextDamageTest(const wy_config& config) {
   const wy_node first = wy_text_create(ctx, wy_context_root(ctx), "AAAA", 4, &text_style);
   const wy_node second = wy_text_create(ctx, wy_context_root(ctx), "BBBB", 4, &text_style);
   wy_style box = {};
-  wy_style_init(&box);
+  wy_style_init(&box, sizeof(box));
   box.position = WY_POSITION_ABSOLUTE;
   box.left.kind = WY_LENGTH_PX;
   box.left.value = 400.0f;
@@ -282,7 +282,7 @@ bool RunTextDamageTest(const wy_config& config) {
       ok = false;
     } else {
       wy_style ref_root = {};
-      wy_style_init(&ref_root);
+      wy_style_init(&ref_root, sizeof(ref_root));
       ref_root.background = wy_color{16, 22, 36, 255};
       wy_node_set_style(reference, wy_context_root(reference), &ref_root);
       const wy_node ref_first =
@@ -319,7 +319,7 @@ bool RunImageDamageTest(const wy_config& config) {
     return false;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{16, 22, 36, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -346,7 +346,7 @@ bool RunImageDamageTest(const wy_config& config) {
   const wy_node second = wy_image_node_create(ctx, wy_context_root(ctx), blue_texture,
                                               wy_rect{0, 0, 8, 8}, WY_FIT_STRETCH);
   wy_style box = {};
-  wy_style_init(&box);
+  wy_style_init(&box, sizeof(box));
   box.position = WY_POSITION_ABSOLUTE;
   box.left.kind = WY_LENGTH_PX;
   box.left.value = 400.0f;
@@ -395,7 +395,7 @@ bool RunImageDamageTest(const wy_config& config) {
       ok = false;
     } else {
       wy_style ref_root = {};
-      wy_style_init(&ref_root);
+      wy_style_init(&ref_root, sizeof(ref_root));
       ref_root.background = wy_color{16, 22, 36, 255};
       wy_node_set_style(reference, wy_context_root(reference), &ref_root);
       wy_texture_desc ref_desc = {};

@@ -155,7 +155,7 @@ int main(void) {
     wy3d_mesh_desc_init(&mesh);
     wy3d_material_desc_init(&material);
     wy3d_instance_desc_init(&instance);
-    wy3d_view3d_desc_init(&view3d);
+    wy3d_view3d_desc_init(&view3d, sizeof(view3d));
     if (camera.struct_size != sizeof(camera) || mesh.struct_size != sizeof(mesh) ||
         material.struct_size != sizeof(material) ||
         instance.struct_size != sizeof(instance) ||

@@ -36,7 +36,7 @@ void TestConfigAndStyleDefaults() {
   WY_TEST_CHECK_EQ(config.max_frames_in_flight, 2);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   WY_TEST_CHECK_EQ(style.struct_size, sizeof(style));
   WY_TEST_CHECK_EQ(style.display, WY_DISPLAY_BLOCK);
   WY_TEST_CHECK_EQ(style.box_sizing, WY_BOX_BORDER_BOX);
@@ -95,7 +95,7 @@ void TestTreeAndCommit() {
   WY_TEST_CHECK(root != 0);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.padding[0] = 12.0f;
   style.background = wy_color{255, 0, 0, 255};
   const wy_node panel = wy_box_create(ctx, root, &style);
@@ -135,7 +135,7 @@ void TestTreeAndCommit() {
   WY_TEST_CHECK_EQ(wy_context_get_present_stats(ctx, nullptr), WY_ERR_INVALID_ARGUMENT);
 
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_SOFTWARE);
   WY_TEST_CHECK(info.driver != nullptr && std::string_view(info.driver) == "software");
   WY_TEST_CHECK(info.adapter != nullptr && std::string_view(info.adapter) == "cpu");
@@ -187,7 +187,7 @@ void TestBoxModelLayout() {
   const wy_node root = wy_context_root(ctx);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 200.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -236,14 +236,14 @@ void TestRowLayout() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_ROW;
   root_style.gap = 10.0f;
   root_style.align_items = WY_ALIGN_CENTER;
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
 
   wy_style first_style = {};
-  wy_style_init(&first_style);
+  wy_style_init(&first_style, sizeof(first_style));
   first_style.width.kind = WY_LENGTH_PX;
   first_style.width.value = 50.0f;
   first_style.height.kind = WY_LENGTH_PX;
@@ -251,7 +251,7 @@ void TestRowLayout() {
   const wy_node first = wy_box_create(ctx, root, &first_style);
 
   wy_style second_style = {};
-  wy_style_init(&second_style);
+  wy_style_init(&second_style, sizeof(second_style));
   second_style.width.kind = WY_LENGTH_PX;
   second_style.width.value = 60.0f;
   second_style.height.kind = WY_LENGTH_PX;
@@ -286,7 +286,7 @@ void TestPercentAndContentBox() {
   const wy_node root = wy_context_root(ctx);
 
   wy_style percent_style = {};
-  wy_style_init(&percent_style);
+  wy_style_init(&percent_style, sizeof(percent_style));
   percent_style.width.kind = WY_LENGTH_PERCENT;
   percent_style.width.value = 50.0f;
   percent_style.height.kind = WY_LENGTH_PX;
@@ -294,7 +294,7 @@ void TestPercentAndContentBox() {
   const wy_node percent = wy_box_create(ctx, root, &percent_style);
 
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.box_sizing = WY_BOX_CONTENT_BOX;
   content_style.width.kind = WY_LENGTH_PX;
   content_style.width.value = 100.0f;
@@ -332,12 +332,12 @@ void TestFlexGrow() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_ROW;
   wy_node_set_style(ctx, root, &root_style);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 50.0f;
   style.flex_grow = 1.0f;
@@ -364,7 +364,7 @@ void TestAbsoluteLayout() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 10.0f;
@@ -400,7 +400,7 @@ void TestJustifyAndStretch() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_ROW;
   root_style.gap = 10.0f;
   root_style.justify_content = WY_JUSTIFY_CENTER;
@@ -408,7 +408,7 @@ void TestJustifyAndStretch() {
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 50.0f;
   const wy_node first = wy_box_create(ctx, root, &style);
@@ -435,12 +435,12 @@ void TestShrinkAndLimits() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_ROW;
   wy_node_set_style(ctx, root, &root_style);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 100.0f;
   const wy_node first = wy_box_create(ctx, root, &style);
@@ -468,18 +468,18 @@ void TestFlexNoShrinkSibling() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_ROW;
   wy_node_set_style(ctx, root, &root_style);
 
   wy_style title_style = {};
-  wy_style_init(&title_style);
+  wy_style_init(&title_style, sizeof(title_style));
   title_style.width.kind = WY_LENGTH_PX;
   title_style.width.value = 40.0f;
   title_style.flex_shrink = 0.0f;
   const wy_node title = wy_box_create(ctx, root, &title_style);
   wy_style controls_style = {};
-  wy_style_init(&controls_style);
+  wy_style_init(&controls_style, sizeof(controls_style));
   controls_style.width.kind = WY_LENGTH_PX;
   controls_style.width.value = 100.0f;
   controls_style.flex_shrink = 1.0f;
@@ -507,7 +507,7 @@ void TestAlignSelfIntrinsicWidth() {
   const wy_node root = wy_context_root(ctx);
 
   wy_style chip_style = {};
-  wy_style_init(&chip_style);
+  wy_style_init(&chip_style, sizeof(chip_style));
   chip_style.min_width.kind = WY_LENGTH_PX;
   chip_style.min_width.value = 30.0f;
   chip_style.height.kind = WY_LENGTH_PX;
@@ -516,7 +516,7 @@ void TestAlignSelfIntrinsicWidth() {
   const wy_node chip = wy_box_create(ctx, root, &chip_style);
 
   wy_style stretched_style = {};
-  wy_style_init(&stretched_style);
+  wy_style_init(&stretched_style, sizeof(stretched_style));
   stretched_style.height.kind = WY_LENGTH_PX;
   stretched_style.height.value = 20.0f;
   const wy_node stretched = wy_box_create(ctx, root, &stretched_style);
@@ -540,7 +540,7 @@ void TestMinWidth() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style limited = {};
-  wy_style_init(&limited);
+  wy_style_init(&limited, sizeof(limited));
   limited.width.kind = WY_LENGTH_PX;
   limited.width.value = 10.0f;
   limited.min_width.kind = WY_LENGTH_PX;
@@ -565,7 +565,7 @@ void TestDisplayNone() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style hidden_style = {};
-  wy_style_init(&hidden_style);
+  wy_style_init(&hidden_style, sizeof(hidden_style));
   hidden_style.display = WY_DISPLAY_NONE;
   hidden_style.width.kind = WY_LENGTH_PX;
   hidden_style.width.value = 50.0f;
@@ -574,7 +574,7 @@ void TestDisplayNone() {
   const wy_node hidden = wy_box_create(ctx, root, &hidden_style);
 
   wy_style visible_style = {};
-  wy_style_init(&visible_style);
+  wy_style_init(&visible_style, sizeof(visible_style));
   visible_style.width.kind = WY_LENGTH_PX;
   visible_style.width.value = 20.0f;
   visible_style.height.kind = WY_LENGTH_PX;
@@ -591,7 +591,7 @@ void TestDisplayNone() {
   // display default (Row/Column/List/Button etc.) both at creation and through
   // wy_component_set_style.
   wy_style column_style = {};
-  wy_style_init(&column_style);
+  wy_style_init(&column_style, sizeof(column_style));
   column_style.width.kind = WY_LENGTH_PX;
   column_style.width.value = 50.0f;
   column_style.height.kind = WY_LENGTH_PX;
@@ -641,7 +641,7 @@ void TestRelativeOffset() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 50.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -674,7 +674,7 @@ void TestSoftwareCapture() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
 
@@ -710,7 +710,7 @@ void TestSoftwareCaptureReuse() {
   }
   const wy_node root = wy_context_root(ctx);
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &root_style) == WY_OK);
 
@@ -794,12 +794,12 @@ void TestSoftwareCanvasCapture() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style.width.kind = WY_LENGTH_PX;
   canvas_desc.style.width.value = 32.0f;
   canvas_desc.style.height.kind = WY_LENGTH_PX;
@@ -883,7 +883,7 @@ void TestConfigValidation() {
     wy_context* gpu_context = wy_context_create(&config);
     if (gpu_context != nullptr) {
       wy_info gpu_info = {};
-      WY_TEST_CHECK(wy_context_get_info(gpu_context, &gpu_info) == WY_OK);
+      WY_TEST_CHECK(wy_context_get_info(gpu_context, &gpu_info, sizeof(gpu_info)) == WY_OK);
       WY_TEST_CHECK_EQ(gpu_info.renderer, WY_RENDERER_GPU);
       wy_context_destroy(gpu_context);
     }
@@ -898,10 +898,10 @@ void TestConfigValidation() {
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx != nullptr) {
     wy_info info = {};
-    WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+    WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
     WY_TEST_CHECK_EQ(info.renderer, WY_RENDERER_NULL);
     WY_TEST_CHECK(info.driver != nullptr && std::string_view(info.driver) == "null");
-    WY_TEST_CHECK(wy_context_get_info(ctx, nullptr) == WY_ERR_INVALID_ARGUMENT);
+    WY_TEST_CHECK(wy_context_get_info(ctx, nullptr, sizeof(wy_info)) == WY_ERR_INVALID_ARGUMENT);
     wy_context_destroy(ctx);
   }
 }
@@ -965,17 +965,17 @@ void TestStyleValidation() {
   const wy_node root = wy_context_root(ctx);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = std::numeric_limits<float>::quiet_NaN();
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.padding[0] = std::numeric_limits<float>::quiet_NaN();
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.shadow_ambient_blur = -1.0f;
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.shadow_ambient_offset_x = std::numeric_limits<float>::quiet_NaN();
   WY_TEST_CHECK(wy_node_set_style(ctx, root, &style) == WY_ERR_INVALID_ARGUMENT);
 
@@ -998,12 +998,12 @@ void TestRoundedRectCapture() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 32.0f;
   box_style.height.kind = WY_LENGTH_PX;
@@ -1047,7 +1047,7 @@ void TestCanvasGradient() {
     return;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1098,11 +1098,11 @@ void TestCanvasClip() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1146,11 +1146,11 @@ void TestCanvasTransformAndOpacity() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1204,11 +1204,11 @@ void TestCanvasImageAndBlend() {
   WY_TEST_CHECK(texture != 0);
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1258,7 +1258,7 @@ void TestImageNode() {
   const wy_texture texture = wy_texture_create(ctx, &texture_desc);
   WY_TEST_CHECK(texture != 0);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 32.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -1295,12 +1295,12 @@ void TestNodeOpacityTransformAndShadow() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 16.0f;
   box_style.height.kind = WY_LENGTH_PX;
@@ -1342,11 +1342,11 @@ void TestCanvasDashAndBlur() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1405,7 +1405,7 @@ void TestTextCapture() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -1454,7 +1454,7 @@ void TestUnicodeFontFallback() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_text_style text_style = {};
@@ -1503,11 +1503,11 @@ void TestCanvasEllipseAndSaveRestore() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1561,7 +1561,7 @@ void TestRadialGradientAndNinePatch() {
     return;
   }
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1657,11 +1657,11 @@ void TestAntialiasDefault() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 0.5f;
@@ -1699,11 +1699,11 @@ void TestAntialiasDefault() {
     return;
   }
   root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = 32.0f;
   desc.style.height.kind = WY_LENGTH_PX;
@@ -1756,7 +1756,7 @@ void TestContentScale() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{255, 0, 0, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_image* image = nullptr;
@@ -1773,7 +1773,7 @@ void TestContentScale() {
     wy_image_release(image);
   }
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK_EQ(info.pixel_width, 32);
   WY_TEST_CHECK(info.display_scale == 2.0f);
   wy_context_destroy(ctx);
@@ -1791,7 +1791,7 @@ void TestContextResizeAndLetterbox() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{255, 0, 0, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
   WY_TEST_CHECK(wy_context_resize(ctx, 20, 20, 40, 30, 1.5f) == WY_OK);
@@ -1813,7 +1813,7 @@ void TestContextResizeAndLetterbox() {
     wy_image_release(image);
   }
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK_EQ(info.pixel_width, 40);
   WY_TEST_CHECK_EQ(info.pixel_height, 30);
   WY_TEST_CHECK(wy_context_resize(ctx, 0, 20, 40, 30, 1.0f) == WY_ERR_INVALID_ARGUMENT);
@@ -1833,14 +1833,14 @@ void TestRetainedSettersInvalidateOnlyWhatChanged() {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.width = wy_length{WY_LENGTH_PERCENT, 100.0f};
   root_style.height = wy_length{WY_LENGTH_PERCENT, 100.0f};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
 
   wy_style card_style = {};
-  wy_style_init(&card_style);
+  wy_style_init(&card_style, sizeof(card_style));
   card_style.display = WY_DISPLAY_COLUMN;
   card_style.width = wy_length{WY_LENGTH_PX, 220.0f};
   card_style.height = wy_length{WY_LENGTH_PX, 60.0f};
@@ -1940,10 +1940,10 @@ void TestDebugEventsAndFlags() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 100.0f;
   box_style.height.kind = WY_LENGTH_PX;
@@ -2053,10 +2053,10 @@ void TestPointerInjectionEx() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.width.kind = WY_LENGTH_PX;
   box_style.width.value = 100.0f;
   box_style.height.kind = WY_LENGTH_PX;
@@ -2128,7 +2128,7 @@ void TestEventHookReentrancy() {
     return;
   }
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 100.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -2162,7 +2162,7 @@ void TestDebugArtifacts() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 255, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   const std::string oversized_name((size_t{1} << 20) + 1, 'n');
@@ -2237,7 +2237,7 @@ void TestTextIntrinsicLayout() {
   const wy_node text = wy_text_create(ctx, wy_context_root(ctx), "Intrinsic text", 14, &style);
   WY_TEST_CHECK(text != 0);
   wy_style layout_style = {};
-  wy_style_init(&layout_style);
+  wy_style_init(&layout_style, sizeof(layout_style));
   layout_style.align_self = WY_ALIGN_START;
   WY_TEST_CHECK(wy_node_set_style(ctx, text, &layout_style) == WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_NONE) == 1);
@@ -2270,7 +2270,7 @@ void TestSnapshotZOrderAndReuse() {
   const wy_node root = wy_context_root(ctx);
   auto make_box = [&](wy_color color, int32_t z_index) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.width.kind = WY_LENGTH_PX;
     style.width.value = 8.0f;
     style.height.kind = WY_LENGTH_PX;
@@ -2301,7 +2301,7 @@ void TestSnapshotZOrderAndReuse() {
   WY_TEST_CHECK(color_order() == std::vector<uint32_t>({0xff0000, 0x0000ff, 0x00ff00}));
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 8.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -2384,7 +2384,7 @@ void TestTextInputCaretAndSelection() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style editor_style = {};
-  wy_style_init(&editor_style);
+  wy_style_init(&editor_style, sizeof(editor_style));
   editor_style.width.kind = WY_LENGTH_PX;
   editor_style.width.value = 240.0f;
   editor_style.height.kind = WY_LENGTH_PX;
@@ -2705,7 +2705,7 @@ void TestListInitialMaterialization() {
     return;
   }
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.width.kind = WY_LENGTH_PX;
   list_style.width.value = 200.0f;
   list_style.height.kind = WY_LENGTH_PX;
@@ -2823,7 +2823,7 @@ void TestListInitialMaterialization() {
   // Selected row visuals use the component's StateSelected style. The row
   // background/radius follows selected_index and clears when selection is -1.
   wy_style selected_row_style = {};
-  wy_style_init(&selected_row_style);
+  wy_style_init(&selected_row_style, sizeof(selected_row_style));
   selected_row_style.background = wy_color{0x12, 0x34, 0x56, 0xFF};
   selected_row_style.border_radius[0] = selected_row_style.border_radius[1] =
       selected_row_style.border_radius[2] = selected_row_style.border_radius[3] = 4.0f;
@@ -2908,7 +2908,7 @@ wy_status WY_CALL TemplateListRowBuilder(void* user, wy_context* ctx, uint32_t i
   model->last_index = index;
   model->built_indices.push_back(index);
   wy_style icon_style = {};
-  wy_style_init(&icon_style);
+  wy_style_init(&icon_style, sizeof(icon_style));
   icon_style.width.kind = WY_LENGTH_PX;
   icon_style.width.value = 12.0f;
   icon_style.height.kind = WY_LENGTH_PX;
@@ -2943,11 +2943,11 @@ void TestListRowTemplates() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   list_style.left.kind = WY_LENGTH_PX;
   list_style.left.value = 0.0f;
@@ -3075,7 +3075,7 @@ void TestInputHorizontalScroll() {
     return;
   }
   wy_style editor_style = {};
-  wy_style_init(&editor_style);
+  wy_style_init(&editor_style, sizeof(editor_style));
   editor_style.width.kind = WY_LENGTH_PX;
   editor_style.width.value = 140.0f;
   editor_style.height.kind = WY_LENGTH_PX;
@@ -3199,7 +3199,7 @@ void TestInputCaretBlink() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.width.kind = WY_LENGTH_PX;
   style.width.value = 200.0f;
   style.height.kind = WY_LENGTH_PX;
@@ -3270,7 +3270,7 @@ void TestTextAreaVerticalScrollAndSelection() {
     return;
   }
   wy_style area_style = {};
-  wy_style_init(&area_style);
+  wy_style_init(&area_style, sizeof(area_style));
   area_style.width.kind = WY_LENGTH_PX;
   area_style.width.value = 180.0f;
   area_style.height.kind = WY_LENGTH_PX;
@@ -3691,7 +3691,7 @@ void TestTileSparseCoverage() {
     return;
   }
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 16.0f;
@@ -3734,12 +3734,12 @@ void TestAmbientShadowDamage() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{0, 0, 0, 255};
   WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
 
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 100.0f;
@@ -3837,13 +3837,13 @@ void TestTileDamageAndCache() {
     return;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 30, 255};
   WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
 
   auto make_box = [&](float left, float top, wy_color color) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.position = WY_POSITION_ABSOLUTE;
     style.left.kind = WY_LENGTH_PX;
     style.left.value = left;
@@ -3873,7 +3873,7 @@ void TestTileDamageAndCache() {
   WY_TEST_CHECK(full_damage > 0);
 
   wy_style changed = {};
-  wy_style_init(&changed);
+  wy_style_init(&changed, sizeof(changed));
   changed.position = WY_POSITION_ABSOLUTE;
   changed.left.kind = WY_LENGTH_PX;
   changed.left.value = 400.0f;
@@ -3918,7 +3918,7 @@ struct DamageSnapshot {
 
 wy_style CommandDamageBoxStyle(wy_color color) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 420.0f;
@@ -3939,7 +3939,7 @@ wy_style CommandDamageBoxStyle(wy_color color) {
 void BuildCommandDamageScene(wy_context* ctx, const std::string& label, wy_color box_color,
                              wy_node* box_out, wy_node* text_out) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 20, 30, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
@@ -4256,7 +4256,7 @@ void TestCoreScrollableAndTextAreaRegressions() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style area_style = {};
-  wy_style_init(&area_style);
+  wy_style_init(&area_style, sizeof(area_style));
   area_style.position = WY_POSITION_ABSOLUTE;
   area_style.width.kind = WY_LENGTH_PX;
   area_style.width.value = 260.0f;
@@ -4503,7 +4503,7 @@ void TestCoreScrollableAndTextAreaRegressions() {
   // Native wheel containment: wheel over an overflowing inner List scrolls
   // the list while an enclosing overflowing ScrollArea stays put.
   wy_style outer_style = {};
-  wy_style_init(&outer_style);
+  wy_style_init(&outer_style, sizeof(outer_style));
   SetStyleBox(&outer_style, 20.0f, 180.0f, 360.0f, 160.0f);
   wy_component outer = 0;
   wy_component_desc outer_desc = wy_component_desc_zero();
@@ -4512,7 +4512,7 @@ void TestCoreScrollableAndTextAreaRegressions() {
   outer_desc.style = &outer_style;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &outer_desc, &outer), WY_OK);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.width.kind = WY_LENGTH_PERCENT;
   content_style.width.value = 100.0f;
   content_style.height.kind = WY_LENGTH_PX;
@@ -4524,7 +4524,7 @@ void TestCoreScrollableAndTextAreaRegressions() {
   wy_component content = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   list_style.position = WY_POSITION_ABSOLUTE;
   SetStyleBox(&list_style, 10.0f, 10.0f, 200.0f, 90.0f);
   list_style.overflow_x = WY_OVERFLOW_HIDDEN;
@@ -4570,7 +4570,7 @@ void TestCoreModalViewportCentering() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style parent_style = {};
-  wy_style_init(&parent_style);
+  wy_style_init(&parent_style, sizeof(parent_style));
   parent_style.position = WY_POSITION_ABSOLUTE;
   wy_style_set_abs(&parent_style, 40.0f, 50.0f, 200.0f, 120.0f);
   wy_component_desc parent_desc = wy_component_desc_zero();
@@ -4580,7 +4580,7 @@ void TestCoreModalViewportCentering() {
   wy_component parent = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &parent_desc, &parent), WY_OK);
   wy_style modal_style = {};
-  wy_style_init(&modal_style);
+  wy_style_init(&modal_style, sizeof(modal_style));
   modal_style.width.kind = WY_LENGTH_PX;
   modal_style.width.value = 240.0f;
   modal_style.height.kind = WY_LENGTH_PX;
@@ -4637,7 +4637,7 @@ void TestCoreModalViewportCentering() {
   // Notification and Tooltip semantics stay distinct from Modal centering.
   // A default notification occupies the top-right toast area, not the center.
   wy_style notice_style = {};
-  wy_style_init(&notice_style);
+  wy_style_init(&notice_style, sizeof(notice_style));
   notice_style.width.kind = WY_LENGTH_PX;
   notice_style.width.value = 200.0f;
   notice_style.height.kind = WY_LENGTH_PX;
@@ -4671,13 +4671,13 @@ void TestCoreOverlayPlacement() {
   const wy_component root = wy_context_root(ctx);
   auto abs_style = [](float x, float y, float w, float h) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     SetStyleBox(&style, x, y, w, h);
     return style;
   };
   auto box_style = [](float w, float h) {
     wy_style style = {};
-    wy_style_init(&style);
+    wy_style_init(&style, sizeof(style));
     style.width.kind = WY_LENGTH_PX;
     style.width.value = w;
     style.height.kind = WY_LENGTH_PX;
@@ -4801,7 +4801,7 @@ void TestCoreOverlayPlacement() {
   wy_style scroll_style = abs_style(300.0f, 200.0f, 200.0f, 100.0f);
   const wy_component scroll = make_component(WY_TYPE_SCROLL_AREA, root, &scroll_style);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.width.kind = WY_LENGTH_PERCENT;
   content_style.width.value = 100.0f;
   content_style.height.kind = WY_LENGTH_PX;
@@ -4950,7 +4950,7 @@ void TestCoreRangePointerInteraction() {
   // padding, gap and value text shrink the internal track, so pointer mapping
   // must use the track layout instead of the host row layout.
   wy_style host_style = {};
-  wy_style_init(&host_style);
+  wy_style_init(&host_style, sizeof(host_style));
   SetStyleBox(&host_style, 20.0f, 20.0f, 240.0f, 30.0f);
   host_style.padding[1] = 4.0f;
   host_style.padding[3] = 4.0f;
@@ -4972,7 +4972,7 @@ void TestCoreRangePointerInteraction() {
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
 
   wy_style value_style = {};
-  wy_style_init(&value_style);
+  wy_style_init(&value_style, sizeof(value_style));
   value_style.width.kind = WY_LENGTH_PX;
   value_style.width.value = 80.0f;
   value_style.height.kind = WY_LENGTH_PX;
@@ -4989,7 +4989,7 @@ void TestCoreRangePointerInteraction() {
   // An unrelated child of the Range host outside the internal track must not
   // start slider tracking even though its nearest component is the Range.
   wy_style sibling_style = {};
-  wy_style_init(&sibling_style);
+  wy_style_init(&sibling_style, sizeof(sibling_style));
   sibling_style.position = WY_POSITION_ABSOLUTE;
   sibling_style.left.kind = WY_LENGTH_PX;
   sibling_style.left.value = 190.0f;
@@ -5201,7 +5201,7 @@ void TestCoreRangePointerInteraction() {
 
   // Scrollbar pointer tracking keeps its host-layout and vertical semantics.
   wy_style bar_style = {};
-  wy_style_init(&bar_style);
+  wy_style_init(&bar_style, sizeof(bar_style));
   SetStyleBox(&bar_style, 320.0f, 20.0f, 16.0f, 100.0f);
   wy_component_desc bar_desc = wy_component_desc_zero();
   bar_desc.type_id = WY_TYPE_SCROLLBAR;
@@ -5229,7 +5229,7 @@ void TestCoreRangePointerInteraction() {
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_STEP, 0.05), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
   wy_style canvas_style = {};
-  wy_style_init(&canvas_style);
+  wy_style_init(&canvas_style, sizeof(canvas_style));
   canvas_style.position = WY_POSITION_ABSOLUTE;
   canvas_style.left.kind = WY_LENGTH_PX;
   canvas_style.left.value = 0.0f;
@@ -5241,7 +5241,7 @@ void TestCoreRangePointerInteraction() {
   canvas_style.height.value = 22.0f;
   canvas_style.z_index = 1;
   wy_canvas_desc canvas_desc = {};
-  wy_canvas_desc_init(&canvas_desc);
+  wy_canvas_desc_init(&canvas_desc, sizeof(canvas_desc));
   canvas_desc.style = canvas_style;
   const wy_node canvas_overlay = wy_canvas_create(ctx, range, &canvas_desc);
   WY_TEST_CHECK(canvas_overlay != 0);
@@ -5312,7 +5312,7 @@ void TestCoreRangePointerInteraction() {
   // Nested passive container overlays (the Fluent focus-ring shape) are also
   // paint-only Range interaction surfaces when they intersect the track.
   wy_style ring_outer_style = {};
-  wy_style_init(&ring_outer_style);
+  wy_style_init(&ring_outer_style, sizeof(ring_outer_style));
   ring_outer_style.position = WY_POSITION_ABSOLUTE;
   ring_outer_style.left.kind = WY_LENGTH_PX;
   ring_outer_style.left.value = 0.0f;
@@ -5376,7 +5376,7 @@ void TestCoreFocusStatePrecedence() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style base = {};
-  wy_style_init(&base);
+  wy_style_init(&base, sizeof(base));
   SetStyleBox(&base, 20.0f, 20.0f, 200.0f, 32.0f);
   base.background = wy_color{1, 1, 1, 255};
   auto make_component = [&](uint32_t type_id, const wy_style& style) {
@@ -5416,7 +5416,7 @@ void TestCoreFocusStatePrecedence() {
   };
   auto computed_red = [&](wy_component component) {
     wy_style out = {};
-    wy_style_init(&out);
+    wy_style_init(&out, sizeof(out));
     WY_TEST_CHECK_EQ(wy_component_query(
                          ctx, component, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
                          [](void* user, const wy_query_item* item) -> wy_status {
@@ -5550,7 +5550,7 @@ void TestCoreTransformedSubtreeGeometry() {
   constexpr float kShiftX = -150.0f;
   constexpr float kShiftY = -800.0f;
   wy_style parent_style = {};
-  wy_style_init(&parent_style);
+  wy_style_init(&parent_style, sizeof(parent_style));
   SetStyleBox(&parent_style, 0.0f, 0.0f, 640.0f, 480.0f);
   parent_style.transform[4] = kShiftX;
   parent_style.transform[5] = kShiftY;
@@ -5568,7 +5568,7 @@ void TestCoreTransformedSubtreeGeometry() {
   // A text input inside a translated client-ScrollView-shaped parent: layout
   // stays at raw coordinates while the visible transform moves the subtree.
   wy_style input_style = {};
-  wy_style_init(&input_style);
+  wy_style_init(&input_style, sizeof(input_style));
   SetStyleBox(&input_style, 250.0f, 860.0f, 240.0f, 32.0f);
   wy_text_style input_text = {};
   wy_text_style_init(&input_text);
@@ -5674,7 +5674,7 @@ void TestCoreTransformedSubtreeGeometry() {
   // Range pointer geometry inside the same transformed subtree maps through
   // the inverse transform before comparing against the internal track.
   wy_style range_style = {};
-  wy_style_init(&range_style);
+  wy_style_init(&range_style, sizeof(range_style));
   SetStyleBox(&range_style, 220.0f, 980.0f, 200.0f, 24.0f);
   wy_component_desc range_desc = wy_component_desc_zero();
   range_desc.type_id = WY_TYPE_RANGE;
@@ -5712,7 +5712,7 @@ void TestCoreTransformedSubtreeGeometry() {
   // A tooltip anchored to a transformed subtree follows the anchor's visible
   // rect and updates again when the ancestor transform changes.
   wy_style anchor_style = {};
-  wy_style_init(&anchor_style);
+  wy_style_init(&anchor_style, sizeof(anchor_style));
   SetStyleBox(&anchor_style, 250.0f, 1080.0f, 80.0f, 30.0f);
   wy_component_desc anchor_desc = wy_component_desc_zero();
   anchor_desc.type_id = WY_TYPE_CONTAINER;
@@ -5721,7 +5721,7 @@ void TestCoreTransformedSubtreeGeometry() {
   wy_component anchor = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &anchor_desc, &anchor), WY_OK);
   wy_style tip_style = {};
-  wy_style_init(&tip_style);
+  wy_style_init(&tip_style, sizeof(tip_style));
   tip_style.width.kind = WY_LENGTH_PX;
   tip_style.width.value = 120.0f;
   tip_style.height.kind = WY_LENGTH_PX;
@@ -5789,7 +5789,7 @@ void TestCoreScrollAreaWheelAndThumbDrag() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style scroll_style = {};
-  wy_style_init(&scroll_style);
+  wy_style_init(&scroll_style, sizeof(scroll_style));
   SetStyleBox(&scroll_style, 20.0f, 20.0f, 300.0f, 140.0f);
   wy_component_desc scroll_desc = wy_component_desc_zero();
   scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -5803,7 +5803,7 @@ void TestCoreScrollAreaWheelAndThumbDrag() {
   }
   for (int index = 0; index < 16; ++index) {
     wy_style row_style = {};
-    wy_style_init(&row_style);
+    wy_style_init(&row_style, sizeof(row_style));
     row_style.width.kind = WY_LENGTH_PERCENT;
     row_style.width.value = 100.0f;
     row_style.height.kind = WY_LENGTH_PX;
@@ -5893,7 +5893,7 @@ void TestCoreProgressBarAxisGeometry() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style h_style = {};
-  wy_style_init(&h_style);
+  wy_style_init(&h_style, sizeof(h_style));
   SetStyleBox(&h_style, 20.0f, 20.0f, 120.0f, 20.0f);
   wy_component_desc h_desc = wy_component_desc_zero();
   h_desc.type_id = WY_TYPE_PROGRESS_BAR;
@@ -5917,7 +5917,7 @@ void TestCoreProgressBarAxisGeometry() {
   }
 
   wy_style v_style = {};
-  wy_style_init(&v_style);
+  wy_style_init(&v_style, sizeof(v_style));
   SetStyleBox(&v_style, 180.0f, 20.0f, 20.0f, 120.0f);
   wy_component_desc v_desc = wy_component_desc_zero();
   v_desc.type_id = WY_TYPE_PROGRESS_BAR;
@@ -6146,7 +6146,7 @@ void TestCoreUnifiedScrollbarDefaults() {
 
   // Multiline TextArea with overflowing text.
   wy_style text_area_style = {};
-  wy_style_init(&text_area_style);
+  wy_style_init(&text_area_style, sizeof(text_area_style));
   SetStyleBox(&text_area_style, 20.0f, 20.0f, 180.0f, 100.0f);
   wy_text_style text_area_text = {};
   wy_text_style_init(&text_area_text);
@@ -6175,7 +6175,7 @@ void TestCoreUnifiedScrollbarDefaults() {
 
   // List with overflowing rows.
   wy_style list_style = {};
-  wy_style_init(&list_style);
+  wy_style_init(&list_style, sizeof(list_style));
   SetStyleBox(&list_style, 220.0f, 20.0f, 180.0f, 100.0f);
   wy_component_desc list_desc = wy_component_desc_zero();
   list_desc.type_id = WY_TYPE_LIST;
@@ -6195,7 +6195,7 @@ void TestCoreUnifiedScrollbarDefaults() {
 
   // Vertical ScrollArea.
   wy_style vertical_style = {};
-  wy_style_init(&vertical_style);
+  wy_style_init(&vertical_style, sizeof(vertical_style));
   SetStyleBox(&vertical_style, 420.0f, 20.0f, 180.0f, 100.0f);
   wy_component_desc vertical_desc = wy_component_desc_zero();
   vertical_desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -6204,7 +6204,7 @@ void TestCoreUnifiedScrollbarDefaults() {
   wy_component vertical_area = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &vertical_desc, &vertical_area), WY_OK);
   wy_style tall_style = {};
-  wy_style_init(&tall_style);
+  wy_style_init(&tall_style, sizeof(tall_style));
   SetStyleBox(&tall_style, 0.0f, 0.0f, 100.0f, 500.0f);
   wy_component_desc tall_desc = wy_component_desc_zero();
   tall_desc.type_id = WY_TYPE_CONTAINER;
@@ -6229,7 +6229,7 @@ void TestCoreUnifiedScrollbarDefaults() {
 
   // Horizontal ScrollArea.
   wy_style horizontal_style = {};
-  wy_style_init(&horizontal_style);
+  wy_style_init(&horizontal_style, sizeof(horizontal_style));
   SetStyleBox(&horizontal_style, 20.0f, 150.0f, 180.0f, 100.0f);
   wy_component_desc horizontal_desc = wy_component_desc_zero();
   horizontal_desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -6239,7 +6239,7 @@ void TestCoreUnifiedScrollbarDefaults() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &horizontal_desc, &horizontal_area), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, horizontal_area, WY_PROP_VERTICAL, 0), WY_OK);
   wy_style wide_style = {};
-  wy_style_init(&wide_style);
+  wy_style_init(&wide_style, sizeof(wide_style));
   SetStyleBox(&wide_style, 0.0f, 0.0f, 1000.0f, 100.0f);
   wy_component_desc wide_desc = wy_component_desc_zero();
   wide_desc.type_id = WY_TYPE_CONTAINER;
@@ -6322,7 +6322,7 @@ void TestCoreUnifiedScrollbarDefaults() {
 
   // Explicit thickness and background style overrides stay authoritative.
   wy_style explicit_bar_style = {};
-  wy_style_init(&explicit_bar_style);
+  wy_style_init(&explicit_bar_style, sizeof(explicit_bar_style));
   SetStyleBox(&explicit_bar_style, 560.0f, 20.0f, 60.0f, 80.0f);
   explicit_bar_style.background = wy_color{12, 34, 56, 255};
   wy_component_desc explicit_bar_desc = bar_desc;
@@ -6356,7 +6356,7 @@ void TestCoreUnifiedScrollbarDefaults() {
   // when a sibling claims the full row width.
   {
     wy_style row_style = {};
-    wy_style_init(&row_style);
+    wy_style_init(&row_style, sizeof(row_style));
     SetStyleBox(&row_style, 20.0f, 380.0f, 300.0f, 80.0f);
     row_style.display = WY_DISPLAY_ROW;
     row_style.gap = 8.0f;
@@ -6374,7 +6374,7 @@ void TestCoreUnifiedScrollbarDefaults() {
     WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, row_bar, WY_PROP_VERTICAL, 1), WY_OK);
 
     wy_style sibling_style = {};
-    wy_style_init(&sibling_style);
+    wy_style_init(&sibling_style, sizeof(sibling_style));
     sibling_style.width.kind = WY_LENGTH_PERCENT;
     sibling_style.width.value = 100.0f;
     sibling_style.height.kind = WY_LENGTH_PERCENT;
@@ -6406,7 +6406,7 @@ void TestCoreUnifiedScrollbarDefaults() {
                                       float content_width, float content_height,
                                       wy_component* out_area) {
     wy_style area_style = {};
-    wy_style_init(&area_style);
+    wy_style_init(&area_style, sizeof(area_style));
     SetStyleBox(&area_style, x, y, width, height);
     wy_component_desc area_desc = wy_component_desc_zero();
     area_desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -6417,7 +6417,7 @@ void TestCoreUnifiedScrollbarDefaults() {
       WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, *out_area, WY_PROP_VERTICAL, 0), WY_OK);
     }
     wy_style content_style = {};
-    wy_style_init(&content_style);
+    wy_style_init(&content_style, sizeof(content_style));
     SetStyleBox(&content_style, 0.0f, 0.0f, content_width, content_height);
     wy_component_desc content_desc = wy_component_desc_zero();
     content_desc.type_id = WY_TYPE_CONTAINER;
@@ -6503,7 +6503,7 @@ void TestCoreHorizontalScrollArea() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style scroll_style = {};
-  wy_style_init(&scroll_style);
+  wy_style_init(&scroll_style, sizeof(scroll_style));
   SetStyleBox(&scroll_style, 20.0f, 40.0f, 300.0f, 120.0f);
   wy_component_desc scroll_desc = wy_component_desc_zero();
   scroll_desc.type_id = WY_TYPE_SCROLL_AREA;
@@ -6516,7 +6516,7 @@ void TestCoreHorizontalScrollArea() {
   WY_TEST_CHECK_EQ(GetI64ForTest(ctx, scroll, WY_PROP_VERTICAL), 0);
 
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   SetStyleBox(&content_style, 0.0f, 0.0f, 800.0f, 400.0f);
   wy_component_desc content_desc = wy_component_desc_zero();
   content_desc.type_id = WY_TYPE_CONTAINER;
@@ -6526,7 +6526,7 @@ void TestCoreHorizontalScrollArea() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
 
   wy_style ensure_style = {};
-  wy_style_init(&ensure_style);
+  wy_style_init(&ensure_style, sizeof(ensure_style));
   SetStyleBox(&ensure_style, 320.0f, 10.0f, 80.0f, 40.0f);
   wy_component_desc ensure_desc = wy_component_desc_zero();
   ensure_desc.type_id = WY_TYPE_CONTAINER;
@@ -6764,7 +6764,7 @@ void TestCoreHorizontalScrollArea() {
   // Transformed horizontal ScrollArea maps scene pointer coordinates back onto
   // the horizontal thumb axis before applying drag fractions.
   wy_style transformed_style = {};
-  wy_style_init(&transformed_style);
+  wy_style_init(&transformed_style, sizeof(transformed_style));
   SetStyleBox(&transformed_style, 60.0f, 220.0f, 300.0f, 120.0f);
   transformed_style.transform[4] = 30.0f;
   transformed_style.transform[5] = 15.0f;
@@ -6776,7 +6776,7 @@ void TestCoreHorizontalScrollArea() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &transformed_desc, &transformed), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, transformed, WY_PROP_VERTICAL, 0), WY_OK);
   wy_style wide_child_style = {};
-  wy_style_init(&wide_child_style);
+  wy_style_init(&wide_child_style, sizeof(wide_child_style));
   SetStyleBox(&wide_child_style, 0.0f, 0.0f, 800.0f, 400.0f);
   wy_component_desc wide_child_desc = wy_component_desc_zero();
   wide_child_desc.type_id = WY_TYPE_CONTAINER;
@@ -6839,7 +6839,7 @@ void TestCoreContainerExplicitDisplay() {
   const wy_component root = wy_context_root(ctx);
 
   wy_style row_style = {};
-  wy_style_init(&row_style);
+  wy_style_init(&row_style, sizeof(row_style));
   SetStyleBox(&row_style, 10.0f, 10.0f, 200.0f, 80.0f);
   row_style.display = WY_DISPLAY_ROW;
   wy_component_desc container_desc = wy_component_desc_zero();
@@ -6850,7 +6850,7 @@ void TestCoreContainerExplicitDisplay() {
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &container_desc, &container), WY_OK);
 
   wy_style child_style = {};
-  wy_style_init(&child_style);
+  wy_style_init(&child_style, sizeof(child_style));
   child_style.width.kind = WY_LENGTH_PX;
   child_style.width.value = 40.0f;
   child_style.height.kind = WY_LENGTH_PX;
@@ -6885,7 +6885,7 @@ void TestCoreContainerExplicitDisplay() {
   // Container also accepts an explicit column display and keeps intrinsic
   // defaults for other component types (Row remains row with a default style).
   wy_style explicit_column_style = {};
-  wy_style_init(&explicit_column_style);
+  wy_style_init(&explicit_column_style, sizeof(explicit_column_style));
   explicit_column_style.display = WY_DISPLAY_COLUMN;
   WY_TEST_CHECK_EQ(wy_component_set_style(ctx, container, &explicit_column_style), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
@@ -6893,7 +6893,7 @@ void TestCoreContainerExplicitDisplay() {
   WY_TEST_CHECK(node != nullptr && node->style.display == WY_DISPLAY_COLUMN);
 
   wy_style row_column_style = {};
-  wy_style_init(&row_column_style);
+  wy_style_init(&row_column_style, sizeof(row_column_style));
   row_column_style.display = WY_DISPLAY_COLUMN;
   wy_component_desc row_desc = wy_component_desc_zero();
   row_desc.type_id = WY_TYPE_ROW;
@@ -6923,12 +6923,12 @@ void TestMobileRootInsetsAndFocusedEditorReveal() {
   // Root insets shift/stretch children while the scene root keeps the full
   // window border box for background painting.
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.display = WY_DISPLAY_COLUMN;
   root_style.align_items = WY_ALIGN_STRETCH;
   WY_TEST_CHECK_EQ(wy_node_set_style(ctx, wy_context_root(ctx), &root_style), WY_OK);
   wy_style panel_style = {};
-  wy_style_init(&panel_style);
+  wy_style_init(&panel_style, sizeof(panel_style));
   panel_style.width.kind = WY_LENGTH_PERCENT;
   panel_style.width.value = 100.0f;
   panel_style.height.kind = WY_LENGTH_PERCENT;
@@ -6964,7 +6964,7 @@ void TestMobileRootInsetsAndFocusedEditorReveal() {
   // Shrinking the viewport (keyboard) reveals the focused editor inside its
   // ancestor ScrollArea without leaving it under the IME.
   wy_style scroll_style = {};
-  wy_style_init(&scroll_style);
+  wy_style_init(&scroll_style, sizeof(scroll_style));
   scroll_style.width.kind = WY_LENGTH_PERCENT;
   scroll_style.width.value = 100.0f;
   scroll_style.height.kind = WY_LENGTH_PERCENT;
@@ -6976,7 +6976,7 @@ void TestMobileRootInsetsAndFocusedEditorReveal() {
   wy_component scroll = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &scroll_desc, &scroll), WY_OK);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   content_style.width.kind = WY_LENGTH_PERCENT;
   content_style.width.value = 100.0f;
   content_style.height.kind = WY_LENGTH_PX;
@@ -6989,7 +6989,7 @@ void TestMobileRootInsetsAndFocusedEditorReveal() {
   wy_component content = 0;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &content_desc, &content), WY_OK);
   wy_style input_style = {};
-  wy_style_init(&input_style);
+  wy_style_init(&input_style, sizeof(input_style));
   input_style.position = WY_POSITION_ABSOLUTE;
   input_style.left.kind = WY_LENGTH_PX;
   input_style.left.value = 20.0f;
@@ -7041,10 +7041,10 @@ void TestCoreScrollPaintOnlyAndTouchFling() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style scroll_style = {};
-  wy_style_init(&scroll_style);
+  wy_style_init(&scroll_style, sizeof(scroll_style));
   SetStyleBox(&scroll_style, 20.0f, 20.0f, 200.0f, 100.0f);
   wy_style content_style = {};
-  wy_style_init(&content_style);
+  wy_style_init(&content_style, sizeof(content_style));
   SetStyleBox(&content_style, 0.0f, 0.0f, 200.0f, 400.0f);
   wy_component_desc scroll_desc = wy_component_desc_zero();
   scroll_desc.type_id = WY_TYPE_SCROLL_AREA;

@@ -62,12 +62,12 @@ int RunLargePathCase(int width, int height) {
     return 1;
   }
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{8, 12, 22, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = static_cast<float>(width);
   desc.style.height.kind = WY_LENGTH_PX;
@@ -204,12 +204,12 @@ int main(int argc, char** argv) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{12, 18, 32, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   desc.style.width.kind = WY_LENGTH_PX;
   desc.style.width.value = static_cast<float>(width);
   desc.style.height.kind = WY_LENGTH_PX;

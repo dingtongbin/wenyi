@@ -1444,7 +1444,9 @@ WY_API wy_status wy_surface_get_present_mode(wy_surface* surface, int32_t* out_m
 /// Detaches and destroys a presentation surface. Must precede context destroy.
 WY_API void wy_surface_destroy(wy_surface* surface);
 /// Initializes a window descriptor with a 800x600 resizable window, the backend
-/// default present mode, centered on the primary monitor.
+/// default present mode, centered on the primary monitor. The exported symbol
+/// writes the legacy 72-byte layout; source calls use the explicit-size macro
+/// wy_window_desc_init(desc, bytes) or wy_window_desc_init_for_size.
 WY_API void wy_window_desc_init(wy_window_desc* desc);
 /// Returns the monitor count from the selected platform adapter, or 0 when the
 /// context has no display support. May initialize the platform adapter.
@@ -1494,6 +1496,8 @@ WY_API wy_status wy_window_set_pointer_capture(wy_window* window, uint8_t enable
 /// called on the UI thread.
 WY_API wy_status wy_window_set_a11y_enabled(wy_window* window, uint8_t enabled);
 /// Fills logical/pixel size, fit scale, visibility and maximized state.
+/// Source calls use the explicit-size macro wy_window_get_metrics(window, out,
+/// bytes), wy_window_get_metrics_for_size, or declare out->struct_size.
 WY_API wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out);
 /// Queries present-mode support for the framework window's surface without
 /// changing the active mode.
@@ -1616,11 +1620,14 @@ WY_API void wy_context_request_quit(wy_context* ctx);
 WY_API uint8_t wy_context_should_quit(wy_context* ctx);
 /// Initializes a default border-box style. The exported symbol writes only the
 /// minimum legacy 268-byte layout so old binaries never overrun old objects;
-/// current source calls expand to a size-aware inline initializer.
+/// source calls must use wy_style_init(pointer, bytes) or the explicit-size
+/// helpers below.
 WY_API void wy_style_init(wy_style* style);
 /// Initializes a default 16px text style.
 WY_API void wy_text_style_init(wy_text_style* style);
-/// Initializes a canvas descriptor with a default style.
+/// Initializes a canvas descriptor with a default style. The exported symbol
+/// writes the legacy 276-byte layout; source calls use
+/// wy_canvas_desc_init(desc, bytes) or wy_canvas_desc_init_for_size.
 WY_API void wy_canvas_desc_init(wy_canvas_desc* desc);
 
 /* Explicitly-sized style/canvas initializers. Callers with legacy buffers may
@@ -1709,54 +1716,12 @@ static inline void wy_style_set_opacity(wy_style* style, float opacity) {
   style->transition_flags |= WY_STYLE_FLAG_OPACITY_EXPLICIT;
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-#define WY_WENYI_HAS_OBJECT_SIZE 1
-#define WY_WENYI_OBJECT_SIZE_SIZE(expr) __builtin_object_size((expr), 1)
-#else
-#define WY_WENYI_HAS_OBJECT_SIZE 0
-#define WY_WENYI_OBJECT_SIZE_SIZE(expr) ((size_t)-1)
-#endif
-
-static inline uint32_t wy_effective_size_for_known(size_t known, uint32_t current,
-                                                   uint32_t legacy) {
-  if (known != (size_t)-1 && known != 0) {
-    if (known == (size_t)current || known >= (size_t)current + 32u) {
-      return current;
-    }
-    return legacy;
-  }
-#if WY_WENYI_HAS_OBJECT_SIZE
-  return legacy;
-#else
-  return current;
-#endif
-}
-
-static inline uint32_t wy_effective_size_current_default(size_t known, uint32_t current,
-                                                         uint32_t legacy) {
-  if (known != (size_t)-1 && known != 0) {
-    if (known == (size_t)current || known >= (size_t)current + 32u) {
-      return current;
-    }
-    return legacy;
-  }
-  return current;
-}
-
-/* Source-compatible size-aware initialization macros. Taking the address (for
- * example resolving the exported symbol from an old binary) does not expand.
- * When the object size is unknown, style/canvas default to the legacy minimal
- * layout on object-size-capable toolchains and current layout without
- * object-size support; window/output/view3d macros default to current layout.
- * Explicit historical layouts use the exported legacy-safe symbols or the
- * matching *_for_size helpers. */
-#define wy_style_init(style)                                                                    \
-  wy_style_init_for_size((style), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(style), \
-                                                              (uint32_t)sizeof(wy_style), 268u))
-#define wy_canvas_desc_init(desc)                                          \
-  wy_canvas_desc_init_for_size(                                            \
-      (desc), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
-                                          (uint32_t)sizeof(wy_canvas_desc), 276u))
+/* Source calls state the caller object size explicitly so unknown-size
+ * heap/helper calls can never truncate current objects or overrun legacy
+ * buffers. Taking the address (for example resolving the exported symbol from
+ * an old binary) does not expand these function-like macros. */
+#define wy_style_init(style, bytes) wy_style_init_for_size((style), (bytes))
+#define wy_canvas_desc_init(desc, bytes) wy_canvas_desc_init_for_size((desc), (bytes))
 /// Initializes a texture descriptor with RGBA8_UNORM.
 WY_API void wy_texture_desc_init(wy_texture_desc* desc);
 
@@ -1811,6 +1776,8 @@ WY_API const char* wy_context_last_error(wy_context* ctx);
 WY_API wy_node wy_context_root(wy_context* ctx);
 /// Fills wy_info, including the selected platform_id/backend_id. The returned
 /// string pointers are owned by the context and remain valid until destroy.
+/// Source calls use the explicit-size macro wy_context_get_info(ctx, out,
+/// bytes), wy_context_get_info_for_size, or declare out->struct_size.
 WY_API wy_status wy_context_get_info(wy_context* ctx, wy_info* out);
 /// Queries the selected adapter for light/dark/high-contrast/reduced-motion.
 /// Explicitly initializes the platform route; returns WY_ERR_UNSUPPORTED when
@@ -2128,38 +2095,27 @@ static inline void wy_window_desc_init_for_size(wy_window_desc* desc, uint32_t b
   }
 }
 
-static inline void wy_prepare_legacy_output_size(void* out, size_t known, uint32_t current,
-                                                 uint32_t legacy) {
-  if (out == NULL) {
-    return;
+static inline wy_status wy_context_get_info_for_size(wy_context* ctx, wy_info* out,
+                                                     uint32_t bytes) {
+  if (out != NULL) {
+    out->struct_size = bytes;
   }
-  uint32_t* size = (uint32_t*)out;
-  if (*size == 0) {
-    *size = wy_effective_size_current_default(known, current, legacy);
-  }
-}
-
-static inline wy_status wy_context_get_info_prepare(wy_context* ctx, wy_info* out, size_t known) {
-  wy_prepare_legacy_output_size(out, known, (uint32_t)sizeof(wy_info),
-                                (uint32_t)offsetof(wy_info, window_backdrop_capabilities));
   return wy_context_get_info(ctx, out);
 }
 
-static inline wy_status wy_window_get_metrics_prepare(wy_window* window, wy_window_metrics* out,
-                                                      size_t known) {
-  wy_prepare_legacy_output_size(out, known, (uint32_t)sizeof(wy_window_metrics),
-                                (uint32_t)offsetof(wy_window_metrics, backdrop));
+static inline wy_status wy_window_get_metrics_for_size(wy_window* window, wy_window_metrics* out,
+                                                       uint32_t bytes) {
+  if (out != NULL) {
+    out->struct_size = bytes;
+  }
   return wy_window_get_metrics(window, out);
 }
 
-#define wy_window_desc_init(desc)                                                \
-  wy_window_desc_init_for_size(                                                  \
-      (desc), wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
-                                                (uint32_t)sizeof(wy_window_desc), 72u))
-#define wy_context_get_info(ctx, out) \
-  wy_context_get_info_prepare((ctx), (out), WY_WENYI_OBJECT_SIZE_SIZE(out))
-#define wy_window_get_metrics(window, out) \
-  wy_window_get_metrics_prepare((window), (out), WY_WENYI_OBJECT_SIZE_SIZE(out))
+#define wy_window_desc_init(desc, bytes) wy_window_desc_init_for_size((desc), (bytes))
+#define wy_context_get_info(ctx, out, bytes) \
+  wy_context_get_info_for_size((ctx), (out), (bytes))
+#define wy_window_get_metrics(window, out, bytes) \
+  wy_window_get_metrics_for_size((window), (out), (bytes))
 
 #ifdef __cplusplus
 } /* extern "C" */

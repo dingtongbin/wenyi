@@ -379,7 +379,7 @@ wy_status CreateTerm(wy_context* ctx, wy_node host, ComponentData& data,
   data.extension_state = state;
 
   wy_style canvas_style = {};
-  wy_style_init(&canvas_style);
+  wy_style_init(&canvas_style, sizeof(canvas_style));
   canvas_style.position = WY_POSITION_ABSOLUTE;
   canvas_style.display = WY_DISPLAY_BLOCK;
   canvas_style.left.kind = WY_LENGTH_PX;

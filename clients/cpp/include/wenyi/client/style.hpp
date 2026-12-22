@@ -17,7 +17,7 @@ namespace wenyi::client {
 
 class Style {
  public:
-  Style() { wy_style_init(&style_); }
+  Style() { wy_style_init(&style_, sizeof(style_)); }
 
   static Style from_wy(const wy_style& style) {
     Style result;

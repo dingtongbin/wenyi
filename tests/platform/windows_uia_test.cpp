@@ -65,7 +65,7 @@ int OnA11yAction(void* user, const wy_event* event) {
 wy_node CreateTarget(wy_context* ctx, wy_node parent, float y, int32_t role, const char* name,
                      uint32_t flags) {
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.position = WY_POSITION_ABSOLUTE;
   style.left.kind = WY_LENGTH_PX;
   style.left.value = 20.0f;
@@ -439,7 +439,7 @@ int main() {
                 static_cast<unsigned long>(GetCurrentProcessId()));
 
   wy_window_desc desc = {};
-  wy_window_desc_init(&desc);
+  wy_window_desc_init(&desc, sizeof(desc));
   desc.title = title_utf8;
   desc.width = 480;
   desc.height = 320;

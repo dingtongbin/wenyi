@@ -228,7 +228,7 @@ class Component {
   // A Canvas node is a public immediate-drawing escape hatch, not a UI box.
   static Component create_canvas(Context& context, wy_component parent, const Style& style) {
     wy_canvas_desc desc{};
-    wy_canvas_desc_init(&desc);
+    wy_canvas_desc_init(&desc, sizeof(desc));
     desc.style = style.wy();
     const wy_component node = wy_canvas_create(context.native_handle(), parent, &desc);
     return node == 0 ? Component{} : Component::view(context, node);

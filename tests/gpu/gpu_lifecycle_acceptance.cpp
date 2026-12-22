@@ -244,11 +244,11 @@ int main(int argc, char** argv) {
   }
 
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = wy_color{10, 14, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.left.value = 20.0f;
@@ -395,7 +395,7 @@ int main(int argc, char** argv) {
     }
   }
   wy_style second_root = {};
-  wy_style_init(&second_root);
+  wy_style_init(&second_root, sizeof(second_root));
   second_root.background = wy_color{10, 14, 24, 255};
   wy_node_set_style(second_ctx, wy_context_root(second_ctx), &second_root);
   wy_box_create(second_ctx, wy_context_root(second_ctx), &box_style);

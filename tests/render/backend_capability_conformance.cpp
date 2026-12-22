@@ -82,10 +82,10 @@ wy_context* CreateBackendContext(const char* backend_id, const char* driver, wy_
 
 wy_canvas* CreateCanvas(wy_context* ctx, wy_node* node) {
   wy_canvas_desc desc = {};
-  wy_canvas_desc_init(&desc);
+  wy_canvas_desc_init(&desc, sizeof(desc));
   *node = wy_canvas_create(ctx, wy_context_root(ctx), &desc);
   wy_style canvas_style = {};
-  wy_style_init(&canvas_style);
+  wy_style_init(&canvas_style, sizeof(canvas_style));
   canvas_style.position = WY_POSITION_ABSOLUTE;
   canvas_style.left.kind = WY_LENGTH_PX;
   canvas_style.top.kind = WY_LENGTH_PX;
@@ -99,13 +99,13 @@ wy_canvas* CreateCanvas(wy_context* ctx, wy_node* node) {
 
 void BuildScene(wy_context* ctx, Feature feature) {
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = kBackground;
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
 
   if (feature == Feature::k2d) {
     wy_style box_style = {};
-    wy_style_init(&box_style);
+    wy_style_init(&box_style, sizeof(box_style));
     box_style.position = WY_POSITION_ABSOLUTE;
     box_style.left.kind = WY_LENGTH_PX;
     box_style.top.kind = WY_LENGTH_PX;
@@ -324,7 +324,7 @@ bool RunFeature(const FeatureCase& feature_case, const char* backend_id, const c
     return false;
   }
   wy_info info = {};
-  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK);
   WY_TEST_CHECK_EQ(info.capabilities, ExpectedCapabilities(backend_id));
   WY_TEST_CHECK((info.capabilities & feature_case.bit) != 0);
   BuildScene(ctx, feature_case.feature);
@@ -385,13 +385,13 @@ PresentResult CheckPresent(const char* driver) {
   }
   wy_info info = {};
   bool ok =
-      wy_context_get_info(ctx, &info) == WY_OK && (info.capabilities & WY_RENDER_CAP_PRESENT) != 0;
+      wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK && (info.capabilities & WY_RENDER_CAP_PRESENT) != 0;
   wy_style root_style = {};
-  wy_style_init(&root_style);
+  wy_style_init(&root_style, sizeof(root_style));
   root_style.background = kBackground;
   wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
   wy_style box_style = {};
-  wy_style_init(&box_style);
+  wy_style_init(&box_style, sizeof(box_style));
   box_style.position = WY_POSITION_ABSOLUTE;
   box_style.left.kind = WY_LENGTH_PX;
   box_style.top.kind = WY_LENGTH_PX;
@@ -452,7 +452,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   wy_info software_info = {};
-  WY_TEST_CHECK(wy_context_get_info(software_ctx, &software_info) == WY_OK);
+  WY_TEST_CHECK(wy_context_get_info(software_ctx, &software_info, sizeof(software_info)) == WY_OK);
   WY_TEST_CHECK_EQ(software_info.capabilities, ExpectedCapabilities("software"));
   wy_context_destroy(software_ctx);
 

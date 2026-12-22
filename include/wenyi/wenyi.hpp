@@ -261,7 +261,9 @@ class Window {
   wy_status show_message_dialog(const wy_message_dialog_desc& desc, int32_t* out_button) {
     return wy_window_show_message_dialog(window_, &desc, out_button);
   }
-  wy_status metrics(wy_window_metrics* out) const { return wy_window_get_metrics(window_, out); }
+  wy_status metrics(wy_window_metrics* out) const {
+    return wy_window_get_metrics(window_, out, static_cast<uint32_t>(sizeof(wy_window_metrics)));
+  }
   wy_status display(wy_display_info* out) const { return wy_window_get_display(window_, out); }
   wy_status poll_event(wy_window_event* out) const { return wy_window_poll_event(window_, out); }
   wy_status pump_events(wy_window_event_fn fn, void* user) const {
@@ -350,7 +352,7 @@ class Window {
 
 class Style {
  public:
-  Style() { wy_style_init(&value_); }
+  Style() { wy_style_init(&value_, sizeof(value_)); }
 
   Style& width(float px) {
     SetLength(&value_.width, WY_LENGTH_PX, px);
@@ -1103,7 +1105,7 @@ class Document {
   }
   Canvas canvas(Element parent, const CanvasDesc& desc = {}) const {
     wy_canvas_desc raw = {};
-    wy_canvas_desc_init(&raw);
+    wy_canvas_desc_init(&raw, sizeof(raw));
     raw.style = desc.style.raw();
     return Canvas(ctx_, wy_canvas_create(ctx_, parent.id(), &raw));
   }
@@ -1335,7 +1337,7 @@ inline Canvas canvas(const Element& parent, const Document::CanvasDesc& desc = {
     return Canvas{};
   }
   wy_canvas_desc raw = {};
-  wy_canvas_desc_init(&raw);
+  wy_canvas_desc_init(&raw, sizeof(raw));
   raw.style = desc.style.raw();
   return Canvas(parent.context(), wy_canvas_create(parent.context(), parent.id(), &raw));
 }

@@ -1503,7 +1503,7 @@ wy_node CreateIconChild(Lookup& lookup) {
   // box and uses WY_FIT_CONTAIN. It stays display:none until a texture handle
   // actually supplies paint content.
   wy_style style = {};
-  wy_style_init(&style);
+  wy_style_init(&style, sizeof(style));
   style.display = WY_DISPLAY_NONE;
   style.position = WY_POSITION_RELATIVE;
   style.flex_shrink = 0.0f;
@@ -1573,7 +1573,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
   switch (lookup.type) {
     case WY_TYPE_CHECKBOX: {
       wy_style box = {};
-      wy_style_init(&box);
+      wy_style_init(&box, sizeof(box));
       SetBoxLength(&box.width, WY_LENGTH_PX, 16.0f);
       SetBoxLength(&box.height, WY_LENGTH_PX, 16.0f);
       box.border_radius[0] = box.border_radius[1] = box.border_radius[2] = box.border_radius[3] =
@@ -1590,7 +1590,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
         return false;
       }
       wy_style mark = {};
-      wy_style_init(&mark);
+      wy_style_init(&mark, sizeof(mark));
       SetBoxLength(&mark.width, WY_LENGTH_PX, 10.0f);
       SetBoxLength(&mark.height, WY_LENGTH_PX, 10.0f);
       mark.position = WY_POSITION_ABSOLUTE;
@@ -1616,7 +1616,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       // The ring is a filled circle (borders are rectangular in the painter),
       // with a white face and an ink dot layered on top.
       wy_style ring = {};
-      wy_style_init(&ring);
+      wy_style_init(&ring, sizeof(ring));
       SetBoxLength(&ring.width, WY_LENGTH_PX, 16.0f);
       SetBoxLength(&ring.height, WY_LENGTH_PX, 16.0f);
       ring.border_radius[0] = ring.border_radius[1] = ring.border_radius[2] =
@@ -1647,7 +1647,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
     }
     case WY_TYPE_TOGGLE: {
       wy_style track = {};
-      wy_style_init(&track);
+      wy_style_init(&track, sizeof(track));
       SetBoxLength(&track.width, WY_LENGTH_PX, 34.0f);
       SetBoxLength(&track.height, WY_LENGTH_PX, 18.0f);
       track.border_radius[0] = track.border_radius[1] = track.border_radius[2] =
@@ -1670,7 +1670,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
     }
     case WY_TYPE_RANGE: {
       wy_style track = {};
-      wy_style_init(&track);
+      wy_style_init(&track, sizeof(track));
       SetBoxLength(&track.width, WY_LENGTH_PERCENT, 100.0f);
       SetBoxLength(&track.height, WY_LENGTH_PX, 4.0f);
       track.border_radius[0] = track.border_radius[1] = track.border_radius[2] =
@@ -1684,7 +1684,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
         return false;
       }
       wy_style fill = {};
-      wy_style_init(&fill);
+      wy_style_init(&fill, sizeof(fill));
       SetBoxLength(&fill.width, WY_LENGTH_PERCENT, 0.0f);
       SetBoxLength(&fill.height, WY_LENGTH_PERCENT, 100.0f);
       fill.border_radius[0] = fill.border_radius[1] = fill.border_radius[2] =
@@ -1746,7 +1746,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
     Node* fill = wenyi::FindNode(lookup.ctx, data->fill_node);
     if (fill != nullptr) {
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       for (int corner = 0; corner < 4; ++corner) {
         style.border_radius[corner] = InnerCornerRadius(lookup.node->style, corner);
       }
@@ -1813,7 +1813,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
         continue;
       }
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       style.position = WY_POSITION_ABSOLUTE;
       style.left.kind = WY_LENGTH_PX;
       style.left.value = static_cast<float>(center + kCos[index] * radius - dot * 0.5);
@@ -1847,7 +1847,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
                               0.0, 1.0);
       }
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       wy_color thumb_color = data->scrollbar_thumb_color;
       if (lookup.node != nullptr && lookup.node->enabled) {
         if (data->pressed) {
@@ -3211,7 +3211,7 @@ void RefreshList(Lookup& lookup) {
     for (int64_t row = first; row < last; ++row) {
       const double height = ListItemHeight(lookup, row);
       wy_style style = {};
-      wy_style_init(&style);
+      wy_style_init(&style, sizeof(style));
       style.position = WY_POSITION_ABSOLUTE;
       style.left.kind = WY_LENGTH_PX;
       style.left.value = 0.0f;
@@ -5284,7 +5284,7 @@ bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data)
   const float thickness = kScrollbarDefaultThickness;
   const float radius = thickness * 0.5f;
   wy_style track_style = {};
-  wy_style_init(&track_style);
+  wy_style_init(&track_style, sizeof(track_style));
   track_style.display = WY_DISPLAY_BLOCK;
   track_style.position = WY_POSITION_ABSOLUTE;
   track_style.width.kind = WY_LENGTH_PX;
@@ -5305,7 +5305,7 @@ bool CreateInternalScrollbar(wy_context* ctx, wy_node host, ComponentData& data)
     track->a11y_flags = WY_A11Y_HIDDEN;
   }
   wy_style thumb_style = {};
-  wy_style_init(&thumb_style);
+  wy_style_init(&thumb_style, sizeof(thumb_style));
   thumb_style.display = WY_DISPLAY_BLOCK;
   thumb_style.position = WY_POSITION_ABSOLUTE;
   thumb_style.width.kind = WY_LENGTH_PX;
@@ -6014,7 +6014,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         Node* editor_text = wenyi::FindNode(ctx, lookup.data->text_node);
         if (editor_text != nullptr) {
           wy_style text_style = {};
-          wy_style_init(&text_style);
+          wy_style_init(&text_style, sizeof(text_style));
           text_style.width.kind = WY_LENGTH_PERCENT;
           text_style.width.value = 100.0f;
           text_style.flex_shrink = 0.0f;
@@ -6059,7 +6059,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       break;
     case WY_TYPE_PROGRESS_BAR: {
       wy_style fill_style = {};
-      wy_style_init(&fill_style);
+      wy_style_init(&fill_style, sizeof(fill_style));
       fill_style.width.kind = WY_LENGTH_PERCENT;
       fill_style.width.value = 0.0f;
       fill_style.height.kind = WY_LENGTH_PERCENT;
@@ -6072,7 +6072,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     }
     case WY_TYPE_SCROLLBAR: {
       wy_style thumb_style = {};
-      wy_style_init(&thumb_style);
+      wy_style_init(&thumb_style, sizeof(thumb_style));
       thumb_style.width.kind = WY_LENGTH_PERCENT;
       thumb_style.width.value = 100.0f;
       thumb_style.height.kind = WY_LENGTH_PERCENT;
@@ -6086,7 +6086,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     case WY_TYPE_SPINNER: {
       for (int32_t dot = 0; dot < 8; ++dot) {
         wy_style dot_style = {};
-        wy_style_init(&dot_style);
+        wy_style_init(&dot_style, sizeof(dot_style));
         dot_style.position = WY_POSITION_ABSOLUTE;
         const wy_node node = CreateInternalNode(lookup, WY_NODE_BOX, &dot_style);
         if (node == 0) {

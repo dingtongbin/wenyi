@@ -1815,7 +1815,6 @@ bool TestIconButtonNativeTexture() {
   return ok;
 }
 
-<<<<<<< HEAD
 bool TestScrollbarTrackColorReset() {
   constexpr wy_color kBackground = {6, 8, 12, 255};
   constexpr wy_color kExplicit = {90, 80, 70, 255};

@@ -358,7 +358,11 @@ enum {
   WY_EVENT_LAYOUT_CHANGED = 0x011B,
   /* Dispatched before an overlay close; payload.i64 is the dismissal reason.
    * Returning WY_EVENT_STOP vetoes the close request. */
-  WY_EVENT_DISMISS_REQUESTED = 0x011C
+  WY_EVENT_DISMISS_REQUESTED = 0x011C,
+  /* Dispatched on Popup/Modal/Notification when its attached trigger changes
+   * through attach, detach, rebind or trigger destruction. payload.i64 is the
+   * new trigger handle (0 when detached). */
+  WY_EVENT_TRIGGER_CHANGED = 0x011D
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -442,7 +446,9 @@ enum {
   WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS = 5,
   WY_OVERLAY_DISMISS_REASON_ANCESTOR_CLOSE = 6,
   WY_OVERLAY_DISMISS_REASON_DESTROY = 7,
-  WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED = 8
+  WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED = 8,
+  /* An open overlay's attached trigger was destroyed; close is vetoable. */
+  WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED = 9
 };
 
 /* Dismissal policy bitmask reported by WY_QUERY_OVERLAY_LAYER. */
@@ -480,7 +486,7 @@ enum {
 
 typedef struct wy_overlay_placement {
   uint32_t struct_size;
-  uint32_t flags; /* WY_OVERLAY_PLACEMENT_FLAG_* */
+  uint32_t flags;              /* WY_OVERLAY_PLACEMENT_FLAG_* */
   int32_t requested_placement; /* WY_POPUP_PLACEMENT_* */
   int32_t resolved_placement;  /* after RTL mirror and flip */
   wy_component anchor;
@@ -510,9 +516,9 @@ typedef struct wy_overlay_layer {
   wy_component anchor;
   wy_component return_focus;
   wy_component return_focus_fallback;
-  uint64_t order;   /* monotonic open sequence for same-z ordering */
-  int64_t z_index;  /* effective layer z */
-  int32_t rank;     /* 0 = bottom open layer, -1 when closed */
+  uint64_t order;  /* monotonic open sequence for same-z ordering */
+  int64_t z_index; /* effective layer z */
+  int32_t rank;    /* 0 = bottom open layer, -1 when closed */
   int32_t reserved0;
   uint64_t reserved[4];
 } wy_overlay_layer;
@@ -712,6 +718,9 @@ enum {
   /* Read-only overlay observability properties. */
   WY_PROP_LAST_DISMISS_REASON = 0x0614,
   WY_PROP_OVERLAY_INERT = 0x0615,
+  /* Attached trigger component handle on Popup/Modal/Notification; 0 detaches.
+   * One trigger drives one overlay at a time (last attach wins). */
+  WY_PROP_TRIGGER = 0x0616,
   WY_PROP_CARET_RECT = 0x0701,
   WY_PROP_IME_AREA = 0x0702,
   WY_PROP_COMPOSITION_TEXT = 0x0703,
@@ -875,6 +884,10 @@ enum {
   WY_ACTION_OPEN_AT = 0x0038,
   /* Requests a Popup close with an explicit WY_OVERLAY_DISMISS_REASON_* arg. */
   WY_ACTION_DISMISS_REASON = 0x0039,
+  /* Attaches/detaches a trigger on Popup/Modal/Notification. Attach takes one
+   * WY_VALUE_HANDLE argument; detach takes none and is idempotent. */
+  WY_ACTION_ATTACH_TRIGGER = 0x003A,
+  WY_ACTION_DETACH_TRIGGER = 0x003B,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -2628,6 +2641,18 @@ static inline wy_status wy_component_popup_dismiss_reason(wy_context* ctx, wy_co
                                                           int32_t reason) {
   wy_value argument = wy_value_i64(reason);
   return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS_REASON, &argument, 1, NULL);
+}
+
+/* Shared trigger-attachment convenience wrappers over the generic component
+ * API; these add no exported symbols. */
+static inline wy_status wy_component_attach_trigger(wy_context* ctx, wy_component overlay,
+                                                    wy_component trigger) {
+  wy_value argument = wy_value_handle(trigger);
+  return wy_component_invoke(ctx, overlay, WY_ACTION_ATTACH_TRIGGER, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_detach_trigger(wy_context* ctx, wy_component overlay) {
+  return wy_component_invoke(ctx, overlay, WY_ACTION_DETACH_TRIGGER, NULL, 0, NULL);
 }
 
 #ifdef __cplusplus

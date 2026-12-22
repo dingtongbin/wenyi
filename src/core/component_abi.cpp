@@ -46,6 +46,10 @@ bool IsRoot(const wy_context* ctx, wy_node id) { return ctx != nullptr && ctx->n
 // own contract entries.
 uint32_t ContractOwner(uint32_t type) { return wenyi::IsLiveComponentType(type) ? type : 1; }
 
+bool SupportsTriggerProperty(uint32_t type) {
+  return type == WY_TYPE_POPUP || type == WY_TYPE_MODAL || type == WY_TYPE_NOTIFICATION;
+}
+
 wy_status LookupComponent(wy_context* ctx, wy_node id, std::string_view operation, Lookup* out) {
   if (ctx == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -502,6 +506,10 @@ wy_status ValidateStringValue(wy_context* ctx, const wy_value& value, std::strin
 wy_status ValidateInputValue(wy_context* ctx, uint32_t type, uint32_t prop, const wy_value& value,
                              const wenyi::component_registry::PropertyDef** out_def,
                              uint32_t* out_flags, std::string_view operation) {
+  if (prop == WY_PROP_TRIGGER && !SupportsTriggerProperty(type)) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type", 84,
+                operation);
+  }
   uint32_t flags = 0;
   const auto* def = wenyi::FindTypeProperty(ContractOwner(type), prop, &flags);
   if (def == nullptr) {
@@ -661,6 +669,10 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                       std::string_view operation) {
   if (prop == WY_PROP_STYLE || prop == WY_PROP_TEXT_STYLE) {
     return Fail(lookup.ctx, WY_ERR_READ_ONLY, "property has a dedicated setter", 21, operation);
+  }
+  if (prop == WY_PROP_TRIGGER && !SupportsTriggerProperty(lookup.type)) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
+                84, operation);
   }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
@@ -4183,6 +4195,26 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       }
       return WY_OK;
     }
+    case WY_PROP_TRIGGER: {
+      if (!SupportsTriggerProperty(lookup.type)) {
+        return Fail(lookup.ctx, WY_ERR_UNSUPPORTED,
+                    "property is not supported on this component type", 84, operation);
+      }
+      if (value.kind != WY_VALUE_HANDLE) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "property expects a handle", 18,
+                    operation);
+      }
+      const wy_status trigger_status =
+          wenyi::SetOverlayTrigger(lookup.ctx, lookup.id, value.handle);
+      if (trigger_status == WY_ERR_INVALID_HANDLE) {
+        return Fail(lookup.ctx, trigger_status, "trigger handle is invalid", 85, operation);
+      }
+      if (trigger_status == WY_ERR_INVALID_ARGUMENT) {
+        return Fail(lookup.ctx, trigger_status, "trigger cannot be the overlay or its descendant",
+                    86, operation);
+      }
+      return trigger_status;
+    }
     case WY_PROP_PLACEMENT: {
       int64_t placement = 0;
       if (!IntegerValue(value, &placement) || placement < WY_POPUP_PLACEMENT_BOTTOM_START ||
@@ -4446,6 +4478,10 @@ wy_status PasteClipboard(Lookup& lookup) {
 }  // namespace
 
 wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_view operation) {
+  if (prop == WY_PROP_TRIGGER && !SupportsTriggerProperty(lookup.type)) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
+                84, operation);
+  }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
     return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "property is not in this type contract", 6,
@@ -4891,6 +4927,9 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_ANCHOR:
       result = MakeHandle(data == nullptr ? 0 : data->anchor);
+      break;
+    case WY_PROP_TRIGGER:
+      result = MakeHandle(data == nullptr ? 0 : data->trigger);
       break;
     case WY_PROP_PLACEMENT:
       result = MakeI64(data == nullptr ? 0 : data->placement);
@@ -6638,6 +6677,11 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "action argument batch is invalid", 60,
                 "component.invoke");
   }
+  if ((action == WY_ACTION_ATTACH_TRIGGER || action == WY_ACTION_DETACH_TRIGGER) &&
+      !SupportsTriggerProperty(lookup.type)) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not supported on this component type", 87,
+                "component.invoke");
+  }
   bool member = false;
   for (const auto& entry : wenyi::component_registry::kTypeActions) {
     if (entry.owner == ContractOwner(lookup.type) && entry.id == action) {
@@ -6723,6 +6767,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       } else if (lookup.type == WY_TYPE_RADIO) {
         SetCheckedState(lookup, true);
       }
+      wenyi::ToggleTriggeredOverlay(ctx, component);
       return WY_OK;
     }
     case WY_ACTION_TOGGLE: {
@@ -6730,6 +6775,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_ERR_UNSUPPORTED;
       }
       SetCheckedState(lookup, !lookup.data->checked);
+      wenyi::ToggleTriggeredOverlay(ctx, component);
       return WY_OK;
     }
     case WY_ACTION_SELECT: {
@@ -6858,6 +6904,33 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_SCROLLED, &payload, nullptr, nullptr,
                                       0, 0);
       }
+      return WY_OK;
+    }
+    case WY_ACTION_ATTACH_TRIGGER: {
+      if (!SupportsTriggerProperty(lookup.type)) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not supported on this component type", 87,
+                    "component.invoke");
+      }
+      if (argc != 1 || args[0].kind != WY_VALUE_HANDLE) {
+        return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "attach_trigger expects one handle argument", 88,
+                    "component.invoke");
+      }
+      const wy_status trigger_status = wenyi::SetOverlayTrigger(ctx, component, args[0].handle);
+      if (trigger_status == WY_ERR_INVALID_HANDLE) {
+        return Fail(ctx, trigger_status, "trigger handle is invalid", 85, "component.invoke");
+      }
+      if (trigger_status == WY_ERR_INVALID_ARGUMENT) {
+        return Fail(ctx, trigger_status, "trigger cannot be the overlay or its descendant", 86,
+                    "component.invoke");
+      }
+      return trigger_status;
+    }
+    case WY_ACTION_DETACH_TRIGGER: {
+      if (!SupportsTriggerProperty(lookup.type)) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not supported on this component type", 87,
+                    "component.invoke");
+      }
+      wenyi::ClearOverlayTrigger(ctx, component, true);
       return WY_OK;
     }
     case WY_ACTION_OPEN_AT: {

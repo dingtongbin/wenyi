@@ -375,6 +375,10 @@ struct ComponentData {
 
   /* Overlay/focus/layout state. */
   wy_component anchor = 0;
+  /* Attached trigger component for Popup/Modal/Notification (0 = none). */
+  wy_component trigger = 0;
+  /* Reverse binding owned by a trigger component: the overlay it drives. */
+  wy_component trigger_overlay = 0;
   wy_component return_focus = 0;
   wy_component return_focus_fallback = 0;
   wy_component captured_return_focus = 0;

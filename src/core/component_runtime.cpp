@@ -2864,6 +2864,8 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
         data->type_id == WY_TYPE_CHECKBOX || data->type_id == WY_TYPE_RADIO ||
         data->type_id == WY_TYPE_TOGGLE) {
       InvokeActivation(ctx, focused_component, data->type_id, WY_ACTIVATION_KEY);
+    } else if (data->trigger_overlay != 0) {
+      ToggleTriggeredOverlay(ctx, focused_component);
     }
     return;
   }
@@ -2997,6 +2999,12 @@ void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& eve
     }
     default:
       break;
+  }
+  const ComponentData* current = DataFor(ctx, component);
+  if (current != nullptr && current->trigger_overlay != 0 && current->type_id != WY_TYPE_BUTTON &&
+      current->type_id != WY_TYPE_ICON_BUTTON && current->type_id != WY_TYPE_CHECKBOX &&
+      current->type_id != WY_TYPE_RADIO && current->type_id != WY_TYPE_TOGGLE) {
+    ToggleTriggeredOverlay(ctx, component);
   }
 }
 
@@ -3338,6 +3346,236 @@ wy_node NearestDragScrollable(wy_context* ctx, wy_node target, bool* out_horizon
 
 namespace {
 
+bool IsTriggerOverlayType(uint32_t type_id) {
+  return type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL || type_id == WY_TYPE_NOTIFICATION;
+}
+
+wy_node EffectiveOverlayAnchor(const ComponentData& data) {
+  return data.anchor != 0 ? data.anchor : data.trigger;
+}
+
+void SetTriggerExpandedState(wy_context* ctx, wy_node trigger, bool expanded) {
+  if (ctx == nullptr || trigger == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, trigger);
+  if (node == nullptr) {
+    return;
+  }
+  const uint32_t previous = node->a11y_flags;
+  if (expanded) {
+    node->a11y_flags |= WY_A11Y_EXPANDED;
+  } else {
+    node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
+  }
+  if (node->a11y_flags != previous) {
+    A11yNotifyStructure(ctx, trigger);
+  }
+}
+
+void DispatchTriggerChangedEvent(wy_context* ctx, wy_node overlay, wy_node trigger) {
+  if (ctx == nullptr || overlay == 0 || FindNode(ctx, overlay) == nullptr) {
+    return;
+  }
+  wy_value payload = wy_value_i64(static_cast<int64_t>(trigger));
+  DispatchComponentEvent(ctx, overlay, WY_EVENT_TRIGGER_CHANGED, &payload, nullptr, nullptr, 0, 0);
+}
+
+void MarkOverlayAnchorChanged(wy_context* ctx, wy_node overlay, ComponentData& data) {
+  data.placement_cache.valid = false;
+  if (data.type_id == WY_TYPE_POPUP) {
+    MarkDirty(ctx, overlay);
+  }
+}
+
+OverlayCloseEvent TriggerCloseEventForType(uint32_t type_id) {
+  return type_id == WY_TYPE_MODAL ? kOverlayCloseEventCanceled : kOverlayCloseEventDismissed;
+}
+
+void UnbindOverlayTrigger(wy_context* ctx, wy_node overlay, ComponentData& data, bool emit_event) {
+  const wy_node trigger = data.trigger;
+  if (trigger == 0) {
+    return;
+  }
+  data.trigger = 0;
+  if (ComponentData* trigger_data = DataFor(ctx, trigger);
+      trigger_data != nullptr && trigger_data->trigger_overlay == overlay) {
+    trigger_data->trigger_overlay = 0;
+  }
+  SetTriggerExpandedState(ctx, trigger, false);
+  MarkOverlayAnchorChanged(ctx, overlay, data);
+  if (emit_event) {
+    DispatchTriggerChangedEvent(ctx, overlay, 0);
+  }
+}
+
+}  // namespace
+
+void SyncTriggerA11y(wy_context* ctx, wy_node overlay, wy_node trigger) {
+  if (ctx == nullptr || trigger == 0) {
+    return;
+  }
+  const ComponentData* data = DataFor(ctx, overlay);
+  const bool expanded = data != nullptr && data->open && data->trigger == trigger;
+  SetTriggerExpandedState(ctx, trigger, expanded);
+}
+
+void ClearOverlayTrigger(wy_context* ctx, wy_node overlay, bool emit_event) {
+  if (ctx == nullptr || overlay == 0) {
+    return;
+  }
+  ComponentData* data = DataFor(ctx, overlay);
+  if (data == nullptr) {
+    return;
+  }
+  UnbindOverlayTrigger(ctx, overlay, *data, emit_event);
+}
+
+wy_status SetOverlayTrigger(wy_context* ctx, wy_node overlay, wy_node trigger) {
+  if (ctx == nullptr) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  ComponentData* overlay_data = DataFor(ctx, overlay);
+  if (overlay_data == nullptr) {
+    return WY_ERR_INVALID_HANDLE;
+  }
+  if (!IsTriggerOverlayType(overlay_data->type_id)) {
+    return WY_ERR_UNSUPPORTED;
+  }
+  if (trigger == 0) {
+    ClearOverlayTrigger(ctx, overlay, true);
+    return WY_OK;
+  }
+  if (FindNode(ctx, trigger) == nullptr || DataFor(ctx, trigger) == nullptr) {
+    return WY_ERR_INVALID_HANDLE;
+  }
+  if (overlay_data->trigger == trigger) {
+    if (ComponentData* trigger_data = DataFor(ctx, trigger); trigger_data != nullptr) {
+      trigger_data->trigger_overlay = overlay;
+    }
+    SyncTriggerA11y(ctx, overlay, trigger);
+    return WY_OK;
+  }
+  if (trigger == overlay || IsDescendant(ctx, overlay, trigger)) {
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  // Replacing this overlay's trigger emits one final TRIGGER_CHANGED below.
+  UnbindOverlayTrigger(ctx, overlay, *overlay_data, false);
+  for (int retry = 0; retry < 8; ++retry) {
+    overlay_data = DataFor(ctx, overlay);
+    ComponentData* trigger_data = DataFor(ctx, trigger);
+    if (overlay_data == nullptr || trigger_data == nullptr || FindNode(ctx, overlay) == nullptr ||
+        FindNode(ctx, trigger) == nullptr) {
+      return WY_ERR_INVALID_HANDLE;
+    }
+    if (!IsTriggerOverlayType(overlay_data->type_id)) {
+      return WY_ERR_UNSUPPORTED;
+    }
+    if (trigger == overlay || IsDescendant(ctx, overlay, trigger)) {
+      return WY_ERR_INVALID_ARGUMENT;
+    }
+    const wy_node previous_overlay = trigger_data->trigger_overlay;
+    if (previous_overlay == 0 || previous_overlay == overlay) {
+      trigger_data->trigger_overlay = 0;
+      break;
+    }
+    ComponentData* previous_data = DataFor(ctx, previous_overlay);
+    if (previous_data == nullptr || previous_data->trigger != trigger) {
+      trigger_data->trigger_overlay = 0;
+      break;
+    }
+    // Last-wins rebind: detach the trigger from the previous overlay without
+    // closing it, clear expanded, and notify the previous overlay first.
+    previous_data->trigger = 0;
+    trigger_data->trigger_overlay = 0;
+    SetTriggerExpandedState(ctx, trigger, false);
+    MarkOverlayAnchorChanged(ctx, previous_overlay, *previous_data);
+    DispatchTriggerChangedEvent(ctx, previous_overlay, 0);
+  }
+  overlay_data = DataFor(ctx, overlay);
+  ComponentData* trigger_data = DataFor(ctx, trigger);
+  if (overlay_data == nullptr || trigger_data == nullptr || FindNode(ctx, overlay) == nullptr ||
+      FindNode(ctx, trigger) == nullptr) {
+    return WY_ERR_INVALID_HANDLE;
+  }
+  if (!IsTriggerOverlayType(overlay_data->type_id)) {
+    return WY_ERR_UNSUPPORTED;
+  }
+  if (trigger_data->trigger_overlay != 0 && trigger_data->trigger_overlay != overlay) {
+    const wy_node stale_overlay = trigger_data->trigger_overlay;
+    if (ComponentData* stale_data = DataFor(ctx, stale_overlay);
+        stale_data != nullptr && stale_data->trigger == trigger) {
+      stale_data->trigger = 0;
+      MarkOverlayAnchorChanged(ctx, stale_overlay, *stale_data);
+    }
+    trigger_data->trigger_overlay = 0;
+  }
+  overlay_data->trigger = trigger;
+  trigger_data->trigger_overlay = overlay;
+  MarkOverlayAnchorChanged(ctx, overlay, *overlay_data);
+  SyncTriggerA11y(ctx, overlay, trigger);
+  DispatchTriggerChangedEvent(ctx, overlay, trigger);
+  return WY_OK;
+}
+
+void ToggleTriggeredOverlay(wy_context* ctx, wy_node trigger) {
+  if (ctx == nullptr || trigger == 0) {
+    return;
+  }
+  Node* trigger_node = FindNode(ctx, trigger);
+  ComponentData* trigger_data = DataFor(ctx, trigger);
+  if (trigger_node == nullptr || trigger_data == nullptr) {
+    return;
+  }
+  if (!trigger_node->enabled || (trigger_node->a11y_flags & WY_A11Y_DISABLED) != 0) {
+    return;
+  }
+  const wy_node overlay_id = trigger_data->trigger_overlay;
+  if (overlay_id == 0) {
+    return;
+  }
+  ComponentData* overlay_data = DataFor(ctx, overlay_id);
+  if (overlay_data == nullptr || !IsTriggerOverlayType(overlay_data->type_id)) {
+    trigger_data = DataFor(ctx, trigger);
+    if (trigger_data != nullptr) {
+      trigger_data->trigger_overlay = 0;
+    }
+    SetTriggerExpandedState(ctx, trigger, false);
+    return;
+  }
+  if (overlay_data->trigger != trigger) {
+    return;
+  }
+  if (!overlay_data->open) {
+    if (overlay_data->return_focus == 0 && overlay_data->captured_return_focus == 0) {
+      // Effective fallback return focus; the public return_focus property is
+      // never overwritten by trigger activation.
+      overlay_data->captured_return_focus = trigger;
+    }
+    OpenOverlayComponent(ctx, overlay_id, overlay_data->type_id);
+    return;
+  }
+  (void)OverlayRequestClose(ctx, overlay_id, WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE,
+                            TriggerCloseEventForType(overlay_data->type_id), true, true);
+}
+
+bool OverlayTriggerActivationAllowed(wy_context* ctx, wy_node target) {
+  if (ctx == nullptr || target == 0) {
+    return false;
+  }
+  const wy_node top = TopTrappingOverlayLayer(ctx);
+  if (top == 0) {
+    return false;
+  }
+  const ComponentData* data = DataFor(ctx, top);
+  if (data == nullptr || data->trigger == 0) {
+    return false;
+  }
+  return target == data->trigger || IsDescendant(ctx, data->trigger, target);
+}
+
+namespace {
+
 template <typename Predicate>
 wy_node TopOverlayLayerWhere(wy_context* ctx, Predicate predicate) {
   if (ctx == nullptr || ctx->app.components == nullptr) {
@@ -3565,7 +3803,7 @@ void OverlayLayerInfoFill(const wy_context* ctx, const ComponentData& data, wy_o
   out->type_id = data.type_id;
   out->last_dismiss_reason = data.last_dismiss_reason;
   out->dismiss_policy = OverlayDismissPolicyFor(data);
-  out->anchor = data.anchor;
+  out->anchor = EffectiveOverlayAnchor(data);
   out->return_focus = data.return_focus != 0 ? data.return_focus : data.captured_return_focus;
   out->return_focus_fallback = data.return_focus_fallback;
   out->z_index = EffectiveOverlayZ(data);
@@ -3702,6 +3940,7 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
     MarkDirty(ctx, id);
     return;
   }
+  SyncTriggerA11y(ctx, id, data->trigger);
   if (type_id == WY_TYPE_MODAL || type_id == WY_TYPE_POPUP) {
     DispatchComponentEvent(ctx, id, WY_EVENT_OPENED, nullptr, nullptr, nullptr, 0, 0);
     DispatchComponentEvent(ctx, id, WY_EVENT_SHOWN, nullptr, nullptr, nullptr, 0, 0);
@@ -3790,6 +4029,7 @@ bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCl
   }
   data->open = false;
   data->captured_return_focus = 0;
+  SyncTriggerA11y(ctx, id, data->trigger);
   if (type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL) {
     data->active = false;
   }
@@ -3902,6 +4142,11 @@ wy_node OverlayFilterHoverTarget(wy_context* ctx, wy_node hit) {
   if (hit != 0 && (hit == top || IsDescendant(ctx, top, hit))) {
     return hit;
   }
+  const ComponentData* top_data = DataFor(ctx, top);
+  if (top_data != nullptr && top_data->trigger != 0 && hit != 0 &&
+      (hit == top_data->trigger || IsDescendant(ctx, top_data->trigger, hit))) {
+    return hit;
+  }
   return 0;
 }
 
@@ -3966,6 +4211,13 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
   }
   ComponentData* data = DataFor(ctx, top);
   if (data == nullptr) {
+    return false;
+  }
+  if (!wheel && hit != 0 && data->trigger != 0 &&
+      (hit == data->trigger || IsDescendant(ctx, data->trigger, hit))) {
+    // The overlay's own trigger remains interactive so pointer activation can
+    // toggle it closed even when the layer is modal/trapping or would treat
+    // outside presses as backdrop dismissal.
     return false;
   }
   const bool modal = OverlayLayerIsModal(ctx, top) || data->focus_trap;
@@ -4066,6 +4318,68 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
     }
     if (contains(data->captured_return_focus)) {
       data->captured_return_focus = 0;
+    }
+  }
+  // Detach trigger bindings owned by destroyed nodes and close surviving
+  // overlays whose trigger was destroyed. This runs after dangling focus
+  // handles are cleared so a trigger-destroy close cannot restore focus to the
+  // node being removed.
+  for (wy_node id : nodes) {
+    ComponentData* data = DataFor(ctx, id);
+    if (data == nullptr) {
+      continue;
+    }
+    if (data->trigger != 0) {
+      const wy_node trigger_id = data->trigger;
+      data->trigger = 0;
+      ComponentData* trigger_data = DataFor(ctx, trigger_id);
+      if (trigger_data != nullptr && trigger_data->trigger_overlay == id) {
+        trigger_data->trigger_overlay = 0;
+      }
+      if (const bool trigger_removed = contains(trigger_id); trigger_id != 0) {
+        if (trigger_removed) {
+          if (Node* trigger_node = FindNode(ctx, trigger_id); trigger_node != nullptr) {
+            trigger_node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
+          }
+        } else {
+          SetTriggerExpandedState(ctx, trigger_id, false);
+        }
+      }
+    }
+    if (data->trigger_overlay != 0) {
+      const wy_node overlay_id = data->trigger_overlay;
+      data->trigger_overlay = 0;
+      if (Node* trigger_node = FindNode(ctx, id); trigger_node != nullptr) {
+        trigger_node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
+      }
+      if (overlay_id == 0 || contains(overlay_id)) {
+        continue;
+      }
+      ComponentData* overlay_data = DataFor(ctx, overlay_id);
+      if (overlay_data == nullptr || overlay_data->trigger != id) {
+        continue;
+      }
+      overlay_data->trigger = 0;
+      if (overlay_data->anchor == id) {
+        overlay_data->anchor = 0;
+      }
+      if (overlay_data->return_focus == id) {
+        overlay_data->return_focus = 0;
+      }
+      if (overlay_data->return_focus_fallback == id) {
+        overlay_data->return_focus_fallback = 0;
+      }
+      if (overlay_data->captured_return_focus == id) {
+        overlay_data->captured_return_focus = 0;
+      }
+      MarkOverlayAnchorChanged(ctx, overlay_id, *overlay_data);
+      DispatchTriggerChangedEvent(ctx, overlay_id, 0);
+      overlay_data = DataFor(ctx, overlay_id);
+      if (overlay_data != nullptr && overlay_data->open && FindNode(ctx, overlay_id) != nullptr) {
+        const OverlayCloseEvent close_event = TriggerCloseEventForType(overlay_data->type_id);
+        (void)OverlayRequestClose(ctx, overlay_id, WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED,
+                                  close_event, true, true);
+      }
     }
   }
   // Remove destroyed layers without events and release their scroll locks
@@ -5000,7 +5314,9 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       ApplyTextCandidates(ctx, event);
       return;
     case WY_EVENT_A11Y_ACTION: {
-      if (OverlayBlocksTarget(ctx, event.target)) {
+      const bool own_trigger_activation = event.a11y_action == WY_A11Y_ACTION_ACTIVATE &&
+                                          OverlayTriggerActivationAllowed(ctx, event.target);
+      if (OverlayBlocksTarget(ctx, event.target) && !own_trigger_activation) {
         return;
       }
       const wy_node component = NearestComponentNode(ctx, event.target);
@@ -5048,6 +5364,8 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
                    data->type_id == WY_TYPE_CHECKBOX || data->type_id == WY_TYPE_RADIO ||
                    data->type_id == WY_TYPE_TOGGLE) {
           InvokeActivation(ctx, component, data->type_id, WY_ACTIVATION_A11Y);
+        } else if (data->trigger_overlay != 0) {
+          ToggleTriggeredOverlay(ctx, component);
         }
       } else if (event.a11y_action == WY_A11Y_ACTION_INCREMENT ||
                  event.a11y_action == WY_A11Y_ACTION_DECREMENT) {
@@ -5326,8 +5644,8 @@ OverlayPlacementSpec BuildPopupPlacementSpec(wy_context* ctx, Node& node, const 
   spec.arrow_size = static_cast<float>(data.arrow_size);
   spec.rtl = data.overlay_rtl;
   spec.match_anchor_width = data.match_anchor_width && !data.match_width_suspended;
-  const Node* anchor =
-      data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
+  const wy_node anchor_id = EffectiveOverlayAnchor(data);
+  const Node* anchor = anchor_id != 0 && anchor_id != node.id ? FindNode(ctx, anchor_id) : nullptr;
   if (anchor != nullptr) {
     spec.has_anchor = true;
     spec.anchor = TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
@@ -5343,8 +5661,8 @@ void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentD
   if (!runtime.overlay_relayout_frozen && data.match_width_suspended) {
     data.match_width_suspended = false;
   }
-  const Node* anchor =
-      data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
+  const wy_node anchor_id = EffectiveOverlayAnchor(data);
+  const Node* anchor = anchor_id != 0 && anchor_id != node.id ? FindNode(ctx, anchor_id) : nullptr;
   if (data.match_anchor_width && anchor != nullptr) {
     const wy_rect anchor_rect =
         TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
@@ -5464,7 +5782,7 @@ bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement*
   out->flags = solved.flags;
   out->requested_placement = solved.requested_placement;
   out->resolved_placement = solved.resolved_placement;
-  out->anchor = spec.has_anchor ? data->anchor : 0;
+  out->anchor = spec.has_anchor ? EffectiveOverlayAnchor(*data) : 0;
   out->generation = generation;
   out->viewport = viewport;
   out->anchor_rect = spec.anchor;

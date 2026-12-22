@@ -403,6 +403,30 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 30, WY_QUERY_OVERLAY_PLACEMENT, &missing), WY_OK);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_DISMISS_REQUESTED, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_ATTACH_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_DETACH_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_TRIGGER_CHANGED, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  const uint32_t trigger_overlay_types[] = {20, 21, 30};
+  for (uint32_t type : trigger_overlay_types) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, type);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_ATTACH_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DETACH_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_TRIGGER_CHANGED, &missing), WY_OK);
+  }
+  for (uint32_t type : {19u, 28u}) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_ATTACH_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DETACH_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_TRIGGER_CHANGED, &missing),
+                     WY_ERR_NOT_FOUND);
+  }
   const uint32_t shared_overlay_types[] = {19, 20, 21, 28, 30};
   const uint32_t shared_overlay_props[] = {
       WY_PROP_OVERLAY_Z,           WY_PROP_CLOSE_ON_FOCUS_LOSS,

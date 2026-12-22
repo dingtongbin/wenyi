@@ -1305,6 +1305,35 @@ void TestNativeWrappers() {
   popup.hide();
   Check(!popup.open(), "popup hide action");
 
+  int popup_trigger_events = 0;
+  CheckOk(popup.on_trigger_changed([&popup_trigger_events](const wenyi::client::ComponentEvent&) {
+    ++popup_trigger_events;
+  }),
+          "popup trigger changed subscription");
+  popup.trigger(button);
+  Check(popup_trigger_events == 1, "popup trigger attach emits event");
+  const auto popup_trigger = popup.component().trigger();
+  CheckOk(popup_trigger, "popup trigger property read");
+  Check(popup_trigger.ok() && popup_trigger.value() == button.handle(),
+        "popup trigger property matches attached element");
+  CheckOk(button.component().activate(), "popup trigger activation opens");
+  Check(popup.open(), "popup opened through trigger activation");
+  wy_a11y_info trigger_a11y = {};
+  trigger_a11y.struct_size = sizeof(trigger_a11y);
+  Check(wy_component_get_a11y(window->context().native_handle(), button.handle(), &trigger_a11y) ==
+                WY_OK &&
+            (trigger_a11y.flags & WY_A11Y_EXPANDED) != 0,
+        "popup trigger expanded flag synchronized");
+  CheckOk(button.component().activate(), "popup trigger activation closes");
+  Check(!popup.open(), "popup closed through trigger activation");
+  Check(popup.component().get_i64(WY_PROP_LAST_DISMISS_REASON).value_or(0) ==
+            WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE,
+        "popup trigger toggle dismissal reason");
+  popup.detach_trigger();
+  const auto detached_trigger = popup.component().trigger();
+  Check(detached_trigger.ok() && detached_trigger.value() == 0,
+        "popup trigger detached through wrapper");
+
   wenyi::ui::Tooltip tooltip(card, "Tooltip text");
   check_type(tooltip, WY_TYPE_TOOLTIP, "tooltip native type");
   int tooltip_shown = 0;

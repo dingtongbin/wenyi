@@ -262,6 +262,12 @@ void SyncOverlayLayerState(wy_context* ctx, wy_node id);
 // Handles open layers inside a subtree about to be destroyed or anchored to a
 // destroyed node. Called before the node store removes the subtree.
 void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes);
+/* Trigger attachment lifecycle shared by Popup/Modal/Notification. */
+void SyncTriggerA11y(wy_context* ctx, wy_node overlay, wy_node trigger);
+wy_status SetOverlayTrigger(wy_context* ctx, wy_node overlay, wy_node trigger);
+void ClearOverlayTrigger(wy_context* ctx, wy_node overlay, bool emit_event);
+void ToggleTriggeredOverlay(wy_context* ctx, wy_node trigger);
+bool OverlayTriggerActivationAllowed(wy_context* ctx, wy_node target);
 wy_node TopInteractiveOverlayLayer(wy_context* ctx);
 wy_node TopTrappingOverlayLayer(wy_context* ctx);
 wy_node TopScrollLockOverlayLayer(wy_context* ctx);

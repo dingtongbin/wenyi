@@ -685,6 +685,14 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
+  Result<void> attach_trigger(wy_component trigger) {
+    return as_void(invoke_handle(WY_ACTION_ATTACH_TRIGGER, trigger));
+  }
+
+  Result<void> detach_trigger() { return as_void(invoke(WY_ACTION_DETACH_TRIGGER)); }
+
+  Result<wy_component> trigger() { return get_handle(WY_PROP_TRIGGER); }
+
   Result<wy_value> invoke_i64(uint32_t action, int64_t value) {
     const wy_value argument = wy_value_i64(value);
     return invoke(action, &argument, 1);

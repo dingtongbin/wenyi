@@ -84,8 +84,11 @@ State<T> / Subscription / bind_*, bind_text, bind_value, ...
 their public wrappers. `ScrollView` accepts an optional `horizontal` constructor
 flag for a horizontal viewport; both orientations share the same plain
 scrollbar defaults. `Popup` is a thin wrapper over `WY_TYPE_POPUP` exposing the
-overlay placement, layer, dismissal/reason, focus-restore and query surface;
-content is ordinary child elements.
+overlay placement, layer, dismissal/reason, focus-restore, trigger attachment
+and query surface; content is ordinary child elements. `Popup`, `Modal` and
+`Notification` expose `trigger(element)`, `detach_trigger()` and
+`on_trigger_changed(...)`; the generic `Component` surface also offers
+`attach_trigger`, `detach_trigger` and `trigger()` over the same C ABI.
 
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate

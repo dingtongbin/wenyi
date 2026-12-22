@@ -1570,7 +1570,9 @@ wy_status wy_context_a11y_action(wy_context* ctx, wy_node node_id, int32_t actio
   if (node == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
-  if (wenyi::OverlayBlocksTarget(ctx, node_id)) {
+  if (wenyi::OverlayBlocksTarget(ctx, node_id) &&
+      !(action == WY_A11Y_ACTION_ACTIVATE &&
+        wenyi::OverlayTriggerActivationAllowed(ctx, node_id))) {
     // Inert background accessibility actions are ignored while a trapping
     // modal layer is open.
     return WY_OK;

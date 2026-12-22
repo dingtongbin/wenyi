@@ -266,7 +266,9 @@ Component communication uses four operations:
   `WY_PROP_RETURN_FOCUS_FALLBACK`, read-only `WY_PROP_LAST_DISMISS_REASON`/
   `WY_PROP_OVERLAY_INERT`), `WY_EVENT_DISMISS_REQUESTED` and record query
   `WY_QUERY_OVERLAY_LAYER`; Popup additionally owns placement configuration and
-  the `WY_QUERY_OVERLAY_PLACEMENT` record. Both record structs
+  the `WY_QUERY_OVERLAY_PLACEMENT` record. Popup/Modal/Notification also expose
+  the trigger contract: `WY_PROP_TRIGGER`, `WY_ACTION_ATTACH_TRIGGER`,
+  `WY_ACTION_DETACH_TRIGGER` and `WY_EVENT_TRIGGER_CHANGED`. Both record structs
   (`wy_overlay_placement`, `wy_overlay_layer`) are appended with `struct_size`
   and frozen in the ABI lock.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/

@@ -1947,6 +1947,23 @@ if(WY_BUILD_BENCH)
     set_tests_properties(wenyi_bench_overlay PROPERTIES RUN_SERIAL TRUE)
   endif()
 
+  add_executable(wenyi_bench_trigger tests/bench/trigger_bench.cpp)
+  target_link_libraries(wenyi_bench_trigger PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_trigger PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_trigger PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_trigger PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_trigger PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_trigger
+      COMMAND wenyi_bench_trigger --out "${CMAKE_BINARY_DIR}/perf/trigger.json")
+    set_tests_properties(wenyi_bench_trigger PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
   add_executable(wenyi_term_bench term/tests/term_bench.cpp)
   target_link_libraries(wenyi_term_bench PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_term_bench PRIVATE

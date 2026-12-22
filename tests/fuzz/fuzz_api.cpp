@@ -14,6 +14,8 @@
 #include <string>
 
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+#include "wenyi/wenyi_diagnostics.h"
 
 namespace {
 
@@ -136,9 +138,46 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   root.background = wy_color{8, 12, 24, 255};
   wy_node_set_style(ctx, wy_context_root(ctx), &root);
 
+  wy_component trigger_buttons[2] = {};
+  wy_component overlay_components[3] = {};
+  {
+    wy_style trigger_style = {};
+    wy_style_init(&trigger_style, sizeof(trigger_style));
+    trigger_style.position = WY_POSITION_ABSOLUTE;
+    trigger_style.left.kind = WY_LENGTH_PX;
+    trigger_style.left.value = 8.0f;
+    trigger_style.top.kind = WY_LENGTH_PX;
+    trigger_style.top.value = 8.0f;
+    trigger_style.width.kind = WY_LENGTH_PX;
+    trigger_style.width.value = 40.0f;
+    trigger_style.height.kind = WY_LENGTH_PX;
+    trigger_style.height.value = 20.0f;
+    for (int index = 0; index < 2; ++index) {
+      wy_component_desc desc = wy_component_desc_zero();
+      desc.type_id = WY_TYPE_BUTTON;
+      desc.parent = wy_context_root(ctx);
+      desc.style = &trigger_style;
+      wy_component_create(ctx, &desc, &trigger_buttons[index]);
+    }
+    wy_style overlay_style = {};
+    wy_style_init(&overlay_style, sizeof(overlay_style));
+    overlay_style.width.kind = WY_LENGTH_PX;
+    overlay_style.width.value = 80.0f;
+    overlay_style.height.kind = WY_LENGTH_PX;
+    overlay_style.height.value = 40.0f;
+    const uint32_t overlay_types[3] = {WY_TYPE_POPUP, WY_TYPE_MODAL, WY_TYPE_NOTIFICATION};
+    for (int index = 0; index < 3; ++index) {
+      wy_component_desc desc = wy_component_desc_zero();
+      desc.type_id = overlay_types[index];
+      desc.parent = wy_context_root(ctx);
+      desc.style = &overlay_style;
+      wy_component_create(ctx, &desc, &overlay_components[index]);
+    }
+  }
+
   const int ops = 1 + static_cast<int>(reader.U8() % kMaxOps);
   for (int step = 0; step < ops && reader.Remaining(); ++step) {
-    switch (reader.U8() % 24) {
+    switch (reader.U8() % 27) {
       case 0: {  // Style the root or a live box.
         wy_style style = ReadStyle(&reader);
         wy_node target = wy_context_root(ctx);
@@ -446,6 +485,62 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         buffer = nullptr;
         if (wy_context_dump_a11y(ctx, &buffer) == WY_OK && buffer != nullptr) {
           wy_buffer_release(buffer);
+        }
+        break;
+      }
+      case 24: {  // Random trigger property assignment, including stale handles.
+        const wy_component overlay = overlay_components[reader.U8() % 3];
+        if (overlay == 0) {
+          break;
+        }
+        wy_component candidate = 0;
+        switch (reader.U8() % 4) {
+          case 0:
+          case 1:
+            candidate = trigger_buttons[reader.U8() % 2];
+            break;
+          case 2:
+            candidate = overlay_components[reader.U8() % 3];
+            break;
+          default:
+            candidate = static_cast<wy_component>(reader.U32());
+            break;
+        }
+        wy_component_set_handle(ctx, overlay, WY_PROP_TRIGGER, candidate);
+        wy_value trigger_value = wy_value_zero();
+        wy_component_get(ctx, overlay, WY_PROP_TRIGGER, &trigger_value);
+        break;
+      }
+      case 25: {  // Attach/detach trigger actions with arbitrary handles.
+        const wy_component overlay = overlay_components[reader.U8() % 3];
+        if (overlay == 0) {
+          break;
+        }
+        if (reader.U8() % 2 == 0) {
+          wy_component candidate = trigger_buttons[reader.U8() % 2];
+          if (reader.U8() % 4 == 0) {
+            candidate = static_cast<wy_component>(reader.U32());
+          }
+          wy_value argument = wy_value_handle(candidate);
+          wy_component_invoke(ctx, overlay, WY_ACTION_ATTACH_TRIGGER, &argument, 1, nullptr);
+        } else {
+          wy_component_invoke(ctx, overlay, WY_ACTION_DETACH_TRIGGER, nullptr, 0, nullptr);
+        }
+        break;
+      }
+      case 26: {  // Trigger/overlay destruction exercises detached cleanup paths.
+        if (reader.U8() % 2 == 0) {
+          const int trigger_index = reader.U8() % 2;
+          if (trigger_buttons[trigger_index] != 0) {
+            wy_component_destroy(ctx, trigger_buttons[trigger_index]);
+            trigger_buttons[trigger_index] = 0;
+          }
+        } else {
+          const int overlay_index = reader.U8() % 3;
+          if (overlay_components[overlay_index] != 0) {
+            wy_component_destroy(ctx, overlay_components[overlay_index]);
+            overlay_components[overlay_index] = 0;
+          }
         }
         break;
       }

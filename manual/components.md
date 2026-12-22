@@ -90,8 +90,8 @@ A close request routed through the vetoable path emits
 payload; returning `WY_EVENT_STOP` vetoes it. Allowed closes store
 `WY_PROP_LAST_DISMISS_REASON`. `WY_ACTION_DISMISS_REASON` accepts the public
 reasons 1..5 (programmatic, escape, outside pointer, trigger toggle, focus loss);
-internal lifecycle reasons (ancestor close, destroy, anchor destroyed) are not
-accepted from the public action. The close event contract remains type-specific:
+internal lifecycle reasons (ancestor close, destroy, anchor destroyed, trigger
+destroyed) are not accepted from the public action. The close event contract remains type-specific:
 Popup/ContextMenu dismissals emit `WY_EVENT_DISMISSED` with the reason payload
 then `closed`/`hidden`; Modal Escape/outside dismissal preserves the Modal
 cancel contract by emitting `canceled` then `closed`/`hidden` (explicit Modal
@@ -102,6 +102,31 @@ close, with `shown` on open. `WY_QUERY_OVERLAY_LAYER` returns a
 dismissal policy, scroll-lock depth and effective focus-restore targets;
 `WY_PROP_OVERLAY_INERT` reports whether a layer is inert under a higher modal
 layer.
+
+Popup, Modal and Notification accept a wrapper-free trigger attachment through
+`WY_PROP_TRIGGER` (handle, `0` detaches), `WY_ACTION_ATTACH_TRIGGER` (one handle
+argument) and `WY_ACTION_DETACH_TRIGGER`; other component types return
+`WY_ERR_UNSUPPORTED`. Attaching an existing component (normally a Button,
+IconButton or other focusable component) never reparents or wraps it. One
+trigger drives one overlay at a time (last attach wins: reattaching a trigger
+detaches it from its previous overlay without closing that overlay);
+invalid or stale handles return `WY_ERR_INVALID_HANDLE`, and using the overlay
+itself or one of its descendants as trigger returns `WY_ERR_INVALID_ARGUMENT`.
+`WY_EVENT_TRIGGER_CHANGED` is dispatched on the overlay with the new trigger
+handle in `payload.i64` (`0` when detached or when the trigger is destroyed).
+Primary pointer activation, Enter/Space and accessibility activation toggle the
+overlay through the normal dismissal request/veto path with
+`WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE`; disabled triggers ignore activation.
+When `WY_PROP_ANCHOR` is `0`, Popup placement uses the trigger as the effective
+anchor (an explicit anchor always wins). Opening through a trigger uses it as
+fallback return focus when no explicit or captured target exists, without
+persisting the explicit `WY_PROP_RETURN_FOCUS` property. The trigger's
+`WY_A11Y_EXPANDED` flag mirrors overlay open state while its role, name and
+description remain untouched. Destroying a trigger detaches it and, when the
+overlay is open, requests close with
+`WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED` (vetoable; the handle is cleared
+even when vetoed). Destroying an overlay clears the trigger binding and
+expanded flag.
 
 `WY_PROP_MODAL` blocks background pointer, keyboard, focus and wheel
 interaction; `WY_PROP_FOCUS_TRAP` cycles Tab/Shift+Tab within the topmost

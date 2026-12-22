@@ -41,6 +41,16 @@ class Popup : public Element {
     return *this;
   }
 
+  Popup& trigger(Element& element) {
+    ui().report(component().attach_trigger(element.handle()), "popup.trigger");
+    return *this;
+  }
+
+  Popup& detach_trigger() {
+    ui().report(component().detach_trigger(), "popup.detach_trigger");
+    return *this;
+  }
+
   Popup& placement(int32_t value) {
     ui().report(component().set_i64(WY_PROP_PLACEMENT, value), "popup.placement");
     return *this;
@@ -221,6 +231,12 @@ class Popup : public Element {
   client::Result<void> on_opened(F&& callback) {
     return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_OPENED, std::forward<F>(callback),
                            "popup.on_opened");
+  }
+
+  template <typename F>
+  client::Result<void> on_trigger_changed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_TRIGGER_CHANGED,
+                           std::forward<F>(callback), "popup.on_trigger_changed");
   }
 
   template <typename F>
@@ -445,6 +461,16 @@ class Modal : public Element {
     return *this;
   }
 
+  Modal& trigger(Element& element) {
+    ui().report(component().attach_trigger(element.handle()), "modal.trigger");
+    return *this;
+  }
+
+  Modal& detach_trigger() {
+    ui().report(component().detach_trigger(), "modal.detach_trigger");
+    return *this;
+  }
+
   Modal& close_label(std::string_view value) {
     close_label_ = value.empty() ? std::string("Close") : std::string(value);
     if (close_button_) {
@@ -521,6 +547,12 @@ class Modal : public Element {
   client::Result<void> on_shown(F&& callback) {
     return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_SHOWN, std::forward<F>(callback),
                            "modal.on_shown");
+  }
+
+  template <typename F>
+  client::Result<void> on_trigger_changed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_TRIGGER_CHANGED,
+                           std::forward<F>(callback), "modal.on_trigger_changed");
   }
 
   template <typename F>
@@ -630,6 +662,16 @@ class Notification : public Element {
     return *this;
   }
 
+  Notification& trigger(Element& element) {
+    ui().report(component().attach_trigger(element.handle()), "notification.trigger");
+    return *this;
+  }
+
+  Notification& detach_trigger() {
+    ui().report(component().detach_trigger(), "notification.detach_trigger");
+    return *this;
+  }
+
   Notification& dismiss_label(std::string_view value) {
     dismiss_label_ = value.empty() ? std::string("Dismiss") : std::string(value);
     if (dismiss_button_) {
@@ -694,6 +736,12 @@ class Notification : public Element {
     }
     subscriptions_.push_back(std::move(subscription).value());
     return client::success();
+  }
+
+  template <typename F>
+  client::Result<void> on_trigger_changed(F&& callback) {
+    return subscribe_event(WY_EVENT_CLASS_LIFECYCLE, WY_EVENT_TRIGGER_CHANGED,
+                           std::forward<F>(callback), "notification.on_trigger_changed");
   }
 
  private:

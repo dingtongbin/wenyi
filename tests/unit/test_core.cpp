@@ -8143,6 +8143,84 @@ void TestCoreOverlayDestroyFocusRestore() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreTriggerCleanupAndFocusFallback() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 360;
+  config.height = 260;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_button = [&](float x, float y, float w, float h) {
+    const wy_style style = OverlayTestAbsStyle(x, y, w, h);
+    return OverlayTestCreate(ctx, WY_TYPE_BUTTON, root, &style);
+  };
+
+  // Overlay destroy clears the reverse binding, clears expanded, and restores
+  // focus through the captured trigger fallback.
+  const wy_component trigger_overlay = make_button(20.0f, 20.0f, 80.0f, 24.0f);
+  wy_component content = 0;
+  const wy_component popup = OverlayTestCreatePopup(ctx, root, 100.0f, 40.0f, &content);
+  const wy_style child_style = OverlayTestBoxStyle(80.0f, 22.0f);
+  const wy_component child = OverlayTestCreate(ctx, WY_TYPE_BUTTON, content, &child_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger_overlay), WY_OK);
+  wenyi::ComponentData* popup_data = wenyi::DataFor(ctx, popup);
+  wenyi::ComponentData* trigger_data = wenyi::DataFor(ctx, trigger_overlay);
+  WY_TEST_CHECK(popup_data != nullptr && popup_data->trigger == trigger_overlay);
+  WY_TEST_CHECK(trigger_data != nullptr && trigger_data->trigger_overlay == popup);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, trigger_overlay, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child);
+  popup_data = wenyi::DataFor(ctx, popup);
+  trigger_data = wenyi::DataFor(ctx, trigger_overlay);
+  WY_TEST_CHECK(popup_data != nullptr && popup_data->return_focus == 0 &&
+                popup_data->captured_return_focus == trigger_overlay);
+  WY_TEST_CHECK(trigger_data != nullptr && trigger_data->trigger_overlay == popup);
+  const wenyi::Node* trigger_node = wenyi::FindNode(ctx, trigger_overlay);
+  WY_TEST_CHECK(trigger_node != nullptr && (trigger_node->a11y_flags & WY_A11Y_EXPANDED) != 0);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup), WY_OK);
+  trigger_data = wenyi::DataFor(ctx, trigger_overlay);
+  trigger_node = wenyi::FindNode(ctx, trigger_overlay);
+  WY_TEST_CHECK(trigger_data != nullptr && trigger_data->trigger_overlay == 0);
+  WY_TEST_CHECK(trigger_node != nullptr && (trigger_node->a11y_flags & WY_A11Y_EXPANDED) == 0);
+  WY_TEST_CHECK_EQ(ctx->focused, trigger_overlay);
+
+  // Trigger destroy while open closes the overlay with reason 9 and leaves no
+  // hanging overlay trigger handle.
+  const wy_component trigger_open = make_button(120.0f, 20.0f, 80.0f, 24.0f);
+  wy_component content2 = 0;
+  const wy_component popup2 = OverlayTestCreatePopup(ctx, root, 100.0f, 40.0f, &content2);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup2, WY_PROP_TRIGGER, trigger_open), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger_open, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup2, WY_PROP_OPEN), 1);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, trigger_open), WY_OK);
+  popup_data = wenyi::DataFor(ctx, popup2);
+  WY_TEST_CHECK(popup_data != nullptr && popup_data->trigger == 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup2, WY_PROP_OPEN), 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup2, WY_PROP_LAST_DISMISS_REASON),
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED));
+
+  // Trigger destroy while closed detaches without closing or dangling.
+  const wy_component trigger_closed = make_button(220.0f, 20.0f, 80.0f, 24.0f);
+  wy_component content3 = 0;
+  const wy_component popup3 = OverlayTestCreatePopup(ctx, root, 100.0f, 40.0f, &content3);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup3, WY_PROP_TRIGGER, trigger_closed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, trigger_closed), WY_OK);
+  popup_data = wenyi::DataFor(ctx, popup3);
+  WY_TEST_CHECK(popup_data != nullptr && popup_data->trigger == 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, popup3, WY_PROP_OPEN), 0);
+  wy_context_destroy(ctx);
+}
+
 void TestCoreOverlayPointerReleaseAndScrollLock() {
   wy_config config = {};
   wy_config_init(&config);
@@ -9043,6 +9121,7 @@ int main() {
   TestOverlayPlacementMath();
   TestCoreOverlayLayerMechanism();
   TestCoreOverlayDestroyFocusRestore();
+  TestCoreTriggerCleanupAndFocusFallback();
   TestCoreOverlayPointerReleaseAndScrollLock();
   TestCoreOverlayInertBarriers();
   TestCoreOverlayTimerVetoOneShot();

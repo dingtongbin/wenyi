@@ -5,6 +5,8 @@
 #include <string>
 
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
+#include "wenyi/wenyi_diagnostics.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (data == nullptr || size < 8 || size > (1u << 20)) {
@@ -35,10 +37,62 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   box.height.value = 40.0f;
   box.background = wy_color{40, 120, 220, 255};
   wy_box_create(ctx, wy_context_root(ctx), &box);
+
+  wy_component trigger = 0;
+  wy_component popup = 0;
+  {
+    wy_style trigger_style = {};
+    wy_style_init(&trigger_style, sizeof(trigger_style));
+    trigger_style.position = WY_POSITION_ABSOLUTE;
+    trigger_style.left.kind = WY_LENGTH_PX;
+    trigger_style.left.value = 0.0f;
+    trigger_style.top.kind = WY_LENGTH_PX;
+    trigger_style.top.value = 0.0f;
+    trigger_style.width.kind = WY_LENGTH_PX;
+    trigger_style.width.value = 160.0f;
+    trigger_style.height.kind = WY_LENGTH_PX;
+    trigger_style.height.value = 120.0f;
+    wy_component_desc trigger_desc = wy_component_desc_zero();
+    trigger_desc.type_id = WY_TYPE_BUTTON;
+    trigger_desc.parent = wy_context_root(ctx);
+    trigger_desc.style = &trigger_style;
+    if (wy_component_create(ctx, &trigger_desc, &trigger) == WY_OK && trigger != 0) {
+      wy_style popup_style = {};
+      wy_style_init(&popup_style, sizeof(popup_style));
+      popup_style.width.kind = WY_LENGTH_PX;
+      popup_style.width.value = 80.0f;
+      popup_style.height.kind = WY_LENGTH_PX;
+      popup_style.height.value = 40.0f;
+      wy_component_desc popup_desc = wy_component_desc_zero();
+      popup_desc.type_id = WY_TYPE_POPUP;
+      popup_desc.parent = wy_context_root(ctx);
+      popup_desc.style = &popup_style;
+      if (wy_component_create(ctx, &popup_desc, &popup) == WY_OK && popup != 0) {
+        wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger);
+        wy_component_set_bool(ctx, popup, WY_PROP_CLOSE_ON_ESCAPE, 1);
+        wy_component_set_bool(ctx, popup, WY_PROP_CLOSE_ON_BACKDROP, 1);
+      }
+    }
+  }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
 
-  const float x = static_cast<float>(data[0]);
-  const float y = static_cast<float>(data[1]);
+  const bool pointer_inside = (data[2] % 2) != 0;
+  const float x = pointer_inside ? 80.0f : static_cast<float>(data[0]);
+  const float y = pointer_inside ? 60.0f : static_cast<float>(data[1]);
+  const int32_t button = data[3] % 3;
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, x, y, button);
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, x, y, button);
+  wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y, 0);
+  if (trigger != 0 && (data[4] % 2) == 0) {
+    wy_component_invoke(ctx, trigger, WY_ACTION_FOCUS, nullptr, 0, nullptr);
+  }
+  const int32_t keys[] = {WY_KEY_ENTER, WY_KEY_SPACE, WY_KEY_ESCAPE, WY_KEY_TAB};
+  const int32_t key = keys[data[5] % 4];
+  wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, key, 0);
+  wy_context_inject_key(ctx, WY_EVENT_KEY_UP, key, 0);
+  if (pointer_inside && trigger != 0) {
+    wy_context_a11y_action(ctx, trigger, WY_A11Y_ACTION_ACTIVATE, 0.0f);
+  }
   wy_context_inject_pointer(ctx, data[2] % 2 == 0 ? WY_EVENT_POINTER_DOWN : WY_EVENT_POINTER_UP, x,
                             y, data[3] % 3);
   wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, x, y, 0);

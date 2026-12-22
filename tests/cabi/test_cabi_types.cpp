@@ -160,6 +160,53 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   return WY_EVENT_CONTINUE;
 }
 
+struct TriggerChangedLog {
+  wy_component targets[16] = {};
+  int64_t payloads[16] = {};
+  int count = 0;
+};
+
+int32_t WY_CALL RecordTriggerChanged(void* user, const wy_component_event* event) {
+  auto* log = static_cast<TriggerChangedLog*>(user);
+  if (log == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->event_id != WY_EVENT_TRIGGER_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  if (log->count < 16) {
+    log->targets[log->count] = event->target;
+    log->payloads[log->count] = event->payload.i64;
+  }
+  ++log->count;
+  return WY_EVENT_CONTINUE;
+}
+
+struct OverlayDismissProbe {
+  bool veto = false;
+  int requests = 0;
+  int64_t request_reason = 0;
+  int dismissed = 0;
+  int64_t dismissed_reason = 0;
+};
+
+int32_t WY_CALL ObserveDismissProbe(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<OverlayDismissProbe*>(user);
+  if (probe == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->event_id == WY_EVENT_DISMISS_REQUESTED) {
+    ++probe->requests;
+    probe->request_reason = event->payload.i64;
+    return probe->veto ? WY_EVENT_STOP : WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_EVENT_DISMISSED) {
+    ++probe->dismissed;
+    probe->dismissed_reason = event->payload.i64;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 struct OverlayQueryCapture {
   wy_overlay_placement placement = {};
   wy_overlay_layer layer = {};
@@ -2365,6 +2412,578 @@ void TestSharedOverlayContractAbi() {
   wy_context_destroy(ctx);
 }
 
+void TestTriggerAttachment() {
+  wy_context* ctx = MakeContext(360, 260);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_abs = [](float x, float y, float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    style.position = WY_POSITION_ABSOLUTE;
+    style.left.kind = WY_LENGTH_PX;
+    style.left.value = x;
+    style.top.kind = WY_LENGTH_PX;
+    style.top.value = y;
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = w;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = h;
+    return style;
+  };
+  auto make_box = [](float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = w;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = h;
+    return style;
+  };
+  auto create_button = [&](wy_component parent, float x, float y, float w, float h) {
+    const wy_style style = make_abs(x, y, w, h);
+    return CreateType(ctx, WY_TYPE_BUTTON, parent, &style);
+  };
+  auto get_value = [&](wy_component component, uint32_t prop) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, prop, &value), WY_OK);
+    return value;
+  };
+  auto get_trigger = [&](wy_component overlay) {
+    return get_value(overlay, WY_PROP_TRIGGER).handle;
+  };
+  auto is_open = [&](wy_component overlay) { return get_value(overlay, WY_PROP_OPEN).u64 != 0; };
+  auto get_a11y = [&](wy_component component) {
+    wy_a11y_info info = {};
+    info.struct_size = sizeof(info);
+    WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, component, &info), WY_OK);
+    return info;
+  };
+  auto is_expanded = [&](wy_component component) {
+    return (get_a11y(component).flags & WY_A11Y_EXPANDED) != 0;
+  };
+  auto is_focused = [&](wy_component component) {
+    return get_value(component, WY_PROP_FOCUSED).u64 != 0;
+  };
+
+  const wy_component trigger1 = create_button(root, 20.0f, 20.0f, 80.0f, 24.0f);
+  const wy_component trigger2 = create_button(root, 120.0f, 20.0f, 80.0f, 24.0f);
+  const wy_component trigger3 = create_button(root, 220.0f, 20.0f, 80.0f, 24.0f);
+  const wy_component explicit_anchor = create_button(root, 150.0f, 170.0f, 60.0f, 20.0f);
+  const wy_component tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, root);
+  wy_a11y_info initial_a11y = {};
+  initial_a11y.struct_size = sizeof(initial_a11y);
+  initial_a11y.role = WY_A11Y_ROLE_BUTTON;
+  initial_a11y.flags = WY_A11Y_FOCUSABLE;
+  initial_a11y.name = "Open actions";
+  initial_a11y.description = "Shows the popup actions";
+  WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, trigger1, &initial_a11y), WY_OK);
+
+  const wy_component popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_style popup_content_style = make_box(120.0f, 50.0f);
+  const wy_component popup_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, popup, &popup_content_style);
+  const wy_style child_style = make_box(90.0f, 22.0f);
+  const wy_component popup_child = CreateType(ctx, WY_TYPE_BUTTON, popup_content, &child_style);
+  TriggerChangedLog changed;
+  wy_subscription changed_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, popup, WY_EVENT_TRIGGER_CHANGED,
+                                                RecordTriggerChanged, &changed, &changed_sub),
+                   WY_OK);
+  EventCounter activated;
+  wy_subscription activated_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, trigger1, WY_EVENT_ACTIVATED, CountEvent,
+                                                &activated, &activated_sub),
+                   WY_OK);
+  OverlayDismissProbe dismiss_probe;
+  wy_subscription dismiss_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, popup, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                          0, ObserveDismissProbe, &dismiss_probe, &dismiss_sub),
+                   WY_OK);
+
+  // Unsupported types return UNSUPPORTED for the property and both actions.
+  wy_value scratch = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_TRIGGER, &scratch), WY_ERR_UNSUPPORTED);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_TRIGGER, trigger1),
+                   WY_ERR_UNSUPPORTED);
+  wy_value attach_arg = wy_value_handle(trigger1);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, tooltip, WY_ACTION_ATTACH_TRIGGER, &attach_arg, 1, nullptr),
+      WY_ERR_UNSUPPORTED);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_DETACH_TRIGGER, nullptr, 0, nullptr),
+                   WY_ERR_UNSUPPORTED);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, trigger1, WY_PROP_TRIGGER, &scratch), WY_ERR_UNSUPPORTED);
+
+  // Invalid, stale, self and descendant trigger handles are rejected.
+  const wy_component stale_trigger = create_button(root, 20.0f, 60.0f, 60.0f, 20.0f);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, stale_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, stale_trigger),
+                   WY_ERR_INVALID_HANDLE);
+  wy_value stale_arg = wy_value_handle(stale_trigger);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, popup, WY_ACTION_ATTACH_TRIGGER, &stale_arg, 1, nullptr),
+      WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, popup),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value self_arg = wy_value_handle(popup);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_ATTACH_TRIGGER, &self_arg, 1, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, popup_child),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value descendant_arg = wy_value_handle(popup_child);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, popup, WY_ACTION_ATTACH_TRIGGER, &descendant_arg, 1, nullptr),
+      WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(changed.count, 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_ATTACH_TRIGGER, nullptr, 0, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value wrong_kind = wy_value_i64(static_cast<int64_t>(trigger1));
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, popup, WY_ACTION_ATTACH_TRIGGER, &wrong_kind, 1, nullptr),
+      WY_ERR_INVALID_ARGUMENT);
+
+  // Property and action attach/detach are equivalent and update the event log.
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(popup), trigger1);
+  WY_TEST_CHECK_EQ(changed.count, 1);
+  WY_TEST_CHECK_EQ(changed.targets[0], popup);
+  WY_TEST_CHECK_EQ(changed.payloads[0], static_cast<int64_t>(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(changed.count, 1);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, 0), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(popup), 0u);
+  WY_TEST_CHECK_EQ(changed.count, 2);
+  WY_TEST_CHECK_EQ(changed.payloads[1], 0);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, 0), WY_OK);
+  WY_TEST_CHECK_EQ(changed.count, 2);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, popup, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(popup), trigger1);
+  WY_TEST_CHECK_EQ(changed.count, 3);
+  WY_TEST_CHECK_EQ(changed.payloads[2], static_cast<int64_t>(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_detach_trigger(ctx, popup), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(popup), 0u);
+  WY_TEST_CHECK_EQ(changed.count, 4);
+  WY_TEST_CHECK_EQ(changed.payloads[3], 0);
+  WY_TEST_CHECK_EQ(wy_component_detach_trigger(ctx, popup), WY_OK);
+  WY_TEST_CHECK_EQ(changed.count, 4);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, popup, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(changed.count, 5);
+
+  // Last-wins rebind detaches the previous overlay, leaves it open, clears the
+  // old expanded state, and emits TRIGGER_CHANGED on both overlays in order.
+  const wy_component popup2 = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_style popup2_content_style = make_box(90.0f, 35.0f);
+  const wy_component popup2_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, popup2, &popup2_content_style);
+  WY_TEST_CHECK(popup2_content != 0);
+  TriggerChangedLog rebind_log;
+  wy_subscription popup_rebind_sub = 0;
+  wy_subscription popup2_rebind_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, popup, WY_EVENT_TRIGGER_CHANGED, RecordTriggerChanged,
+                                   &rebind_log, &popup_rebind_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, popup2, WY_EVENT_TRIGGER_CHANGED, RecordTriggerChanged,
+                                   &rebind_log, &popup2_rebind_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup2, WY_PROP_TRIGGER, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(popup), 0u);
+  WY_TEST_CHECK_EQ(get_trigger(popup2), trigger1);
+  WY_TEST_CHECK_EQ(rebind_log.count, 2);
+  WY_TEST_CHECK_EQ(rebind_log.targets[0], popup);
+  WY_TEST_CHECK_EQ(rebind_log.payloads[0], 0);
+  WY_TEST_CHECK_EQ(rebind_log.targets[1], popup2);
+  WY_TEST_CHECK_EQ(rebind_log.payloads[1], static_cast<int64_t>(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(is_open(popup2) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, popup, trigger1), WY_OK);
+  WY_TEST_CHECK(is_open(popup2));
+  WY_TEST_CHECK_EQ(get_trigger(popup2), 0u);
+  WY_TEST_CHECK_EQ(get_trigger(popup), trigger1);
+  WY_TEST_CHECK_EQ(rebind_log.count, 4);
+  WY_TEST_CHECK_EQ(rebind_log.targets[2], popup2);
+  WY_TEST_CHECK_EQ(rebind_log.payloads[2], 0);
+  WY_TEST_CHECK_EQ(rebind_log.targets[3], popup);
+  WY_TEST_CHECK_EQ(rebind_log.payloads[3], static_cast<int64_t>(trigger1));
+  WY_TEST_CHECK(!is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  // Replacing an overlay's own trigger emits one event for the new handle.
+  rebind_log = TriggerChangedLog{};
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger2), WY_OK);
+  WY_TEST_CHECK_EQ(rebind_log.count, 1);
+  WY_TEST_CHECK_EQ(rebind_log.targets[0], popup);
+  WY_TEST_CHECK_EQ(rebind_log.payloads[0], static_cast<int64_t>(trigger2));
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, popup_rebind_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, popup2_rebind_sub), WY_OK);
+
+  // Effective anchor fallback and explicit anchor precedence.
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, popup, WY_PROP_PLACEMENT, WY_POPUP_PLACEMENT_BOTTOM_START), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  OverlayQueryCapture capture;
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_placement);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, trigger1);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.x - 20.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.y - 20.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.w - 80.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.h - 24.0f) < 0.1f);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK_EQ(capture.layer.anchor, trigger1);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, explicit_anchor), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_placement);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, explicit_anchor);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.x - 150.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.y - 170.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(get_trigger(popup), trigger1);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, trigger1);
+
+  // Programmatic open/close and trigger-driven activation sync EXPANDED.
+  WY_TEST_CHECK(!is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+  activated = EventCounter{};
+  dismiss_probe = OverlayDismissProbe{};
+
+  const float trigger_x = 60.0f;
+  const float trigger_y = 32.0f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 1);
+  wy_a11y_info trigger_a11y = get_a11y(trigger1);
+  WY_TEST_CHECK_EQ(trigger_a11y.role, WY_A11Y_ROLE_BUTTON);
+  WY_TEST_CHECK(std::strcmp(trigger_a11y.name, "Open actions") == 0);
+  WY_TEST_CHECK(std::strcmp(trigger_a11y.description, "Shows the popup actions") == 0);
+  WY_TEST_CHECK((trigger_a11y.flags & WY_A11Y_FOCUSABLE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 2);
+  WY_TEST_CHECK_EQ(dismiss_probe.requests, 1);
+  WY_TEST_CHECK_EQ(dismiss_probe.request_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, 1);
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(get_value(popup, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, 1);
+
+  // Enter/Space toggle.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(is_focused(trigger1));
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 3);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 4);
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, 2);
+
+  // Accessibility activation toggles open/close.
+  WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, trigger1, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 5);
+  WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, trigger1, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(activated.total, 6);
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, 3);
+
+  // Vetoed trigger-toggle close leaves the overlay open and expanded.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  dismiss_probe.veto = true;
+  const int veto_requests_before = dismiss_probe.requests;
+  const int veto_dismissed_before = dismiss_probe.dismissed;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(dismiss_probe.requests, veto_requests_before + 1);
+  WY_TEST_CHECK_EQ(dismiss_probe.request_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, veto_dismissed_before);
+  dismiss_probe.veto = false;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(dismiss_probe.dismissed, veto_dismissed_before + 1);
+
+  // Disabled trigger (enabled false or accessibility disabled) ignores activation.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup));
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, trigger1, WY_PROP_ENABLED, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, trigger_x, trigger_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup) && is_expanded(trigger1));
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, trigger1, WY_PROP_ENABLED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, trigger1, WY_PROP_A11Y_FLAGS, WY_A11Y_FOCUSABLE | WY_A11Y_DISABLED),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(popup));
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, trigger1, WY_PROP_A11Y_FLAGS, WY_A11Y_FOCUSABLE),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+
+  // Explicit return focus wins; trigger fallback restores when none is set and
+  // never overwrites WY_PROP_RETURN_FOCUS.
+  const wy_component trigger_return = create_button(root, 20.0f, 200.0f, 70.0f, 24.0f);
+  const wy_component explicit_return = create_button(root, 110.0f, 200.0f, 70.0f, 24.0f);
+  const wy_component popup_return = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_style return_content_style = make_box(100.0f, 40.0f);
+  const wy_component return_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, popup_return, &return_content_style);
+  const wy_style return_child_style = make_box(80.0f, 22.0f);
+  const wy_component return_child =
+      CreateType(ctx, WY_TYPE_BUTTON, return_content, &return_child_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup_return, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, popup_return, trigger_return), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, popup_return, WY_PROP_RETURN_FOCUS, explicit_return), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, trigger_return, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(popup_return) && is_expanded(trigger_return));
+  WY_TEST_CHECK(is_focused(return_child));
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup_return, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.layer.return_focus, explicit_return);
+  WY_TEST_CHECK_EQ(get_value(popup_return, WY_PROP_RETURN_FOCUS).handle, explicit_return);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, trigger_return, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!is_open(popup_return) && !is_expanded(trigger_return));
+  WY_TEST_CHECK(is_focused(explicit_return));
+
+  const wy_component trigger_fallback = create_button(root, 200.0f, 200.0f, 70.0f, 24.0f);
+  const wy_component popup_fallback = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_component fallback_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, popup_fallback, &return_content_style);
+  const wy_component fallback_child =
+      CreateType(ctx, WY_TYPE_BUTTON, fallback_content, &return_child_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup_fallback, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup_fallback, WY_PROP_TRIGGER, trigger_fallback),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, trigger_fallback, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(popup_fallback) && is_expanded(trigger_fallback));
+  WY_TEST_CHECK(is_focused(fallback_child));
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup_fallback, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.layer.return_focus, trigger_fallback);
+  WY_TEST_CHECK_EQ(get_value(popup_fallback, WY_PROP_RETURN_FOCUS).handle, trigger_fallback);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, trigger_fallback, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(!is_open(popup_fallback) && !is_expanded(trigger_fallback));
+  WY_TEST_CHECK(is_focused(trigger_fallback));
+  WY_TEST_CHECK_EQ(get_value(popup_fallback, WY_PROP_RETURN_FOCUS).handle, 0u);
+
+  // Modal and Notification share the trigger contract. The Modal remains
+  // toggleable through its own trigger while trapping.
+  const wy_style modal_style = make_abs(200.0f, 130.0f, 140.0f, 80.0f);
+  const wy_component modal = CreateType(ctx, WY_TYPE_MODAL, root, &modal_style);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, modal, WY_PROP_TRIGGER, trigger2), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(modal), trigger2);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger2, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(modal) && is_expanded(trigger2));
+  WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, trigger2, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+  WY_TEST_CHECK(!is_open(modal) && !is_expanded(trigger2));
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger2, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 160.0f, 32.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 160.0f, 32.0f, 1), WY_OK);
+  WY_TEST_CHECK(!is_open(modal) && !is_expanded(trigger2));
+
+  const wy_component notification = CreateType(ctx, WY_TYPE_NOTIFICATION, root);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, notification, trigger3), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(notification), trigger3);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger3, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(is_open(notification) && is_expanded(trigger3));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger3, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(!is_open(notification) && !is_expanded(trigger3));
+  WY_TEST_CHECK_EQ(get_value(notification, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(wy_component_detach_trigger(ctx, notification), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(notification), 0u);
+
+  // Trigger destroy while open closes with reason 9 and notifies the overlay.
+  const wy_component destroy_trigger = create_button(root, 20.0f, 120.0f, 70.0f, 24.0f);
+  const wy_component destroy_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_component destroy_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, destroy_popup, &return_content_style);
+  WY_TEST_CHECK(destroy_content != 0);
+  TriggerChangedLog destroy_log;
+  wy_subscription destroy_log_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe_event(ctx, destroy_popup, WY_EVENT_TRIGGER_CHANGED,
+                                   RecordTriggerChanged, &destroy_log, &destroy_log_sub),
+      WY_OK);
+  OverlayDismissProbe destroy_probe;
+  wy_subscription destroy_probe_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, destroy_popup, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                             ObserveDismissProbe, &destroy_probe, &destroy_probe_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, destroy_popup, destroy_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, destroy_trigger, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(destroy_popup) && is_expanded(destroy_trigger));
+  destroy_log = TriggerChangedLog{};
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, destroy_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(destroy_popup), 0u);
+  WY_TEST_CHECK_EQ(destroy_log.count, 1);
+  WY_TEST_CHECK_EQ(destroy_log.targets[0], destroy_popup);
+  WY_TEST_CHECK_EQ(destroy_log.payloads[0], 0);
+  WY_TEST_CHECK_EQ(destroy_probe.requests, 1);
+  WY_TEST_CHECK_EQ(destroy_probe.request_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED));
+  WY_TEST_CHECK_EQ(destroy_probe.dismissed, 1);
+  WY_TEST_CHECK_EQ(destroy_probe.dismissed_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED));
+  WY_TEST_CHECK(!is_open(destroy_popup));
+  WY_TEST_CHECK_EQ(get_value(destroy_popup, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED));
+
+  // A vetoed trigger-destroy close keeps the overlay open with a detached trigger.
+  const wy_component veto_trigger = create_button(root, 100.0f, 120.0f, 70.0f, 24.0f);
+  const wy_component veto_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK(veto_popup != 0);
+  OverlayDismissProbe veto_probe;
+  wy_subscription veto_probe_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, veto_popup, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                             ObserveDismissProbe, &veto_probe, &veto_probe_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, veto_popup, veto_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, veto_trigger, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(veto_popup) && is_expanded(veto_trigger));
+  veto_probe.veto = true;
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, veto_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(veto_popup), 0u);
+  WY_TEST_CHECK(is_open(veto_popup));
+  WY_TEST_CHECK_EQ(veto_probe.requests, 1);
+  WY_TEST_CHECK_EQ(veto_probe.request_reason,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED));
+  WY_TEST_CHECK_EQ(veto_probe.dismissed, 0);
+  veto_probe.veto = false;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, veto_popup, WY_ACTION_HIDE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(!is_open(veto_popup));
+
+  // Trigger destroy while closed detaches and emits without a close request.
+  const wy_component closed_trigger = create_button(root, 180.0f, 120.0f, 70.0f, 24.0f);
+  const wy_component closed_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK(closed_popup != 0);
+  TriggerChangedLog closed_log;
+  wy_subscription closed_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, closed_popup, WY_EVENT_TRIGGER_CHANGED,
+                                                RecordTriggerChanged, &closed_log, &closed_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, closed_popup, closed_trigger), WY_OK);
+  closed_log = TriggerChangedLog{};
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, closed_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(closed_popup), 0u);
+  WY_TEST_CHECK(!is_open(closed_popup));
+  WY_TEST_CHECK_EQ(closed_log.count, 1);
+  WY_TEST_CHECK_EQ(closed_log.targets[0], closed_popup);
+  WY_TEST_CHECK_EQ(closed_log.payloads[0], 0);
+
+  // Overlay destroy detaches the trigger, clears EXPANDED, preserves trigger
+  // accessibility metadata, and restores focus through the trigger fallback.
+  const wy_component overlay_trigger = create_button(root, 250.0f, 120.0f, 70.0f, 24.0f);
+  wy_a11y_info overlay_trigger_a11y = {};
+  overlay_trigger_a11y.struct_size = sizeof(overlay_trigger_a11y);
+  overlay_trigger_a11y.role = WY_A11Y_ROLE_BUTTON;
+  overlay_trigger_a11y.flags = WY_A11Y_FOCUSABLE;
+  overlay_trigger_a11y.name = "Open options";
+  overlay_trigger_a11y.description = "Options menu";
+  WY_TEST_CHECK_EQ(wy_component_set_a11y(ctx, overlay_trigger, &overlay_trigger_a11y), WY_OK);
+  const wy_component overlay_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_component overlay_content =
+      CreateType(ctx, WY_TYPE_CONTAINER, overlay_popup, &return_content_style);
+  const wy_component overlay_child =
+      CreateType(ctx, WY_TYPE_BUTTON, overlay_content, &return_child_style);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, overlay_popup, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, overlay_popup, overlay_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, overlay_trigger, WY_ACTION_ACTIVATE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(is_open(overlay_popup) && is_expanded(overlay_trigger));
+  WY_TEST_CHECK(is_focused(overlay_child));
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, overlay_popup), WY_OK);
+  WY_TEST_CHECK(!is_expanded(overlay_trigger));
+  WY_TEST_CHECK(is_focused(overlay_trigger));
+  trigger_a11y = get_a11y(overlay_trigger);
+  WY_TEST_CHECK_EQ(trigger_a11y.role, WY_A11Y_ROLE_BUTTON);
+  WY_TEST_CHECK(std::strcmp(trigger_a11y.name, "Open options") == 0);
+  WY_TEST_CHECK(std::strcmp(trigger_a11y.description, "Options menu") == 0);
+  const wy_component reuse_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, reuse_popup, overlay_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(get_trigger(reuse_popup), overlay_trigger);
+  WY_TEST_CHECK_EQ(wy_component_detach_trigger(ctx, reuse_popup), WY_OK);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, changed_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activated_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, dismiss_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, destroy_log_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, destroy_probe_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, veto_probe_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, closed_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestChoiceIndicatorTheming() {
   wy_context* ctx = MakeContext(260, 260);
   WY_TEST_CHECK(ctx != nullptr);
@@ -4560,6 +5179,7 @@ int main() {
   TestPopupGenericOverlayHost();
   TestPopupOverlayMechanismAbi();
   TestSharedOverlayContractAbi();
+  TestTriggerAttachment();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();

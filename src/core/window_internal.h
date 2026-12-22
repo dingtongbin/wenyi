@@ -60,6 +60,9 @@ struct wy_window {
   wy_window_chrome_metrics chrome_metrics = {};
   wy_window* parent = nullptr;
   bool modal = false;
+  // Generic window backdrop request and resolved state.
+  wy_window_backdrop_desc backdrop_request = {};
+  wy_window_backdrop_state backdrop_state = {};
   // Synthetic events queued by framework APIs (for example a titlebar close
   // request) and drained before platform events.
   std::deque<wy_window_event> pending_events;

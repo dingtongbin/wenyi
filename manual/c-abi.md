@@ -164,6 +164,25 @@ nonzero and returns `WY_ERR_UNSUPPORTED` otherwise, matching explicit GPU mode.
 Explicit `WY_RENDERER_SOFTWARE`, `WY_RENDERER_GPU`, `WY_RENDERER_NULL` and
 `backend_id` selections keep their own semantics.
 
+Generic window backdrop requests are expressed only through
+`wy_window_backdrop_desc` fields (`flags` bits `WY_WINDOW_BACKDROP_BLUR`,
+`TINT`, `NOISE`, `DESATURATE`, plus `blur_radius`, `tint`, `noise_opacity`,
+`desaturate` and `fallback_color`). No kit or Fluent material name enters the
+ABI. `wy_info.window_backdrop_capabilities` reports the native field mask the
+selected platform can honor; `wy_window_metrics.backdrop` reports
+`supported_flags`, `requested_flags`, native `active_flags`, `supported`,
+`active`, `native_active`, `fallback_active`, `high_contrast_disabled` and
+the resolved opaque `fallback_color`. Unsupported fields, adapter failures and
+OS high-contrast mode suppress native application and composite the opaque
+fallback color deterministically under the scene for window capture/present;
+scene capture remains deterministic (the fallback color is the capture clear
+color when `fallback_active` is set, otherwise the normal dark clear color).
+Native desktop-behind pixels are never read back. `wy_window_desc_init`
+initializes `backdrop.flags` to 0 (disabled) and `fallback_color` to opaque
+black; alpha 0 in a requested fallback color is normalized to opaque with the
+supplied RGB preserved. Changing the OS high-contrast theme re-evaluates live
+windows during the theme-change event pump.
+
 The core scene also exposes retained nodes, style/layout, text/images, canvas
 and animation APIs. Most applications should use the component API instead of
 raw nodes because components provide input behavior, accessibility metadata,

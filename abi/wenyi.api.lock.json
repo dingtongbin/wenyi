@@ -621,7 +621,7 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "cb82dac8819b56f69d5b4c32b60d8400b21c7d0f03befd572ab0f946cbfbf606",
+    "include/wenyi/wenyi.h": "f75e9ca717c1c4f3d93db6a7a768fc4e16277ae91055c1ec8b8175d3a4ee19db",
     "include/wenyi/wenyi.hpp": "42d11807073b15e46fb8c3ae3b713d995bbaf075005f79f23ef6aea2416488a4",
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
@@ -629,7 +629,7 @@
     "include/wenyi/wenyi_components.h": "82df0cb7c49531116d865b8cbfeb3a3ebb81df702e011e35fe14b43adfe6452f",
     "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
     "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
-    "include/wenyi/wenyi_platform.h": "e0f243318e67daae7e905ed4cd0db3dab2f38aabab490cd3d0f739f43c6a5ecb"
+    "include/wenyi/wenyi_platform.h": "d0d285eb565a2dde170dcbe1d2b2fb2b967967e6b21a6d5f0933ed5606e944bb"
   },
   "layout": [
     {
@@ -931,9 +931,42 @@
       "size": 40
     },
     {
+      "align": 4,
+      "name": "wy_window_backdrop_desc",
+      "offsets": {
+        "blur_radius": 8,
+        "desaturate": 20,
+        "fallback_color": 24,
+        "flags": 4,
+        "noise_opacity": 16,
+        "struct_size": 0,
+        "tint": 12
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_window_backdrop_state",
+      "offsets": {
+        "active": 17,
+        "active_flags": 12,
+        "fallback_active": 19,
+        "fallback_color": 24,
+        "high_contrast_disabled": 20,
+        "native_active": 18,
+        "requested_flags": 8,
+        "reserved": 21,
+        "struct_size": 0,
+        "supported": 16,
+        "supported_flags": 4
+      },
+      "size": 28
+    },
+    {
       "align": 8,
       "name": "wy_window_desc",
       "offsets": {
+        "backdrop": 68,
         "centered": 45,
         "custom_chrome": 48,
         "display_index": 32,
@@ -954,7 +987,7 @@
         "x": 36,
         "y": 40
       },
-      "size": 72
+      "size": 96
     },
     {
       "align": 4,
@@ -998,6 +1031,7 @@
       "align": 4,
       "name": "wy_window_metrics",
       "offsets": {
+        "backdrop": 36,
         "display_scale": 24,
         "focused": 30,
         "fullscreen": 29,
@@ -1011,7 +1045,7 @@
         "struct_size": 0,
         "visible": 31
       },
-      "size": 36
+      "size": 64
     },
     {
       "align": 8,
@@ -1093,9 +1127,10 @@
         "service_capabilities": 68,
         "software_fallback": 37,
         "struct_size": 0,
-        "system_theme": 72
+        "system_theme": 72,
+        "window_backdrop_capabilities": 104
       },
-      "size": 104
+      "size": 112
     },
     {
       "align": 8,
@@ -2896,6 +2931,7 @@
         "set_fullscreen": 104,
         "set_pointer_capture": 240,
         "set_text_input_area": 216,
+        "set_window_backdrop": 400,
         "set_window_modal": 352,
         "set_window_parent": 344,
         "set_window_title": 56,
@@ -2907,13 +2943,14 @@
         "struct_size": 0,
         "text_input_active": 208,
         "window_at": 144,
+        "window_backdrop_capabilities": 392,
         "window_count": 136,
         "window_display": 168,
         "window_dpi": 176,
         "window_focused": 320,
         "window_minimized": 96
       },
-      "size": 392
+      "size": 408
     }
   ],
   "layout32": [
@@ -3217,8 +3254,41 @@
     },
     {
       "align": 4,
+      "name": "wy_window_backdrop_desc",
+      "offsets": {
+        "blur_radius": 8,
+        "desaturate": 20,
+        "fallback_color": 24,
+        "flags": 4,
+        "noise_opacity": 16,
+        "struct_size": 0,
+        "tint": 12
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
+      "name": "wy_window_backdrop_state",
+      "offsets": {
+        "active": 17,
+        "active_flags": 12,
+        "fallback_active": 19,
+        "fallback_color": 24,
+        "high_contrast_disabled": 20,
+        "native_active": 18,
+        "requested_flags": 8,
+        "reserved": 21,
+        "struct_size": 0,
+        "supported": 16,
+        "supported_flags": 4
+      },
+      "size": 28
+    },
+    {
+      "align": 4,
       "name": "wy_window_desc",
       "offsets": {
+        "backdrop": 52,
         "centered": 37,
         "custom_chrome": 40,
         "display_index": 24,
@@ -3239,7 +3309,7 @@
         "x": 28,
         "y": 32
       },
-      "size": 52
+      "size": 80
     },
     {
       "align": 4,
@@ -3283,6 +3353,7 @@
       "align": 4,
       "name": "wy_window_metrics",
       "offsets": {
+        "backdrop": 36,
         "display_scale": 24,
         "focused": 30,
         "fullscreen": 29,
@@ -3296,7 +3367,7 @@
         "struct_size": 0,
         "visible": 31
       },
-      "size": 36
+      "size": 64
     },
     {
       "align": 8,
@@ -3378,9 +3449,10 @@
         "service_capabilities": 52,
         "software_fallback": 29,
         "struct_size": 0,
-        "system_theme": 56
+        "system_theme": 56,
+        "window_backdrop_capabilities": 88
       },
-      "size": 88
+      "size": 92
     },
     {
       "align": 8,
@@ -5181,6 +5253,7 @@
         "set_fullscreen": 56,
         "set_pointer_capture": 124,
         "set_text_input_area": 112,
+        "set_window_backdrop": 204,
         "set_window_modal": 180,
         "set_window_parent": 176,
         "set_window_title": 32,
@@ -5192,13 +5265,14 @@
         "struct_size": 0,
         "text_input_active": 108,
         "window_at": 76,
+        "window_backdrop_capabilities": 200,
         "window_count": 72,
         "window_display": 88,
         "window_dpi": 92,
         "window_focused": 164,
         "window_minimized": 52
       },
-      "size": 200
+      "size": 208
     }
   ],
   "layout32_key": "x86",

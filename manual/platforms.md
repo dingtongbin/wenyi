@@ -36,6 +36,16 @@ platform adapter tier             render backend tier
 Platform and render backend adapter headers are for implementers of embedding
 or backend layers, not for application-language bindings.
 
+Generic window backdrop support is reported per selected adapter through
+`wy_info.window_backdrop_capabilities` and per window through
+`wy_window_metrics.backdrop` (fields `WY_WINDOW_BACKDROP_BLUR`, `TINT`,
+`NOISE`, `DESATURATE`). Adapters opt in with the
+`WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP` capability and its query/apply
+callbacks. Unsupported fields, failed native application and OS high-contrast
+mode use the deterministic opaque `fallback_color` composited under the scene
+instead of native desktop-behind reading; kit-specific material names remain
+outside wenyi.
+
 ## Current Windows profile
 
 The current Windows profile includes:

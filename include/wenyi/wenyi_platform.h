@@ -86,7 +86,11 @@ enum {
   /* window_focused/focus_window/raise_window. */
   WY_PLATFORM_CAPABILITY_WINDOW_FOCUS = 1u << 24,
   /* set_custom_chrome/set_chrome_metrics/begin_window_drag/show_system_menu. */
-  WY_PLATFORM_CAPABILITY_CUSTOM_CHROME = 1u << 25
+  WY_PLATFORM_CAPABILITY_CUSTOM_CHROME = 1u << 25,
+  /* window_backdrop_capabilities/set_window_backdrop: generic window backdrop
+   * fields the adapter can honor natively. Unsupported fields fall back to a
+   * deterministic opaque core color. */
+  WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP = 1u << 26
 };
 
 /* Versioned adapter initialization context. Window properties are supplied per
@@ -277,6 +281,17 @@ typedef int (*wy_platform_set_chrome_metrics_fn)(void* handle, wy_platform_windo
 typedef int (*wy_platform_begin_window_drag_fn)(void* handle, wy_platform_window* window);
 typedef int (*wy_platform_show_system_menu_fn)(void* handle, wy_platform_window* window, int32_t x,
                                                int32_t y);
+
+/* Generic window backdrop capability query and application. window may be null
+ * for a platform-wide query. capabilities writes the bitmask of
+ * WY_WINDOW_BACKDROP_* fields honored natively; set applies the supported
+ * fields from desc and writes the native active field mask. Both return 0 on
+ * success. */
+typedef int (*wy_platform_window_backdrop_capabilities_fn)(void* handle, wy_platform_window* window,
+                                                           uint32_t* out_flags);
+typedef int (*wy_platform_set_window_backdrop_fn)(void* handle, wy_platform_window* window,
+                                                  const wy_window_backdrop_desc* desc,
+                                                  uint32_t* out_active_flags);
 
 /* Surface creation. Returns 0 on success and fills out. */
 typedef int (*wy_platform_create_surface_fn)(void* handle, wy_platform_window* window,
@@ -474,6 +489,8 @@ typedef struct wy_platform_adapter {
   wy_platform_set_chrome_metrics_fn set_chrome_metrics;
   wy_platform_begin_window_drag_fn begin_window_drag;
   wy_platform_show_system_menu_fn show_system_menu;
+  wy_platform_window_backdrop_capabilities_fn window_backdrop_capabilities;
+  wy_platform_set_window_backdrop_fn set_window_backdrop;
 } wy_platform_adapter;
 
 /// Registers a process-wide C platform adapter before context creation. The

@@ -1551,7 +1551,9 @@ void BuildFrameSnapshotInto(wy_context* ctx, FrameSnapshot& snapshot) {
   snapshot.pinch_zoom = ctx->pinch_zoom;
   snapshot.render_scale = ctx->render_scale;
   snapshot.scale_epoch = ctx->scale_epoch;
-  snapshot.clear_color = wy_color{0, 0, 0, 255};
+  snapshot.clear_color = ctx != nullptr && ctx->window_backdrop_fallback_active
+                             ? ctx->window_backdrop_fallback_color
+                             : wy_color{0, 0, 0, 255};
   snapshot.analysis_cache_valid = false;
   snapshot.effect_margin_valid = false;
   CommandBuilder builder(snapshot);

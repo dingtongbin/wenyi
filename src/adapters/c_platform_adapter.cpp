@@ -391,6 +391,43 @@ class CPlatformAdapter final : public PlatformAdapter {
     return adapter_.show_system_menu(handle_, ToCWindow(window), x, y) != 0;
   }
 
+  bool window_backdrop_capabilities(void* window, uint32_t* out_flags) override {
+    if (out_flags == nullptr ||
+        (adapter_.capabilities & WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP) == 0 ||
+        adapter_.window_backdrop_capabilities == nullptr) {
+      return false;
+    }
+    if (!initialized_ && !initialize()) {
+      return false;
+    }
+    uint32_t flags = 0;
+    if (adapter_.window_backdrop_capabilities(
+            handle_, window == nullptr ? nullptr : ToCWindow(window), &flags) == 0) {
+      return false;
+    }
+    *out_flags = flags & (WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT |
+                          WY_WINDOW_BACKDROP_NOISE | WY_WINDOW_BACKDROP_DESATURATE);
+    return true;
+  }
+
+  bool set_window_backdrop(void* window, const wy_window_backdrop_desc& desc,
+                           uint32_t* out_active_flags) override {
+    if (window == nullptr || out_active_flags == nullptr ||
+        (adapter_.capabilities & WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP) == 0 ||
+        adapter_.set_window_backdrop == nullptr || !initialized_) {
+      return false;
+    }
+    wy_window_backdrop_desc native = desc;
+    native.struct_size = sizeof(native);
+    uint32_t active = 0;
+    if (adapter_.set_window_backdrop(handle_, ToCWindow(window), &native, &active) == 0) {
+      return false;
+    }
+    *out_active_flags = active & (WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT |
+                                  WY_WINDOW_BACKDROP_NOISE | WY_WINDOW_BACKDROP_DESATURATE);
+    return true;
+  }
+
   uint32_t window_count() const override {
     if (!initialized_ || adapter_.window_count == nullptr) {
       return 0;

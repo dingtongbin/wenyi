@@ -106,6 +106,35 @@ int g_last_fullscreen = -1;
 wy_system_theme g_fake_system_theme = {};
 int g_system_theme_calls = 0;
 int g_fallback_font_calls = 0;
+uint32_t g_fake_backdrop_supported = 0;
+uint32_t g_fake_backdrop_active = 0;
+uint32_t g_fake_backdrop_requested = 0;
+int g_fake_backdrop_set_calls = 0;
+bool g_fake_backdrop_fail = false;
+
+int FakeWindowBackdropCapabilities(void* handle, wy_platform_window* window, uint32_t* out_flags) {
+  (void)handle;
+  (void)window;
+  if (out_flags == nullptr) {
+    return 0;
+  }
+  *out_flags = g_fake_backdrop_supported;
+  return 1;
+}
+
+int FakeSetWindowBackdrop(void* handle, wy_platform_window* window,
+                          const wy_window_backdrop_desc* desc, uint32_t* out_active_flags) {
+  (void)handle;
+  (void)window;
+  if (desc == nullptr || out_active_flags == nullptr || g_fake_backdrop_fail) {
+    return 0;
+  }
+  ++g_fake_backdrop_set_calls;
+  g_fake_backdrop_requested = desc->flags;
+  g_fake_backdrop_active = desc->flags & g_fake_backdrop_supported;
+  *out_active_flags = g_fake_backdrop_active;
+  return 1;
+}
 int g_theme_events = 0;
 
 int CaptureThemeEvent(void* user, const wy_event* event) {
@@ -495,15 +524,15 @@ wy_platform_adapter MakeFakeAdapter() {
   adapter.struct_size = sizeof(adapter);
   adapter.abi_version = WY_VERSION_PACKED;
   adapter.id = "window-test-platform";
-  adapter.capabilities = WY_PLATFORM_CAPABILITY_WINDOW | WY_PLATFORM_CAPABILITY_WINDOW_ENUMERATION |
-                         WY_PLATFORM_CAPABILITY_SURFACE | WY_PLATFORM_CAPABILITY_DISPLAY |
-                         WY_PLATFORM_CAPABILITY_IME | WY_PLATFORM_CAPABILITY_EVENTS |
-                         WY_PLATFORM_CAPABILITY_SOFTWARE_PRESENT | WY_PLATFORM_CAPABILITY_CURSOR |
-                         WY_PLATFORM_CAPABILITY_POINTER_CAPTURE | WY_PLATFORM_CAPABILITY_TOUCH |
-                         WY_PLATFORM_CAPABILITY_STYLUS | WY_PLATFORM_CAPABILITY_GESTURES |
-                         WY_PLATFORM_CAPABILITY_PRESSURE | WY_PLATFORM_CAPABILITY_MULTI_POINTER |
-                         WY_PLATFORM_CAPABILITY_SYSTEM_THEME |
-                         WY_PLATFORM_CAPABILITY_FONT_DISCOVERY;
+  adapter.capabilities =
+      WY_PLATFORM_CAPABILITY_WINDOW | WY_PLATFORM_CAPABILITY_WINDOW_ENUMERATION |
+      WY_PLATFORM_CAPABILITY_SURFACE | WY_PLATFORM_CAPABILITY_DISPLAY | WY_PLATFORM_CAPABILITY_IME |
+      WY_PLATFORM_CAPABILITY_EVENTS | WY_PLATFORM_CAPABILITY_SOFTWARE_PRESENT |
+      WY_PLATFORM_CAPABILITY_CURSOR | WY_PLATFORM_CAPABILITY_POINTER_CAPTURE |
+      WY_PLATFORM_CAPABILITY_TOUCH | WY_PLATFORM_CAPABILITY_STYLUS |
+      WY_PLATFORM_CAPABILITY_GESTURES | WY_PLATFORM_CAPABILITY_PRESSURE |
+      WY_PLATFORM_CAPABILITY_MULTI_POINTER | WY_PLATFORM_CAPABILITY_SYSTEM_THEME |
+      WY_PLATFORM_CAPABILITY_FONT_DISCOVERY | WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP;
   adapter.create = &FakeCreate;
   adapter.destroy = &FakeDestroy;
   adapter.create_window = &FakeCreateWindow;
@@ -534,6 +563,8 @@ wy_platform_adapter MakeFakeAdapter() {
   adapter.set_pointer_capture = &FakeSetPointerCapture;
   adapter.get_system_theme = &FakeGetSystemTheme;
   adapter.get_fallback_fonts = &FakeGetFallbackFonts;
+  adapter.window_backdrop_capabilities = &FakeWindowBackdropCapabilities;
+  adapter.set_window_backdrop = &FakeSetWindowBackdrop;
   wy_system_theme_init(&g_fake_system_theme);
   g_fake_system_theme.color_scheme = WY_COLOR_SCHEME_DARK;
   g_fake_system_theme.flags = WY_SYSTEM_THEME_HIGH_CONTRAST | WY_SYSTEM_THEME_REDUCED_MOTION |
@@ -1244,6 +1275,166 @@ constexpr uint32_t kInputEventMask =
     WY_EVENT_MASK(WY_EVENT_KEY_DOWN) | WY_EVENT_MASK(WY_EVENT_KEY_UP) |
     WY_EVENT_MASK(WY_EVENT_FOCUS_IN) | WY_EVENT_MASK(WY_EVENT_FOCUS_OUT) |
     WY_EVENT_MASK(WY_EVENT_GESTURE);
+
+void TestWindowBackdropContract() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 40;
+  config.height = 30;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.platform_id = "window-test-platform";
+  config.backend_id = "software";
+  config.font_dir = WY_TEST_FONT_DIR;
+
+  g_fake_backdrop_supported = WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT;
+  g_fake_backdrop_active = 0;
+  g_fake_backdrop_requested = 0;
+  g_fake_backdrop_set_calls = 0;
+  g_fake_backdrop_fail = false;
+  g_next_window = 0;
+  for (FakeWindowState& state : g_windows) {
+    state = FakeWindowState{};
+  }
+  wy_system_theme_init(&g_fake_system_theme);
+  g_fake_system_theme.color_scheme = WY_COLOR_SCHEME_DARK;
+  g_fake_system_theme.flags = WY_SYSTEM_THEME_SYSTEM_COLORS;
+
+  wy_context* ctx = nullptr;
+  WY_TEST_CHECK(wy_context_create_ex(&config, &ctx) == WY_OK && ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_info info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK(wy_context_get_info(ctx, &info) == WY_OK);
+  WY_TEST_CHECK_EQ(info.window_backdrop_capabilities,
+                   WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+
+  wy_window_desc desc = {};
+  wy_window_desc_init(&desc);
+  WY_TEST_CHECK_EQ(desc.backdrop.struct_size, sizeof(wy_window_backdrop_desc));
+  desc.title = "backdrop";
+  desc.width = 40;
+  desc.height = 30;
+  desc.hidden = 1;
+  desc.backdrop.flags =
+      WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT | WY_WINDOW_BACKDROP_NOISE;
+  desc.backdrop.blur_radius = 12.0f;
+  desc.backdrop.tint = wy_color{20, 30, 40, 128};
+  desc.backdrop.noise_opacity = 0.25f;
+  desc.backdrop.desaturate = 0.5f;
+  desc.backdrop.fallback_color = wy_color{10, 20, 30, 0};
+  wy_window* window = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &desc, &window) == WY_OK && window != nullptr);
+  if (window != nullptr) {
+    wy_window_metrics metrics = {};
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK_EQ(metrics.backdrop.supported_flags,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    WY_TEST_CHECK_EQ(metrics.backdrop.supported, 1);
+    WY_TEST_CHECK_EQ(metrics.backdrop.requested_flags,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT | WY_WINDOW_BACKDROP_NOISE);
+    WY_TEST_CHECK_EQ(metrics.backdrop.active, 1);
+    WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 1);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.active_flags,
+                     WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_color.r, 10);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_color.a, 255);
+    WY_TEST_CHECK_EQ(g_fake_backdrop_requested, WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    WY_TEST_CHECK_EQ(g_fake_backdrop_set_calls, 1);
+    wy_window_destroy(window);
+  }
+
+  /* Unsupported native fields or platform failure fall back deterministically. */
+  g_fake_backdrop_supported = WY_WINDOW_BACKDROP_BLUR;
+  g_fake_backdrop_fail = false;
+  wy_window_desc fallback_desc = desc;
+  fallback_desc.backdrop.flags = WY_WINDOW_BACKDROP_TINT;
+  fallback_desc.backdrop.fallback_color = wy_color{90, 80, 70, 255};
+  window = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &fallback_desc, &window) == WY_OK && window != nullptr);
+  if (window != nullptr) {
+    wy_window_metrics metrics = {};
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK_EQ(metrics.backdrop.requested_flags, WY_WINDOW_BACKDROP_TINT);
+    WY_TEST_CHECK_EQ(metrics.backdrop.active_flags, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 1);
+    WY_TEST_CHECK_EQ(metrics.backdrop.active, 1);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_color.r, 90);
+    WY_TEST_CHECK(wy_window_commit(window, WY_COMMIT_FORCE) != 0);
+    wy_image* image = nullptr;
+    WY_TEST_CHECK(wy_window_capture(window, &image) == WY_OK && image != nullptr);
+    if (image != nullptr) {
+      uint32_t width = 0;
+      uint32_t height = 0;
+      uint32_t stride = 0;
+      const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+      WY_TEST_CHECK(pixels != nullptr && width >= 40 && height >= 30);
+      if (pixels != nullptr) {
+        WY_TEST_CHECK_EQ(pixels[0], 90);
+        WY_TEST_CHECK_EQ(pixels[1], 80);
+        WY_TEST_CHECK_EQ(pixels[2], 70);
+        WY_TEST_CHECK_EQ(pixels[3], 255);
+      }
+      wy_image_release(image);
+    }
+    wy_window_destroy(window);
+  }
+
+  /* High contrast suppresses native backdrop and uses the opaque fallback. */
+  g_fake_system_theme.flags |= WY_SYSTEM_THEME_HIGH_CONTRAST;
+  wy_context* hc_ctx = nullptr;
+  WY_TEST_CHECK(wy_context_create_ex(&config, &hc_ctx) == WY_OK && hc_ctx != nullptr);
+  if (hc_ctx != nullptr) {
+    wy_window_desc high_contrast_desc = desc;
+    high_contrast_desc.backdrop.flags = WY_WINDOW_BACKDROP_BLUR;
+    high_contrast_desc.backdrop.fallback_color = wy_color{200, 100, 50, 255};
+    window = nullptr;
+    WY_TEST_CHECK(wy_window_create(hc_ctx, &high_contrast_desc, &window) == WY_OK &&
+                  window != nullptr);
+    if (window != nullptr) {
+      wy_window_metrics metrics = {};
+      WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+      WY_TEST_CHECK_EQ(metrics.backdrop.supported_flags, WY_WINDOW_BACKDROP_BLUR);
+      WY_TEST_CHECK_EQ(metrics.backdrop.high_contrast_disabled, 1);
+      WY_TEST_CHECK_EQ(metrics.backdrop.native_active, 0);
+      WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 1);
+      WY_TEST_CHECK_EQ(metrics.backdrop.active_flags, 0);
+      wy_window_destroy(window);
+    }
+    wy_context_destroy(hc_ctx);
+  }
+
+  /* Invalid descriptors are rejected; disabled backdrop reports capability only. */
+  wy_window_desc invalid = desc;
+  invalid.backdrop.flags = 1u << 20;
+  window = nullptr;
+  WY_TEST_CHECK_EQ(wy_window_create(ctx, &invalid, &window), WY_ERR_INVALID_ARGUMENT);
+  wy_window_desc plain = {};
+  wy_window_desc_init(&plain);
+  plain.title = "plain";
+  plain.width = 40;
+  plain.height = 30;
+  plain.hidden = 1;
+  window = nullptr;
+  WY_TEST_CHECK(wy_window_create(ctx, &plain, &window) == WY_OK && window != nullptr);
+  if (window != nullptr) {
+    wy_window_metrics metrics = {};
+    WY_TEST_CHECK(wy_window_get_metrics(window, &metrics) == WY_OK);
+    WY_TEST_CHECK_EQ(metrics.backdrop.requested_flags, 0u);
+    WY_TEST_CHECK_EQ(metrics.backdrop.active, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.fallback_active, 0);
+    WY_TEST_CHECK_EQ(metrics.backdrop.supported_flags, WY_WINDOW_BACKDROP_BLUR);
+    wy_window_destroy(window);
+  }
+  wy_context_destroy(ctx);
+  g_fake_backdrop_fail = false;
+  g_fake_backdrop_supported = 0;
+}
 
 void TestFakeInputContract() {
   wy_config config = {};
@@ -2443,6 +2634,10 @@ int main(int argc, char** argv) {
   const bool fake_only = argc > 1 && std::strcmp(argv[1], "--fake-only") == 0;
   TestHeadlessThemeUnsupported();
   TestFakeWindowContract();
+  if (wenyi_test::Failures() != 0) {
+    return 1;
+  }
+  TestWindowBackdropContract();
   if (wenyi_test::Failures() != 0) {
     return 1;
   }

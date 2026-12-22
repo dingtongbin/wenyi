@@ -2932,10 +2932,17 @@ void RefreshList(Lookup& lookup) {
   data->max_offset = std::max(0.0, content - viewport);
   data->offset = std::clamp(data->offset, 0.0, data->max_offset);
 
-  for (wy_node node : data->item_nodes) {
-    wenyi::DestroyNode(lookup.ctx, node);
+  const bool recycling = data->recycle;
+  std::vector<wy_node> old_nodes;
+  if (recycling) {
+    old_nodes = std::move(data->item_nodes);
+    data->item_nodes.clear();
+  } else {
+    for (wy_node node : data->item_nodes) {
+      wenyi::DestroyNode(lookup.ctx, node);
+    }
+    data->item_nodes.clear();
   }
-  data->item_nodes.clear();
   data->first_materialized = -1;
   data->last_materialized = -1;
 
@@ -2982,6 +2989,11 @@ void RefreshList(Lookup& lookup) {
       y += ListItemHeight(lookup, row);
     }
     y -= data->offset;
+    const bool row_template =
+        lookup.type == WY_TYPE_LIST && data->has_provider && data->provider.row_builder != nullptr;
+    size_t reuse_cursor = 0;
+    std::vector<wy_node> next_nodes;
+    next_nodes.reserve(static_cast<size_t>(last - first));
     for (int64_t row = first; row < last; ++row) {
       const double height = ListItemHeight(lookup, row);
       wy_style style = {};
@@ -2997,22 +3009,75 @@ void RefreshList(Lookup& lookup) {
       style.height.value = static_cast<float>(height);
       style.padding[1] = kListRowHorizontalPadding;
       style.padding[3] = kListRowHorizontalPadding;
-      wy_node row_node = CreateInternalNode(lookup, WY_NODE_TEXT, &style);
-      if (row_node == 0) {
+      if (row_template) {
+        style.display = WY_DISPLAY_ROW;
+        style.align_items = WY_ALIGN_CENTER;
+      }
+      const wy_node_kind kind = row_template ? WY_NODE_BOX : WY_NODE_TEXT;
+      wy_node row_node = 0;
+      Node* node = nullptr;
+      while (recycling && reuse_cursor < old_nodes.size()) {
+        const wy_node candidate = old_nodes[reuse_cursor++];
+        Node* candidate_node = wenyi::FindNode(lookup.ctx, candidate);
+        if (candidate_node == nullptr) {
+          continue;
+        }
+        if (candidate_node->kind != kind) {
+          wenyi::DestroyNode(lookup.ctx, candidate);
+          continue;
+        }
+        row_node = candidate;
+        node = candidate_node;
         break;
       }
-      Node* node = wenyi::FindNode(lookup.ctx, row_node);
-      if (node != nullptr) {
-        node->text = ListItemText(lookup, row);
-        node->a11y_role = WY_A11Y_ROLE_LIST_ITEM;
-        node->a11y_value_now = static_cast<float>(row);
-        wenyi::CopyNodeTextStyle(*node, *lookup.node);
-        // Rows are single-line fixed-height items; give the line box the row
-        // height so the baseline lands on the row's vertical center.
-        node->text_style.line_height = static_cast<float>(height);
+      if (row_node == 0) {
+        row_node = CreateInternalNode(lookup, kind, &style);
+        if (row_node == 0) {
+          break;
+        }
+        node = wenyi::FindNode(lookup.ctx, row_node);
+      } else if (node != nullptr) {
+        node->style = style;
+        node->style.struct_size = sizeof(node->style);
+        wenyi::RefreshPaintFlags(*node);
+        if (kind == WY_NODE_BOX) {
+          std::vector<wy_node> children = node->children;
+          for (wy_node child : children) {
+            wenyi::DestroyNode(lookup.ctx, child);
+          }
+        }
       }
-      data->item_nodes.push_back(row_node);
+      if (node != nullptr) {
+        node->a11y_role = WY_A11Y_ROLE_LIST_ITEM;
+        node->a11y_flags = 0;
+        node->a11y_value_now = static_cast<float>(row);
+        if (row_template) {
+          node->text.clear();
+          (void)data->provider.row_builder(data->provider.user, lookup.ctx,
+                                           static_cast<uint32_t>(row), row_node);
+        } else {
+          node->text = ListItemText(lookup, row);
+          wenyi::CopyNodeTextStyle(*node, *lookup.node);
+          // Rows are single-line fixed-height items; give the line box the row
+          // height so the baseline lands on the row's vertical center.
+          node->text_style.line_height = static_cast<float>(height);
+        }
+        wenyi::MarkDirty(lookup.ctx, row_node);
+      }
+      next_nodes.push_back(row_node);
       y += height;
+    }
+    for (; reuse_cursor < old_nodes.size(); ++reuse_cursor) {
+      if (wenyi::FindNode(lookup.ctx, old_nodes[reuse_cursor]) != nullptr) {
+        wenyi::DestroyNode(lookup.ctx, old_nodes[reuse_cursor]);
+      }
+    }
+    data->item_nodes = std::move(next_nodes);
+  } else {
+    for (wy_node node : old_nodes) {
+      if (wenyi::FindNode(lookup.ctx, node) != nullptr) {
+        wenyi::DestroyNode(lookup.ctx, node);
+      }
     }
   }
   ApplyListRowStyles(lookup);
@@ -7958,7 +8023,8 @@ wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component c
   } else {
     if (provider->struct_size < WY_DATA_PROVIDER_MIN_SIZE || provider->reserved[0] != 0 ||
         provider->reserved[1] != 0 || provider->count == nullptr ||
-        (provider->item == nullptr && provider->text == nullptr)) {
+        (provider->item == nullptr && provider->text == nullptr &&
+         provider->row_builder == nullptr)) {
       return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "data provider is invalid", 40,
                   "component.set_data_provider");
     }

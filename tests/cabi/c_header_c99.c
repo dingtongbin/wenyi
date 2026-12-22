@@ -24,7 +24,7 @@ static wy_status use_component_api(wy_context* ctx, wy_component parent) {
   wy_value color = wy_value_color(((wy_color){1, 2, 3, 4}));
   wy_insets padding = {1.0f, 2.0f, 3.0f, 4.0f};
   wy_subscription subscription = 0;
-  wy_data_provider provider = {0, 0, NULL, NULL, NULL, NULL, {0, 0}};
+  wy_data_provider provider = {0, 0, NULL, NULL, NULL, NULL, {0, 0}, NULL};
   wy_animation animation = 0;
   wy_animation_key key = wy_animation_key_zero();
   wy_animation_desc animation_desc = wy_animation_desc_zero();

@@ -795,29 +795,35 @@ wy_node ListHostAndRowForTarget(wy_context* ctx, wy_node target, int64_t* out_ro
   if (ctx == nullptr || target == 0) {
     return 0;
   }
-  const Node* node = FindNode(ctx, target);
-  if (node == nullptr) {
-    return 0;
-  }
-  if (ComponentData* own = DataFor(ctx, target); own != nullptr && own->type_id == WY_TYPE_LIST) {
-    return target;
-  }
-  if (node->parent == 0) {
-    return 0;
-  }
-  ComponentData* host = DataFor(ctx, node->parent);
-  if (host == nullptr || host->type_id != WY_TYPE_LIST) {
-    return 0;
-  }
-  if (out_row != nullptr) {
-    for (size_t index = 0; index < host->item_nodes.size(); ++index) {
-      if (host->item_nodes[index] == target) {
-        *out_row = host->first_materialized + static_cast<int64_t>(index);
-        break;
-      }
+  wy_node current = target;
+  for (uint32_t depth = 0; current != 0 && depth < 4096; ++depth) {
+    const Node* node = FindNode(ctx, current);
+    if (node == nullptr) {
+      return 0;
     }
+    if (ComponentData* own = DataFor(ctx, current);
+        own != nullptr && own->type_id == WY_TYPE_LIST) {
+      return current;
+    }
+    const wy_node parent = node->parent;
+    if (parent == 0) {
+      return 0;
+    }
+    ComponentData* host = DataFor(ctx, parent);
+    if (host != nullptr && host->type_id == WY_TYPE_LIST) {
+      if (out_row != nullptr) {
+        for (size_t index = 0; index < host->item_nodes.size(); ++index) {
+          if (host->item_nodes[index] == current) {
+            *out_row = host->first_materialized + static_cast<int64_t>(index);
+            break;
+          }
+        }
+      }
+      return parent;
+    }
+    current = parent;
   }
-  return node->parent;
+  return 0;
 }
 
 void UpdateListHoverRow(wy_context* ctx, wy_node target, bool hovered) {
@@ -2450,18 +2456,51 @@ void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& eve
       break;
     case WY_TYPE_LIST: {
       Node* node = FindNode(ctx, component);
-      if (node == nullptr || data->item_height <= 0.0 || data->item_count <= 0) {
+      if (node == nullptr || data->item_count <= 0) {
         break;
       }
-      float local_x = 0.0f;
-      float local_y = 0.0f;
-      if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
-        break;
+      int64_t index = -1;
+      const wy_node target_host = ListHostAndRowForTarget(ctx, event.target, &index);
+      if (target_host != component || index < 0) {
+        float local_x = 0.0f;
+        float local_y = 0.0f;
+        if (!MapScenePointToNodeLayout(ctx, *node, event.x, event.y, &local_x, &local_y)) {
+          break;
+        }
+        const double relative = static_cast<double>(local_y - node->layout.y) + data->offset;
+        if (data->variable_height) {
+          auto row_height_at = [&](int64_t row) {
+            double height = data->item_height > 0.0 ? data->item_height : 24.0;
+            if (data->has_provider && data->provider.item != nullptr) {
+              wy_data_item item = {};
+              item.struct_size = WY_DATA_ITEM_MIN_SIZE;
+              if (data->provider.item(data->provider.user, static_cast<uint32_t>(row), &item) ==
+                      WY_OK &&
+                  item.height > 0.0f) {
+                height = static_cast<double>(item.height);
+              }
+            }
+            return std::max(1.0, height);
+          };
+          double cursor = 0.0;
+          for (int64_t row = 0; row < data->item_count; ++row) {
+            const double height = row_height_at(row);
+            if (relative < cursor + height) {
+              index = row;
+              break;
+            }
+            cursor += height;
+          }
+          if (index < 0) {
+            index = data->item_count - 1;
+          }
+        } else {
+          const double height = data->item_height > 0.0 ? data->item_height : 24.0;
+          index = static_cast<int64_t>(std::floor(relative / height));
+          index = std::clamp<int64_t>(index, 0, data->item_count - 1);
+        }
       }
-      const double relative = static_cast<double>(local_y - node->layout.y) + data->offset;
-      int64_t index = static_cast<int64_t>(std::floor(relative / data->item_height));
-      index = std::clamp<int64_t>(index, 0, data->item_count - 1);
-      if (ListItemIsDisabled(ctx, component, index)) {
+      if (index < 0 || ListItemIsDisabled(ctx, component, index)) {
         break;
       }
       wy_value argument = wy_value_index(index);

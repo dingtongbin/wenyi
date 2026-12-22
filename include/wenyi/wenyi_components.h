@@ -933,6 +933,14 @@ typedef struct wy_data_item {
 typedef wy_status(WY_CALL* wy_data_count_fn)(void* user, uint32_t* out_count);
 typedef wy_status(WY_CALL* wy_data_item_fn)(void* user, uint32_t index, wy_data_item* out);
 typedef wy_status(WY_CALL* wy_data_text_fn)(void* user, uint32_t index, wy_str* out);
+/* Optional List row-template builder. It is called for each materialized or
+ * recycled row with the row host Box node owned by the List (`host`), after the
+ * host geometry and row index metadata are updated. The builder may create or
+ * update child nodes/components under `host`; it must not destroy, reparent or
+ * take ownership of `host`. Child nodes are cleared before a recycled host is
+ * rebound to a new row index. */
+typedef wy_status(WY_CALL* wy_data_row_fn)(void* user, wy_context* ctx, uint32_t index,
+                                           wy_node host);
 
 typedef struct wy_data_provider {
   uint32_t struct_size;
@@ -942,6 +950,7 @@ typedef struct wy_data_provider {
   wy_data_item_fn item;
   wy_data_text_fn text;
   uint64_t reserved[2];
+  wy_data_row_fn row_builder;
 } wy_data_provider;
 
 #define WY_DATA_PROVIDER_MIN_SIZE ((uint32_t)sizeof(wy_data_provider))

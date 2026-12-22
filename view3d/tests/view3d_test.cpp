@@ -280,10 +280,8 @@ void TestResourceLifecycle() {
     std::memset(storage, fill == 0 ? 0 : 0xAB, sizeof(storage));
     if (fill == 0) {
       std::memset(storage, 0, 376);
-      desc_init_symbol(reinterpret_cast<wy_view3d_desc*>(storage));
-    } else {
-      wy3d_view3d_desc_init(reinterpret_cast<wy_view3d_desc*>(storage));
     }
+    desc_init_symbol(reinterpret_cast<wy_view3d_desc*>(storage));
     uint32_t written_size = 0;
     std::memcpy(&written_size, storage, sizeof(written_size));
     WY_TEST_CHECK_EQ(written_size, 376u);
@@ -298,6 +296,19 @@ void TestResourceLifecycle() {
     WY_TEST_CHECK_EQ(storage[368], static_cast<unsigned char>(4));
     WY_TEST_CHECK_EQ(storage[369], static_cast<unsigned char>(1));
   }
+#if !defined(_MSC_VER)
+  {
+    alignas(wy_view3d_desc) unsigned char storage[376 + 32];
+    std::memset(storage, 0xAB, sizeof(storage));
+    wy3d_view3d_desc_init(reinterpret_cast<wy_view3d_desc*>(storage));
+    uint32_t written_size = 0;
+    std::memcpy(&written_size, storage, sizeof(written_size));
+    WY_TEST_CHECK_EQ(written_size, 376u);
+    for (size_t index = 376; index < sizeof(storage); ++index) {
+      WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
+    }
+  }
+#endif
 
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);

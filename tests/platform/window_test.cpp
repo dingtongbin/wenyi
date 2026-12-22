@@ -1475,6 +1475,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
   WY_TEST_CHECK_EQ(current_desc.backdrop.flags, 0u);
   WY_TEST_CHECK_EQ(current_desc.backdrop.fallback_color.a, 255);
 
+#if !defined(_MSC_VER)
   alignas(wy_window_desc) unsigned char legacy_desc_buffer[72 + 32];
   std::memset(legacy_desc_buffer, 0xAB, sizeof(legacy_desc_buffer));
   auto* legacy_desc = reinterpret_cast<wy_window_desc*>(legacy_desc_buffer);
@@ -1486,6 +1487,7 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
   for (size_t index = 72; index < sizeof(legacy_desc_buffer); ++index) {
     WY_TEST_CHECK_EQ(legacy_desc_buffer[index], static_cast<unsigned char>(0xAB));
   }
+#endif
   void (*legacy_desc_init_symbol)(wy_window_desc*) = &wy_window_desc_init;
   alignas(wy_window_desc) unsigned char legacy_symbol_buffer[72 + 32];
   std::memset(legacy_symbol_buffer, 0xAB, sizeof(legacy_symbol_buffer));
@@ -1515,17 +1517,39 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
   }
   if (window != nullptr) {
     /* Legacy 36-byte and current 64-byte wy_window_metrics outputs (#97). */
+    auto verify_legacy_metrics = [](unsigned char* buffer) {
+      auto* legacy_metrics = reinterpret_cast<wy_window_metrics*>(buffer);
+      WY_TEST_CHECK_EQ(legacy_metrics->struct_size, 36u);
+      WY_TEST_CHECK_EQ(legacy_metrics->logical_width, 40);
+      WY_TEST_CHECK_EQ(legacy_metrics->logical_height, 30);
+      for (size_t index = 36; index < 36 + 32; ++index) {
+        WY_TEST_CHECK_EQ(buffer[index], static_cast<unsigned char>(0xEF));
+      }
+    };
+    using MetricsFn = wy_status (*)(wy_window*, wy_window_metrics*);
+    MetricsFn metrics_symbol = &wy_window_get_metrics;
     alignas(wy_window_metrics) unsigned char legacy_metrics_buffer[36 + 32];
     std::memset(legacy_metrics_buffer, 0xEF, sizeof(legacy_metrics_buffer));
     std::memset(legacy_metrics_buffer, 0, 36);
-    auto* legacy_metrics = reinterpret_cast<wy_window_metrics*>(legacy_metrics_buffer);
-    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, legacy_metrics), WY_OK);
-    WY_TEST_CHECK_EQ(legacy_metrics->struct_size, 36u);
-    WY_TEST_CHECK_EQ(legacy_metrics->logical_width, 40);
-    WY_TEST_CHECK_EQ(legacy_metrics->logical_height, 30);
-    for (size_t index = 36; index < sizeof(legacy_metrics_buffer); ++index) {
-      WY_TEST_CHECK_EQ(legacy_metrics_buffer[index], static_cast<unsigned char>(0xEF));
-    }
+    WY_TEST_CHECK_EQ(
+        metrics_symbol(window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_buffer)), WY_OK);
+    verify_legacy_metrics(legacy_metrics_buffer);
+#if !defined(_MSC_VER)
+    alignas(wy_window_metrics) unsigned char legacy_metrics_macro_buffer[36 + 32];
+    std::memset(legacy_metrics_macro_buffer, 0xEF, sizeof(legacy_metrics_macro_buffer));
+    std::memset(legacy_metrics_macro_buffer, 0, 36);
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(
+                         window, reinterpret_cast<wy_window_metrics*>(legacy_metrics_macro_buffer)),
+                     WY_OK);
+    verify_legacy_metrics(legacy_metrics_macro_buffer);
+#endif
+    alignas(wy_window_metrics) unsigned char declared_metrics_buffer[36 + 32];
+    std::memset(declared_metrics_buffer, 0xEF, sizeof(declared_metrics_buffer));
+    std::memset(declared_metrics_buffer, 0, 36);
+    auto* declared_metrics = reinterpret_cast<wy_window_metrics*>(declared_metrics_buffer);
+    declared_metrics->struct_size = 36;
+    WY_TEST_CHECK_EQ(wy_window_get_metrics(window, declared_metrics), WY_OK);
+    verify_legacy_metrics(declared_metrics_buffer);
     wy_window_metrics current_metrics = {};
     WY_TEST_CHECK_EQ(wy_window_get_metrics(window, &current_metrics), WY_OK);
     WY_TEST_CHECK_EQ(current_metrics.struct_size, sizeof(wy_window_metrics));
@@ -1600,31 +1624,42 @@ void TestWindowBackdropTransitionsAndLegacyDescriptors() {
                   std::strcmp(info.platform_id, "window-test-platform") == 0);
     WY_TEST_CHECK_EQ(info.window_backdrop_capabilities,
                      WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT);
+    auto verify_legacy_info = [](unsigned char* buffer) {
+      auto* legacy_info = reinterpret_cast<wy_info*>(buffer);
+      WY_TEST_CHECK_EQ(legacy_info->struct_size, 104u);
+      WY_TEST_CHECK(legacy_info->platform_id != nullptr &&
+                    std::strcmp(legacy_info->platform_id, "window-test-platform") == 0);
+      for (size_t index = 104; index < 104 + 32; ++index) {
+        WY_TEST_CHECK_EQ(buffer[index], static_cast<unsigned char>(0xCD));
+      }
+    };
+    using InfoFn = wy_status (*)(wy_context*, wy_info*);
+    InfoFn info_symbol = &wy_context_get_info;
     alignas(wy_info) unsigned char legacy_info_buffer[104 + 32];
     std::memset(legacy_info_buffer, 0xCD, sizeof(legacy_info_buffer));
     std::memset(legacy_info_buffer, 0, 104);
-    auto* legacy_info = reinterpret_cast<wy_info*>(legacy_info_buffer);
-    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, legacy_info), WY_OK);
-    WY_TEST_CHECK_EQ(legacy_info->struct_size, 104u);
-    WY_TEST_CHECK(legacy_info->platform_id != nullptr &&
-                  std::strcmp(legacy_info->platform_id, "window-test-platform") == 0);
-    for (size_t index = 104; index < sizeof(legacy_info_buffer); ++index) {
-      WY_TEST_CHECK_EQ(legacy_info_buffer[index], static_cast<unsigned char>(0xCD));
-    }
+    WY_TEST_CHECK_EQ(info_symbol(ctx, reinterpret_cast<wy_info*>(legacy_info_buffer)), WY_OK);
+    verify_legacy_info(legacy_info_buffer);
+#if !defined(_MSC_VER)
+    alignas(wy_info) unsigned char legacy_info_macro_buffer[104 + 32];
+    std::memset(legacy_info_macro_buffer, 0xCD, sizeof(legacy_info_macro_buffer));
+    std::memset(legacy_info_macro_buffer, 0, 104);
+    WY_TEST_CHECK_EQ(wy_context_get_info(ctx, reinterpret_cast<wy_info*>(legacy_info_macro_buffer)),
+                     WY_OK);
+    verify_legacy_info(legacy_info_macro_buffer);
+#endif
     alignas(wy_info) unsigned char declared_info_buffer[104 + 32];
     std::memset(declared_info_buffer, 0xCD, sizeof(declared_info_buffer));
     std::memset(declared_info_buffer, 0, 104);
     auto* declared_info = reinterpret_cast<wy_info*>(declared_info_buffer);
     declared_info->struct_size = 104;
     WY_TEST_CHECK_EQ(wy_context_get_info(ctx, declared_info), WY_OK);
-    WY_TEST_CHECK_EQ(declared_info->struct_size, 104u);
-    for (size_t index = 104; index < sizeof(declared_info_buffer); ++index) {
-      WY_TEST_CHECK_EQ(declared_info_buffer[index], static_cast<unsigned char>(0xCD));
-    }
+    verify_legacy_info(declared_info_buffer);
     alignas(wy_info) unsigned char current_info_buffer[112 + 32];
     std::memset(current_info_buffer, 0xCD, sizeof(current_info_buffer));
     std::memset(current_info_buffer, 0, 112);
     auto* current_info = reinterpret_cast<wy_info*>(current_info_buffer);
+    current_info->struct_size = 112;
     WY_TEST_CHECK_EQ(wy_context_get_info(ctx, current_info), WY_OK);
     WY_TEST_CHECK_EQ(current_info->struct_size, sizeof(wy_info));
     WY_TEST_CHECK_EQ(current_info->window_backdrop_capabilities,

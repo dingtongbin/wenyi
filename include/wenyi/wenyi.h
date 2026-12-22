@@ -1723,21 +1723,11 @@ static inline uint32_t wy_effective_size_for_known(size_t known, uint32_t curren
     }
     return legacy;
   }
+#if defined(_MSC_VER) && !defined(__clang__)
   return current;
-}
-
-static inline uint32_t wy_init_effective_size(const void* ptr, uint32_t current,
-                                              uint32_t minimum_legacy) {
-#if defined(__GNUC__) || defined(__clang__)
-  const size_t known = __builtin_object_size(ptr, 1);
-  if (known != (size_t)-1 && known != 0) {
-    if (known == (size_t)current || known >= (size_t)current + 32u) {
-      return current;
-    }
-    return minimum_legacy;
-  }
+#else
+  return legacy;
 #endif
-  return current;
 }
 
 /* Source-compatible size-aware initialization macros. Taking the address (for

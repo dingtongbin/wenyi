@@ -162,7 +162,11 @@ static inline uint32_t wy3d_view3d_desc_effective_size(wy_view3d_desc* desc, siz
       declared == (uint32_t)sizeof(wy_view3d_desc)) {
     return declared;
   }
+#if defined(_MSC_VER) && !defined(__clang__)
+  return (uint32_t)sizeof(wy_view3d_desc);
+#else
   return 376u;
+#endif
 }
 
 #define wy3d_view3d_desc_init(desc) \

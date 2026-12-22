@@ -89,6 +89,10 @@ struct ComponentRuntime {
   bool has_components = false;
   uint32_t dispatch_depth = 0;
   wy_node dispatching_target = 0;
+  // Per-context, per-dispatch-depth event target snapshots. Stored in the
+  // runtime rather than thread-local so nested dispatch on another context
+  // cannot overwrite an active outer snapshot.
+  std::vector<std::vector<uint64_t>> event_snapshot_levels;
   /* Pointer interaction state owned by the core input path. */
   wy_node pressed_component = 0;
   wy_node pressed_node = 0;
@@ -176,12 +180,12 @@ ComponentData* DataFor(wy_context* ctx, wy_node id);
 const ComponentData* DataFor(const wy_context* ctx, wy_node id);
 uint32_t TypeFor(const wy_context* ctx, wy_node id);
 
-// Collects a live subtree in pre-order. Used before NodeStore::Destroy so
-// subscriptions and animations can be invalidated for every handle.
-std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root);
+// True when `node` is `root` or one of its descendants in the current tree.
+// Allocation-free membership used by pre-removal subtree cleanup.
+bool IsNodeInSubtree(wy_context* ctx, wy_node node, wy_node root);
 
-void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>& nodes);
-void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes);
+void InvalidateSubtreeSubscriptions(wy_context* ctx, wy_node root);
+void InvalidateSubtreeAnimations(wy_context* ctx, wy_node root);
 
 // Looks up the registry event class for an event ID. Returns false when the ID
 // is not in the current catalog.
@@ -196,7 +200,7 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
                             uint64_t modifiers, uint32_t flags = 0);
-// Reserves the thread-local dispatch snapshot capacity needed for the current
+// Reserves the per-context dispatch snapshot capacity needed for the current
 // subscription list so composite transactions can fail before mutating state.
 wy_status PrepareComponentEventDispatch(wy_context* ctx);
 
@@ -264,7 +268,7 @@ void OverlayLayerClosed(wy_context* ctx, wy_node id);
 void SyncOverlayLayerState(wy_context* ctx, wy_node id);
 // Handles open layers inside a subtree about to be destroyed or anchored to a
 // destroyed node. Called before the node store removes the subtree.
-void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes);
+void OverlayHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
 /* Trigger attachment lifecycle shared by Popup/Modal/Notification. */
 void SyncTriggerA11y(wy_context* ctx, wy_node overlay, wy_node trigger);
 wy_status SetOverlayTrigger(wy_context* ctx, wy_node overlay, wy_node trigger);
@@ -305,7 +309,7 @@ wy_status CompositePrepareItemCandidateChange(wy_context* ctx, wy_node item);
 wy_status CompositeReconcileItemCandidates(wy_context* ctx, wy_node item);
 void CompositeHandleFocusChanged(wy_context* ctx, wy_node focus);
 bool CompositeHandleKeyEvent(wy_context* ctx, const DebugEvent& event, wy_node focused);
-void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes);
+void CompositeHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
 void CompositeDispatchPendingEvents(wy_context* ctx);
 
 // Materializes the rows of every List for the viewport produced by the last

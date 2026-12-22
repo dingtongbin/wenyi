@@ -29,8 +29,16 @@ wy_node NodeStore::Create(wy_node parent, wy_node_kind kind, const wy_style* sty
       blocks_.push_back(std::make_unique<Node[]>(kBlockSize));
     }
     // Reserve the dead-slot index list before the node becomes visible so
-    // Destroy never allocates when returning the slot to the free list.
-    free_.reserve(static_cast<size_t>(next_index_) + 1);
+    // Destroy never allocates when returning the slot to the free list. Grow
+    // geometrically so creating fresh slots does not allocate per node.
+    const size_t needed = static_cast<size_t>(next_index_) + 1;
+    if (free_.capacity() < needed) {
+      size_t grown = free_.capacity() == 0 ? 16 : free_.capacity() * 2;
+      if (grown < needed) {
+        grown = needed;
+      }
+      free_.reserve(grown);
+    }
     index = next_index_++;
   }
 

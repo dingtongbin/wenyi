@@ -261,6 +261,51 @@ int32_t WY_CALL RecordCompositeEvent(void* user, const wy_component_event* event
   return WY_EVENT_CONTINUE;
 }
 
+struct NestedContextDispatchProbe {
+  wy_context* other_ctx = nullptr;
+  wy_component other_scope = 0;
+  int first = 0;
+  int second = 0;
+  int other = 0;
+  bool triggered = false;
+  wy_status trigger_status = WY_OK;
+};
+
+int32_t WY_CALL NestedFirstCallback(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<NestedContextDispatchProbe*>(user);
+  if (probe == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->event_id == WY_EVENT_COMPOSITE_SELECTION_CHANGED) {
+    ++probe->first;
+    if (!probe->triggered && probe->other_ctx != nullptr && probe->other_scope != 0) {
+      probe->triggered = true;
+      wy_value argument = wy_value_i64(1);
+      probe->trigger_status = wy_component_invoke(
+          probe->other_ctx, probe->other_scope, WY_ACTION_COMPOSITE_SELECT, &argument, 1, nullptr);
+    }
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+int32_t WY_CALL NestedSecondCallback(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<NestedContextDispatchProbe*>(user);
+  if (probe != nullptr && event != nullptr &&
+      event->event_id == WY_EVENT_COMPOSITE_SELECTION_CHANGED) {
+    ++probe->second;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+int32_t WY_CALL NestedOtherCallback(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<NestedContextDispatchProbe*>(user);
+  if (probe != nullptr && event != nullptr &&
+      event->event_id == WY_EVENT_COMPOSITE_SELECTION_CHANGED) {
+    ++probe->other;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 struct CompositeQueryCapture {
   wy_composite_state state = {};
   wy_composite_item item = {};
@@ -4716,6 +4761,104 @@ void TestCompositeReviewRegressions() {
       WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, disabled, WY_PROP_ENABLED, 1), WY_OK);
       WY_TEST_CHECK_EQ(get_i64(ctx, scope, WY_PROP_FOCUS_INDEX), 1);
       (void)disabled;
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // B1: event-dispatch snapshot storage is per context; a callback in context A
+  // dispatching into context B must not clobber A's active snapshot.
+  {
+    wy_context* ctx_a = MakeContext(320, 200);
+    wy_context* ctx_b = MakeContext(320, 200);
+    WY_TEST_CHECK(ctx_a != nullptr && ctx_b != nullptr);
+    if (ctx_a != nullptr && ctx_b != nullptr) {
+      const wy_component root_a = wy_context_root(ctx_a);
+      const wy_component root_b = wy_context_root(ctx_b);
+      const wy_component scope_a = CreateType(ctx_a, WY_TYPE_FOCUS_SCOPE, root_a);
+      const wy_component scope_b = CreateType(ctx_b, WY_TYPE_FOCUS_SCOPE, root_b);
+      const wy_component a0 = make_button(ctx_a, scope_a, "A0", box_style(40.0f, 20.0f));
+      const wy_component a1 = make_button(ctx_a, scope_a, "A1", box_style(40.0f, 20.0f));
+      const wy_component b0 = make_button(ctx_b, scope_b, "B0", box_style(40.0f, 20.0f));
+      const wy_component b1 = make_button(ctx_b, scope_b, "B1", box_style(40.0f, 20.0f));
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx_a, scope_a, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                            WY_COMPOSITE_SELECTION_SINGLE),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx_b, scope_b, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                            WY_COMPOSITE_SELECTION_SINGLE),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx_a, scope_a, WY_ACTION_COMPOSITE_SELECT, 0), WY_OK);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx_b, scope_b, WY_ACTION_COMPOSITE_SELECT, 0), WY_OK);
+
+      NestedContextDispatchProbe probe;
+      probe.other_ctx = ctx_b;
+      probe.other_scope = scope_b;
+      wy_subscription sub_b = 0;
+      wy_subscription sub_a_first = 0;
+      wy_subscription sub_a_second = 0;
+      WY_TEST_CHECK_EQ(
+          wy_component_subscribe_event(ctx_b, scope_b, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                       NestedOtherCallback, &probe, &sub_b),
+          WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_subscribe_event(ctx_a, scope_a, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                       NestedFirstCallback, &probe, &sub_a_first),
+          WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_subscribe_event(ctx_a, scope_a, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                       NestedSecondCallback, &probe, &sub_a_second),
+          WY_OK);
+      WY_TEST_CHECK_EQ(invoke_i64(ctx_a, scope_a, WY_ACTION_COMPOSITE_SELECT, 1), WY_OK);
+      WY_TEST_CHECK_EQ(probe.trigger_status, WY_OK);
+      WY_TEST_CHECK_EQ(probe.first, 1);
+      WY_TEST_CHECK_EQ(probe.second, 1);
+      WY_TEST_CHECK_EQ(probe.other, 1);
+      WY_TEST_CHECK(is_selected(ctx_a, a1) && !is_selected(ctx_a, a0));
+      WY_TEST_CHECK(is_selected(ctx_b, b1) && !is_selected(ctx_b, b0));
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx_a, sub_a_first), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx_a, sub_a_second), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx_b, sub_b), WY_OK);
+      wy_context_destroy(ctx_b);
+      wy_context_destroy(ctx_a);
+    }
+  }
+
+  // M2: destroy fallback resolves freshly created/auto-discovered candidates
+  // even when the lazy candidate cache was not refreshed after their creation.
+  {
+    wy_context* ctx = MakeContext(320, 200);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = CreateType(ctx, WY_TYPE_FOCUS_SCOPE, root);
+      const wy_component first = make_button(ctx, scope, "First", box_style(50.0f, 20.0f));
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_ACTIVE_INDEX, 0), WY_OK);
+      wy_composite_state state = query_state(ctx, scope);
+      WY_TEST_CHECK(state.item_count == 1 && state.active_component == first);
+      const wy_component second = make_button(ctx, scope, "Second", box_style(50.0f, 20.0f));
+      WY_TEST_CHECK_EQ(wy_component_destroy(ctx, first), WY_OK);
+      state = query_state(ctx, scope);
+      WY_TEST_CHECK(state.item_count == 1 && state.active_index == 0 &&
+                    state.active_component == second);
+      wy_context_destroy(ctx);
+    }
+  }
+  {
+    wy_context* ctx = MakeContext(320, 200);
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = CreateType(ctx, WY_TYPE_FOCUS_SCOPE, root);
+      const wy_component registered =
+          make_button(ctx, scope, "Registered", box_style(50.0f, 20.0f));
+      const wy_component auto_item = make_button(ctx, scope, "Auto", box_style(50.0f, 20.0f));
+      WY_TEST_CHECK_EQ(add_focusable(ctx, scope, registered), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_ACTIVE_INDEX, 0), WY_OK);
+      wy_composite_state state = query_state(ctx, scope);
+      WY_TEST_CHECK(state.item_count == 1 && state.active_component == registered);
+      WY_TEST_CHECK_EQ(wy_component_destroy(ctx, registered), WY_OK);
+      state = query_state(ctx, scope);
+      WY_TEST_CHECK(state.item_count == 1 && state.active_index == 0 &&
+                    state.active_component == auto_item);
       wy_context_destroy(ctx);
     }
   }

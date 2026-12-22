@@ -513,22 +513,25 @@ uint32_t TypeFor(const wy_context* ctx, wy_node id) {
   return 0;
 }
 
-std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root) {
-  std::vector<wy_node> result;
-  const Node* node = FindNode(ctx, root);
-  if (node == nullptr) {
-    return result;
+bool IsNodeInSubtree(wy_context* ctx, wy_node node, wy_node root) {
+  if (ctx == nullptr || node == 0 || root == 0) {
+    return false;
   }
-  result.push_back(root);
-  for (wy_node child : node->children) {
-    std::vector<wy_node> nested = CollectSubtree(ctx, child);
-    result.insert(result.end(), nested.begin(), nested.end());
+  for (int depth = 0; node != 0 && depth < 4096; ++depth) {
+    if (node == root) {
+      return true;
+    }
+    const Node* ancestor = FindNode(ctx, node);
+    if (ancestor == nullptr) {
+      return false;
+    }
+    node = ancestor->parent;
   }
-  return result;
+  return false;
 }
 
-void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>& nodes) {
-  if (ctx == nullptr || nodes.empty()) {
+void InvalidateSubtreeSubscriptions(wy_context* ctx, wy_node root) {
+  if (ctx == nullptr || root == 0) {
     return;
   }
   ComponentRuntime& runtime = Runtime(ctx);
@@ -536,20 +539,20 @@ void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>&
     if (!subscription.active) {
       continue;
     }
-    if (std::find(nodes.begin(), nodes.end(), subscription.target) != nodes.end()) {
+    if (IsNodeInSubtree(ctx, subscription.target, root)) {
       subscription.active = false;
     }
   }
   runtime.layout_reported.erase(
       std::remove_if(runtime.layout_reported.begin(), runtime.layout_reported.end(),
                      [&](const std::pair<wy_node, wy_rect>& entry) {
-                       return std::find(nodes.begin(), nodes.end(), entry.first) != nodes.end();
+                       return IsNodeInSubtree(ctx, entry.first, root);
                      }),
       runtime.layout_reported.end());
 }
 
-void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes) {
-  if (ctx == nullptr || nodes.empty() || ctx->app.components == nullptr) {
+void InvalidateSubtreeAnimations(wy_context* ctx, wy_node root) {
+  if (ctx == nullptr || root == 0 || ctx->app.components == nullptr) {
     return;
   }
   ComponentRuntime& runtime = Runtime(ctx);
@@ -557,28 +560,26 @@ void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& no
     if (!animation.active) {
       continue;
     }
-    if (std::find(nodes.begin(), nodes.end(), animation.target) != nodes.end()) {
+    if (IsNodeInSubtree(ctx, animation.target, root)) {
       animation.active = false;
     }
   }
   runtime.style_transitions.erase(
-      std::remove_if(
-          runtime.style_transitions.begin(), runtime.style_transitions.end(),
-          [&](wy_node id) { return std::find(nodes.begin(), nodes.end(), id) != nodes.end(); }),
+      std::remove_if(runtime.style_transitions.begin(), runtime.style_transitions.end(),
+                     [&](wy_node id) { return IsNodeInSubtree(ctx, id, root); }),
       runtime.style_transitions.end());
 }
 
 void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
-  if (ctx == nullptr || ctx->app.components == nullptr) {
+  if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
     return;
   }
-  const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
   // Deactivate subscriptions on the destroyed subtree before overlay/focus
   // cleanup can dispatch events; surviving targets keep their subscriptions.
-  InvalidateSubtreeSubscriptions(ctx, subtree);
-  InvalidateSubtreeAnimations(ctx, subtree);
-  OverlayHandleSubtreeDestroyed(ctx, subtree);
-  CompositeHandleSubtreeDestroyed(ctx, subtree);
+  InvalidateSubtreeSubscriptions(ctx, id);
+  InvalidateSubtreeAnimations(ctx, id);
+  OverlayHandleSubtreeDestroyed(ctx, id);
+  CompositeHandleSubtreeDestroyed(ctx, id);
 }
 
 namespace {
@@ -674,24 +675,16 @@ const char* EventNameFor(uint32_t event_id) {
   return entry == nullptr ? "" : entry->name;
 }
 
-namespace {
-
-struct ComponentEventSnapshotPool {
-  std::vector<std::vector<uint64_t>> levels;
-};
-
-thread_local ComponentEventSnapshotPool g_component_event_snapshot_pool;
-
-wy_status ReserveComponentEventSnapshot(wy_context* ctx, const ComponentRuntime& runtime) {
+wy_status ReserveComponentEventSnapshot(wy_context* ctx, ComponentRuntime& runtime) {
   if (runtime.subscriptions.empty()) {
     return WY_OK;
   }
   try {
     const size_t level = runtime.dispatch_depth;
-    if (g_component_event_snapshot_pool.levels.size() <= level) {
-      g_component_event_snapshot_pool.levels.resize(level + 1);
+    if (runtime.event_snapshot_levels.size() <= level) {
+      runtime.event_snapshot_levels.resize(level + 1);
     }
-    std::vector<uint64_t>& snapshot = g_component_event_snapshot_pool.levels[level];
+    std::vector<uint64_t>& snapshot = runtime.event_snapshot_levels[level];
     if (snapshot.capacity() < runtime.subscriptions.size()) {
       snapshot.reserve(runtime.subscriptions.size());
     }
@@ -702,8 +695,6 @@ wy_status ReserveComponentEventSnapshot(wy_context* ctx, const ComponentRuntime&
   }
   return WY_OK;
 }
-
-}  // namespace
 
 wy_status PrepareComponentEventDispatch(wy_context* ctx) {
   if (ctx == nullptr || !IsOwnerThread(ctx) || ctx->app.components == nullptr) {
@@ -769,7 +760,7 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
     return false;
   }
   const size_t snapshot_level = runtime.dispatch_depth;
-  std::vector<uint64_t>& snapshot = g_component_event_snapshot_pool.levels[snapshot_level];
+  std::vector<uint64_t>& snapshot = runtime.event_snapshot_levels[snapshot_level];
   snapshot.clear();
   for (const ComponentSubscription& subscription : runtime.subscriptions) {
     if (!subscription.active || subscription.target != target) {
@@ -794,9 +785,9 @@ bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
   runtime.dispatching_target = target;
   bool stopped = false;
   for (size_t snapshot_index = 0; snapshot_index < snapshot_count; ++snapshot_index) {
-    // Re-fetch by level: callbacks can dispatch nested events, which may grow
-    // the thread-local level table and move outer vector objects.
-    const uint64_t id = g_component_event_snapshot_pool.levels[snapshot_level][snapshot_index];
+    // Re-fetch by level: callbacks can dispatch nested events in this context,
+    // which may grow the level table and move outer vector objects.
+    const uint64_t id = runtime.event_snapshot_levels[snapshot_level][snapshot_index];
     ComponentSubscription* subscription = nullptr;
     for (ComponentSubscription& candidate : runtime.subscriptions) {
       if (candidate.id == id && candidate.active) {
@@ -4331,13 +4322,11 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
   return false;
 }
 
-void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes) {
-  if (ctx == nullptr || ctx->app.components == nullptr || nodes.empty()) {
+void OverlayHandleSubtreeDestroyed(wy_context* ctx, wy_node root) {
+  if (ctx == nullptr || ctx->app.components == nullptr || root == 0) {
     return;
   }
-  auto contains = [&](wy_node id) {
-    return id != 0 && std::find(nodes.begin(), nodes.end(), id) != nodes.end();
-  };
+  auto contains = [&](wy_node id) { return IsNodeInSubtree(ctx, id, root); };
   ComponentRuntime& runtime = *ctx->app.components;
   // Capture a valid focus restore target from the destroyed layers before any
   // handles are cleared and before entries are detached. Explicit return focus,
@@ -4387,10 +4376,14 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
   // overlays whose trigger was destroyed. This runs after dangling focus
   // handles are cleared so a trigger-destroy close cannot restore focus to the
   // node being removed.
-  for (wy_node id : nodes) {
+  ctx->nodes.ForEach([&](const Node& node) {
+    const wy_node id = node.id;
+    if (!contains(id)) {
+      return;
+    }
     ComponentData* data = DataFor(ctx, id);
     if (data == nullptr) {
-      continue;
+      return;
     }
     if (data->trigger != 0) {
       const wy_node trigger_id = data->trigger;
@@ -4416,11 +4409,11 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
         trigger_node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
       }
       if (overlay_id == 0 || contains(overlay_id)) {
-        continue;
+        return;
       }
       ComponentData* overlay_data = DataFor(ctx, overlay_id);
       if (overlay_data == nullptr || overlay_data->trigger != id) {
-        continue;
+        return;
       }
       overlay_data->trigger = 0;
       if (overlay_data->anchor == id) {
@@ -4444,7 +4437,7 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
                                   close_event, true, true);
       }
     }
-  }
+  });
   // Remove destroyed layers without events and release their scroll locks
   // before restoring focus so the destroyed trap no longer blocks restore.
   for (size_t index = 0; index < runtime.overlay_layers.size();) {

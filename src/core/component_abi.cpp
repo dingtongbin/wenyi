@@ -2806,7 +2806,7 @@ wy_status SetRangeProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   }
 }
 
-void SetListOffset(Lookup& lookup, double offset) {
+void SetListOffset(Lookup& lookup, double offset) try {
   if (lookup.data == nullptr) {
     return;
   }
@@ -2819,6 +2819,10 @@ void SetListOffset(Lookup& lookup, double offset) {
   wy_value payload = MakeF64(clamped);
   wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_SCROLLED, &payload, nullptr,
                                 nullptr, 0, 0);
+} catch (...) {
+  wenyi::SetStructuredError(lookup.ctx, WY_ERR_OUT_OF_MEMORY,
+                            "list offset refresh allocation failed", WY_DOMAIN_COMPONENT, 1, 2,
+                            "list.offset");
 }
 
 namespace {
@@ -3352,7 +3356,7 @@ void RefreshList(Lookup& lookup) {
 }
 
 wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
-                          std::string_view operation) {
+                          std::string_view operation) try {
   ComponentData* data = lookup.data;
   if (data == nullptr) {
     return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
@@ -3471,6 +3475,8 @@ wy_status SetListProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
       return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not implemented for this type", 22,
                   operation);
   }
+} catch (...) {
+  return Fail(lookup.ctx, WY_ERR_OUT_OF_MEMORY, "list property allocation failed", 1, operation);
 }
 
 wy_status SetMenuProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
@@ -6469,7 +6475,13 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   UpdateFeedbackVisuals(lookup);
   UpdateOverlayVisuals(lookup);
   if (desc->type_id == WY_TYPE_LIST) {
-    RefreshList(lookup);
+    try {
+      RefreshList(lookup);
+    } catch (...) {
+      wenyi::DestroyNode(ctx, host);
+      return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "list materialization allocation failed", 1,
+                  "component.create");
+    }
   }
   UpdateChoiceVisuals(lookup);
   wenyi::A11yNotifyStructure(ctx, host);
@@ -6550,7 +6562,7 @@ wy_status WY_CALL wy_component_get_info(wy_context* ctx, wy_component component,
 }
 
 wy_status WY_CALL wy_component_set(wy_context* ctx, wy_component component, uint32_t prop,
-                                   const wy_value* value) {
+                                   const wy_value* value) try {
   Lookup lookup;
   const wy_status status = LookupComponent(ctx, component, "component.set", &lookup);
   if (status != WY_OK) {
@@ -6568,6 +6580,9 @@ wy_status WY_CALL wy_component_set(wy_context* ctx, wy_component component, uint
     return WY_ERR_OUT_OF_MEMORY;
   }
   return SetProperty(lookup, prop, *value, "component.set");
+} catch (...) {
+  return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "component property allocation failed", 1,
+              "component.set");
 }
 
 wy_status WY_CALL wy_component_get(wy_context* ctx, wy_component component, uint32_t prop,
@@ -6589,7 +6604,7 @@ wy_status WY_CALL wy_component_get(wy_context* ctx, wy_component component, uint
 }
 
 wy_status WY_CALL wy_component_set_many(wy_context* ctx, wy_component component,
-                                        const wy_prop* props, uint32_t count) {
+                                        const wy_prop* props, uint32_t count) try {
   if (props == nullptr && count != 0) {
     return WY_ERR_INVALID_ARGUMENT;
   }
@@ -6627,6 +6642,9 @@ wy_status WY_CALL wy_component_set_many(wy_context* ctx, wy_component component,
     }
   }
   return WY_OK;
+} catch (...) {
+  return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "component property batch allocation failed", 1,
+              "component.set_many");
 }
 
 wy_status WY_CALL wy_component_get_many(wy_context* ctx, wy_component component, wy_prop* props,
@@ -6818,7 +6836,7 @@ wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx, wy_subscription subs
 }
 
 wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, uint32_t action,
-                                      const wy_value* args, uint32_t argc, wy_value* result) {
+                                      const wy_value* args, uint32_t argc, wy_value* result) try {
   Lookup lookup;
   const wy_status status = LookupComponent(ctx, component, "component.invoke", &lookup);
   if (status != WY_OK) {
@@ -7866,6 +7884,9 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not implemented for this type", 65,
                   "component.invoke");
   }
+} catch (...) {
+  return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "component action allocation failed", 1,
+              "component.invoke");
 }
 
 wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, uint32_t query,
@@ -8875,7 +8896,7 @@ wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component componen
 }
 
 wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component component,
-                                                 const wy_data_provider* provider) {
+                                                 const wy_data_provider* provider) try {
   Lookup lookup;
   const wy_status status = LookupComponent(ctx, component, "component.set_data_provider", &lookup);
   if (status != WY_OK) {
@@ -8919,6 +8940,9 @@ wy_status WY_CALL wy_component_set_data_provider(wy_context* ctx, wy_component c
   wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr, nullptr, 0,
                                 0);
   return WY_OK;
+} catch (...) {
+  return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "data provider refresh allocation failed", 1,
+              "component.set_data_provider");
 }
 
 wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component component,
@@ -8950,7 +8974,7 @@ wy_status WY_CALL wy_component_get_data_provider(wy_context* ctx, wy_component c
 }
 
 wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component component, uint32_t start,
-                                           uint32_t count) {
+                                           uint32_t count) try {
   Lookup lookup;
   const wy_status status = LookupComponent(ctx, component, "component.notify_data", &lookup);
   if (status != WY_OK) {
@@ -8974,6 +8998,9 @@ wy_status WY_CALL wy_component_notify_data(wy_context* ctx, wy_component compone
   wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DATA_CHANGED, nullptr, nullptr, nullptr, 0,
                                 0);
   return WY_OK;
+} catch (...) {
+  return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "data notification refresh allocation failed", 1,
+              "component.notify_data");
 }
 
 wy_status WY_CALL wy_animation_create(wy_context* ctx, const wy_animation_desc* desc,

@@ -18,6 +18,7 @@ namespace {
 
 std::atomic<int> g_fail_after{-1};
 int g_failures = 0;
+int g_allocations = 0;
 
 void Check(bool condition, const char* label) {
   if (!condition) {
@@ -40,6 +41,7 @@ void* Allocate(std::size_t size) {
     g_fail_after.store(remaining - 1, std::memory_order_relaxed);
   }
   if (void* pointer = std::malloc(size == 0 ? 1 : size)) {
+    ++g_allocations;
     return pointer;
   }
   throw std::bad_alloc();
@@ -106,6 +108,37 @@ wy_composite_state QueryState(wy_context* ctx, wy_component scope, wy_status* st
 bool IsSelected(wy_context* ctx, wy_component item) {
   wy_value value = wy_value_none();
   if (wy_component_get(ctx, item, WY_PROP_SELECTED, &value) != WY_OK) {
+    return false;
+  }
+  return value.u64 != 0;
+}
+
+uint64_t ComponentState(wy_context* ctx, wy_component component) {
+  uint64_t state = 0;
+  if (wy_component_query(
+          ctx, component, WY_QUERY_STATE, nullptr, 0,
+          [](void* user, const wy_query_item* item) -> wy_status {
+            *static_cast<uint64_t*>(user) = item->value.u64;
+            return WY_QUERY_STOP;
+          },
+          &state) != WY_OK) {
+    return 0;
+  }
+  return state;
+}
+
+bool A11ySelected(wy_context* ctx, wy_component component) {
+  wy_a11y_info info = {};
+  info.struct_size = sizeof(info);
+  if (wy_component_get_a11y(ctx, component, &info) != WY_OK) {
+    return false;
+  }
+  return (info.flags & WY_A11Y_SELECTED) != 0;
+}
+
+bool GetBool(wy_context* ctx, wy_component component, uint32_t prop) {
+  wy_value value = wy_value_none();
+  if (wy_component_get(ctx, component, prop, &value) != WY_OK) {
     return false;
   }
   return value.u64 != 0;
@@ -460,16 +493,12 @@ int main() {
     }
   }
 
-  // Destroy cleanup: try failure at successive allocation points during
-  // destroy. Cleanup itself is allocation-free and prunes/queues state before
-  // any flush allocation; a failed pre-removal allocation leaves the item and
-  // state intact, while a failed pending-dispatch allocation leaves the pruned
-  // scope consistent with no events delivered.
-  bool saw_destroy_alive = false;
-  bool saw_destroy_pruned = false;
+  // Destroy cleanup is allocation-free through pruning and selection mirroring;
+  // the first pending-event snapshot preflight may fail after cleanup, leaving
+  // the pruned state consistent and suppressing events.
   bool saw_destroy_pending_oom = false;
   bool saw_destroy_normal = false;
-  for (int skip = 0; skip < 32; ++skip) {
+  for (int skip = 0; skip < 3; ++skip) {
     wy_context* ctx = MakeContext();
     Check(ctx != nullptr, "destroy OOM context");
     if (ctx == nullptr) {
@@ -500,50 +529,215 @@ int main() {
     FailAllocationAfter(skip);
     const wy_status destroy_status = wy_component_destroy(ctx, a);
     ClearAllocationFault();
-    const bool item_alive = wy_component_is_valid(ctx, a) != 0;
+    Check(destroy_status == WY_OK && wy_component_is_valid(ctx, a) == 0,
+          "destroy OOM item destroyed");
     wy_error error = {};
     error.struct_size = sizeof(error);
     const wy_status error_read = wy_context_get_error(ctx, &error);
     wy_status query_status = WY_OK;
     const wy_composite_state state = QueryState(ctx, scope, &query_status);
-    Check(query_status == WY_OK, "destroy OOM scope query usable");
-    if (item_alive) {
-      saw_destroy_alive = true;
-      Check(destroy_status == WY_ERR_OUT_OF_MEMORY, "destroy OOM early failure status");
-      Check(error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY && error.code == 1 &&
-                (error.domain == WY_DOMAIN_COMPONENT || error.domain == WY_DOMAIN_MEMORY),
-            "destroy OOM early failure structured error");
-      Check(state.item_count == 2 && state.selected_count == 1 && state.active_component == a &&
-                IsSelected(ctx, a),
-            "destroy OOM early failure state intact");
-      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_PAGE_STRIDE, 2) == WY_OK,
-            "destroy OOM early failure scope usable");
+    Check(query_status == WY_OK && state.item_count == 1 && state.selected_count == 0 &&
+              state.active_component == b && !IsSelected(ctx, a),
+          "destroy OOM pruned state");
+    if (error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY) {
+      saw_destroy_pending_oom = true;
+      Check(error.domain == WY_DOMAIN_MEMORY && error.code == 1,
+            "destroy OOM pending event structured error");
+      Check(counts.active == 0 && counts.selection == 0,
+            "destroy OOM pending event callbacks suppressed");
     } else {
-      saw_destroy_pruned = true;
-      Check(destroy_status == WY_OK, "destroy OOM destroyed status");
-      Check(state.item_count == 1 && state.selected_count == 0 && state.active_component == b &&
-                !IsSelected(ctx, a),
-            "destroy OOM pruned state");
-      if (error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY) {
-        saw_destroy_pending_oom = true;
-        Check(error.domain == WY_DOMAIN_MEMORY && error.code == 1,
-              "destroy OOM pending event structured error");
-        Check(counts.active == 0 && counts.selection == 0,
-              "destroy OOM pending event callbacks suppressed");
-      } else {
-        saw_destroy_normal = true;
-        Check(counts.active == 1 && counts.selection == 1, "destroy OOM normal cleanup callbacks");
-      }
-      // Scope remains usable after a destroy-time OOM.
-      Check(wy_component_invoke(ctx, b, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
-            "destroy OOM scope usable after failure");
+      saw_destroy_normal = true;
+      Check(counts.active == 1 && counts.selection == 1, "destroy OOM normal cleanup callbacks");
     }
+    Check(wy_component_invoke(ctx, b, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+          "destroy OOM scope usable after failure");
     wy_component_unsubscribe(ctx, active_sub);
     wy_component_unsubscribe(ctx, selection_sub);
     wy_context_destroy(ctx);
   }
-  Check(saw_destroy_alive && saw_destroy_pruned && saw_destroy_pending_oom && saw_destroy_normal,
-        "destroy OOM allocation-stage coverage");
+  Check(saw_destroy_pending_oom && saw_destroy_normal, "destroy OOM allocation-stage coverage");
+
+  // m2: pending destroy-event preflight failure must still mirror surviving
+  // duplicate-key selection visuals/a11y state.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "destroy mirror OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component scope = MakeScope(ctx, root);
+      const wy_component primary = MakeButton(ctx, scope, "Primary");
+      const wy_component duplicate = MakeButton(ctx, scope, "Duplicate");
+      const wy_value duplicate_key = wy_value_u64(9001);
+      Check(wy_component_set(ctx, primary, WY_PROP_COMPOSITE_ITEM_KEY, &duplicate_key) == WY_OK,
+            "destroy mirror primary key");
+      Check(wy_component_set(ctx, duplicate, WY_PROP_COMPOSITE_ITEM_KEY, &duplicate_key) == WY_OK,
+            "destroy mirror duplicate key");
+      Check(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                 WY_COMPOSITE_SELECTION_SINGLE) == WY_OK,
+            "destroy mirror mode");
+      wy_value select_arg = wy_value_i64(0);
+      Check(wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, &select_arg, 1, nullptr) ==
+                WY_OK,
+            "destroy mirror initial select");
+      wy_status query_status = WY_OK;
+      wy_composite_state state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.selected_count == 1 && IsSelected(ctx, primary) &&
+                !IsSelected(ctx, duplicate),
+            "destroy mirror initial primary");
+      EventCounts counts;
+      wy_subscription selection_sub = 0;
+      Check(wy_component_subscribe_event(ctx, scope, WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                         CountSelectionEvent, &counts, &selection_sub) == WY_OK,
+            "destroy mirror subscribe");
+      FailNextAllocation();
+      const wy_status destroy_status = wy_component_destroy(ctx, primary);
+      ClearAllocationFault();
+      Check(destroy_status == WY_OK && wy_component_is_valid(ctx, primary) == 0,
+            "destroy mirror primary destroyed");
+      CheckOomError(ctx, "destroy mirror preflight OOM error");
+      state = QueryState(ctx, scope, &query_status);
+      Check(query_status == WY_OK && state.item_count == 1 && state.selected_count == 1 &&
+                IsSelected(ctx, duplicate) &&
+                (ComponentState(ctx, duplicate) & WY_COMPONENT_STATE_SELECTED) != 0 &&
+                A11ySelected(ctx, duplicate),
+            "destroy mirror duplicate selected visuals");
+      Check(counts.selection == 0, "destroy mirror callbacks suppressed");
+      wy_component_unsubscribe(ctx, selection_sub);
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // M1: list materialized refresh OOM must return WY_ERR_OUT_OF_MEMORY, not
+  // leak std::bad_alloc through the C ABI, and remain usable afterwards.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "list refresh OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      wy_style list_style = {};
+      wy_style_init(&list_style, sizeof(list_style));
+      list_style.height.kind = WY_LENGTH_PX;
+      list_style.height.value = 100.0f;
+      wy_component_desc desc = wy_component_desc_zero();
+      desc.type_id = WY_TYPE_LIST;
+      desc.parent = root;
+      desc.style = &list_style;
+      wy_component list = 0;
+      Check(wy_component_create(ctx, &desc, &list) == WY_OK && list != 0,
+            "list refresh OOM create");
+      for (int index = 0; index < 6; ++index) {
+        char label[16];
+        std::snprintf(label, sizeof(label), "Row%d", index);
+        wy_value item = wy_value_str(label, static_cast<uint32_t>(std::strlen(label)));
+        Check(wy_component_invoke(ctx, list, WY_ACTION_APPEND_ITEM, &item, 1, nullptr) == WY_OK,
+              "list refresh OOM append");
+      }
+      Check(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0) == WY_OK,
+            "list refresh OOM initial height");
+      (void)wy_context_commit(ctx, 0);
+      Check(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr) == WY_OK,
+            "list refresh OOM initial materialize");
+      FailNextAllocation();
+      const wy_status status = wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 25.0);
+      ClearAllocationFault();
+      Check(status == WY_ERR_OUT_OF_MEMORY, "list refresh OOM status");
+      wy_error error = {};
+      error.struct_size = sizeof(error);
+      const wy_status error_read = wy_context_get_error(ctx, &error);
+      Check(error_read == WY_OK && error.status == WY_ERR_OUT_OF_MEMORY && error.code == 1 &&
+                (error.domain == WY_DOMAIN_COMPONENT || error.domain == WY_DOMAIN_MEMORY),
+            "list refresh OOM structured error");
+      Check(wy_component_is_valid(ctx, list) != 0, "list refresh OOM component valid");
+      Check(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 25.0) == WY_OK,
+            "list refresh OOM recovered");
+      (void)wy_context_commit(ctx, 0);
+      Check(wy_component_invoke(ctx, list, WY_ACTION_REFRESH, nullptr, 0, nullptr) == WY_OK,
+            "list refresh OOM recovered materialize");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // m3: nested focusable reconciliation is atomic across ancestor FocusScopes
+  // under allocation failure.
+  bool saw_nested_oom = false;
+  bool saw_nested_success = false;
+  for (int skip = 0; skip < 20 && !(saw_nested_oom && saw_nested_success); ++skip) {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "nested reconcile OOM context");
+    if (ctx == nullptr) {
+      continue;
+    }
+    const wy_component root = wy_context_root(ctx);
+    const wy_component outer = MakeScope(ctx, root);
+    const wy_component inner = MakeScope(ctx, outer);
+    const wy_component baseline = MakeButton(ctx, inner, "Baseline");
+    const wy_component toggle = MakeButton(ctx, inner, "Toggle");
+    Check(wy_component_set_bool(ctx, baseline, WY_PROP_FOCUSABLE, 1) == WY_OK &&
+              wy_component_set_bool(ctx, toggle, WY_PROP_FOCUSABLE, 0) == WY_OK,
+          "nested reconcile OOM setup focusable");
+    wy_status qs = WY_OK;
+    wy_composite_state outer_before = QueryState(ctx, outer, &qs);
+    Check(qs == WY_OK && outer_before.item_count == 1, "nested reconcile outer baseline");
+    wy_composite_state inner_before = QueryState(ctx, inner, &qs);
+    Check(qs == WY_OK && inner_before.item_count == 1, "nested reconcile inner baseline");
+    Check(wy_component_set_i64(ctx, outer, WY_PROP_COMPOSITE_ACTIVE_INDEX, 0) == WY_OK &&
+              wy_component_set_i64(ctx, inner, WY_PROP_COMPOSITE_ACTIVE_INDEX, 0) == WY_OK,
+          "nested reconcile active setup");
+    FailAllocationAfter(skip);
+    const wy_status status = wy_component_set_bool(ctx, toggle, WY_PROP_FOCUSABLE, 1);
+    ClearAllocationFault();
+    const bool toggle_focusable = GetBool(ctx, toggle, WY_PROP_FOCUSABLE);
+    const wy_composite_state outer_after = QueryState(ctx, outer, &qs);
+    Check(qs == WY_OK, "nested reconcile outer query");
+    const wy_composite_state inner_after = QueryState(ctx, inner, &qs);
+    Check(qs == WY_OK, "nested reconcile inner query");
+    if (status == WY_ERR_OUT_OF_MEMORY) {
+      saw_nested_oom = true;
+      Check(!toggle_focusable, "nested reconcile OOM focusable rollback");
+      Check(outer_after.item_count == 1 && inner_after.item_count == 1 &&
+                outer_after.active_component == baseline &&
+                inner_after.active_component == baseline,
+            "nested reconcile OOM atomic scopes");
+    } else {
+      Check(status == WY_OK && toggle_focusable, "nested reconcile success status");
+      Check(outer_after.item_count == 2 && inner_after.item_count == 2 &&
+                outer_after.active_component == baseline &&
+                inner_after.active_component == baseline,
+            "nested reconcile success consistent scopes");
+      saw_nested_success = true;
+    }
+    wy_context_destroy(ctx);
+  }
+  Check(saw_nested_oom && saw_nested_success, "nested reconcile OOM coverage");
+
+  // m1: fresh node creation uses geometric free-list growth (bounded
+  // allocations), and node destruction remains allocation-free.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "node store allocation context");
+    if (ctx != nullptr) {
+      const wy_node root = wy_context_root(ctx);
+      wy_node boxes[256] = {};
+      const int before_create = g_allocations;
+      int created = 0;
+      for (; created < 256; ++created) {
+        boxes[created] = wy_box_create(ctx, root, nullptr);
+        if (boxes[created] == 0) {
+          break;
+        }
+      }
+      const int create_allocations = g_allocations - before_create;
+      Check(created == 256 && create_allocations < 96,
+            "node store geometric fresh creation allocations");
+      const int before_destroy = g_allocations;
+      for (int index = 0; index < created; ++index) {
+        wy_node_destroy(ctx, boxes[index]);
+      }
+      const int destroy_allocations = g_allocations - before_destroy;
+      Check(destroy_allocations == 0, "node store destroy allocation-free");
+      wy_context_destroy(ctx);
+    }
+  }
 
   if (g_failures != 0) {
     std::fprintf(stderr, "composite OOM failures: %d\n", g_failures);

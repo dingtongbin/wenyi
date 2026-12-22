@@ -1,5 +1,5 @@
 {
-  "schema_version": 11,
+  "schema_version": 12,
   "status": "proposed_not_frozen",
   "canonical_metadata_source": "component.schema.json",
   "source_of_numeric_constants": "component.schema.json",
@@ -710,8 +710,8 @@
     "0x0903": "media_duration",
     "0x0904": "media_backend"
   },
-  "implementation_status": "slice2_all_29_types_including_view3d_type26_and_mediaview_type29_live_software_partial; View3D type 26 and the separate wy3d_ resource tier are live with software/headless rendering, mesh/material/instance resources, picking, layout/focus/input/a11y integration and existing PaintView3D software/GPU renderer paths; 3D animation and cross-platform/GPU real-device 3D remain deferred/partial; MediaView type 29 is live through the generic component runtime and a dynamically loaded optional external media-core plugin ABI (wenyi_media_core.h, wy_media_core_* plugin tier) with deterministic test-core evidence on Windows headless software only, no real codec/device playback claim; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 30-card/260-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.5 runtime tier provides post/pump/wake/subscriptions; full ABI freeze remains partial",
-  "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29],
+  "implementation_status": "slice2_all_30_types_including_view3d_type26_mediaview_type29_and_popup_type30_live_software_partial; Popup type 30 is the generic anchor-positioned overlay host with placement flip/clamp, outside-click/Escape policy, focus trap/restore and configurable a11y role; View3D type 26 and the separate wy3d_ resource tier are live with software/headless rendering, mesh/material/instance resources, picking, layout/focus/input/a11y integration and existing PaintView3D software/GPU renderer paths; 3D animation and cross-platform/GPU real-device 3D remain deferred/partial; MediaView type 29 is live through the generic component runtime and a dynamically loaded optional external media-core plugin ABI (wenyi_media_core.h, wy_media_core_* plugin tier) with deterministic test-core evidence on Windows headless software only, no real codec/device playback claim; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 30-card/260-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.5 runtime tier provides post/pump/wake/subscriptions; full ABI freeze remains partial",
+  "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
   "value_kinds": {
     "none": 0,
     "i64": 1,
@@ -1394,7 +1394,8 @@
     "26": "View3D",
     "27": "Term",
     "28": "ContextMenu",
-    "29": "MediaView"
+    "29": "MediaView",
+    "30": "Popup"
   },
   "type_contract": {
     "2": {
@@ -2261,6 +2262,41 @@
         2307,
         2308
       ]
+    },
+    "30": {
+      "extra_props": [
+        773,
+        779,
+        780,
+        781,
+        1537,
+        1538,
+        1539,
+        1540,
+        1541,
+        1542,
+        1543
+      ],
+      "extra_events": [
+        262,
+        263,
+        264,
+        278,
+        279
+      ],
+      "extra_actions": [
+        8,
+        9,
+        10,
+        28,
+        29,
+        36,
+        37,
+        38,
+        39,
+        56
+      ],
+      "extra_queries": []
     }
   },
   "style_properties": {

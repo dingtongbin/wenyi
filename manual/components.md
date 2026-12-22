@@ -2,9 +2,9 @@
 
 Release version: **0.1.0**.
 
-wenyi provides 29 live built-in component types (the original 25 plus View3D
-type 26, Term type 27, the additive `ContextMenu` type 28 and MediaView type
-29). The component runtime is exposed through `wenyi/wenyi_components.h`; the
+wenyi provides 30 live built-in component types (the original 25 plus View3D
+type 26, Term type 27, the additive `ContextMenu` type 28, MediaView type 29
+and the generic `Popup` overlay host type 30). The component runtime is exposed through `wenyi/wenyi_components.h`; the
 additive 3D resource lifecycle lives in the separately versioned
 `wenyi/wenyi_3d.h` tier and the optional external media-core plugin ABI lives
 in the separately versioned `wenyi/wenyi_media_core.h` header. Metadata and
@@ -44,12 +44,35 @@ type IDs are available through the public registry/introspection API and
 | 27 | Term | Terminal |
 | 28 | ContextMenu | Overlay |
 | 29 | MediaView | Audio/video player |
+| 30 | Popup | Generic overlay host |
 
 `View3D` type 26 is live through the generic component runtime and the
 additive `wy3d_` resource tier; its behavior and scope are documented below.
 `MediaView` type 29 is live through the generic component runtime and an
 optional dynamically loaded external media-core plugin ABI (see below).
 Remaining reserved 3D metadata IDs in the schema stay additive and unused.
+
+`Popup` type 30 is a generic engine-level anchor-positioned overlay host for
+arbitrary child content (Dropdown, Combobox, Menu, Popover, Flyout kits compose
+their own content and keyboard semantics on it; it is not a Menu/Dropdown
+widget). It opens via `WY_PROP_OPEN` or `WY_ACTION_SHOW`/`OPEN`/`OPEN_AT`/
+`CLOSE`/`HIDE`/`DISMISS`. `WY_PROP_ANCHOR` positions it relative to a target
+node with `WY_PROP_PLACEMENT` (`WY_POPUP_PLACEMENT_BOTTOM_START` default,
+end/top/right/left/center variants) and `WY_PROP_OFFSET_X/Y` offsets; when no
+anchor is set, `WY_PROP_OFFSET_X/Y` (or `WY_ACTION_OPEN_AT`) place it at a
+screen point in scene layout coordinates. Placement flips to the opposite side
+when the preferred side overflows the window work area and clamps on both axes
+within each window scene's logical viewport (so DPI-scaled and multi-window
+scenes stay inside their own work area). `WY_PROP_CLOSE_ON_ESCAPE` and
+`WY_PROP_CLOSE_ON_BACKDROP` configure Escape and outside-click dismissal;
+`WY_PROP_MODAL` blocks outside pointer/focus interaction; `WY_PROP_FOCUS_TRAP`
+cycles Tab/Shift+Tab within the popup and focuses the first focusable child on
+open; `WY_PROP_RETURN_FOCUS` (defaulting to the component focused before open)
+receives focus on close. Popup defaults to the `WY_A11Y_ROLE_GROUP` role and is
+focusable, and the common `WY_PROP_A11Y_ROLE`/a11y properties override its role
+and metadata. Open/close emit `opened`/`closed` and `shown`/`hidden`; dismissal
+emits `dismissed`. Existing Tooltip/Modal/Notification/ContextMenu behavior is
+unchanged.
 
 ## Generic component contract
 

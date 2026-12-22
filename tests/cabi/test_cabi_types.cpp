@@ -182,7 +182,7 @@ void TestAllTypesCreate() {
     return;
   }
   const wy_component root = wy_context_root(ctx);
-  for (uint32_t type = 1; type <= 29; ++type) {
+  for (uint32_t type = 1; type <= 30; ++type) {
     const wy_component component = CreateType(ctx, type, root);
     WY_TEST_CHECK(component != 0);
     wy_component_info info = {};
@@ -193,7 +193,7 @@ void TestAllTypesCreate() {
   }
   wy_component reserved = 0;
   wy_component_desc desc = wy_component_desc_zero();
-  desc.type_id = 30;
+  desc.type_id = 31;
   desc.parent = root;
   WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &reserved), WY_ERR_INVALID_ARGUMENT);
   wy_component app_type = 0;
@@ -1912,6 +1912,189 @@ void TestTooltipWrappingAndClamping() {
   WY_TEST_CHECK(rect.h > 20.0f && rect.h <= 120.01f);
   WY_TEST_CHECK(inside_viewport(rect, 80.0f, 120.0f));
   wy_context_destroy(ctx);
+}
+
+void TestPopupGenericOverlayHost() {
+  wy_context* ctx = MakeContext(320, 200);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_abs = [](float x, float y, float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.position = WY_POSITION_ABSOLUTE;
+    style.left.kind = WY_LENGTH_PX;
+    style.left.value = x;
+    style.top.kind = WY_LENGTH_PX;
+    style.top.value = y;
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = w;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = h;
+    return style;
+  };
+  auto make_box = [](float w, float h) {
+    wy_style style = {};
+    wy_style_init(&style);
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = w;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = h;
+    return style;
+  };
+  auto focused = [&](wy_component component) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, WY_PROP_FOCUSED, &value), WY_OK);
+    return value.u64 != 0;
+  };
+  auto inside_viewport = [](const wy_rect& r, float width, float height) {
+    return r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= width + 0.01f &&
+           r.y + r.h <= height + 0.01f;
+  };
+  const wy_style anchor_style = make_abs(260.0f, 150.0f, 40.0f, 20.0f);
+  const wy_component anchor = CreateType(ctx, WY_TYPE_CONTAINER, root, &anchor_style);
+  const wy_component popup = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_style content_style = make_box(120.0f, 60.0f);
+  const wy_component content = CreateType(ctx, WY_TYPE_CONTAINER, popup, &content_style);
+  WY_TEST_CHECK(content != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_X, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_Y, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_rect rect = wy_node_get_layout(ctx, popup);
+  WY_TEST_CHECK(std::fabs(rect.w - 120.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.h - 60.0f) < 0.01f);
+  WY_TEST_CHECK(inside_viewport(rect, 320.0f, 200.0f));
+  WY_TEST_CHECK(rect.y < 150.0f);
+  WY_TEST_CHECK(std::fabs(rect.x - 200.0f) < 0.01f);
+
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, popup, WY_PROP_PLACEMENT, WY_POPUP_PLACEMENT_RIGHT_START), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, popup);
+  WY_TEST_CHECK(inside_viewport(rect, 320.0f, 200.0f));
+  WY_TEST_CHECK(rect.x < 260.0f);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_i64(ctx, popup, WY_PROP_PLACEMENT, WY_POPUP_PLACEMENT_LEFT_START), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, popup);
+  WY_TEST_CHECK(inside_viewport(rect, 320.0f, 200.0f));
+  WY_TEST_CHECK(std::fabs(rect.x - 136.0f) < 0.01f);
+
+  wy_value point_args[2] = {wy_value_f64(300.0), wy_value_f64(180.0)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_OPEN_AT, point_args, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, popup);
+  WY_TEST_CHECK(inside_viewport(rect, 320.0f, 200.0f));
+  WY_TEST_CHECK(std::fabs(rect.x - 200.0f) < 0.01f);
+  WY_TEST_CHECK(std::fabs(rect.y - 140.0f) < 0.01f);
+
+  const wy_style trigger_style = make_abs(10.0f, 10.0f, 80.0f, 30.0f);
+  const wy_component trigger = CreateType(ctx, WY_TYPE_BUTTON, root, &trigger_style);
+  const wy_component popup2 = CreateType(ctx, WY_TYPE_POPUP, root);
+  const wy_style button_style = make_box(80.0f, 24.0f);
+  const wy_component inside1 = CreateType(ctx, WY_TYPE_BUTTON, popup2, &button_style);
+  const wy_component inside2 = CreateType(ctx, WY_TYPE_BUTTON, popup2, &button_style);
+  const wenyi::Node* popup_node = wenyi::FindNode(ctx, popup2);
+  WY_TEST_CHECK(popup_node != nullptr && popup_node->a11y_role == WY_A11Y_ROLE_GROUP);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, popup2, WY_PROP_A11Y_ROLE, WY_A11Y_ROLE_DIALOG),
+                   WY_OK);
+  popup_node = wenyi::FindNode(ctx, popup2);
+  WY_TEST_CHECK(popup_node != nullptr && popup_node->a11y_role == WY_A11Y_ROLE_DIALOG);
+  EventCounter dismissed;
+  wy_subscription dismissed_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, popup2, WY_EVENT_DISMISSED, CountEvent,
+                                                &dismissed, &dismissed_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup2, WY_PROP_ANCHOR, trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_CLOSE_ON_BACKDROP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup2, WY_PROP_RETURN_FOCUS, trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(focused(trigger));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(focused(inside1));
+  WY_TEST_CHECK(!focused(trigger));
+  WY_TEST_CHECK_EQ(wy_context_focus_next(ctx, 1), WY_OK);
+  WY_TEST_CHECK(focused(inside2));
+  WY_TEST_CHECK_EQ(wy_context_focus_next(ctx, 1), WY_OK);
+  WY_TEST_CHECK(focused(inside1));
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK(focused(trigger));
+  wy_value open_value = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup2, WY_PROP_OPEN, &open_value), WY_OK);
+  WY_TEST_CHECK_EQ(open_value.u64, 0u);
+  WY_TEST_CHECK_EQ(dismissed.total, 1);
+
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(focused(inside1));
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 5.0f, 5.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup2, WY_PROP_OPEN, &open_value), WY_OK);
+  WY_TEST_CHECK_EQ(open_value.u64, 0u);
+  WY_TEST_CHECK(focused(trigger));
+  WY_TEST_CHECK_EQ(dismissed.total, 2);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_CLOSE_ON_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_CLOSE_ON_BACKDROP, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_FOCUS_TRAP, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup2, WY_PROP_OPEN, &open_value), WY_OK);
+  WY_TEST_CHECK_EQ(open_value.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(focused(trigger));
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 5.0f, 5.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup2, WY_PROP_OPEN, &open_value), WY_OK);
+  WY_TEST_CHECK_EQ(open_value.u64, 1u);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(dismissed.total, 2);
+
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_MODAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(focused(inside1));
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, 20.0f, 20.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup2, WY_PROP_OPEN, &open_value), WY_OK);
+  WY_TEST_CHECK_EQ(open_value.u64, 1u);
+  WY_TEST_CHECK(focused(inside1));
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, dismissed_sub), WY_OK);
+  wy_context_destroy(ctx);
+
+  wy_config dpi_config = {};
+  wy_config_init(&dpi_config);
+  dpi_config.width = 180;
+  dpi_config.height = 120;
+  dpi_config.content_scale = 2.0f;
+  dpi_config.headless = 1;
+  dpi_config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* dpi_ctx = wy_context_create(&dpi_config);
+  WY_TEST_CHECK(dpi_ctx != nullptr);
+  if (dpi_ctx != nullptr) {
+    const wy_component dpi_root = wy_context_root(dpi_ctx);
+    const wy_style dpi_anchor_style = make_abs(150.0f, 90.0f, 20.0f, 20.0f);
+    const wy_component dpi_anchor =
+        CreateType(dpi_ctx, WY_TYPE_CONTAINER, dpi_root, &dpi_anchor_style);
+    const wy_component dpi_popup = CreateType(dpi_ctx, WY_TYPE_POPUP, dpi_root);
+    const wy_style dpi_content_style = make_box(100.0f, 50.0f);
+    CreateType(dpi_ctx, WY_TYPE_CONTAINER, dpi_popup, &dpi_content_style);
+    WY_TEST_CHECK_EQ(wy_component_set_handle(dpi_ctx, dpi_popup, WY_PROP_ANCHOR, dpi_anchor),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(dpi_ctx, dpi_popup, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK(wy_context_commit(dpi_ctx, WY_COMMIT_FORCE) != 0);
+    const wy_rect dpi_rect = wy_node_get_layout(dpi_ctx, dpi_popup);
+    WY_TEST_CHECK(inside_viewport(dpi_rect, 180.0f, 120.0f));
+    WY_TEST_CHECK(std::fabs(dpi_rect.w - 100.0f) < 0.01f);
+    wy_context_destroy(dpi_ctx);
+  }
 }
 
 void TestChoiceIndicatorTheming() {
@@ -3873,6 +4056,7 @@ int main() {
   TestLayoutChangedEvents();
   TestReentrantLayoutChangedDispatch();
   TestTooltipWrappingAndClamping();
+  TestPopupGenericOverlayHost();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();

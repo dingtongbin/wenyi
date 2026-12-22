@@ -139,11 +139,11 @@ struct ComponentRuntime {
 };
 
 // True for the live public component type IDs (the original 25 plus View3D
-// type 26, Term type 27, ContextMenu type 28 and MediaView type 29; unknown
-// IDs are rejected).
+// type 26, Term type 27, ContextMenu type 28, MediaView type 29 and Popup type
+// 30; unknown IDs are rejected).
 inline bool IsLiveComponentType(uint32_t type) {
   return (type >= 1 && type <= 25) || type == WY_TYPE_VIEW3D || type == WY_TYPE_TERM ||
-         type == WY_TYPE_CONTEXT_MENU || type == WY_TYPE_MEDIA_VIEW;
+         type == WY_TYPE_CONTEXT_MENU || type == WY_TYPE_MEDIA_VIEW || type == WY_TYPE_POPUP;
 }
 
 ComponentRuntime& Runtime(wy_context* ctx);
@@ -219,6 +219,11 @@ void SyncScrollViewportComponent(wy_context* ctx, wy_node component);
 // non-identity transforms keep caller placement, and anchor-less tooltips are
 // untouched. Called at the end of layout and after immediate scroll shifts.
 void SyncOverlayPlacements(wy_context* ctx);
+
+// Topmost open generic Popup (type 30), or 0. Trapping returns the topmost
+// open Popup whose focus_trap or modal policy is active.
+wy_node TopOpenPopup(wy_context* ctx);
+wy_node TopTrappingPopup(wy_context* ctx);
 
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the

@@ -740,6 +740,7 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     case WY_TYPE_MODAL:
     case WY_TYPE_NOTIFICATION:
     case WY_TYPE_FOCUS_SCOPE:
+    case WY_TYPE_POPUP:
       return SetOverlayProperty(lookup, prop, value, operation);
     case WY_TYPE_CONTEXT_MENU:
       return SetMenuProperty(lookup, prop, value, operation);
@@ -2434,6 +2435,17 @@ void SetOpenState(Lookup& lookup, bool open) {
   if (lookup.data == nullptr || lookup.data->open == open) {
     return;
   }
+  const bool popup = lookup.type == WY_TYPE_POPUP;
+  const wy_node previous_focus = lookup.ctx != nullptr ? lookup.ctx->focused : 0;
+  if (popup && open) {
+    if (lookup.data->return_focus == 0 && previous_focus != 0 && previous_focus != lookup.id &&
+        !wenyi::IsDescendant(lookup.ctx, lookup.id, previous_focus)) {
+      lookup.data->return_focus = previous_focus;
+    }
+    if (lookup.data->focus_trap || lookup.data->modal) {
+      lookup.data->active = true;
+    }
+  }
   lookup.data->open = open;
   if (lookup.type == WY_TYPE_NOTIFICATION) {
     lookup.data->queue_count = open ? 1 : 0;
@@ -2443,7 +2455,7 @@ void SetOpenState(Lookup& lookup, bool open) {
     lookup.data->tick_accum_ms = 0.0;
   }
   wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *lookup.data);
-  if (lookup.type == WY_TYPE_MODAL) {
+  if (lookup.type == WY_TYPE_MODAL || popup) {
     wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_OPENED : WY_EVENT_CLOSED,
                                   nullptr, nullptr, nullptr, 0, 0);
     wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_SHOWN : WY_EVENT_HIDDEN,
@@ -2452,9 +2464,33 @@ void SetOpenState(Lookup& lookup, bool open) {
     wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, open ? WY_EVENT_SHOWN : WY_EVENT_HIDDEN,
                                   nullptr, nullptr, nullptr, 0, 0);
   }
-  if (!open && lookup.type == WY_TYPE_MODAL && lookup.data->return_focus != 0 &&
+  if (popup && open && (lookup.data->focus_trap || lookup.data->modal)) {
+    Lookup self;
+    self.ctx = lookup.ctx;
+    self.id = lookup.id;
+    self.node = lookup.node;
+    self.data = lookup.data;
+    self.type = WY_TYPE_POPUP;
+    const std::vector<wy_component> order = FocusableOrder(self);
+    wy_component target = 0;
+    for (wy_component candidate : order) {
+      if (candidate != lookup.id) {
+        target = candidate;
+        break;
+      }
+    }
+    if (target != 0) {
+      wenyi::FocusNode(lookup.ctx, target);
+    } else if (lookup.node != nullptr) {
+      wenyi::FocusNode(lookup.ctx, lookup.id);
+    }
+  }
+  if (!open && (lookup.type == WY_TYPE_MODAL || popup) && lookup.data->return_focus != 0 &&
       wenyi::FindNode(lookup.ctx, lookup.data->return_focus) != nullptr) {
     wenyi::FocusNode(lookup.ctx, lookup.data->return_focus);
+  }
+  if (popup && !open) {
+    lookup.data->active = false;
   }
   wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
 }
@@ -4097,12 +4133,41 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       if (prop == WY_PROP_ANCHOR) {
         if (data->anchor != value.handle) {
           data->anchor = value.handle;
-          // Anchored Tooltip placement depends on the anchor handle; mark the
-          // layout stale so the next commit repositions an open tooltip.
+          // Anchored Tooltip/Popup placement depends on the anchor handle; mark
+          // the layout stale so the next commit repositions the open overlay.
           wenyi::MarkDirty(lookup.ctx, lookup.id);
         }
       } else {
         SetFocusScopeField(lookup, value.handle, prop);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_PLACEMENT: {
+      int64_t placement = 0;
+      if (!IntegerValue(value, &placement) || placement < WY_POPUP_PLACEMENT_BOTTOM_START ||
+          placement > WY_POPUP_PLACEMENT_CENTER) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "placement is out of range", 39,
+                    operation);
+      }
+      if (data->placement != placement) {
+        data->placement = static_cast<int32_t>(placement);
+        wenyi::MarkDirty(lookup.ctx, lookup.id);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_OFFSET_X:
+    case WY_PROP_OFFSET_Y: {
+      double number = 0.0;
+      if (!NumericValue(value, &number) || !std::isfinite(number)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "offset must be finite", 39, operation);
+      }
+      if (prop == WY_PROP_OFFSET_X) {
+        data->offset_x = number;
+      } else {
+        data->offset_y = number;
+      }
+      if (lookup.type == WY_TYPE_POPUP) {
+        wenyi::MarkDirty(lookup.ctx, lookup.id);
       }
       return WY_OK;
     }
@@ -4773,6 +4838,15 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_ANCHOR:
       result = MakeHandle(data == nullptr ? 0 : data->anchor);
+      break;
+    case WY_PROP_PLACEMENT:
+      result = MakeI64(data == nullptr ? 0 : data->placement);
+      break;
+    case WY_PROP_OFFSET_X:
+      result = MakeF64(data == nullptr ? 0.0 : data->offset_x);
+      break;
+    case WY_PROP_OFFSET_Y:
+      result = MakeF64(data == nullptr ? 0.0 : data->offset_y);
       break;
     case WY_PROP_MODAL:
       result = MakeBool(data != nullptr && data->modal);
@@ -5868,6 +5942,10 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         AssignA11yRole(lookup.node, WY_A11Y_ROLE_MENU);
         lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
         break;
+      case WY_TYPE_POPUP:
+        AssignA11yRole(lookup.node, WY_A11Y_ROLE_GROUP);
+        lookup.node->a11y_flags |= WY_A11Y_FOCUSABLE;
+        break;
       case WY_TYPE_DIVIDER:
       case WY_TYPE_SPACER:
         lookup.node->a11y_role = WY_A11Y_ROLE_GENERIC;
@@ -6698,7 +6776,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_OPEN_AT: {
-      if (lookup.type != WY_TYPE_CONTEXT_MENU) {
+      if (lookup.type != WY_TYPE_CONTEXT_MENU && lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
       double x = 0.0;
@@ -6706,6 +6784,14 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       if (!NumericValue(args[0], &x) || !NumericValue(args[1], &y) || !std::isfinite(x) ||
           !std::isfinite(y)) {
         return WY_ERR_INVALID_ARGUMENT;
+      }
+      if (lookup.type == WY_TYPE_POPUP) {
+        lookup.data->anchor = 0;
+        lookup.data->offset_x = x;
+        lookup.data->offset_y = y;
+        wenyi::MarkDirty(lookup.ctx, lookup.id);
+        SetOpenState(lookup, true);
+        return WY_OK;
       }
       const wy_node return_focus = ctx != nullptr && ctx->focused != component ? ctx->focused : 0;
       if (!wenyi::OpenContextMenuAt(ctx, component, static_cast<float>(x), static_cast<float>(y),
@@ -6995,10 +7081,10 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_OK;
       }
       if (lookup.type != WY_TYPE_TOOLTIP && lookup.type != WY_TYPE_MODAL &&
-          lookup.type != WY_TYPE_NOTIFICATION) {
+          lookup.type != WY_TYPE_NOTIFICATION && lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
-      SetOpenState(lookup, action == WY_ACTION_SHOW);
+      SetOpenState(lookup, action == WY_ACTION_OPEN || action == WY_ACTION_SHOW);
       return WY_OK;
     }
     case WY_ACTION_CONFIRM:
@@ -7019,7 +7105,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_OK;
       }
       if (lookup.type != WY_TYPE_NOTIFICATION && lookup.type != WY_TYPE_MODAL &&
-          lookup.type != WY_TYPE_TOOLTIP) {
+          lookup.type != WY_TYPE_TOOLTIP && lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
       wenyi::DispatchComponentEvent(ctx, component, WY_EVENT_DISMISSED, nullptr, nullptr, nullptr,
@@ -7236,7 +7322,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     case WY_ACTION_FOCUS_PREV:
     case WY_ACTION_CLEAR_FOCUSABLES: {
       if (lookup.type != WY_TYPE_FOCUS_SCOPE && lookup.type != WY_TYPE_MODAL &&
-          lookup.type != WY_TYPE_CONTAINER) {
+          lookup.type != WY_TYPE_CONTAINER && lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
       FocusScopeAction(lookup, action);
@@ -7245,7 +7331,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     case WY_ACTION_ADD_FOCUSABLE:
     case WY_ACTION_REMOVE_FOCUSABLE: {
       if (lookup.type != WY_TYPE_FOCUS_SCOPE && lookup.type != WY_TYPE_MODAL &&
-          lookup.type != WY_TYPE_CONTAINER) {
+          lookup.type != WY_TYPE_CONTAINER && lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
       if (args[0].kind != WY_VALUE_HANDLE) {

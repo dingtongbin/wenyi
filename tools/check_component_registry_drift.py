@@ -31,7 +31,7 @@ EXPECTED_TYPES = {
     11: "Scrollbar", 12: "List", 13: "Text", 14: "ProgressBar", 15: "Spinner",
     16: "Badge", 17: "Divider", 18: "Spacer", 19: "Tooltip", 20: "Modal",
     21: "Notification", 22: "FocusScope", 23: "Row", 24: "Column", 25: "Container",
-    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView",
+    26: "View3D", 27: "Term", 28: "ContextMenu", 29: "MediaView", 30: "Popup",
 }
 EXPECTED_STYLE_PROPERTIES = {
     1: "color", 2: "background", 3: "border", 4: "radius", 5: "shadow",
@@ -356,7 +356,7 @@ def main() -> int:
             print(f"  {error}")
         return 1
     print("component registry drift gate ok: schema/generated/header/selfcheck/lock consistent "
-          f"({len(type_ids)} live types including View3D 26 and MediaView 29, 239/260 matrix, sha256 {schema_hash[:12]})")
+          f"({len(type_ids)} live types including View3D 26, MediaView 29 and Popup 30, 239/260 matrix, sha256 {schema_hash[:12]})")
     return 0
 
 

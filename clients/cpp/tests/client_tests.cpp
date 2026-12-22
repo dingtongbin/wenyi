@@ -313,10 +313,10 @@ void TestComponentRaiiAndErrors() {
   }
 
   wy_component_desc reserved = wy_component_desc_zero();
-  reserved.type_id = 30;  // Unknown/future types are not creatable yet.
+  reserved.type_id = 31;  // Unknown/future types are not creatable yet.
   reserved.parent = root.handle();
   auto view3d = wenyi::client::Component::create(*context, reserved);
-  Check(!view3d.ok(), "Unknown type 30 is not creatable");
+  Check(!view3d.ok(), "Unknown type 31 is not creatable");
   Check(view3d.status().is(WY_ERR_INVALID_ARGUMENT), "Unknown type returns invalid argument");
   Check(view3d.error().message.find("not creatable") != std::string::npos,
         "Unknown type error is explicit");

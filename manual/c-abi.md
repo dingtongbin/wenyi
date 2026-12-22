@@ -11,7 +11,7 @@ layer over the same ABI, not a separate runtime.
 | Header | Surface | Intended consumers |
 | --- | --- | --- |
 | `wenyi/wenyi.h` | Core application ABI: context, window, scene, layout, style, input, web-like 2D nodes, canvas, images, animation, registry | Applications and language bindings |
-| `wenyi/wenyi_components.h` | Component runtime ABI: 29 live built-in component types (25 base plus `View3D` type 26, `Term` type 27, additive `ContextMenu` type 28 and `MediaView` type 29), generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
+| `wenyi/wenyi_components.h` | Component runtime ABI: 30 live built-in component types (25 base plus `View3D` type 26, `Term` type 27, additive `ContextMenu` type 28, `MediaView` type 29 and generic overlay `Popup` type 30), generic properties, events, actions, queries, registry metadata | Applications, language bindings and C++ client |
 | `wenyi/wenyi_3d.h` | Separate 3D resource tier (`WY3D_VERSION_*`, `wy3d_` namespace): mesh/material/instance lifecycle, validation and descriptor initializers | 3D applications, bindings and the View3D component flow |
 | `wenyi/wenyi_media_core.h` | Optional separately versioned external media-core plugin ABI (`WY_MEDIA_CORE_ABI_VERSION`, `wy_media_core_get_api`, MediaView players/source/playback/seek/frame polling); dynamically loaded, never linked into libwenyi and not an app export tier | External media-core implementers only |
 | `wenyi/wenyi_app.h` | Application runtime ABI: state store, selectors, bindings, components, pages, router, window registry, message bus, tasks and timers | Applications and language bindings |
@@ -180,9 +180,9 @@ call as `Context::text_measure` and `wy::text_measure`.
 
 ## 4. Component API
 
-The current component model has 29 live built-in component types (the
+The current component model has 30 live built-in component types (the
 original 25 plus `View3D` type 26, `Term` type 27, additive `ContextMenu` type
-28 and `MediaView` type 29). View3D resource lifecycle uses the separate
+28, `MediaView` type 29 and generic overlay `Popup` type 30). View3D resource lifecycle uses the separate
 `wenyi_3d.h` tier and MediaView external playback uses the optional dynamically
 loaded `wenyi_media_core.h` plugin tier described in
 [components.md](components.md). All types are creatable through a small generic

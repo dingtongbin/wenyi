@@ -2827,6 +2827,7 @@ void TestListInitialMaterialization() {
   selected_row_style.background = wy_color{0x12, 0x34, 0x56, 0xFF};
   selected_row_style.border_radius[0] = selected_row_style.border_radius[1] =
       selected_row_style.border_radius[2] = selected_row_style.border_radius[3] = 4.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, tall_list, WY_PROP_ROW_STATE_STYLES, 1), WY_OK);
   WY_TEST_CHECK_EQ(
       wy_component_set_state_style(ctx, tall_list, WY_STYLE_STATE_SELECTED, &selected_row_style),
       WY_OK);

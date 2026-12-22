@@ -1960,6 +1960,82 @@ bool TestScrollbarTrackColorReset() {
   return ok;
 }
 
+bool TestListRowRecipeRendering() {
+  wy_context* ctx = CreateContext(200, 120, wy_color{4, 6, 8, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style list_style = {};
+  wy_style_init(&list_style);
+  list_style.position = WY_POSITION_ABSOLUTE;
+  list_style.left.kind = WY_LENGTH_PX;
+  list_style.left.value = 10.0f;
+  list_style.top.kind = WY_LENGTH_PX;
+  list_style.top.value = 10.0f;
+  list_style.width.kind = WY_LENGTH_PX;
+  list_style.width.value = 120.0f;
+  list_style.height.kind = WY_LENGTH_PX;
+  list_style.height.value = 80.0f;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_LIST;
+  desc.parent = wy_context_root(ctx);
+  desc.style = &list_style;
+  wy_component list = 0;
+  if (wy_component_create(ctx, &desc, &list) != WY_OK) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  bool ok = Check(wy_component_set_bool(ctx, list, WY_PROP_ROW_STATE_STYLES, 1) == WY_OK,
+                  "row state style opt-in");
+  wy_value row_count = wy_value_i64(3);
+  ok = Check(wy_component_invoke(ctx, list, WY_ACTION_SET_ITEM_COUNT, &row_count, 1, nullptr) ==
+                 WY_OK,
+             "row list item count") &&
+       ok;
+  ok = Check(wy_component_set_f64(ctx, list, WY_PROP_ITEM_HEIGHT, 20.0) == WY_OK &&
+                 wy_component_set_i64(ctx, list, WY_PROP_SELECTED_INDEX, 1) == WY_OK,
+             "row list setup") &&
+       ok;
+  wy_style normal = {};
+  wy_style_init(&normal);
+  normal.background = wy_color{10, 20, 30, 255};
+  wy_style selected = normal;
+  selected.background = wy_color{220, 40, 20, 255};
+  selected.border_radius[0] = selected.border_radius[1] = 4.0f;
+  selected.border_radius[2] = selected.border_radius[3] = 4.0f;
+  wy_style focus = {};
+  wy_style_init(&focus);
+  focus.border_color = wy_color{40, 220, 60, 255};
+  for (int corner = 0; corner < 4; ++corner) {
+    focus.border_width[corner] = 3.0f;
+  }
+  ok = Check(wy_component_set_state_style(ctx, list, WY_STYLE_STATE_NORMAL, &normal) == WY_OK &&
+                 wy_component_set_state_style(ctx, list, WY_STYLE_STATE_SELECTED, &selected) ==
+                     WY_OK &&
+                 wy_component_set_state_style(ctx, list, WY_STYLE_STATE_FOCUS, &focus) == WY_OK,
+             "row recipe styles") &&
+       ok;
+  ok = Check(wy_component_invoke(ctx, list, WY_ACTION_FOCUS, nullptr, 0, nullptr) == WY_OK,
+             "row list focus") &&
+       ok;
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  ok = Check(NearColor(Pixel(raster, 70, 20), normal.background),
+             "row normal recipe background renders") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 70, 40), selected.background),
+             "selected row fill renders under focus overlay") &&
+       ok;
+  ok = Check(NearColor(Pixel(raster, 70, 31), focus.border_color),
+             "focus recipe border renders around selected row") &&
+       ok;
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -1985,6 +2061,7 @@ int main() {
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
   ok = Check(TestScrollbarTrackColorReset(), "scrollbar track color reset") && ok;
+  ok = Check(TestListRowRecipeRendering(), "list row recipe rendering") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "

@@ -576,6 +576,9 @@ enum {
   WY_PROP_OVERSCAN = 0x0504,
   WY_PROP_RECYCLE = 0x0505,
   WY_PROP_VARIABLE_HEIGHT = 0x0506,
+  /* Opt-in List row recipe mode. False (default) applies state styles to the
+   * List host; true applies them as per-row recipes instead. */
+  WY_PROP_ROW_STATE_STYLES = 0x0507,
   WY_PROP_ANCHOR = 0x0601,
   WY_PROP_MODAL = 0x0605,
   WY_PROP_CLOSE_ON_ESCAPE = 0x0606,

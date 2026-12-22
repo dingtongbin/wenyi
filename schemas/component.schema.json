@@ -1,5 +1,5 @@
 {
-  "schema_version": 9,
+  "schema_version": 10,
   "status": "proposed_not_frozen",
   "canonical_metadata_source": "component.schema.json",
   "source_of_numeric_constants": "component.schema.json",
@@ -292,6 +292,7 @@
     "0x0504": "overscan",
     "0x0505": "recycle",
     "0x0506": "variable_height",
+    "0x0507": "row_state_styles",
     "0x0601": "anchor",
     "0x0602": "placement",
     "0x0603": "offset_x",
@@ -946,6 +947,7 @@
     "0x0504": {"name": "overscan", "value_kind": "i64", "default": 0, "min": 0},
     "0x0505": {"name": "recycle", "value_kind": "bool", "default": false},
     "0x0506": {"name": "variable_height", "value_kind": "bool", "default": false},
+    "0x0507": {"name": "row_state_styles", "value_kind": "bool", "default": false},
     "0x0601": {"name": "anchor", "value_kind": "handle", "default": 0},
     "0x0602": {"name": "placement", "value_kind": "i64", "default": 0},
     "0x0603": {"name": "offset_x", "value_kind": "f64", "default": 0.0},
@@ -1714,7 +1716,8 @@
         1281,
         1284,
         1285,
-        1286
+        1286,
+        1287
       ],
       "extra_events": [
         260,

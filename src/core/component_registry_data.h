@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "e352aa2ccd4bc7e024bb5d05a635f161beb121923ee88b63214ac8b212a2544e";
+inline constexpr char kSchemaSha256[] = "9e33767780ac186dc796f5dfb133b1c0df8b134afa26ce30782f268ce1ed2fd0";
 
 struct TypeDef {
   uint32_t id;
@@ -123,7 +123,7 @@ inline constexpr TypeDef kReservedTypes[1] = {
     {0u, 0u, 0u, ""},
 };
 
-inline constexpr PropertyDef kProperties[276] = {
+inline constexpr PropertyDef kProperties[277] = {
     {1u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "visible", 1, 0.0, "", 0.0, 0.0},
     {2u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "enabled", 1, 0.0, "", 0.0, 0.0},
     {3u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "focusable", 0, 0.0, "", 0.0, 0.0},
@@ -263,6 +263,7 @@ inline constexpr PropertyDef kProperties[276] = {
     {1284u, 1u, 0u, 0u, 0u, 1u, 0u, 0u, "overscan", 0, 0.0, "", 0.0, 0.0},
     {1285u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "recycle", 0, 0.0, "", 0.0, 0.0},
     {1286u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "variable_height", 0, 0.0, "", 0.0, 0.0},
+    {1287u, 4u, 0u, 0u, 0u, 0u, 0u, 0u, "row_state_styles", 0, 0.0, "", 0.0, 0.0},
     {1537u, 11u, 0u, 0u, 0u, 0u, 0u, 0u, "anchor", 0, 0.0, "", 0.0, 0.0},
     {1538u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, "placement", 0, 0.0, "", 0.0, 0.0},
     {1539u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, "offset_x", 0, 0.0, "", 0.0, 0.0},
@@ -402,7 +403,7 @@ inline constexpr PropertyDef kProperties[276] = {
     {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[864] = {
+inline constexpr MemberDef kTypeProps[865] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -764,6 +765,7 @@ inline constexpr MemberDef kTypeProps[864] = {
     {12u, 1284u, 32u},
     {12u, 1285u, 32u},
     {12u, 1286u, 32u},
+    {12u, 1287u, 32u},
     {12u, 2817u, 0u},
     {12u, 2818u, 0u},
     {12u, 2819u, 0u},

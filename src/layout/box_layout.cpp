@@ -301,6 +301,15 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
     border_w = content_w + extra_w;
   }
 
+  const uint32_t paint_flags = node->paint_flags;
+  // Clamp width before measuring wrapped text height so max-width constraints
+  // shrink the content box and produce the matching wrapped line count.
+  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
+                                    (paint_flags & kNodePaintWidthLimit) != 0);
+  content_w = std::max(0.0f, border_w - extra_w);
+  if ((paint_flags & kNodePaintWidthLimit) != 0) {
+    width_constrained = true;
+  }
   const bool has_h =
       SpecifiedBorder(node->style.height, node->style, available_h, extra_h, &border_h, &content_h);
   if (!has_h) {
@@ -319,13 +328,8 @@ Measure MeasureLeaf(wy_context* ctx, Node* node, float available_w, float availa
     content_h = node->estimated_height > 0.0f ? node->estimated_height : text_height;
     border_h = content_h + extra_h;
   }
-
-  const uint32_t paint_flags = node->paint_flags;
-  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
-                                    (paint_flags & kNodePaintWidthLimit) != 0);
   border_h = ClampBorderSizeLimited(border_h, node->style, false, available_h, extra_h,
                                     (paint_flags & kNodePaintHeightLimit) != 0);
-  content_w = std::max(0.0f, border_w - extra_w);
   content_h = std::max(0.0f, border_h - extra_h);
   return Measure{border_w, border_h, content_w, content_h};
 }
@@ -361,19 +365,18 @@ Measure MeasureNode(wy_context* ctx, Node* node, float available_w, float availa
     border_w = content_w + extra_w;
   }
 
+  const uint32_t paint_flags = node->paint_flags;
+  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
+                                    (paint_flags & kNodePaintWidthLimit) != 0);
+  content_w = std::max(0.0f, border_w - extra_w);
   const bool has_h =
       SpecifiedBorder(node->style.height, node->style, available_h, extra_h, &border_h, &content_h);
   if (!has_h) {
     content_h = IntrinsicContentHeight(ctx, node, content_w, row);
     border_h = content_h + extra_h;
   }
-
-  const uint32_t paint_flags = node->paint_flags;
-  border_w = ClampBorderSizeLimited(border_w, node->style, true, available_w, extra_w,
-                                    (paint_flags & kNodePaintWidthLimit) != 0);
   border_h = ClampBorderSizeLimited(border_h, node->style, false, available_h, extra_h,
                                     (paint_flags & kNodePaintHeightLimit) != 0);
-  content_w = std::max(0.0f, border_w - extra_w);
   content_h = std::max(0.0f, border_h - extra_h);
   return Measure{border_w, border_h, content_w, content_h};
 }

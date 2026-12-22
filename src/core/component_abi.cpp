@@ -4052,6 +4052,8 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       SetOpenState(lookup, parsed);
       return WY_OK;
     }
+    case WY_PROP_TEXT_WRAP:
+      return SetTextBits(lookup, prop, value, operation);
     case WY_PROP_DELAY_MS: {
       int64_t number = 0;
       if (!IntegerValue(value, &number) || number < 0) {
@@ -5957,6 +5959,11 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       internal_ok = lookup.data->icon_node != 0;
       break;
     case WY_TYPE_TOOLTIP:
+      if (desc->text_style == nullptr) {
+        // Default to character breaking so long single words and CJK text
+        // wrap inside the viewport-derived tooltip width.
+        lookup.node->text_style.wrap = 2;
+      }
       internal_ok = create_text_child(&lookup.data->text_node, 12.0f, wy_color{235, 235, 235, 255},
                                       WY_A11Y_ROLE_LABEL);
       break;

@@ -143,6 +143,38 @@ int32_t WY_CALL CountEvent(void* user, const wy_component_event* event) {
   return WY_EVENT_CONTINUE;
 }
 
+struct ReentrantLayoutState {
+  wy_context* ctx = nullptr;
+  wy_component area = 0;
+  wy_component other = 0;
+  wy_component moving = 0;
+  wy_style transform_style = {};
+  int other_events = 0;
+  int moving_events = 0;
+  bool triggered = false;
+  wy_status style_status = WY_OK;
+  wy_status scroll_status = WY_OK;
+};
+
+int32_t WY_CALL ReentrantLayoutCallback(void* user, const wy_component_event* event) {
+  auto* state = static_cast<ReentrantLayoutState*>(user);
+  if (state == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->target == state->other) {
+    ++state->other_events;
+    if (!state->triggered && state->other_events == 2) {
+      state->triggered = true;
+      state->style_status =
+          wy_component_set_style(state->ctx, state->other, &state->transform_style);
+      state->scroll_status = wy_component_set_f64(state->ctx, state->area, WY_PROP_OFFSET, 20.0);
+    }
+  } else if (event->target == state->moving) {
+    ++state->moving_events;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 void TestAllTypesCreate() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1668,6 +1700,217 @@ void TestLayoutChangedEvents() {
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, resize_sub), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, scroll_sub), WY_ERR_NOT_FOUND);
+  wy_context_destroy(ctx);
+}
+
+void TestReentrantLayoutChangedDispatch() {
+  wy_context* ctx = MakeContext(280, 220);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style area_style = {};
+  wy_style_init(&area_style);
+  area_style.position = WY_POSITION_ABSOLUTE;
+  area_style.left.kind = WY_LENGTH_PX;
+  area_style.left.value = 10.0f;
+  area_style.top.kind = WY_LENGTH_PX;
+  area_style.top.value = 10.0f;
+  area_style.width.kind = WY_LENGTH_PX;
+  area_style.width.value = 100.0f;
+  area_style.height.kind = WY_LENGTH_PX;
+  area_style.height.value = 60.0f;
+  const wy_component area = CreateType(ctx, WY_TYPE_SCROLL_AREA, root, &area_style);
+  wy_style moving_style = {};
+  wy_style_init(&moving_style);
+  moving_style.position = WY_POSITION_ABSOLUTE;
+  moving_style.left.kind = WY_LENGTH_PX;
+  moving_style.left.value = 0.0f;
+  moving_style.top.kind = WY_LENGTH_PX;
+  moving_style.top.value = 0.0f;
+  moving_style.width.kind = WY_LENGTH_PX;
+  moving_style.width.value = 100.0f;
+  moving_style.height.kind = WY_LENGTH_PX;
+  moving_style.height.value = 200.0f;
+  const wy_component moving = CreateType(ctx, WY_TYPE_CONTAINER, area, &moving_style);
+  wy_style other_style = {};
+  wy_style_init(&other_style);
+  other_style.position = WY_POSITION_ABSOLUTE;
+  other_style.left.kind = WY_LENGTH_PX;
+  other_style.left.value = 150.0f;
+  other_style.top.kind = WY_LENGTH_PX;
+  other_style.top.value = 10.0f;
+  other_style.width.kind = WY_LENGTH_PX;
+  other_style.width.value = 80.0f;
+  other_style.height.kind = WY_LENGTH_PX;
+  other_style.height.value = 30.0f;
+  const wy_component other = CreateType(ctx, WY_TYPE_BUTTON, root, &other_style);
+  ReentrantLayoutState state;
+  state.ctx = ctx;
+  state.area = area;
+  state.other = other;
+  state.moving = moving;
+  wy_subscription other_sub = 0;
+  wy_subscription moving_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, other, WY_EVENT_LAYOUT_CHANGED,
+                                                ReentrantLayoutCallback, &state, &other_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, moving, WY_EVENT_LAYOUT_CHANGED,
+                                                ReentrantLayoutCallback, &state, &moving_sub),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(state.other_events, 1);
+  WY_TEST_CHECK_EQ(state.moving_events, 1);
+  const wy_rect moving_before = wy_node_get_layout(ctx, moving);
+
+  /* A layout callback mutates a transform and scroll offset, causing both
+   * style and scroll paths to re-enter SyncComponentLayoutEvents while the
+   * outer dispatch is still iterating. The nested pass must report the moved
+   * child once and the outer pass must finish without invalidation or
+   * duplicate events. */
+  wy_style wider_other = other_style;
+  wider_other.width.value = 92.0f;
+  state.transform_style = wider_other;
+  state.transform_style.transform[4] = 5.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, other, &wider_other), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(state.triggered);
+  WY_TEST_CHECK_EQ(state.style_status, WY_OK);
+  WY_TEST_CHECK_EQ(state.scroll_status, WY_OK);
+  WY_TEST_CHECK_EQ(state.other_events, 2);
+  WY_TEST_CHECK_EQ(state.moving_events, 2);
+  wy_value offset = wy_value_none();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, area, WY_PROP_OFFSET, &offset), WY_OK);
+  WY_TEST_CHECK(std::fabs(offset.f64 - 20.0) < 1e-6);
+  const wy_rect moving_after = wy_node_get_layout(ctx, moving);
+  WY_TEST_CHECK(std::fabs((moving_before.y - moving_after.y) - 20.0f) < 0.01f);
+  const wenyi::Node* other_node = wenyi::FindNode(ctx, other);
+  WY_TEST_CHECK(other_node != nullptr && std::fabs(other_node->style.transform[4] - 5.0f) < 0.01f);
+
+  /* Additional forced commits keep the final reported rects stable. */
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(state.other_events, 2);
+  WY_TEST_CHECK_EQ(state.moving_events, 2);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, other_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, moving_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestTooltipWrappingAndClamping() {
+  wy_context* ctx = MakeContext(200, 100);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style anchor_style = {};
+  wy_style_init(&anchor_style);
+  anchor_style.position = WY_POSITION_ABSOLUTE;
+  anchor_style.left.kind = WY_LENGTH_PX;
+  anchor_style.left.value = 150.0f;
+  anchor_style.top.kind = WY_LENGTH_PX;
+  anchor_style.top.value = 70.0f;
+  anchor_style.width.kind = WY_LENGTH_PX;
+  anchor_style.width.value = 30.0f;
+  anchor_style.height.kind = WY_LENGTH_PX;
+  anchor_style.height.value = 20.0f;
+  const wy_component anchor = CreateType(ctx, WY_TYPE_CONTAINER, root, &anchor_style);
+  const wy_component tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, root);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hi", 2), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_rect rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(rect.w > 0.0f && rect.w < 60.0f);
+  WY_TEST_CHECK(rect.h > 0.0f && rect.h <= 24.0f);
+  WY_TEST_CHECK(rect.x >= -0.01f && rect.y >= -0.01f && rect.x + rect.w <= 200.01f &&
+                rect.y + rect.h <= 100.01f);
+  const wy_rect short_rect = rect;
+  auto inside_viewport = [](const wy_rect& r, float width, float height) {
+    return r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= width + 0.01f &&
+           r.y + r.h <= height + 0.01f;
+  };
+
+  /* Long single word wraps with character breaking instead of overflowing. */
+  auto text_wrap = [&]() {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, tooltip, WY_PROP_TEXT_WRAP, &value), WY_OK);
+    return value.i64;
+  };
+  const std::string long_word(80, 'W');
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, long_word.data(),
+                                        static_cast<uint32_t>(long_word.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(rect.w <= 200.01f && rect.h > short_rect.h + 1.0f);
+  WY_TEST_CHECK(inside_viewport(rect, 200.0f, 100.0f));
+  WY_TEST_CHECK_EQ(text_wrap(), 2);
+
+  /* CJK text wraps and grows tooltip height while remaining inside bounds. */
+  std::string cjk;
+  for (int index = 0; index < 20; ++index) {
+    cjk += "\xE4\xBD\xA0\xE5\xA5\xBD";
+  }
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, cjk.data(),
+                                        static_cast<uint32_t>(cjk.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(rect.w <= 200.01f && rect.h > short_rect.h + 1.0f);
+  WY_TEST_CHECK(inside_viewport(rect, 200.0f, 100.0f));
+
+  /* Explicit max_width constrains wrapping to a configurable width. */
+  wy_style constrained = {};
+  wy_style_init(&constrained);
+  constrained.max_width.kind = WY_LENGTH_PX;
+  constrained.max_width.value = 80.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, tooltip, &constrained), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, long_word.data(),
+                                        static_cast<uint32_t>(long_word.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, tooltip);
+  WY_TEST_CHECK(rect.w <= 80.01f && rect.h > short_rect.h + 1.0f);
+  WY_TEST_CHECK(inside_viewport(rect, 200.0f, 100.0f));
+
+  /* The wrapping option is configurable through WY_PROP_TEXT_WRAP. */
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hi", 2), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_TEXT_WRAP, 0), WY_OK);
+  WY_TEST_CHECK_EQ(text_wrap(), 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wy_node_get_layout(ctx, tooltip).h <= 24.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_TEXT_WRAP, 2), WY_OK);
+  wy_context_destroy(ctx);
+
+  /* Narrow viewport: wrapped height grows then clamps inside the viewport. */
+  ctx = MakeContext(80, 120);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component narrow_root = wy_context_root(ctx);
+  wy_style narrow_anchor = anchor_style;
+  narrow_anchor.left.value = 40.0f;
+  narrow_anchor.top.value = 50.0f;
+  narrow_anchor.width.value = 20.0f;
+  narrow_anchor.height.value = 20.0f;
+  const wy_component narrow_target =
+      CreateType(ctx, WY_TYPE_CONTAINER, narrow_root, &narrow_anchor);
+  const wy_component narrow_tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, narrow_root);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, narrow_tooltip, WY_PROP_ANCHOR, narrow_target),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, narrow_tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, narrow_tooltip, WY_PROP_TEXT, long_word.data(),
+                                        static_cast<uint32_t>(long_word.size())),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  rect = wy_node_get_layout(ctx, narrow_tooltip);
+  WY_TEST_CHECK(rect.w > 0.0f && rect.w <= 80.01f);
+  WY_TEST_CHECK(rect.h > 20.0f && rect.h <= 120.01f);
+  WY_TEST_CHECK(inside_viewport(rect, 80.0f, 120.0f));
   wy_context_destroy(ctx);
 }
 
@@ -3628,6 +3871,8 @@ int main() {
   TestListHostStateStylesCompatibility();
   TestListKeyboardSelectionSkipsDisabledRows();
   TestLayoutChangedEvents();
+  TestReentrantLayoutChangedDispatch();
+  TestTooltipWrappingAndClamping();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();

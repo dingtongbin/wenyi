@@ -603,8 +603,13 @@ void SyncComponentLayoutEvents(wy_context* ctx) {
     return;
   }
   try {
-    thread_local std::vector<wy_node> targets;
-    targets.clear();
+    // Each invocation owns its target snapshot: callbacks may trigger nested
+    // layout synchronization (for example by changing scroll offsets or
+    // transforms), and that reentrant pass must not clear or refill the outer
+    // iteration vector. layout_reported is updated before dispatch so nested
+    // passes report only genuinely new rect changes and skip duplicates.
+    std::vector<wy_node> targets;
+    targets.reserve(runtime.subscriptions.size());
     for (const ComponentSubscription& subscription : runtime.subscriptions) {
       if (!subscription.active || subscription.target == 0) {
         continue;
@@ -1522,6 +1527,16 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       style.position = WY_POSITION_ABSOLUTE;
       if (data.type_id == WY_TYPE_TOOLTIP) {
         style.z_index = 30;
+        // Labels wrap to the viewport-derived width by default and remain
+        // bounded on both axes; explicit width/height/max constraints win.
+        if (style.max_width.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.max_width, WY_LENGTH_PERCENT, 100.0f);
+        }
+        if (style.max_height.kind == WY_LENGTH_AUTO) {
+          SetLength(&style.max_height, WY_LENGTH_PERCENT, 100.0f);
+        }
+        style.overflow_x = WY_OVERFLOW_HIDDEN;
+        style.overflow_y = WY_OVERFLOW_HIDDEN;
       } else if (data.type_id == WY_TYPE_MODAL) {
         style.z_index = 40;
       } else {

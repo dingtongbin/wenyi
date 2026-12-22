@@ -329,6 +329,9 @@ wy_node HitTestNode(wy_context* ctx, const Node* node, float x, float y) {
   const ComponentData* data = node->extras != nullptr && node->extras->component != nullptr
                                   ? node->extras->component.get()
                                   : nullptr;
+  if (data != nullptr && !wenyi::PresenceNodeInteractive(ctx, node->id)) {
+    return 0;
+  }
   const bool editor_node =
       data != nullptr && (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA);
   const float border_left = style.border_width[3];
@@ -723,9 +726,17 @@ wy_status wy_context_frame(wy_context* ctx, double dt) {
     wenyi::InspectorTick(ctx);
     return WY_OK;
   }
+  const wenyi::MotionFrameReasons motion = wenyi::ComputeMotionFrameReasons(ctx);
+  if (!ctx->dirty && !ctx->frame_requested && !motion.Motion()) {
+    // Clean idle contexts skip every motion loop and commit allocation. The
+    // inspector transport poll is a bounded no-op when no pipe is attached.
+    wenyi::InspectorTick(ctx);
+    return WY_OK;
+  }
   wenyi::AdvanceTimeBased2D(ctx, dt);
   wenyi::AdvanceAnimations(ctx, dt);
   wenyi::AdvanceStyleTransitions(ctx, dt);
+  wenyi::AdvancePresence(ctx, dt);
   const bool needed = ctx->dirty || ctx->frame_requested;
   const uint32_t flags = ctx->frame_requested ? WY_COMMIT_FORCE : WY_COMMIT_NONE;
   ctx->debug_frame_dt = dt;

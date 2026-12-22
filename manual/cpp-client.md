@@ -104,6 +104,14 @@ helpers plus `set_u64`/`get_u64` for item keys and subscriptions
 `on_composite_active_changed(...)` / `on_composite_selection_changed(...)`.
 Item keys are set on child components with `WY_PROP_COMPOSITE_ITEM_KEY`.
 
+Every generic `Component` exposes presence lifecycle helpers
+`presence_state()` (returns `wy_presence_state`), `presence_show()`,
+`presence_hide()` and event subscriptions `on_presence_phase_changed(...)`,
+`on_presence_enter_completed(...)` and `on_presence_exit_completed(...)`.
+Presence durations and `hide_on_exit` are configured with the generic
+`set_i64`/`set_bool` property helpers (`WY_PROP_PRESENCE_*`); components are
+advanced by the context/window frame path (`frame(dt)`).
+
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate
 component kit, not code in wenyi core.

@@ -278,7 +278,14 @@ Component communication uses four operations:
   `wy_composite_state`/`wy_composite_item` records; `WY_PROP_SELECTED` and
   `WY_PROP_COMPOSITE_ITEM_KEY` are generic item properties on all component
   types. The additive contract changes no exported C functions (201 app exports
-  unchanged) and requires the matching lock/layout-probe update.
+  unchanged) and requires the matching lock/layout-probe update. Generic
+  component presence adds `WY_PROP_PRESENCE_*` (`0x0F01..0x0F04`, common to all
+  component types), `WY_ACTION_PRESENCE_SHOW`/`HIDE` (`0x0044..0x0045`),
+  lifecycle events `WY_EVENT_PRESENCE_PHASE_CHANGED`/`ENTER_COMPLETED`/
+  `EXIT_COMPLETED` (`0x0120..0x0122`), `WY_QUERY_PRESENCE` (`0x0A05`) and the
+  frozen `wy_presence_state` record (`WY_PRESENCE_STATE_MIN_SIZE`); exported C
+  functions remain unchanged and the matching lock/layout-probe update records
+  the added struct and constants.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
 `SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
 state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The

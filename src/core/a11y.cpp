@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "adapters/platform_adapter.h"
+#include "core/component_runtime.h"
 #include "core/events_internal.h"
 
 namespace {
@@ -202,7 +203,8 @@ void EmitIncludedNode(const wy_context& ctx, const Node& node, wy_node included_
   entry.bounds.h = node.layout.h * scale;
   entry.enabled = node.enabled && (node.a11y_flags & WY_A11Y_DISABLED) == 0;
   entry.focused = node.focused;
-  entry.focusable = (node.a11y_flags & WY_A11Y_FOCUSABLE) != 0;
+  entry.focusable =
+      (node.a11y_flags & WY_A11Y_FOCUSABLE) != 0 && wenyi::PresenceNodeInteractive(&ctx, node.id);
   entry.visible = node.visible && node.style.display != WY_DISPLAY_NONE;
 
   const uint32_t index = static_cast<uint32_t>(snapshot->nodes.size());

@@ -956,6 +956,9 @@ void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   if (ctx == nullptr) {
     return;
   }
+  if (id != 0 && !wenyi::PresenceNodeInteractive(ctx, id)) {
+    return;
+  }
   const wy_node trapping_layer = wenyi::TopTrappingOverlayLayer(ctx);
   if (trapping_layer != 0 && id != 0 && id != trapping_layer &&
       !IsDescendant(ctx, trapping_layer, id)) {

@@ -626,8 +626,8 @@
     "include/wenyi/wenyi_3d.h": "692b0015f1b1bb68471b2895f982ac8097209335c93b2c51b99c654cdcd867d3",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "a584a5281e17fe5f2b2d43a6004ea99ccf6c89cd42f00c775724b192b318e659",
-    "include/wenyi/wenyi_components.h": "30238f567ee234e8aec6ba396c4e2b03065d61df2076512671845ebaf78a0eef",
-    "include/wenyi/wenyi_diagnostics.h": "8267e0b7e37bef92925701c9514587517039fdbe82640e3bd091d884b2e034a5",
+    "include/wenyi/wenyi_components.h": "d2895088c542011b46939e2d804bb93905d4a75f64c6359f536c1bfe4f44baa7",
+    "include/wenyi/wenyi_diagnostics.h": "16ab68008df0dbeb398a24335e1fd486ed9f5759aa09b5acc32b68d31092cf05",
     "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
     "include/wenyi/wenyi_platform.h": "d0d285eb565a2dde170dcbe1d2b2fb2b967967e6b21a6d5f0933ed5606e944bb"
   },
@@ -1534,6 +1534,23 @@
         "struct_size": 0
       },
       "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_presence_state",
+      "offsets": {
+        "component": 40,
+        "elapsed_ms": 16,
+        "enter_ms": 24,
+        "exit_ms": 28,
+        "flags": 4,
+        "hide_on_exit": 32,
+        "phase": 8,
+        "reduced_motion": 12,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 80
     },
     {
       "align": 8,
@@ -3934,6 +3951,23 @@
         "struct_size": 0
       },
       "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_presence_state",
+      "offsets": {
+        "component": 40,
+        "elapsed_ms": 16,
+        "enter_ms": 24,
+        "exit_ms": 28,
+        "flags": 4,
+        "hide_on_exit": 32,
+        "phase": 8,
+        "reduced_motion": 12,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 80
     },
     {
       "align": 8,

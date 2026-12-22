@@ -93,6 +93,15 @@ struct ComponentRuntime {
   // runtime rather than thread-local so nested dispatch on another context
   // cannot overwrite an active outer snapshot.
   std::vector<std::vector<uint64_t>> event_snapshot_levels;
+  /* Nodes currently in ENTERING/EXITING with a positive duration. */
+  std::vector<wy_node> presence_active;
+  std::vector<wy_node> presence_scratch;
+  /* Tooltip/Notification components with time-based TICK work; avoids a
+   * full-tree scan on idle frames and is pruned on subtree destruction. */
+  std::vector<wy_node> timed_2d_nodes;
+  std::vector<wy_node> timed_2d_scratch;
+  bool has_view3d_motion_candidates = false;
+  bool has_media_view_motion_candidates = false;
   /* Pointer interaction state owned by the core input path. */
   wy_node pressed_component = 0;
   wy_node pressed_node = 0;
@@ -312,6 +321,18 @@ bool CompositeHandleKeyEvent(wy_context* ctx, const DebugEvent& event, wy_node f
 void CompositeHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
 void CompositeDispatchPendingEvents(wy_context* ctx);
 
+// Generic component presence lifecycle (hidden/entering/visible/exiting).
+uint32_t PresencePhaseFor(const wy_context* ctx, wy_node id, const ComponentData* data);
+void PresenceSyncStableVisibility(wy_context* ctx, wy_node id, ComponentData& data, bool visible);
+wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data, uint32_t action);
+void PresenceFillState(wy_context* ctx, wy_node id, const ComponentData* data,
+                       wy_presence_state* out);
+void AdvancePresence(wy_context* ctx, double dt);
+void PresenceHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void PresenceResetState(wy_context* ctx, wy_node id, ComponentData& data);
+bool PresenceNodeInteractive(const wy_context* ctx, wy_node id);
+bool PresenceHasActiveMotion(const wy_context* ctx);
+
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the
 // caller must run LayoutTree once more before painting. This is what makes a
@@ -349,8 +370,32 @@ void SyncScrollIndicators(wy_context* ctx);
 // immediate offset/drag change.
 void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component);
 
+// Reasons a context/window needs another frame. Reasons are independent so
+// diagnostics can expose them and the idle frame fast path can skip all motion
+// work when every bit is false.
+struct MotionFrameReasons {
+  bool dirty = false;
+  bool frame_requested = false;
+  bool animations = false;
+  bool style_transitions = false;
+  bool presence = false;
+  bool caret = false;
+  bool scroll_fling = false;
+  bool extension_motion = false;
+  bool other = false;
+
+  bool Motion() const {
+    return animations || style_transitions || presence || caret || scroll_fling ||
+           extension_motion || other;
+  }
+  bool NeedsFrame() const { return dirty || frame_requested || Motion(); }
+};
+
+MotionFrameReasons ComputeMotionFrameReasons(wy_context* ctx);
+
 // True while a touch fling, focused input caret blink, playing component
-// animation or active style transition needs frame ticks.
+// animation, active style transition, presence, timed 2D work or extension
+// motion needs frame ticks.
 bool HasActiveTimeBasedMotion(wy_context* ctx);
 
 // Routes a wheel event to the nearest native scrollable component under the

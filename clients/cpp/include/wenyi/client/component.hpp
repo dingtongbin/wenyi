@@ -790,6 +790,35 @@ class Component {
   Result<void> composite_select_all() { return as_void(invoke(WY_ACTION_COMPOSITE_SELECT_ALL)); }
   Result<void> composite_clear_selection() { return as_void(invoke(WY_ACTION_CLEAR_SELECTION)); }
 
+  // Generic component presence lifecycle helpers.
+  Result<wy_presence_state> presence_state() {
+    wy_presence_state state{};
+    bool captured = false;
+    std::pair<wy_presence_state*, bool*> capture{&state, &captured};
+    const Result<void> result = query(
+        WY_QUERY_PRESENCE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_presence_state)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_presence_state*, bool*>*>(user);
+          *output->first = *static_cast<const wy_presence_state*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_presence_state>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_presence_state>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_presence_state>(state);
+  }
+  Result<void> presence_show() { return as_void(invoke(WY_ACTION_PRESENCE_SHOW)); }
+  Result<void> presence_hide() { return as_void(invoke(WY_ACTION_PRESENCE_HIDE)); }
+
   Result<wy_value> invoke_i64(uint32_t action, int64_t value) {
     const wy_value argument = wy_value_i64(value);
     return invoke(action, &argument, 1);
@@ -918,6 +947,27 @@ class Component {
   Result<Subscription> on_composite_selection_changed(F&& callback) {
     return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION),
                                            WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_phase_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_PHASE_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_enter_completed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_ENTER_COMPLETED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_exit_completed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_EXIT_COMPLETED,
                                            std::forward<F>(callback));
   }
 

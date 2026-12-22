@@ -1244,7 +1244,7 @@ wy_status wy_diagnostics_bundle_write(wy_context* ctx, wy_app* app, const char* 
     artifact.content = std::move(content);
     artifacts.push_back(std::move(artifact));
   };
-  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_OVERLAY; ++category) {
+  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_MOTION; ++category) {
     std::string document = wenyi::SnapshotText(ctx, category, strict_redaction);
     if (!document.empty()) {
       add_artifact(std::string("snapshots/core.") + wenyi::CoreName(category) + ".json",

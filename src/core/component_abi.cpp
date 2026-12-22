@@ -690,6 +690,10 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
                 84, operation);
   }
+  if (prop >= WY_PROP_PRESENCE_PHASE && prop <= WY_PROP_PRESENCE_HIDE_ON_EXIT && lookup.type == 0) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "presence is supported on components only", 84,
+                operation);
+  }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
     return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "property is not in this type contract", 6,
@@ -700,6 +704,9 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     return SetCommonProperty(lookup, prop, value, operation);
   }
   if (prop >= 0x0B01 && prop <= 0x0B05) {
+    return SetCommonProperty(lookup, prop, value, operation);
+  }
+  if (prop >= WY_PROP_PRESENCE_PHASE && prop <= WY_PROP_PRESENCE_HIDE_ON_EXIT) {
     return SetCommonProperty(lookup, prop, value, operation);
   }
   if (prop == WY_PROP_CONTEXT_MENU || prop == WY_PROP_SELECTED) {
@@ -823,6 +830,10 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
                             std::string_view operation) {
   Node* node = lookup.node;
   ComponentData* data = lookup.data;
+  if (prop >= WY_PROP_PRESENCE_PHASE && prop <= WY_PROP_PRESENCE_HIDE_ON_EXIT && lookup.type == 0) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "presence is supported on components only", 84,
+                operation);
+  }
   switch (prop) {
     case WY_PROP_VISIBLE: {
       bool parsed = false;
@@ -831,12 +842,48 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       }
       if (node->visible != parsed) {
         node->visible = parsed;
+        if (data != nullptr) {
+          wenyi::PresenceSyncStableVisibility(lookup.ctx, lookup.id, *data, parsed);
+        }
         wenyi::MarkDirty(lookup.ctx, lookup.id);
         wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
         wy_value payload = MakeBool(parsed);
         wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_VISIBILITY_CHANGED, &payload,
                                       nullptr, nullptr, 0, 0);
       }
+      return WY_OK;
+    }
+    case WY_PROP_PRESENCE_PHASE:
+      return Fail(lookup.ctx, WY_ERR_READ_ONLY, "presence_phase is read-only", 21, operation);
+    case WY_PROP_PRESENCE_ENTER_MS:
+    case WY_PROP_PRESENCE_EXIT_MS: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      int64_t number = 0;
+      if (!IntegerValue(value, &number) || number < 0 ||
+          number > static_cast<int64_t>(UINT32_MAX)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT,
+                    "presence duration must be a non-negative 32-bit millisecond value", 39,
+                    operation);
+      }
+      if (prop == WY_PROP_PRESENCE_ENTER_MS) {
+        data->presence_enter_ms = static_cast<uint32_t>(number);
+      } else {
+        data->presence_exit_ms = static_cast<uint32_t>(number);
+      }
+      return WY_OK;
+    }
+    case WY_PROP_PRESENCE_HIDE_ON_EXIT: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      bool parsed = false;
+      if (!ValidBoolValue(value, &parsed)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "presence_hide_on_exit expects bool", 10,
+                    operation);
+      }
+      data->presence_hide_on_exit = parsed;
       return WY_OK;
     }
     case WY_PROP_ENABLED: {
@@ -4592,6 +4639,10 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
     return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
                 84, operation);
   }
+  if (prop >= WY_PROP_PRESENCE_PHASE && prop <= WY_PROP_PRESENCE_HIDE_ON_EXIT && lookup.type == 0) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "presence is supported on components only", 84,
+                operation);
+  }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
     return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "property is not in this type contract", 6,
@@ -4620,6 +4671,19 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
   switch (prop) {
     case WY_PROP_VISIBLE:
       result = MakeBool(node->visible);
+      break;
+    case WY_PROP_PRESENCE_PHASE:
+      result = MakeI64(static_cast<int64_t>(wenyi::PresencePhaseFor(lookup.ctx, lookup.id, data)),
+                       WY_VALUE_FLAG_READ_ONLY);
+      break;
+    case WY_PROP_PRESENCE_ENTER_MS:
+      result = MakeI64(data == nullptr ? 0 : static_cast<int64_t>(data->presence_enter_ms));
+      break;
+    case WY_PROP_PRESENCE_EXIT_MS:
+      result = MakeI64(data == nullptr ? 0 : static_cast<int64_t>(data->presence_exit_ms));
+      break;
+    case WY_PROP_PRESENCE_HIDE_ON_EXIT:
+      result = MakeBool(data == nullptr || data->presence_hide_on_exit);
       break;
     case WY_PROP_ENABLED:
       result = MakeBool(node->enabled);
@@ -5859,7 +5923,7 @@ void SyncScrollbarComponent(wy_context* ctx, wy_node component) {
 }
 
 void AdvanceAnimations(wy_context* ctx, double dt) {
-  if (ctx == nullptr || !IsOwnerThread(ctx)) {
+  if (ctx == nullptr || !IsOwnerThread(ctx) || !std::isfinite(dt)) {
     return;
   }
   ComponentRuntime& runtime = Runtime(ctx);
@@ -6074,6 +6138,19 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
     return WY_ERR_OUT_OF_MEMORY;
   }
   lookup.data->type_id = desc->type_id;
+  if (desc->type_id == WY_TYPE_TOOLTIP || desc->type_id == WY_TYPE_NOTIFICATION) {
+    try {
+      wenyi::Runtime(ctx).timed_2d_nodes.push_back(host);
+    } catch (...) {
+      wenyi::DestroyNode(ctx, host);
+      return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "timed component allocation failed", 1,
+                  "component.create");
+    }
+  } else if (desc->type_id == WY_TYPE_VIEW3D) {
+    wenyi::Runtime(ctx).has_view3d_motion_candidates = true;
+  } else if (desc->type_id == WY_TYPE_MEDIA_VIEW) {
+    wenyi::Runtime(ctx).has_media_view_motion_candidates = true;
+  }
   lookup.node->a11y_role = desc->a11y_role;
   lookup.node->a11y_flags = desc->a11y_flags;
   if (desc->text_style != nullptr) {
@@ -6890,6 +6967,14 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
   }
   if (EnsureData(lookup, "component.invoke") != WY_OK) {
     return WY_ERR_OUT_OF_MEMORY;
+  }
+  if (lookup.data != nullptr && lookup.data->presence_started &&
+      lookup.data->presence_phase == WY_PRESENCE_PHASE_EXITING &&
+      (action == WY_ACTION_ACTIVATE || action == WY_ACTION_TOGGLE ||
+       action == WY_ACTION_ACTIVATE_SCOPE)) {
+    // An exiting component remains visible for its exit duration but is
+    // non-interactive until exit completes or PRESENCE_SHOW cancels it.
+    return WY_OK;
   }
   if (result != nullptr) {
     result->struct_size = WY_VALUE_MIN_SIZE;
@@ -7723,6 +7808,25 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
         return WY_ERR_UNSUPPORTED;
       }
       return wenyi::CompositeInvokeAction(ctx, component, action, args, argc);
+    }
+    case WY_ACTION_PRESENCE_SHOW:
+    case WY_ACTION_PRESENCE_HIDE: {
+      if (lookup.type == 0) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "presence is supported on components only", 94,
+                    "component.invoke");
+      }
+      if (lookup.data == nullptr) {
+        return Fail(ctx, WY_ERR_INVALID_STATE, "component has no state", 24, "component.invoke");
+      }
+      const wy_status presence_status =
+          wenyi::PresenceInvokeAction(ctx, component, *lookup.data, action);
+      if (presence_status == WY_ERR_OUT_OF_MEMORY) {
+        return presence_status;
+      }
+      if (presence_status != WY_OK) {
+        return Fail(ctx, presence_status, "presence action is unavailable", 94, "component.invoke");
+      }
+      return WY_OK;
     }
     case WY_ACTION_FOCUS_FIRST:
     case WY_ACTION_FOCUS_LAST:
@@ -8600,6 +8704,18 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       item.value = MakeHandle(record.component);
       item.data = &record;
       item.data_size = sizeof(record);
+      return invoke(&item);
+    }
+    case WY_QUERY_PRESENCE: {
+      if (lookup.type == 0) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "presence is supported on components only", 69,
+                    "component.query");
+      }
+      wy_presence_state state = {};
+      wenyi::PresenceFillState(ctx, lookup.id, lookup.data, &state);
+      wy_query_item item = make_item(query);
+      item.data = &state;
+      item.data_size = sizeof(state);
       return invoke(&item);
     }
     default:

@@ -8,6 +8,7 @@
 #include "../../src/adapters/sdl3/sdl3_dialog_filter.h"
 #include "../../src/core/component_runtime.h"
 #include "../../src/core/internal.h"
+#include "../../src/core/window_internal.h"
 #include "../../src/paint/frame_analysis.h"
 #include "../../src/paint/frame_snapshot.h"
 #include "../../src/text/font.h"
@@ -7403,6 +7404,127 @@ void TestCoreAnimationKeepsWindowFrameRequestsAlive() {
   wy_context_destroy(ctx);
 }
 
+void TestCorePresenceIdleAndPaintOnlyFrames() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_window window = {};
+  window.scene = ctx;
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+  const wy_component root = wy_context_root(ctx);
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 90.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 28.0f;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_BUTTON;
+  desc.parent = root;
+  desc.style = &style;
+  wy_component button = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &button), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(ctx->layout_valid);
+  WY_TEST_CHECK(!ctx->dirty);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+
+  // Idle fast path: repeated frames do not advance/commit or touch layout.
+  const wy_frame_id idle_frame = ctx->frame_index;
+  const uint64_t idle_layout_passes = ctx->layout_passes;
+  const wy_frame_stats idle_stats = ctx->stats;
+  for (int index = 0; index < 64; ++index) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 1.0 / 60.0), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(ctx->frame_index, idle_frame);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, idle_layout_passes);
+  WY_TEST_CHECK_EQ(ctx->stats.frame_index, idle_stats.frame_index);
+  WY_TEST_CHECK_EQ(ctx->stats.layout_us, idle_stats.layout_us);
+  WY_TEST_CHECK(!ctx->dirty && !ctx->frame_requested);
+  WY_TEST_CHECK(!wenyi::ComputeMotionFrameReasons(ctx).NeedsFrame());
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+
+  // Active presence keeps needs_frame true and advances paint-only without
+  // invalidating layout; final hide is the only layout-dirty transition.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, button, WY_PROP_PRESENCE_EXIT_MS, 100), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(!ctx->dirty);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 1);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK(wenyi::ComputeMotionFrameReasons(ctx).presence);
+  const uint64_t progress_layout_passes = ctx->layout_passes;
+  const wy_frame_id progress_frame = ctx->frame_index;
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.04), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->frame_index, progress_frame + 1);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, progress_layout_passes);
+  WY_TEST_CHECK(ctx->layout_valid);
+  const wenyi::ComponentData* button_data = wenyi::DataFor(ctx, button);
+  WY_TEST_CHECK(button_data != nullptr);
+  if (button_data != nullptr) {
+    WY_TEST_CHECK_EQ(button_data->presence_phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_EXITING));
+    WY_TEST_CHECK(std::fabs(button_data->presence_elapsed_ms - 40.0) < 1e-6);
+  }
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 1);
+
+  // Completion hides the node (one layout invalidation) then idle again.
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.06), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, progress_layout_passes + 1);
+  WY_TEST_CHECK(ctx->layout_valid);
+  WY_TEST_CHECK(!ctx->dirty);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+  WY_TEST_CHECK(!wy_node_is_visible(ctx, button));
+  const wy_frame_id after_exit_frame = ctx->frame_index;
+  const uint64_t after_exit_layout_passes = ctx->layout_passes;
+  for (int index = 0; index < 32; ++index) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(ctx->frame_index, after_exit_frame);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, after_exit_layout_passes);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+
+  // Paint-only opacity animation progress does not invalidate layout.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+  keys[0].prop = WY_PROP_OPACITY;
+  keys[0].time = 0.0;
+  keys[0].easing = WY_EASING_LINEAR;
+  keys[0].value = wy_value_f64(1.0);
+  keys[1].prop = WY_PROP_OPACITY;
+  keys[1].time = 1.0;
+  keys[1].easing = WY_EASING_LINEAR;
+  keys[1].value = wy_value_f64(0.5);
+  wy_animation_desc animation_desc = wy_animation_desc_zero();
+  animation_desc.target = button;
+  animation_desc.keys = keys;
+  animation_desc.key_count = 2;
+  animation_desc.duration_ms = 100;
+  wy_animation animation = 0;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &animation_desc, &animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(ctx->layout_valid);
+  const uint64_t animation_layout_passes = ctx->layout_passes;
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, animation_layout_passes);
+  WY_TEST_CHECK(ctx->layout_valid);
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+
+  wy_context_destroy(ctx);
+}
+
 void TestCoreScrollPaintOnlyAndTouchFling() {
   wy_config config = {};
   wy_config_init(&config);
@@ -9264,6 +9386,7 @@ int main() {
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();
   TestCoreAnimationKeepsWindowFrameRequestsAlive();
+  TestCorePresenceIdleAndPaintOnlyFrames();
   TestOverlayPlacementMath();
   TestCoreOverlayLayerMechanism();
   TestCoreOverlayDestroyFocusRestore();

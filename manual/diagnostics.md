@@ -15,7 +15,7 @@ The diagnostics tier uses the unified wenyi ABI version and exposes:
 - ABI/schema version and capability queries;
 - core snapshots: scene, style, layout, display list, focus, hover, scroll,
   hit-test, input, accessibility, window, DPI, present, performance, memory,
-  threads, errors, automation and overlay;
+  threads, errors, automation, overlay and motion;
 - application-runtime snapshots: stores, selectors, bindings, components,
   pages, router, windows, messages and tasks;
 - semantic automation query/invoke over the normal component action path;
@@ -37,6 +37,21 @@ z-index, rank, dismissal policy/reason, focus-restore targets, strict-redacted
 debug names and Popup placement records. Debug control accepts `"category":
 "overlay"` through the same snapshot command path; there is no second debug
 store.
+
+The `motion` core category (`WY_DIAG_CORE_MOTION = 19`) exposes frame-need and
+active motion state: `needs_frame`, `frame_reasons` (`dirty`, `frame_requested`,
+`animations`, `style_transitions`, `presence`, `caret`, `scroll_fling`,
+`extension_motion`, `other` and aggregate `bits`), bounded `animations`
+(`count` plus `id`, `target`, `state`, `current_time_ms`, `duration_ms`,
+`iteration` items), bounded `style_transitions` (`count` and `targets`), and
+bounded `presence` (`count` plus component, phase, `elapsed_ms`, `enter_ms`,
+`exit_ms`, `hide_on_exit`, `reduced_motion` items for active entering/exiting
+components). Lists are capped at the shared snapshot item limit and set
+`truncated` when more entries exist; motion records contain no text and remain
+safe under strict redaction. Identical `wy_context_frame` delta sequences
+produce identical presence state and motion data, enabling deterministic
+replay. Debug control accepts `"category":"motion"` through the same snapshot
+command path.
 
 ## 2. Schemas
 

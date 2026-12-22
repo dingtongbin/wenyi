@@ -88,6 +88,8 @@ const char* CoreCategoryName(uint32_t category) {
       return "automation";
     case WY_DIAG_CORE_OVERLAY:
       return "overlay";
+    case WY_DIAG_CORE_MOTION:
+      return "motion";
     default:
       return "unknown";
   }
@@ -2325,6 +2327,145 @@ std::string SnapshotOverlay(const wy_context* ctx) {
   return out.Take();
 }
 
+std::string SnapshotMotion(const wy_context* ctx) {
+  JsonWriter out;
+  BeginCoreDocument(out, ctx, WY_DIAG_CORE_MOTION, true, nullptr);
+  wy_context* mutable_ctx = const_cast<wy_context*>(ctx);
+  const MotionFrameReasons reasons = ComputeMotionFrameReasons(mutable_ctx);
+  const ComponentRuntime* runtime = ctx->app.components.get();
+  out.BeginObject();
+  out.Key("needs_frame");
+  out.Bool(reasons.NeedsFrame());
+  out.Key("frame_reasons");
+  out.BeginObject();
+  out.Key("dirty");
+  out.Bool(reasons.dirty);
+  out.Key("frame_requested");
+  out.Bool(reasons.frame_requested);
+  out.Key("animations");
+  out.Bool(reasons.animations);
+  out.Key("style_transitions");
+  out.Bool(reasons.style_transitions);
+  out.Key("presence");
+  out.Bool(reasons.presence);
+  out.Key("caret");
+  out.Bool(reasons.caret);
+  out.Key("scroll_fling");
+  out.Bool(reasons.scroll_fling);
+  out.Key("extension_motion");
+  out.Bool(reasons.extension_motion);
+  out.Key("other");
+  out.Bool(reasons.other);
+  const uint32_t reason_bits =
+      (reasons.dirty ? 1u << 0 : 0u) | (reasons.frame_requested ? 1u << 1 : 0u) |
+      (reasons.animations ? 1u << 2 : 0u) | (reasons.style_transitions ? 1u << 3 : 0u) |
+      (reasons.presence ? 1u << 4 : 0u) | (reasons.caret ? 1u << 5 : 0u) |
+      (reasons.scroll_fling ? 1u << 6 : 0u) | (reasons.extension_motion ? 1u << 7 : 0u) |
+      (reasons.other ? 1u << 8 : 0u);
+  out.Key("bits");
+  out.UInt(reason_bits);
+  out.EndObject();
+
+  const size_t animation_count = runtime == nullptr ? 0 : runtime->animations.size();
+  out.Key("animations");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(animation_count));
+  out.Key("items");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    size_t emitted = 0;
+    for (const ComponentAnimation& animation : runtime->animations) {
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      out.BeginObject();
+      out.Key("id");
+      out.UInt(animation.id);
+      out.Key("target");
+      out.UInt(animation.target);
+      out.Key("state");
+      out.UInt(animation.state);
+      out.Key("current_time_ms");
+      out.UInt(animation.current_time_ms);
+      out.Key("duration_ms");
+      out.UInt(animation.duration_ms);
+      out.Key("iteration");
+      out.UInt(animation.iteration);
+      out.EndObject();
+      ++emitted;
+    }
+  }
+  out.EndArray();
+  out.EndObject();
+
+  const size_t transition_count = runtime == nullptr ? 0 : runtime->style_transitions.size();
+  out.Key("style_transitions");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(transition_count));
+  out.Key("targets");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    const size_t limit = std::min(transition_count, kSnapshotItemLimit);
+    for (size_t index = 0; index < limit; ++index) {
+      out.UInt(runtime->style_transitions[index]);
+    }
+    if (transition_count > kSnapshotItemLimit) {
+      out.MarkTruncated();
+    }
+  }
+  out.EndArray();
+  out.EndObject();
+
+  const size_t presence_count = runtime == nullptr ? 0 : runtime->presence_active.size();
+  out.Key("presence");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(presence_count));
+  out.Key("items");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    size_t emitted = 0;
+    for (wy_node id : runtime->presence_active) {
+      const ComponentData* data = DataFor(ctx, id);
+      if (data == nullptr) {
+        continue;
+      }
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      const uint32_t phase = PresencePhaseFor(ctx, id, data);
+      out.BeginObject();
+      out.Key("component");
+      out.UInt(id);
+      out.Key("phase");
+      out.UInt(phase);
+      out.Key("elapsed_ms");
+      out.Double(data->presence_elapsed_ms);
+      out.Key("enter_ms");
+      out.UInt(data->presence_enter_ms);
+      out.Key("exit_ms");
+      out.UInt(data->presence_exit_ms);
+      out.Key("hide_on_exit");
+      out.Bool(data->presence_hide_on_exit);
+      out.Key("reduced_motion");
+      out.Bool(
+          (ctx->system_theme_valid &&
+           (ctx->system_theme.flags & static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION)) != 0));
+      out.EndObject();
+      ++emitted;
+    }
+  }
+  out.EndArray();
+  out.EndObject();
+  out.EndObject();
+  EndDocument(out);
+  return out.Take();
+}
+
 bool IsRuntimeCondition(uint32_t condition) {
   return condition == WY_DIAG_WAIT_TRANSACTION || condition == WY_DIAG_WAIT_ROUTE ||
          condition == WY_DIAG_WAIT_MESSAGES || condition == WY_DIAG_WAIT_TASKS;
@@ -2458,7 +2599,7 @@ std::string DiagnosticsInfoJson() {
   out.EndObject();
   out.Key("core_categories");
   out.BeginArray();
-  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_OVERLAY; ++category) {
+  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_MOTION; ++category) {
     out.BeginObject();
     out.Key("id");
     out.UInt(category);
@@ -2529,7 +2670,7 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
   if (wy_context_is_owner_thread(ctx) == 0) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (category > WY_DIAG_CORE_OVERLAY) {
+  if (category > WY_DIAG_CORE_MOTION) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   const bool strict = (flags & WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0 ||
@@ -2593,6 +2734,9 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
         break;
       case WY_DIAG_CORE_OVERLAY:
         document = wenyi::SnapshotOverlay(ctx);
+        break;
+      case WY_DIAG_CORE_MOTION:
+        document = wenyi::SnapshotMotion(ctx);
         break;
       default:
         return WY_ERR_INVALID_ARGUMENT;

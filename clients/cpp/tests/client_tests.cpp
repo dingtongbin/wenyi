@@ -5848,6 +5848,133 @@ void TestCompositeFocusSelectionWrappers() {
         "composite wrapper select all multiple");
 }
 
+void TestPresenceWrappers() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 480;
+  app_options.height = 320;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "presence wrapper application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "presence wrapper tests";
+  window_options.native.width = 480;
+  window_options.native.height = 320;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "presence wrapper window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  wenyi::ui::Button item(page, "Presence");
+  CheckOk(item.component().set_visible(false), "presence wrapper initial hide");
+  auto state = item.component().presence_state();
+  CheckOk(state, "presence wrapper initial state");
+  if (state.ok()) {
+    Check(state.value().phase == WY_PRESENCE_PHASE_HIDDEN, "presence wrapper initial hidden phase");
+    Check(state.value().enter_ms == 0 && state.value().exit_ms == 0 &&
+              state.value().hide_on_exit == 1,
+          "presence wrapper initial defaults");
+    Check(state.value().component == item.handle(), "presence wrapper component handle");
+  }
+  CheckOk(item.component().set_i64(WY_PROP_PRESENCE_ENTER_MS, 100),
+          "presence wrapper enter duration");
+  CheckOk(item.component().set_i64(WY_PROP_PRESENCE_EXIT_MS, 100),
+          "presence wrapper exit duration");
+  std::vector<std::pair<uint32_t, int64_t>> events;
+  auto context = [&]() { return window->context().native_handle(); };
+  auto needs_frame = [&]() {
+    wy_buffer* buffer = nullptr;
+    if (wy_context_snapshot_json(context(), WY_DIAG_CORE_MOTION, 0, &buffer) != WY_OK ||
+        buffer == nullptr) {
+      return false;
+    }
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    const std::string json = data == nullptr ? std::string() : std::string(data, size);
+    wy_buffer_release(buffer);
+    return json.find("\"needs_frame\":true") != std::string::npos;
+  };
+  auto frame = [&](double dt) { return wy_context_frame(context(), dt); };
+  auto phase_sub = item.component().on_presence_phase_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto enter_sub = item.component().on_presence_enter_completed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto exit_sub = item.component().on_presence_exit_completed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  CheckOk(phase_sub, "presence wrapper phase subscription");
+  CheckOk(enter_sub, "presence wrapper enter subscription");
+  CheckOk(exit_sub, "presence wrapper exit subscription");
+  CheckOk(item.component().presence_show(), "presence wrapper show");
+  state = item.component().presence_state();
+  CheckOk(state, "presence wrapper entering state");
+  if (state.ok()) {
+    Check(state.value().phase == WY_PRESENCE_PHASE_ENTERING && state.value().elapsed_ms == 0.0 &&
+              state.value().enter_ms == 100 && state.value().exit_ms == 100,
+          "presence wrapper entering fields");
+  }
+  Check(item.component().get_bool(WY_PROP_VISIBLE).value_or(false),
+        "presence wrapper show restores visibility");
+  Check(needs_frame(), "presence wrapper entering needs frame");
+  frame(0.04);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_ENTERING &&
+            std::fabs(state.value().elapsed_ms - 40.0) < 1e-6,
+        "presence wrapper entering progress");
+  frame(0.10);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_VISIBLE &&
+            state.value().elapsed_ms == 100.0,
+        "presence wrapper enter completion");
+  Check(events.size() == 3 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_ENTERING &&
+            events[1].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[1].second == WY_PRESENCE_PHASE_VISIBLE &&
+            events[2].first == WY_EVENT_PRESENCE_ENTER_COMPLETED &&
+            events[2].second == WY_PRESENCE_PHASE_VISIBLE,
+        "presence wrapper enter event order");
+  Check(!needs_frame(), "presence wrapper idle after enter");
+  events.clear();
+  CheckOk(item.component().presence_hide(), "presence wrapper hide");
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_EXITING,
+        "presence wrapper exiting state");
+  Check(events.size() == 1 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_EXITING,
+        "presence wrapper exit start event");
+  Check(needs_frame(), "presence wrapper exiting needs frame");
+  frame(0.05);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_EXITING &&
+            std::fabs(state.value().elapsed_ms - 50.0) < 1e-6,
+        "presence wrapper exiting progress");
+  frame(0.05);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_HIDDEN &&
+            state.value().elapsed_ms == 100.0,
+        "presence wrapper exit completion");
+  Check(!item.component().get_bool(WY_PROP_VISIBLE).value_or(true),
+        "presence wrapper hide_on_exit visibility");
+  Check(events.size() == 3 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_EXITING &&
+            events[1].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[1].second == WY_PRESENCE_PHASE_HIDDEN &&
+            events[2].first == WY_EVENT_PRESENCE_EXIT_COMPLETED &&
+            events[2].second == WY_PRESENCE_PHASE_HIDDEN,
+        "presence wrapper exit event order");
+  Check(!needs_frame(), "presence wrapper idle after exit");
+}
+
 void TestTextSelectionAndContextMenuWrappers() {
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 480;
@@ -6064,6 +6191,7 @@ int main() {
   TestScrollbarAndNestedWheelContainment();
   TestTextSelectionAndContextMenuWrappers();
   TestCompositeFocusSelectionWrappers();
+  TestPresenceWrappers();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

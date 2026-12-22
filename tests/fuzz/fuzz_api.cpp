@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include "wenyi/wenyi.h"
@@ -71,6 +72,7 @@ struct Reader {
 };
 
 int32_t WY_CALL FuzzCompositeQueryCallback(void*, const wy_query_item*) { return WY_QUERY_STOP; }
+int32_t WY_CALL FuzzPresenceQueryCallback(void*, const wy_query_item*) { return WY_QUERY_STOP; }
 
 wy_color ReadColor(Reader* reader) {
   wy_color color = {};
@@ -645,6 +647,36 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         break;
       }
       case 29: {  // Composite queries and random item/spawn cleanup with key reuse.
+        const wy_component presence_target = trigger_buttons[reader.U8() % 2];
+        if (presence_target != 0) {
+          const uint32_t presence_props[] = {WY_PROP_PRESENCE_ENTER_MS, WY_PROP_PRESENCE_EXIT_MS};
+          const int64_t duration_values[] = {-5, 0, 1, 17, 250};
+          for (uint32_t prop : presence_props) {
+            wy_value value = wy_value_i64(duration_values[reader.U8() % 5]);
+            wy_component_set(ctx, presence_target, prop, &value);
+          }
+          wy_component_set_bool(ctx, presence_target, WY_PROP_PRESENCE_HIDE_ON_EXIT,
+                                reader.U8() % 2);
+          const uint32_t presence_actions[] = {WY_ACTION_PRESENCE_SHOW, WY_ACTION_PRESENCE_HIDE};
+          wy_component_invoke(ctx, presence_target, presence_actions[reader.U8() % 2], nullptr, 0,
+                              nullptr);
+          wy_presence_state presence = {};
+          wy_component_query(ctx, presence_target, WY_QUERY_PRESENCE, nullptr, 0,
+                             FuzzPresenceQueryCallback, &presence);
+          wy_buffer* motion_buffer = nullptr;
+          if (wy_context_snapshot_json(ctx, WY_DIAG_CORE_MOTION, 0, &motion_buffer) == WY_OK &&
+              motion_buffer != nullptr) {
+            wy_buffer_release(motion_buffer);
+          }
+          const double steps[] = {-0.01,
+                                  0.0,
+                                  0.016,
+                                  0.1,
+                                  2.0,
+                                  std::numeric_limits<double>::quiet_NaN(),
+                                  std::numeric_limits<double>::infinity()};
+          wy_context_frame(ctx, steps[reader.U8() % 7]);
+        }
         if (composite_scope != 0) {
           wy_composite_state state = {};
           wy_component_query(ctx, composite_scope, WY_QUERY_COMPOSITE_STATE, nullptr, 0,

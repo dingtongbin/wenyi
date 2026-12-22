@@ -574,6 +574,7 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
   if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
     return;
   }
+  PresenceHandleSubtreeDestroyed(ctx, id);
   // Deactivate subscriptions on the destroyed subtree before overlay/focus
   // cleanup can dispatch events; surviving targets keep their subscriptions.
   InvalidateSubtreeSubscriptions(ctx, id);
@@ -2336,7 +2337,7 @@ void OverlayReleaseEntryLock(ComponentRuntime& runtime, ComponentOverlayLayer& e
 void CollectFocusableOverlayNodes(wy_context* ctx, wy_node id, wy_node skip,
                                   std::vector<wy_node>* out) {
   const Node* node = FindNode(ctx, id);
-  if (node == nullptr || !node->visible || !node->enabled) {
+  if (node == nullptr || !node->visible || !node->enabled || !PresenceNodeInteractive(ctx, id)) {
     return;
   }
   if (id != skip && (node->a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
@@ -2353,7 +2354,8 @@ wy_node FirstOverlayFocusable(wy_context* ctx, wy_node id, const ComponentData& 
     if (!data.focusables.empty()) {
       for (wy_node handle : data.focusables) {
         const Node* node = FindNode(ctx, handle);
-        if (node != nullptr && node->enabled && node->visible) {
+        if (node != nullptr && node->enabled && node->visible &&
+            PresenceNodeInteractive(ctx, handle)) {
           candidates.push_back(handle);
         }
       }
@@ -2377,7 +2379,8 @@ bool OverlayFocusCandidateValid(wy_context* ctx, wy_node candidate, wy_node clos
   }
   const Node* node = FindNode(ctx, candidate);
   if (node == nullptr || !node->alive || !node->enabled || !node->visible ||
-      node->style.display == WY_DISPLAY_NONE || (node->a11y_flags & WY_A11Y_FOCUSABLE) == 0) {
+      node->style.display == WY_DISPLAY_NONE || (node->a11y_flags & WY_A11Y_FOCUSABLE) == 0 ||
+      !PresenceNodeInteractive(ctx, candidate)) {
     return false;
   }
   if (candidate == closing || IsDescendant(ctx, closing, candidate)) {
@@ -2865,6 +2868,9 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
   }
   const wy_node focused_component = NearestComponentNode(ctx, ctx->focused);
   ComponentData* data = DataFor(ctx, focused_component);
+  if (focused_component != 0 && !PresenceNodeInteractive(ctx, ctx->focused)) {
+    return;
+  }
   if (!stopped && data != nullptr && data->extension_ops != nullptr &&
       data->extension_ops->key_event != nullptr &&
       data->extension_ops->key_event(ctx, focused_component, *data, event)) {
@@ -2969,7 +2975,7 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
 
 void ActivateOnPointer(wy_context* ctx, wy_node component, const DebugEvent& event) {
   ComponentData* data = DataFor(ctx, component);
-  if (data == nullptr) {
+  if (data == nullptr || !PresenceNodeInteractive(ctx, component)) {
     return;
   }
   switch (data->type_id) {
@@ -5377,7 +5383,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       }
       const wy_node component = NearestComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
-      if (component == 0 || data == nullptr) {
+      if (component == 0 || data == nullptr || !PresenceNodeInteractive(ctx, component)) {
         return;
       }
       if (data->type_id == WY_TYPE_CONTEXT_MENU) {
@@ -6047,7 +6053,8 @@ bool FocusedInputBlinksCaret(wy_context* ctx) {
 }
 
 bool View3DHasContinuousMotion(wy_context* ctx) {
-  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components) {
+  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components ||
+      !ctx->app.components->has_view3d_motion_candidates) {
     return false;
   }
   bool motion = false;
@@ -6068,7 +6075,8 @@ bool View3DHasContinuousMotion(wy_context* ctx) {
 }
 
 bool MediaViewHasMotion(wy_context* ctx) {
-  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components) {
+  if (ctx == nullptr || ctx->app.components == nullptr || !ctx->app.components->has_components ||
+      !ctx->app.components->has_media_view_motion_candidates) {
     return false;
   }
   bool motion = false;
@@ -6109,30 +6117,70 @@ void AdvanceMediaViews(wy_context* ctx, double dt) {
   });
 }
 
-}  // namespace
-
-bool HasActiveTimeBasedMotion(wy_context* ctx) {
-  if (ctx == nullptr || ctx->app.components == nullptr) {
-    return false;
-  }
-  if (ctx->app.components->scroll_fling_component != 0 || FocusedInputBlinksCaret(ctx) ||
-      View3DHasContinuousMotion(ctx) || MediaViewHasMotion(ctx) ||
-      !ctx->app.components->style_transitions.empty()) {
-    return true;
-  }
-  for (const ComponentAnimation& animation : ctx->app.components->animations) {
-    if (animation.active && animation.state == WY_ANIMATION_STATE_PLAYING) {
+bool Timed2DHasWork(wy_context* ctx, const ComponentRuntime& runtime) {
+  for (wy_node id : runtime.timed_2d_nodes) {
+    const ComponentData* data = DataFor(ctx, id);
+    if (data == nullptr) {
+      continue;
+    }
+    if (data->type_id == WY_TYPE_TOOLTIP) {
+      bool anchor_hovered = false;
+      if (data->anchor != 0) {
+        const ComponentData* anchor = DataFor(ctx, data->anchor);
+        anchor_hovered = anchor != nullptr && anchor->hovered;
+      }
+      if (data->open) {
+        if ((!anchor_hovered && !data->auto_dismiss_requested) ||
+            (anchor_hovered && data->auto_dismiss_requested)) {
+          return true;
+        }
+      } else if (anchor_hovered && data->delay_ms > 0) {
+        return true;
+      }
+    } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open && data->duration_ms > 0 &&
+               !data->auto_dismiss_requested) {
       return true;
     }
   }
-  const wy_node focused = ctx->focused;
-  ComponentData* data = DataFor(ctx, focused);
-  if (data != nullptr && data->type_id != WY_TYPE_MEDIA_VIEW && data->extension_ops != nullptr &&
-      data->extension_ops->has_motion != nullptr) {
-    return data->extension_ops->has_motion(ctx, focused, *data);
-  }
   return false;
 }
+
+}  // namespace
+
+MotionFrameReasons ComputeMotionFrameReasons(wy_context* ctx) {
+  MotionFrameReasons reasons;
+  if (ctx == nullptr) {
+    return reasons;
+  }
+  reasons.dirty = ctx->dirty;
+  reasons.frame_requested = ctx->frame_requested;
+  if (ctx->app.components != nullptr) {
+    const ComponentRuntime& runtime = *ctx->app.components;
+    for (const ComponentAnimation& animation : runtime.animations) {
+      if (animation.active && animation.state == WY_ANIMATION_STATE_PLAYING) {
+        reasons.animations = true;
+        break;
+      }
+    }
+    reasons.style_transitions = !runtime.style_transitions.empty();
+    reasons.presence = PresenceHasActiveMotion(ctx);
+    reasons.scroll_fling = runtime.scroll_fling_component != 0;
+    reasons.other = Timed2DHasWork(ctx, runtime);
+  }
+  reasons.caret = FocusedInputBlinksCaret(ctx);
+  reasons.extension_motion = View3DHasContinuousMotion(ctx) || MediaViewHasMotion(ctx);
+  if (!reasons.extension_motion) {
+    const wy_node focused = ctx->focused;
+    ComponentData* data = DataFor(ctx, focused);
+    if (data != nullptr && data->type_id != WY_TYPE_MEDIA_VIEW && data->extension_ops != nullptr &&
+        data->extension_ops->has_motion != nullptr) {
+      reasons.extension_motion = data->extension_ops->has_motion(ctx, focused, *data);
+    }
+  }
+  return reasons;
+}
+
+bool HasActiveTimeBasedMotion(wy_context* ctx) { return ComputeMotionFrameReasons(ctx).Motion(); }
 
 namespace {
 
@@ -6181,7 +6229,7 @@ void AdvanceScrollFling(wy_context* ctx, double dt) {
 }  // namespace
 
 void AdvanceTimeBased2D(wy_context* ctx, double dt) {
-  if (ctx == nullptr || dt <= 0.0 || !IsOwnerThread(ctx)) {
+  if (ctx == nullptr || !std::isfinite(dt) || dt <= 0.0 || !IsOwnerThread(ctx)) {
     return;
   }
   AdvanceScrollFling(ctx, dt);
@@ -6214,45 +6262,42 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
       }
     }
   }
-  std::vector<wy_node> tooltips;
-  std::vector<wy_node> notifications;
-  ctx->nodes.ForEach([&](Node& node) {
-    ComponentData* data = DataFor(ctx, node.id);
-    if (data == nullptr) {
-      return;
+  ComponentRuntime& runtime = Runtime(ctx);
+  if (!runtime.timed_2d_nodes.empty()) {
+    try {
+      runtime.timed_2d_scratch.assign(runtime.timed_2d_nodes.begin(), runtime.timed_2d_nodes.end());
+    } catch (...) {
+      runtime.timed_2d_scratch.clear();
     }
-    if (data->type_id == WY_TYPE_TOOLTIP) {
-      tooltips.push_back(node.id);
-    } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open) {
-      notifications.push_back(node.id);
+    const double delta_ms = std::min(dt * 1000.0, 1000.0);
+    for (wy_node id : runtime.timed_2d_scratch) {
+      ComponentData* data = DataFor(ctx, id);
+      if (data == nullptr) {
+        continue;
+      }
+      if (data->type_id == WY_TYPE_TOOLTIP) {
+        bool anchor_hovered = false;
+        if (data->anchor != 0) {
+          const ComponentData* anchor = DataFor(ctx, data->anchor);
+          anchor_hovered = anchor != nullptr && anchor->hovered;
+        }
+        if (anchor_hovered && !data->open) {
+          wy_value argument = wy_value_f64(delta_ms);
+          wy_component_invoke(ctx, id, WY_ACTION_TICK, &argument, 1, nullptr);
+        } else if (!anchor_hovered && data->open && !data->auto_dismiss_requested) {
+          // Auto-hide is one request per leave cycle; a veto keeps the tooltip
+          // open without re-emitting dismiss requests every frame.
+          data->auto_dismiss_requested = true;
+          wy_component_invoke(ctx, id, WY_ACTION_HIDE, nullptr, 0, nullptr);
+        } else if (anchor_hovered && data->open) {
+          data->auto_dismiss_requested = false;
+        }
+      } else if (data->type_id == WY_TYPE_NOTIFICATION && data->open) {
+        wy_value argument = wy_value_f64(delta_ms);
+        wy_component_invoke(ctx, id, WY_ACTION_TICK, &argument, 1, nullptr);
+      }
     }
-  });
-  const double delta_ms = std::min(dt * 1000.0, 1000.0);
-  for (wy_node tooltip : tooltips) {
-    ComponentData* data = DataFor(ctx, tooltip);
-    if (data == nullptr) {
-      continue;
-    }
-    bool anchor_hovered = false;
-    if (data->anchor != 0) {
-      const ComponentData* anchor = DataFor(ctx, data->anchor);
-      anchor_hovered = anchor != nullptr && anchor->hovered;
-    }
-    if (anchor_hovered && !data->open) {
-      wy_value argument = wy_value_f64(delta_ms);
-      wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, &argument, 1, nullptr);
-    } else if (!anchor_hovered && data->open && !data->auto_dismiss_requested) {
-      // Auto-hide is one request per leave cycle; a veto keeps the tooltip open
-      // without re-emitting dismiss requests every frame.
-      data->auto_dismiss_requested = true;
-      wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr);
-    } else if (anchor_hovered && data->open) {
-      data->auto_dismiss_requested = false;
-    }
-  }
-  for (wy_node notification : notifications) {
-    wy_value argument = wy_value_f64(delta_ms);
-    wy_component_invoke(ctx, notification, WY_ACTION_TICK, &argument, 1, nullptr);
+    runtime.timed_2d_scratch.clear();
   }
 }
 
@@ -6309,6 +6354,7 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
   }
   data.applied_style_state = 0;
   CancelStyleTransition(ctx, id, data);
+  PresenceResetState(ctx, id, data);
   data.style_initialized = false;
   ApplyStateStyle(ctx, id, data);
   MarkDirty(ctx, id);

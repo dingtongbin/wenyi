@@ -474,6 +474,15 @@ struct ComponentData {
   bool composite_pending_selection = false;
   int32_t composite_pending_selection_index = -1;
 
+  /* Generic component presence lifecycle (phase machine + paint-only advance). */
+  uint32_t presence_phase = WY_PRESENCE_PHASE_VISIBLE;
+  bool presence_started = false;
+  bool presence_hide_on_exit = true;
+  uint64_t presence_generation = 0;
+  uint32_t presence_enter_ms = 0;
+  uint32_t presence_exit_ms = 0;
+  double presence_elapsed_ms = 0.0;
+
   /* List data provider and bounded materialized rows. */
   bool has_provider = false;
   wy_data_provider provider = {};

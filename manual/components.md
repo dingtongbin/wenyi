@@ -240,6 +240,51 @@ and queries on other component types return `WY_ERR_UNSUPPORTED`. Selecting
 disabled/hidden items returns `WY_ERR_INVALID_STATE`; item removal cleans
 selection, anchor, active fallback and pending events without dangling handles.
 
+## Generic component presence lifecycle
+
+Every public component owns a generic presence phase state machine:
+`HIDDEN(0) -> ENTERING(1) -> VISIBLE(2) -> EXITING(3) -> HIDDEN(0)`. The initial
+phase is `VISIBLE` when the node is visible and `HIDDEN` otherwise. Presence is
+configured with `WY_PROP_PRESENCE_ENTER_MS` and `WY_PROP_PRESENCE_EXIT_MS`
+(`i64 >= 0`, default `0`, immediate), `WY_PROP_PRESENCE_HIDE_ON_EXIT` (bool,
+default `true`), and the read-only `WY_PROP_PRESENCE_PHASE`. Invalid, negative
+or out-of-range durations and wrong value kinds return
+`WY_ERR_INVALID_ARGUMENT`; setting the phase property returns `WY_ERR_READ_ONLY`.
+
+`WY_ACTION_PRESENCE_SHOW` transitions `HIDDEN` or `EXITING` to `ENTERING`
+(resetting `elapsed_ms` to `0`) when `enter_ms > 0`, otherwise directly to
+`VISIBLE`; a node that was hidden becomes visible. `WY_ACTION_PRESENCE_HIDE`
+transitions `VISIBLE` or `ENTERING` to `EXITING` (resetting `elapsed_ms`) when
+`exit_ms > 0`, otherwise directly to `HIDDEN`; on direct or completed exit,
+`WY_PROP_PRESENCE_HIDE_ON_EXIT=true` sets the node invisible. Repeated actions
+in the same or target phase are no-ops with no events and no allocation. `SHOW`
+during `EXITING` cancels the exit and removes any pending exit completion;
+`HIDE` during `ENTERING` reverses to `EXITING` without firing enter completion.
+
+Presence advances through `wy_context_frame(ctx, dt)`; zero, negative or
+non-finite `dt` values are ignored, and a `dt` larger than the remaining
+duration completes the phase. While `ENTERING` or `EXITING`, presence keeps
+`wy_window_needs_frame` true; progress is paint-only and does not invalidate
+layout. Only final hide visibility (`WY_PROP_PRESENCE_HIDE_ON_EXIT`) marks
+layout dirty like an ordinary visibility change. When the context's
+`WY_SYSTEM_THEME_REDUCED_MOTION` appearance flag is active, non-zero durations
+complete immediately in the action call and leave no active frame motion.
+
+Each actual phase change emits `WY_EVENT_PRESENCE_PHASE_CHANGED` (LIFECYCLE
+class, `payload.i64` = new phase). Completion emits phase-changed followed by
+`WY_EVENT_PRESENCE_ENTER_COMPLETED` (payload `VISIBLE`) or
+`WY_EVENT_PRESENCE_EXIT_COMPLETED` (payload `HIDDEN`) after state is committed;
+immediate and reduced-motion transitions emit both events in the action call.
+`WY_QUERY_PRESENCE` returns a `wy_presence_state` record (component, phase,
+elapsed/enter/exit milliseconds, hide-on-exit, reduced motion, flags and
+`struct_size = WY_PRESENCE_STATE_MIN_SIZE`). While `EXITING`, the node remains
+visible for its exit duration but is non-interactive: pointer hit tests, new
+focus and pointer/key/a11y activation are rejected until completion hides it or
+`SHOW` cancels the exit. Destroying a component or subtree removes its active
+presence tracking and pending completion events without dangling handles.
+Presence applies to generic component types; raw scene nodes do not add
+presence state.
+
 ## Generic component contract
 
 Applications and language bindings use the generic component surface:

@@ -43,6 +43,7 @@
       "3d": "0x0C00..0x0CFF",
       "term": "0x0D00..0x0DFF",
       "media": "0x0E00..0x0EFF",
+      "presence": "0x0F00..0x0FFF",
       "private": "0xF000..0xFFFF"
     },
     "event_id": {
@@ -103,7 +104,11 @@
       2821,
       786,
       770,
-      2317
+      2317,
+      3841,
+      3842,
+      3843,
+      3844
     ],
     "event_classes": [
       "FOCUS",
@@ -134,11 +139,16 @@
       274,
       280,
       281,
-      283
+      283,
+      288,
+      289,
+      290
     ],
     "actions": [
       1,
-      2
+      2,
+      68,
+      69
     ],
     "queries": [
       1,
@@ -151,7 +161,8 @@
       8,
       9,
       16,
-      1283
+      1283,
+      2565
     ]
   },
   "properties": {
@@ -452,7 +463,11 @@
     "0x0E16": "media_control_color",
     "0x0E17": "media_track_color",
     "0x0E18": "media_accent_color",
-    "0x0E19": "media_control_height"
+    "0x0E19": "media_control_height",
+    "0x0F01": "presence_phase",
+    "0x0F02": "presence_enter_ms",
+    "0x0F03": "presence_exit_ms",
+    "0x0F04": "presence_hide_on_exit"
   },
   "events": {
     "0x0001": "quit",
@@ -524,6 +539,9 @@
     "0x011D": "trigger_changed",
     "0x011E": "composite_active_changed",
     "0x011F": "composite_selection_changed",
+    "0x0120": "presence_phase_changed",
+    "0x0121": "presence_enter_completed",
+    "0x0122": "presence_exit_completed",
     "0x0701": "term_output",
     "0x0702": "term_title_changed",
     "0x0703": "term_bell",
@@ -607,6 +625,8 @@
     "0x0041": "composite_typeahead",
     "0x0042": "composite_select",
     "0x0043": "composite_select_all",
+    "0x0044": "presence_show",
+    "0x0045": "presence_hide",
     "0x0101": "tooltip_show",
     "0x0102": "tooltip_hide",
     "0x0103": "modal_show",
@@ -750,7 +770,8 @@
     "0x0A01": "overlay_layer",
     "0x0A02": "overlay_placement",
     "0x0A03": "composite_state",
-    "0x0A04": "composite_item"
+    "0x0A04": "composite_item",
+    "0x0A05": "presence"
   },
   "implementation_status": "slice2_all_30_types_including_view3d_type26_mediaview_type29_and_popup_type30_live_software_partial; Popup type 30 is the generic anchor-positioned overlay host with placement flip/clamp, outside-click/Escape policy, focus trap/restore and configurable a11y role; View3D type 26 and the separate wy3d_ resource tier are live with software/headless rendering, mesh/material/instance resources, picking, layout/focus/input/a11y integration and existing PaintView3D software/GPU renderer paths; 3D animation and cross-platform/GPU real-device 3D remain deferred/partial; MediaView type 29 is live through the generic component runtime and a dynamically loaded optional external media-core plugin ABI (wenyi_media_core.h, wy_media_core_* plugin tier) with deterministic test-core evidence on Windows headless software only, no real codec/device playback claim; additive ContextMenu type 28, framework text selection/context menus and selectable read-only Text are live; typed raw input subscriptions, slot introspection, ScrollArea translation, 30-card/260-interaction conformance and 2D animation with a completion event are live; Term type 27 is backed privately by libvterm; component-tier diagnostics/app post/app subscription feature bits remain reserved while the wenyi_app.h 0.1.5 runtime tier provides post/pump/wake/subscriptions; full ABI freeze remains partial",
   "implemented_types": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
@@ -1147,7 +1168,11 @@
     "0x0E16": {"name": "media_control_color", "value_kind": "color", "default": 0},
     "0x0E17": {"name": "media_track_color", "value_kind": "color", "default": 0},
     "0x0E18": {"name": "media_accent_color", "value_kind": "color", "default": 0},
-    "0x0E19": {"name": "media_control_height", "value_kind": "f64", "default": 36.0, "min": 20.0, "max": 120.0}
+    "0x0E19": {"name": "media_control_height", "value_kind": "f64", "default": 36.0, "min": 20.0, "max": 120.0},
+    "0x0F01": {"name": "presence_phase", "value_kind": "i64", "default": 2, "read_only": true},
+    "0x0F02": {"name": "presence_enter_ms", "value_kind": "i64", "default": 0, "min": 0, "max": 4294967295},
+    "0x0F03": {"name": "presence_exit_ms", "value_kind": "i64", "default": 0, "min": 0, "max": 4294967295},
+    "0x0F04": {"name": "presence_hide_on_exit", "value_kind": "bool", "default": true}
   },
   "event_contract": {
     "0x0001": {"name": "quit", "event_class": "LIFECYCLE"},
@@ -1214,6 +1239,9 @@
     "0x011D": {"name": "trigger_changed", "event_class": "LIFECYCLE"},
     "0x011E": {"name": "composite_active_changed", "event_class": "FOCUS"},
     "0x011F": {"name": "composite_selection_changed", "event_class": "SELECTION"},
+    "0x0120": {"name": "presence_phase_changed", "event_class": "LIFECYCLE"},
+    "0x0121": {"name": "presence_enter_completed", "event_class": "LIFECYCLE"},
+    "0x0122": {"name": "presence_exit_completed", "event_class": "LIFECYCLE"},
     "0x0601": {"name": "camera_changed", "event_class": "3D"},
     "0x0602": {"name": "transform_changed", "event_class": "3D"},
     "0x0603": {"name": "picked", "event_class": "3D"},
@@ -1302,6 +1330,8 @@
     "0x0041": {"name": "composite_typeahead", "args": ["str"], "min_args": 1, "max_args": 1, "result_kind": "none"},
     "0x0042": {"name": "composite_select", "args": ["i64", "i64"], "min_args": 1, "max_args": 2, "result_kind": "none"},
     "0x0043": {"name": "composite_select_all", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
+    "0x0044": {"name": "presence_show", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
+    "0x0045": {"name": "presence_hide", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0101": {"name": "tooltip_show", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0102": {"name": "tooltip_hide", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
     "0x0103": {"name": "modal_show", "args": [], "min_args": 0, "max_args": 0, "result_kind": "none"},
@@ -1445,7 +1475,8 @@
     "0x0A01": {"name": "overlay_layer", "result_kind": "record"},
     "0x0A02": {"name": "overlay_placement", "result_kind": "record"},
     "0x0A03": {"name": "composite_state", "result_kind": "record"},
-    "0x0A04": {"name": "composite_item", "result_kind": "record"}
+    "0x0A04": {"name": "composite_item", "result_kind": "record"},
+    "0x0A05": {"name": "presence", "result_kind": "record"}
   },
   "type_ids": {
     "1": "Component",

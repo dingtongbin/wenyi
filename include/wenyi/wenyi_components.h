@@ -369,7 +369,13 @@ enum {
   /* Emitted on a FocusScope when its composite selection changes.
    * payload.i64 is the selected item count; event.index is the changed item
    * index or -1 for bulk/clear changes. Uses the SELECTION event class. */
-  WY_EVENT_COMPOSITE_SELECTION_CHANGED = 0x011F
+  WY_EVENT_COMPOSITE_SELECTION_CHANGED = 0x011F,
+  /* Generic component presence lifecycle. payload.i64 is the phase value
+   * (WY_PRESENCE_PHASE_*), including VISIBLE on enter completion and HIDDEN on
+   * exit completion. Uses the LIFECYCLE event class. */
+  WY_EVENT_PRESENCE_PHASE_CHANGED = 0x0120,
+  WY_EVENT_PRESENCE_ENTER_COMPLETED = 0x0121,
+  WY_EVENT_PRESENCE_EXIT_COMPLETED = 0x0122
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -590,6 +596,32 @@ typedef struct wy_composite_item {
 } wy_composite_item;
 
 #define WY_COMPOSITE_ITEM_MIN_SIZE ((uint32_t)sizeof(wy_composite_item))
+
+/* Generic component presence phase lifecycle. Initial phase is VISIBLE when
+ * the node is visible and HIDDEN otherwise. */
+enum {
+  WY_PRESENCE_PHASE_HIDDEN = 0,
+  WY_PRESENCE_PHASE_ENTERING = 1,
+  WY_PRESENCE_PHASE_VISIBLE = 2,
+  WY_PRESENCE_PHASE_EXITING = 3
+};
+
+/* Live generic presence state (WY_QUERY_PRESENCE). `reduced_motion` reports
+ * the context's active reduced-motion appearance setting. */
+typedef struct wy_presence_state {
+  uint32_t struct_size;
+  uint32_t flags;
+  uint32_t phase;
+  uint32_t reduced_motion;
+  double elapsed_ms;
+  uint32_t enter_ms;
+  uint32_t exit_ms;
+  uint32_t hide_on_exit;
+  wy_component component;
+  uint64_t reserved[4];
+} wy_presence_state;
+
+#define WY_PRESENCE_STATE_MIN_SIZE ((uint32_t)sizeof(wy_presence_state))
 
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
  * WY_QUERY_MEDIA_STATE. */
@@ -898,7 +930,15 @@ enum {
   WY_PROP_MEDIA_CONTROL_COLOR = 0x0E16,
   WY_PROP_MEDIA_TRACK_COLOR = 0x0E17,
   WY_PROP_MEDIA_ACCENT_COLOR = 0x0E18,
-  WY_PROP_MEDIA_CONTROL_HEIGHT = 0x0E19
+  WY_PROP_MEDIA_CONTROL_HEIGHT = 0x0E19,
+  /* Generic component presence lifecycle properties, 0x0F00..0x0FFF, common to
+   * all public component types (raw scene nodes are unsupported). Overlays and
+   * component kits call PRESENCE_SHOW/HIDE around their own close flow; presence
+   * does not replace overlay layer/dismissal mechanics. */
+  WY_PROP_PRESENCE_PHASE = 0x0F01,       /* read-only i64: WY_PRESENCE_PHASE_* */
+  WY_PROP_PRESENCE_ENTER_MS = 0x0F02,    /* i64 >= 0, default 0 (immediate) */
+  WY_PROP_PRESENCE_EXIT_MS = 0x0F03,     /* i64 >= 0, default 0 (immediate) */
+  WY_PROP_PRESENCE_HIDE_ON_EXIT = 0x0F04 /* bool, default true */
 };
 
 #define WY_PROP_VIEW3D_CAMERA WY_PROP_CAMERA
@@ -979,6 +1019,9 @@ enum {
   WY_ACTION_COMPOSITE_TYPEAHEAD = 0x0041,
   WY_ACTION_COMPOSITE_SELECT = 0x0042,
   WY_ACTION_COMPOSITE_SELECT_ALL = 0x0043,
+  /* Generic component presence actions: idempotent show/hide transitions. */
+  WY_ACTION_PRESENCE_SHOW = 0x0044,
+  WY_ACTION_PRESENCE_HIDE = 0x0045,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -1087,7 +1130,9 @@ enum {
   WY_QUERY_OVERLAY_PLACEMENT = 0x0A02,
   /* FocusScope composite records. */
   WY_QUERY_COMPOSITE_STATE = 0x0A03,
-  WY_QUERY_COMPOSITE_ITEM = 0x0A04
+  WY_QUERY_COMPOSITE_ITEM = 0x0A04,
+  /* Generic component presence record (wy_presence_state in item.data). */
+  WY_QUERY_PRESENCE = 0x0A05
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK

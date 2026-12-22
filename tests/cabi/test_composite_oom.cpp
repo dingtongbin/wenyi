@@ -144,6 +144,25 @@ bool GetBool(wy_context* ctx, wy_component component, uint32_t prop) {
   return value.u64 != 0;
 }
 
+wy_status QueryPresence(wy_context* ctx, wy_component component, wy_presence_state* out) {
+  wy_presence_state state = {};
+  const wy_status status = wy_component_query(
+      ctx, component, WY_QUERY_PRESENCE, nullptr, 0,
+      [](void* user, const wy_query_item* item) -> wy_status {
+        if (item == nullptr || item->data == nullptr ||
+            item->data_size < sizeof(wy_presence_state)) {
+          return WY_QUERY_STOP;
+        }
+        *static_cast<wy_presence_state*>(user) = *static_cast<const wy_presence_state*>(item->data);
+        return WY_QUERY_STOP;
+      },
+      &state);
+  if (status == WY_OK && out != nullptr) {
+    *out = state;
+  }
+  return status;
+}
+
 bool CheckOomError(wy_context* ctx, const char* label) {
   wy_error error = {};
   error.struct_size = sizeof(error);
@@ -748,6 +767,47 @@ int main() {
     wy_context_destroy(ctx);
   }
   Check(saw_nested_oom && saw_nested_success, "nested reconcile OOM coverage");
+
+  // Presence active-list reservation is preflighted before state/visibility
+  // mutation so action OOM is reported structurally and leaves the component
+  // stable and usable afterward.
+  bool saw_presence_oom = false;
+  bool saw_presence_success = false;
+  for (int skip = 0; skip < 6 && !(saw_presence_oom && saw_presence_success); ++skip) {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "presence OOM context");
+    if (ctx == nullptr) {
+      continue;
+    }
+    const wy_component button = MakeButton(ctx, wy_context_root(ctx), "Presence");
+    Check(button != 0 && wy_component_set_i64(ctx, button, WY_PROP_PRESENCE_EXIT_MS, 100) == WY_OK,
+          "presence OOM setup");
+    FailAllocationAfter(skip);
+    const wy_status status =
+        wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr);
+    ClearAllocationFault();
+    wy_presence_state state = {};
+    const wy_status query_status = QueryPresence(ctx, button, &state);
+    if (status == WY_ERR_OUT_OF_MEMORY) {
+      saw_presence_oom = true;
+      CheckOomError(ctx, "presence action OOM error");
+      Check(query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_VISIBLE &&
+                state.elapsed_ms == 0.0 && state.exit_ms == 100 &&
+                GetBool(ctx, button, WY_PROP_VISIBLE),
+            "presence action OOM preserves stable visible state");
+      Check(
+          wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr) == WY_OK &&
+              QueryPresence(ctx, button, &state) == WY_OK &&
+              state.phase == WY_PRESENCE_PHASE_EXITING,
+          "presence action usable after OOM");
+    } else {
+      Check(status == WY_OK && query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_EXITING,
+            "presence action success");
+      saw_presence_success = true;
+    }
+    wy_context_destroy(ctx);
+  }
+  Check(saw_presence_oom && saw_presence_success, "presence action OOM coverage");
 
   // m1: fresh node creation uses geometric free-list growth (bounded
   // allocations), and node destruction remains allocation-free.

@@ -187,6 +187,29 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         ctx, composite_scope, WY_QUERY_COMPOSITE_STATE, nullptr, 0,
         [](void*, const wy_query_item*) -> int32_t { return WY_QUERY_STOP; }, &state);
   }
+  if (composite_scope != 0) {
+    for (int index = 0; index < 4; ++index) {
+      wy_component item = composite_items[index];
+      if (item == 0) {
+        continue;
+      }
+      wy_component_set_i64(ctx, item, WY_PROP_PRESENCE_ENTER_MS, 0);
+      wy_component_set_i64(ctx, item, WY_PROP_PRESENCE_EXIT_MS, 12);
+      wy_component_set_bool(ctx, item, WY_PROP_PRESENCE_HIDE_ON_EXIT, data[8 + index] % 2);
+      wy_component_invoke(
+          ctx, item, data[12 + index] % 2 == 0 ? WY_ACTION_PRESENCE_SHOW : WY_ACTION_PRESENCE_HIDE,
+          nullptr, 0, nullptr);
+      wy_presence_state presence = {};
+      wy_component_query(
+          ctx, item, WY_QUERY_PRESENCE, nullptr, 0,
+          [](void*, const wy_query_item*) -> int32_t { return WY_QUERY_STOP; }, &presence);
+    }
+    wy_buffer* motion_buffer = nullptr;
+    if (wy_context_snapshot_json(ctx, WY_DIAG_CORE_MOTION, 0, &motion_buffer) == WY_OK &&
+        motion_buffer != nullptr) {
+      wy_buffer_release(motion_buffer);
+    }
+  }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
   wy_image* image = nullptr;
   if (wy_context_capture(ctx, &image) == WY_OK && image != nullptr) {

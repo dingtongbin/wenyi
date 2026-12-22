@@ -151,6 +151,11 @@ void RunOverlayOne(std::mt19937& rng) {
             buffer != nullptr) {
           wy_buffer_release(buffer);
         }
+        buffer = nullptr;
+        if (wy_context_snapshot_json(ctx, WY_DIAG_CORE_MOTION, 0, &buffer) == WY_OK &&
+            buffer != nullptr) {
+          wy_buffer_release(buffer);
+        }
         break;
       }
     }
@@ -373,6 +378,26 @@ void RunCompositeOne(std::mt19937& rng) {
         break;
       }
     }
+  }
+  for (int index = 0; index < 4; ++index) {
+    if (items[index] != 0) {
+      wy_component_set_i64(ctx, items[index], WY_PROP_PRESENCE_ENTER_MS, RandomInt(rng, 0, 25));
+      wy_component_set_i64(ctx, items[index], WY_PROP_PRESENCE_EXIT_MS, RandomInt(rng, 0, 25));
+      wy_component_set_bool(ctx, items[index], WY_PROP_PRESENCE_HIDE_ON_EXIT, RandomInt(rng, 0, 1));
+      wy_component_invoke(
+          ctx, items[index],
+          RandomInt(rng, 0, 1) == 0 ? WY_ACTION_PRESENCE_SHOW : WY_ACTION_PRESENCE_HIDE, nullptr, 0,
+          nullptr);
+      wy_presence_state presence = {};
+      wy_component_query(ctx, items[index], WY_QUERY_PRESENCE, nullptr, 0, SmokeQueryCallback,
+                         &presence);
+    }
+  }
+  wy_context_frame(ctx, RandomFloat(rng, -0.01f, 0.08f));
+  wy_buffer* motion_buffer = nullptr;
+  if (wy_context_snapshot_json(ctx, WY_DIAG_CORE_MOTION, 0, &motion_buffer) == WY_OK &&
+      motion_buffer != nullptr) {
+    wy_buffer_release(motion_buffer);
   }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
   wy_context_destroy(ctx);

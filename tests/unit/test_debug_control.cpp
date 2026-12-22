@@ -353,6 +353,31 @@ void TestIdentityAndProtocol() {
       runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
   WY_TEST_CHECK(Has(scene, "\"schema\":\"wenyi.core.snapshot\""));
   WY_TEST_CHECK(Has(scene, "\"debug_name\":\"greeting.text\""));
+  const std::string motion = Command(
+      runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"motion\"}");
+  WY_TEST_CHECK(Has(motion, "\"schema\":\"wenyi.core.snapshot\""));
+  WY_TEST_CHECK(Has(motion, "\"category\":\"motion\""));
+  WY_TEST_CHECK(Has(motion, "\"frame_reasons\":"));
+  WY_TEST_CHECK(Has(motion, "\"presence\":{\"count\":0"));
+  {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_CONTAINER;
+    desc.parent = wy_context_root(runtime.ctx);
+    wy_component active_presence = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &active_presence), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_i64(runtime.ctx, active_presence, WY_PROP_PRESENCE_EXIT_MS, 50), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(runtime.ctx, active_presence, WY_ACTION_PRESENCE_HIDE,
+                                         nullptr, 0, nullptr),
+                     WY_OK);
+    const std::string active_motion =
+        Command(runtime.ctx,
+                "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"motion\"}");
+    WY_TEST_CHECK(Has(active_motion, "\"category\":\"motion\""));
+    WY_TEST_CHECK(Has(active_motion, "\"presence\":{\"count\":1"));
+    WY_TEST_CHECK(Has(active_motion, "\"phase\":3"));
+    WY_TEST_CHECK_EQ(wy_component_destroy(runtime.ctx, active_presence), WY_OK);
+  }
   const std::string stores =
       Command(runtime.ctx,
               "{\"id\":4,\"command\":\"snapshot\",\"kind\":\"runtime\",\"category\":\"stores\"}");
@@ -1058,9 +1083,9 @@ void TestExpandedCheckpointRestore() {
 std::string CheckpointFingerprint(Runtime* runtime) {
   std::string text;
   const uint32_t core_categories[] = {
-      WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT,
-      WY_DIAG_CORE_DISPLAY, WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER,
-      WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT, WY_DIAG_CORE_OVERLAY};
+      WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT, WY_DIAG_CORE_DISPLAY,
+      WY_DIAG_CORE_FOCUS,   WY_DIAG_CORE_HOVER, WY_DIAG_CORE_SCROLL, WY_DIAG_CORE_INPUT,
+      WY_DIAG_CORE_OVERLAY, WY_DIAG_CORE_MOTION};
   for (uint32_t category : core_categories) {
     text += ContextJson(runtime->ctx, category);
     text += "\n";

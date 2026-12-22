@@ -658,6 +658,7 @@ wy_status wy_context_focus_next(wy_context* ctx, int32_t direction) {
   ctx->nodes.ForEach([&](const wenyi::Node& node) {
     if (node.alive && node.visible && node.enabled && node.style.display != WY_DISPLAY_NONE &&
         (node.a11y_flags & WY_A11Y_FOCUSABLE) != 0 &&
+        wenyi::PresenceNodeInteractive(ctx, node.id) &&
         (trapping_popup == 0 || node.id == trapping_popup ||
          wenyi::IsDescendant(ctx, trapping_popup, node.id))) {
       focusable.push_back(node.id);

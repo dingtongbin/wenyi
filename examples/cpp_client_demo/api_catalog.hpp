@@ -722,7 +722,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      "wy_rect src, uint8_t fit);",
      false},
     {"wy_font_default", "C ABI · Text & Images", "wy_font_default",
-     "Returns a handle for the embedded default font (0 is also accepted as \"default\").",
+     "Text styles may request a family, weight and slant when `font` is 0. The runtime resolves "
+     "the closest loaded or provider-discovered face by OpenType family name (case-insensitive), "
+     "weight (1..1000) and wy_font_style, then uses that face as the primary face of the existing "
+     "fallback chain. Missing families fall back to the context default face. Returns a handle for "
+     "the embedded default font (0 is also accepted as \"default\").",
      "返回默认字体句柄。", "WY_API wy_font wy_font_default(wy_context* ctx);", false},
     {"wy_font_load", "C ABI · Text & Images", "wy_font_load",
      "Loads a copied TTF/OTF face. Returns 0 on invalid data or load failure.", "加载字体。",
@@ -731,11 +735,7 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Releases a font handle; text using it falls back to the embedded/default face.", "释放字体。",
      "WY_API void wy_font_release(wy_context* ctx, wy_font font);", false},
     {"wy_texture_create", "C ABI · Text & Images", "wy_texture_create",
-     "Text styles may request a family, weight and slant when `font` is 0. The runtime resolves "
-     "the closest loaded or provider-discovered face by OpenType family name (case-insensitive), "
-     "weight (1..1000) and wy_font_style, then uses that face as the primary face of the existing "
-     "fallback chain. Missing families fall back to the context default face. Copies texture "
-     "pixels; returns 0 on invalid size/format/stride or allocation failure.",
+     "Copies texture pixels; returns 0 on invalid size/format/stride or allocation failure.",
      "创建纹理。",
      "WY_API wy_texture wy_texture_create(wy_context* ctx, const wy_texture_desc* desc);", false},
     {"wy_texture_release", "C ABI · Text & Images", "wy_texture_release",
@@ -2066,8 +2066,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      "opacity()\nborder_color_top(), border_color_right(), border_color_bottom(), "
      "border_color_left()\ntranslate(), transform(), absolute(), relative()\nleft(), top(), "
      "right(), bottom()\nz_index(), cursor(), "
-     "wy()\nambient_shadow()\nStyle()\nblend_mode()\nblur()\nborder_width()\nbox_sizing()\nclip()"
-     "\nfill_height()\nfrom_wy()\nmin_height()\nmin_width()\nshadow()\nwy_mutable()",
+     "wy()\nambient_shadow()\ntransition()\ntransition_delay()\ntransition_ignore_reduced_motion()"
+     "\nStyle()\nblend_mode()\nblur()\nborder_width()\nbox_sizing()\nclip()\nfill_height()\nfrom_"
+     "wy()\nmin_height()\nmin_width()\nshadow()\nwy_mutable()",
      false},
     {"wenyi::client::TextStyle", "C++ Client · Values", "TextStyle",
      "Text style: size, line height, color, alignment, wrapping and family/weight face selection.",

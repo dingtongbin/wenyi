@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 #include "wenyi/wenyi.h"
@@ -76,6 +77,54 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
 
+  wy_component composite_scope = 0;
+  wy_component composite_items[4] = {};
+  {
+    wy_style scope_style = {};
+    wy_style_init(&scope_style, sizeof(scope_style));
+    scope_style.width.kind = WY_LENGTH_PX;
+    scope_style.width.value = 140.0f;
+    scope_style.height.kind = WY_LENGTH_PX;
+    scope_style.height.value = 80.0f;
+    wy_component_desc scope_desc = wy_component_desc_zero();
+    scope_desc.type_id = WY_TYPE_FOCUS_SCOPE;
+    scope_desc.parent = wy_context_root(ctx);
+    scope_desc.style = &scope_style;
+    if (wy_component_create(ctx, &scope_desc, &composite_scope) == WY_OK && composite_scope != 0) {
+      wy_component_set_i64(ctx, composite_scope, WY_PROP_COMPOSITE_ORIENTATION, data[0] % 3);
+      wy_component_set_bool(ctx, composite_scope, WY_PROP_COMPOSITE_LOOP, data[1] % 2);
+      wy_component_set_i64(ctx, composite_scope, WY_PROP_COMPOSITE_SELECTION_MODE, data[2] % 4);
+      wy_component_set_bool(ctx, composite_scope, WY_PROP_COMPOSITE_FOLLOW_FOCUS, data[3] % 2);
+      wy_component_set_bool(ctx, composite_scope, WY_PROP_COMPOSITE_FOLLOW_SELECTION, data[4] % 2);
+      wy_component_set_bool(ctx, composite_scope, WY_PROP_COMPOSITE_RTL, data[5] % 2);
+      wy_component_set_i64(ctx, composite_scope, WY_PROP_COMPOSITE_PAGE_STRIDE, 1 + (data[6] % 3));
+      const char* labels[4] = {"Alpha", "Alpine", "Beta", "Bravo"};
+      wy_style item_style = {};
+      wy_style_init(&item_style, sizeof(item_style));
+      item_style.width.kind = WY_LENGTH_PX;
+      item_style.width.value = 24.0f;
+      item_style.height.kind = WY_LENGTH_PX;
+      item_style.height.value = 14.0f;
+      for (int index = 0; index < 4; ++index) {
+        wy_component_desc item_desc = wy_component_desc_zero();
+        item_desc.type_id = WY_TYPE_BUTTON;
+        item_desc.parent = composite_scope;
+        item_desc.style = &item_style;
+        if (wy_component_create(ctx, &item_desc, &composite_items[index]) == WY_OK &&
+            composite_items[index] != 0) {
+          wy_component_set_str(ctx, composite_items[index], WY_PROP_LABEL, labels[index],
+                               static_cast<uint32_t>(std::strlen(labels[index])));
+          if ((data[7] + index) % 3 == 0) {
+            wy_component_set_bool(ctx, composite_items[index], WY_PROP_ENABLED, 0);
+          }
+          if ((data[0] + index) % 4 == 0) {
+            wy_component_set_bool(ctx, composite_items[index], WY_PROP_VISIBLE, 0);
+          }
+        }
+      }
+    }
+  }
+
   const bool pointer_inside = (data[2] % 2) != 0;
   const float x = pointer_inside ? 80.0f : static_cast<float>(data[0]);
   const float y = pointer_inside ? 60.0f : static_cast<float>(data[1]);
@@ -100,6 +149,40 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   wy_context_inject_wheel(ctx, x, y, static_cast<float>(data[6]), static_cast<float>(data[7]), 0);
   wy_context_inject_text(ctx, reinterpret_cast<const char*>(data + 8), size - 8);
   wy_context_focus_next(ctx, data[4] % 2 == 0 ? 1 : -1);
+  if (composite_scope != 0) {
+    for (int index = 0; index < 4; ++index) {
+      if (composite_items[index] != 0 && data[(8 + index) % size] % 2 == 0) {
+        wy_component_invoke(ctx, composite_items[index], WY_ACTION_FOCUS, nullptr, 0, nullptr);
+        break;
+      }
+    }
+    const int32_t nav_keys[] = {WY_KEY_LEFT,  WY_KEY_RIGHT, WY_KEY_UP,      WY_KEY_DOWN,
+                                WY_KEY_HOME,  WY_KEY_END,   WY_KEY_PAGE_UP, WY_KEY_PAGE_DOWN,
+                                WY_KEY_SPACE, WY_KEY_ENTER, WY_KEY_TAB,     'a',
+                                'b',          'f',          WY_KEY_ESCAPE};
+    const int steps = 4 + static_cast<int>(data[6] % 12);
+    for (int step = 0; step < steps; ++step) {
+      const uint8_t selector = data[(step * 7 + 9) % size];
+      wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, nav_keys[selector % 15],
+                            (data[(step * 5 + 3) % size] % 4) == 0 ? WY_MOD_SHIFT : 0);
+      const int item_index = data[(step * 3 + 1) % size] % 4;
+      if (composite_items[item_index] != 0) {
+        if (selector % 11 == 0) {
+          wy_component_destroy(ctx, composite_items[item_index]);
+          composite_items[item_index] = 0;
+        } else {
+          wy_component_set_bool(ctx, composite_items[item_index], WY_PROP_ENABLED,
+                                (selector + step) % 2);
+          wy_component_set_bool(ctx, composite_items[item_index], WY_PROP_VISIBLE,
+                                (selector + step + 1) % 2);
+        }
+      }
+    }
+    wy_composite_state state = {};
+    wy_component_query(
+        ctx, composite_scope, WY_QUERY_COMPOSITE_STATE, nullptr, 0,
+        [](void*, const wy_query_item*) -> int32_t { return WY_QUERY_STOP; }, &state);
+  }
   wy_context_commit(ctx, WY_COMMIT_FORCE);
   wy_image* image = nullptr;
   if (wy_context_capture(ctx, &image) == WY_OK && image != nullptr) {

@@ -578,6 +578,7 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
   }
   const std::vector<wy_node> subtree = CollectSubtree(ctx, id);
   OverlayHandleSubtreeDestroyed(ctx, subtree);
+  CompositeHandleSubtreeDestroyed(ctx, subtree);
   InvalidateSubtreeSubscriptions(ctx, subtree);
   InvalidateSubtreeAnimations(ctx, subtree);
 }
@@ -2847,6 +2848,9 @@ void HandleKeyInput(wy_context* ctx, const DebugEvent& event, bool stopped) {
     // undo history, composition clearing, event dispatch and scroll reveal).
     wy_value newline = wy_value_str("\n", 1);
     wy_component_invoke(ctx, focused_component, WY_ACTION_COMMIT_TEXT, &newline, 1, nullptr);
+    return;
+  }
+  if (CompositeHandleKeyEvent(ctx, event, ctx->focused)) {
     return;
   }
   if (event.repeat) {

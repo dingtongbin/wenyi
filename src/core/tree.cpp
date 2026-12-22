@@ -416,6 +416,7 @@ void DestroyNode(wy_context* ctx, wy_node id) {
   }
   InvalidateComponentSubtree(ctx, id);
   ctx->nodes.Destroy(id);
+  CompositeDispatchPendingEvents(ctx);
   InvalidateLayout(ctx);
   A11yNotifyStructure(ctx, id);
 }

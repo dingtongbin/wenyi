@@ -50,6 +50,14 @@ bool SupportsTriggerProperty(uint32_t type) {
   return type == WY_TYPE_POPUP || type == WY_TYPE_MODAL || type == WY_TYPE_NOTIFICATION;
 }
 
+bool IsCompositeScopeProperty(uint32_t prop) {
+  return prop >= WY_PROP_COMPOSITE_ORIENTATION && prop <= WY_PROP_COMPOSITE_ACTIVE_INDEX;
+}
+
+bool IsCompositeScopeAction(uint32_t action) {
+  return action >= WY_ACTION_COMPOSITE_SET_ACTIVE && action <= WY_ACTION_COMPOSITE_SELECT_ALL;
+}
+
 wy_status LookupComponent(wy_context* ctx, wy_node id, std::string_view operation, Lookup* out) {
   if (ctx == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
@@ -510,6 +518,10 @@ wy_status ValidateInputValue(wy_context* ctx, uint32_t type, uint32_t prop, cons
     return Fail(ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type", 84,
                 operation);
   }
+  if (IsCompositeScopeProperty(prop) && type != WY_TYPE_FOCUS_SCOPE) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type", 84,
+                operation);
+  }
   uint32_t flags = 0;
   const auto* def = wenyi::FindTypeProperty(ContractOwner(type), prop, &flags);
   if (def == nullptr) {
@@ -674,6 +686,10 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
     return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
                 84, operation);
   }
+  if (IsCompositeScopeProperty(prop) && lookup.type != WY_TYPE_FOCUS_SCOPE) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
+                84, operation);
+  }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
     return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "property is not in this type contract", 6,
@@ -686,8 +702,36 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   if (prop >= 0x0B01 && prop <= 0x0B05) {
     return SetCommonProperty(lookup, prop, value, operation);
   }
-  if (prop == WY_PROP_CONTEXT_MENU) {
+  if (prop == WY_PROP_CONTEXT_MENU || prop == WY_PROP_SELECTED) {
     return SetCommonProperty(lookup, prop, value, operation);
+  }
+  if (prop == WY_PROP_COMPOSITE_ITEM_KEY) {
+    const wy_status item_status = wenyi::CompositeSetItemKeyProperty(lookup.ctx, lookup.id, value);
+    if (item_status == WY_ERR_INVALID_ARGUMENT) {
+      return Fail(lookup.ctx, item_status, "composite item key is invalid", 89, operation);
+    }
+    if (item_status != WY_OK) {
+      return Fail(lookup.ctx, item_status, "composite item key could not be updated", 90,
+                  operation);
+    }
+    return WY_OK;
+  }
+  if (IsCompositeScopeProperty(prop)) {
+    const wy_status composite_status =
+        wenyi::CompositeSetProperty(lookup.ctx, lookup.id, prop, value);
+    if (composite_status == WY_ERR_INVALID_ARGUMENT) {
+      return Fail(lookup.ctx, composite_status, "composite property value is invalid", 89,
+                  operation);
+    }
+    if (composite_status == WY_ERR_INVALID_STATE) {
+      return Fail(lookup.ctx, composite_status, "composite active item is unavailable", 90,
+                  operation);
+    }
+    if (composite_status != WY_OK) {
+      return Fail(lookup.ctx, composite_status, "composite property could not be updated", 91,
+                  operation);
+    }
+    return WY_OK;
   }
   if (prop == WY_PROP_EXPANDED) {
     if (lookup.data == nullptr) {
@@ -889,6 +933,14 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       }
       data->cursor = static_cast<int32_t>(cursor);
       wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+      return WY_OK;
+    }
+    case WY_PROP_SELECTED: {
+      bool parsed = false;
+      if (!ValidBoolValue(value, &parsed)) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "selected expects bool", 10, operation);
+      }
+      wenyi::CompositeSetItemSelected(lookup.ctx, lookup.id, parsed);
       return WY_OK;
     }
     case WY_PROP_CONTEXT_MENU: {
@@ -4484,6 +4536,10 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
     return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
                 84, operation);
   }
+  if (IsCompositeScopeProperty(prop) && lookup.type != WY_TYPE_FOCUS_SCOPE) {
+    return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not supported on this component type",
+                84, operation);
+  }
   const auto* def = wenyi::FindTypeProperty(ContractOwner(lookup.type), prop, nullptr);
   if (def == nullptr) {
     return Fail(lookup.ctx, WY_ERR_NOT_FOUND, "property is not in this type contract", 6,
@@ -4996,19 +5052,55 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     }
     case WY_PROP_FOCUS_INDEX: {
-      Lookup mutable_lookup = lookup;
-      const std::vector<wy_component> order = FocusableOrder(mutable_lookup);
-      int64_t index = -1;
-      for (size_t position = 0; position < order.size(); ++position) {
-        if (order[position] == lookup.ctx->focused) {
-          index = static_cast<int64_t>(position);
-          break;
+      if (lookup.type == WY_TYPE_FOCUS_SCOPE) {
+        result = MakeI64(wenyi::CompositeFocusIndex(lookup.ctx, lookup.id));
+      } else {
+        Lookup mutable_lookup = lookup;
+        const std::vector<wy_component> order = FocusableOrder(mutable_lookup);
+        int64_t index = -1;
+        for (size_t position = 0; position < order.size(); ++position) {
+          if (order[position] == lookup.ctx->focused) {
+            index = static_cast<int64_t>(position);
+            break;
+          }
         }
+        result = MakeI64(index);
       }
-      result = MakeI64(index);
       result.flags |= WY_VALUE_FLAG_READ_ONLY;
       break;
     }
+    case WY_PROP_COMPOSITE_ORIENTATION:
+      result =
+          MakeI64(data == nullptr ? WY_COMPOSITE_ORIENTATION_BOTH : data->composite_orientation);
+      break;
+    case WY_PROP_COMPOSITE_LOOP:
+      result = MakeBool(data == nullptr || data->composite_loop);
+      break;
+    case WY_PROP_COMPOSITE_SELECTION_MODE:
+      result =
+          MakeI64(data == nullptr ? WY_COMPOSITE_SELECTION_NONE : data->composite_selection_mode);
+      break;
+    case WY_PROP_COMPOSITE_FOLLOW_FOCUS:
+      result = MakeBool(data != nullptr && data->composite_follow_focus);
+      break;
+    case WY_PROP_COMPOSITE_FOLLOW_SELECTION:
+      result = MakeBool(data != nullptr && data->composite_follow_selection);
+      break;
+    case WY_PROP_COMPOSITE_RTL:
+      result = MakeBool(data != nullptr && data->composite_rtl);
+      break;
+    case WY_PROP_COMPOSITE_TYPEAHEAD:
+      result = MakeBool(data == nullptr || data->composite_typeahead);
+      break;
+    case WY_PROP_COMPOSITE_PAGE_STRIDE:
+      result = MakeI64(data == nullptr ? 1 : data->composite_page_stride);
+      break;
+    case WY_PROP_COMPOSITE_ACTIVE_INDEX:
+      result = MakeI64(wenyi::CompositeActiveIndex(lookup.ctx, lookup.id));
+      break;
+    case WY_PROP_COMPOSITE_ITEM_KEY:
+      result = MakeU64(data == nullptr ? 0 : data->composite_item_key);
+      break;
     case WY_PROP_LINE_HEIGHT:
       result = MakeF64(node->text_style.line_height);
       break;
@@ -6684,6 +6776,10 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
     return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not supported on this component type", 87,
                 "component.invoke");
   }
+  if (IsCompositeScopeAction(action) && lookup.type != WY_TYPE_FOCUS_SCOPE) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED, "action is not supported on this component type", 87,
+                "component.invoke");
+  }
   bool member = false;
   for (const auto& entry : wenyi::component_registry::kTypeActions) {
     if (entry.owner == ContractOwner(lookup.type) && entry.id == action) {
@@ -7499,6 +7595,39 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       return WY_OK;
     }
+    case WY_ACTION_COMPOSITE_SET_ACTIVE:
+    case WY_ACTION_COMPOSITE_HOME:
+    case WY_ACTION_COMPOSITE_END:
+    case WY_ACTION_COMPOSITE_PAGE_UP:
+    case WY_ACTION_COMPOSITE_PAGE_DOWN:
+    case WY_ACTION_COMPOSITE_TYPEAHEAD:
+    case WY_ACTION_COMPOSITE_SELECT:
+    case WY_ACTION_COMPOSITE_SELECT_ALL: {
+      if (lookup.type != WY_TYPE_FOCUS_SCOPE) {
+        return WY_ERR_UNSUPPORTED;
+      }
+      const wy_status composite_status =
+          wenyi::CompositeInvokeAction(ctx, component, action, args, argc);
+      if (composite_status == WY_ERR_INVALID_ARGUMENT) {
+        return Fail(ctx, composite_status, "composite action argument is invalid", 89,
+                    "component.invoke");
+      }
+      if (composite_status == WY_ERR_INVALID_STATE) {
+        return Fail(ctx, composite_status, "composite item is disabled or hidden", 90,
+                    "component.invoke");
+      }
+      if (composite_status == WY_ERR_UNSUPPORTED) {
+        return Fail(ctx, composite_status, "composite selection is disabled", 91,
+                    "component.invoke");
+      }
+      return composite_status;
+    }
+    case WY_ACTION_CLEAR_SELECTION: {
+      if (lookup.type != WY_TYPE_FOCUS_SCOPE) {
+        return WY_ERR_UNSUPPORTED;
+      }
+      return wenyi::CompositeInvokeAction(ctx, component, action, args, argc);
+    }
     case WY_ACTION_FOCUS_FIRST:
     case WY_ACTION_FOCUS_LAST:
     case WY_ACTION_FOCUS_NEXT:
@@ -7634,6 +7763,11 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
   }
   if (argc > 16 || (args == nullptr && argc != 0)) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "query argument batch is invalid", 67,
+                "component.query");
+  }
+  if ((query == WY_QUERY_COMPOSITE_STATE || query == WY_QUERY_COMPOSITE_ITEM) &&
+      lookup.type != WY_TYPE_FOCUS_SCOPE) {
+    return Fail(ctx, WY_ERR_UNSUPPORTED, "query is not supported on this component type", 69,
                 "component.query");
   }
   bool member = false;
@@ -8259,6 +8393,47 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       wy_query_item item = make_item(query);
       item.data = &placement;
       item.data_size = sizeof(placement);
+      return invoke(&item);
+    }
+    case WY_QUERY_COMPOSITE_STATE: {
+      if (lookup.type != WY_TYPE_FOCUS_SCOPE) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "composite state query needs a FocusScope", 69,
+                    "component.query");
+      }
+      wy_composite_state state = {};
+      if (!wenyi::CompositeFillState(ctx, lookup.id, &state)) {
+        return Fail(ctx, WY_ERR_INVALID_STATE, "composite state is unavailable", 83,
+                    "component.query");
+      }
+      wy_query_item item = make_item(query);
+      item.data = &state;
+      item.data_size = sizeof(state);
+      return invoke(&item);
+    }
+    case WY_QUERY_COMPOSITE_ITEM: {
+      if (lookup.type != WY_TYPE_FOCUS_SCOPE) {
+        return Fail(ctx, WY_ERR_UNSUPPORTED, "composite item query needs a FocusScope", 69,
+                    "component.query");
+      }
+      int64_t index = -1;
+      if (argc != 1 || !IntegerValue(args[0], &index) || index < 0) {
+        return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "composite item query needs a non-negative index",
+                    82, "component.query");
+      }
+      wy_composite_item record = {};
+      const wy_status item_status = wenyi::CompositeFillItem(ctx, lookup.id, index, &record);
+      if (item_status == WY_ERR_NOT_FOUND) {
+        return Fail(ctx, item_status, "composite item index is out of range", 83,
+                    "component.query");
+      }
+      if (item_status != WY_OK) {
+        return Fail(ctx, item_status, "composite item query is unavailable", 69, "component.query");
+      }
+      wy_query_item item = make_item(query);
+      item.index = static_cast<uint32_t>(index);
+      item.value = MakeHandle(record.component);
+      item.data = &record;
+      item.data_size = sizeof(record);
       return invoke(&item);
     }
     default:

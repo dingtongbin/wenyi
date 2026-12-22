@@ -973,6 +973,7 @@ void FocusNodeWithModality(wy_context* ctx, wy_node id, bool pointer_origin) {
   ctx->dirty = true;
   A11yNotifyFocus(ctx, id);
   wenyi::OverlayNotifyFocusChanged(ctx, id);
+  wenyi::CompositeHandleFocusChanged(ctx, id);
 }
 
 void FocusNode(wy_context* ctx, wy_node id) { FocusNodeWithModality(ctx, id, false); }

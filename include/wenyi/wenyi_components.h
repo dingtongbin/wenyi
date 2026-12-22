@@ -359,10 +359,17 @@ enum {
   /* Dispatched before an overlay close; payload.i64 is the dismissal reason.
    * Returning WY_EVENT_STOP vetoes the close request. */
   WY_EVENT_DISMISS_REQUESTED = 0x011C,
-  /* Dispatched on Popup/Modal/Notification when its attached trigger changes
-   * through attach, detach, rebind or trigger destruction. payload.i64 is the
-   * new trigger handle (0 when detached). */
-  WY_EVENT_TRIGGER_CHANGED = 0x011D
+  /* Emitted when an attached overlay trigger changes. Payload is an i64
+   * trigger handle (0 when detached/destroyed). */
+  WY_EVENT_TRIGGER_CHANGED = 0x011D,
+  /* Emitted on a FocusScope when its composite active item changes.
+   * payload.i64 is the new active index (-1 for none); event.index is the
+   * previous active index. Uses the FOCUS event class. */
+  WY_EVENT_COMPOSITE_ACTIVE_CHANGED = 0x011E,
+  /* Emitted on a FocusScope when its composite selection changes.
+   * payload.i64 is the selected item count; event.index is the changed item
+   * index or -1 for bulk/clear changes. Uses the SELECTION event class. */
+  WY_EVENT_COMPOSITE_SELECTION_CHANGED = 0x011F
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -524,6 +531,65 @@ typedef struct wy_overlay_layer {
 } wy_overlay_layer;
 
 #define WY_OVERLAY_LAYER_MIN_SIZE ((uint32_t)sizeof(wy_overlay_layer))
+
+/* FocusScope composite/roving-focus/selection configuration. */
+enum {
+  WY_COMPOSITE_ORIENTATION_BOTH = 0,
+  WY_COMPOSITE_ORIENTATION_HORIZONTAL = 1,
+  WY_COMPOSITE_ORIENTATION_VERTICAL = 2
+};
+
+enum {
+  WY_COMPOSITE_SELECTION_NONE = 0,
+  WY_COMPOSITE_SELECTION_SINGLE = 1,
+  WY_COMPOSITE_SELECTION_MULTIPLE = 2,
+  WY_COMPOSITE_SELECTION_RANGE = 3
+};
+
+enum {
+  WY_COMPOSITE_ITEM_FOCUSED = 1u << 0,
+  WY_COMPOSITE_ITEM_ACTIVE = 1u << 1,
+  WY_COMPOSITE_ITEM_SELECTED = 1u << 2,
+  WY_COMPOSITE_ITEM_DISABLED = 1u << 3,
+  WY_COMPOSITE_ITEM_HIDDEN = 1u << 4,
+  WY_COMPOSITE_ITEM_RANGE_ANCHOR = 1u << 5
+};
+
+/* Live composite state for WY_TYPE_FOCUS_SCOPE (WY_QUERY_COMPOSITE_STATE).
+ * Indices address the ordered candidate focusable item list; disabled or
+ * hidden candidates remain queryable with item flags but are skipped by
+ * navigation, typeahead, active changes and selection. */
+typedef struct wy_composite_state {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t orientation;
+  int32_t selection_mode;
+  int64_t active_index;
+  int64_t focus_index;
+  int64_t item_count;
+  int64_t selected_count;
+  int64_t anchor_index;
+  wy_component active_component;
+  uint64_t active_key;
+  uint64_t reserved[4];
+} wy_composite_state;
+
+#define WY_COMPOSITE_STATE_MIN_SIZE ((uint32_t)sizeof(wy_composite_state))
+
+/* One composite item record (WY_QUERY_COMPOSITE_ITEM). flags use
+ * WY_COMPOSITE_ITEM_*; key is the explicit WY_PROP_COMPOSITE_ITEM_KEY or the
+ * component stable_id fallback. */
+typedef struct wy_composite_item {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t index;
+  int32_t reserved0;
+  wy_component component;
+  uint64_t key;
+  uint64_t reserved[4];
+} wy_composite_item;
+
+#define WY_COMPOSITE_ITEM_MIN_SIZE ((uint32_t)sizeof(wy_composite_item))
 
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
  * WY_QUERY_MEDIA_STATE. */
@@ -728,7 +794,23 @@ enum {
   WY_PROP_IME_ACTIVE = 0x0706,
   WY_PROP_FOCUS_SCOPE = 0x0901,
   WY_PROP_FOCUSABLE_COUNT = 0x0902,
+  /* For FocusScope, reports the live composite active index when an active
+   * item is set; if no active item is set it falls back to the focused
+   * descendant's index in the legacy focusable order (-1 when none). */
   WY_PROP_FOCUS_INDEX = 0x0903,
+  /* FocusScope composite/roving-focus/selection controls. */
+  WY_PROP_COMPOSITE_ORIENTATION = 0x0904,
+  WY_PROP_COMPOSITE_LOOP = 0x0905,
+  WY_PROP_COMPOSITE_SELECTION_MODE = 0x0906,
+  WY_PROP_COMPOSITE_FOLLOW_FOCUS = 0x0907,
+  WY_PROP_COMPOSITE_FOLLOW_SELECTION = 0x0908,
+  WY_PROP_COMPOSITE_RTL = 0x0909,
+  WY_PROP_COMPOSITE_TYPEAHEAD = 0x090A,
+  WY_PROP_COMPOSITE_PAGE_STRIDE = 0x090B,
+  WY_PROP_COMPOSITE_ACTIVE_INDEX = 0x090C,
+  /* Explicit item key on any component inside a FocusScope (u64; 0 falls back
+   * to ComponentData::stable_id). */
+  WY_PROP_COMPOSITE_ITEM_KEY = 0x090D,
   WY_PROP_A11Y_ROLE = 0x0B01,
   WY_PROP_A11Y_NAME = 0x0B02,
   WY_PROP_A11Y_DESCRIPTION = 0x0B03,
@@ -888,6 +970,15 @@ enum {
    * WY_VALUE_HANDLE argument; detach takes none and is idempotent. */
   WY_ACTION_ATTACH_TRIGGER = 0x003A,
   WY_ACTION_DETACH_TRIGGER = 0x003B,
+  /* FocusScope composite/roving-focus/selection actions. */
+  WY_ACTION_COMPOSITE_SET_ACTIVE = 0x003C,
+  WY_ACTION_COMPOSITE_HOME = 0x003D,
+  WY_ACTION_COMPOSITE_END = 0x003E,
+  WY_ACTION_COMPOSITE_PAGE_UP = 0x003F,
+  WY_ACTION_COMPOSITE_PAGE_DOWN = 0x0040,
+  WY_ACTION_COMPOSITE_TYPEAHEAD = 0x0041,
+  WY_ACTION_COMPOSITE_SELECT = 0x0042,
+  WY_ACTION_COMPOSITE_SELECT_ALL = 0x0043,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -993,7 +1084,10 @@ enum {
   WY_QUERY_MEDIA_BACKEND = 0x0904,
   /* Generic overlay layer and placement records. */
   WY_QUERY_OVERLAY_LAYER = 0x0A01,
-  WY_QUERY_OVERLAY_PLACEMENT = 0x0A02
+  WY_QUERY_OVERLAY_PLACEMENT = 0x0A02,
+  /* FocusScope composite records. */
+  WY_QUERY_COMPOSITE_STATE = 0x0A03,
+  WY_QUERY_COMPOSITE_ITEM = 0x0A04
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK

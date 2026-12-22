@@ -303,12 +303,17 @@ void TestTypesAndReservedMetadata() {
 void TestPropertyEventActionQueryCatalogs() {
   const uint32_t expected_ids[30] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
                                      16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30};
-  const uint32_t common_props[] = {
-      WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,      WY_PROP_FOCUSED,
-      WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,        WY_PROP_CURSOR,
-      WY_PROP_OPACITY,          WY_PROP_STYLE,       WY_PROP_LAYOUT_RECT,    WY_PROP_BOUNDS,
-      WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,    WY_PROP_A11Y_ROLE,      WY_PROP_A11Y_NAME,
-      WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,  WY_PROP_A11Y_VALUE_NOW, WY_PROP_CONTEXT_MENU};
+  const uint32_t common_props[] = {WY_PROP_VISIBLE,          WY_PROP_ENABLED,
+                                   WY_PROP_FOCUSABLE,        WY_PROP_FOCUSED,
+                                   WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE,
+                                   WY_PROP_TOOLTIP,          WY_PROP_CURSOR,
+                                   WY_PROP_OPACITY,          WY_PROP_STYLE,
+                                   WY_PROP_LAYOUT_RECT,      WY_PROP_BOUNDS,
+                                   WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,
+                                   WY_PROP_A11Y_ROLE,        WY_PROP_A11Y_NAME,
+                                   WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,
+                                   WY_PROP_A11Y_VALUE_NOW,   WY_PROP_CONTEXT_MENU,
+                                   WY_PROP_SELECTED,         WY_PROP_COMPOSITE_ITEM_KEY};
   const uint32_t common_events[] = {WY_EVENT_FOCUS_CHANGED, WY_COMPONENT_EVENT_ANIMATION_COMPLETED};
   const uint32_t common_actions[] = {WY_ACTION_FOCUS, WY_ACTION_BLUR};
   const uint32_t common_queries[] = {WY_QUERY_INFO,     WY_QUERY_LAYOUT,         WY_QUERY_BOUNDS,
@@ -409,6 +414,39 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_DETACH_TRIGGER, &missing), WY_OK);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_TRIGGER_CHANGED, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  const uint32_t composite_props[] = {
+      WY_PROP_COMPOSITE_ORIENTATION,      WY_PROP_COMPOSITE_LOOP,
+      WY_PROP_COMPOSITE_SELECTION_MODE,   WY_PROP_COMPOSITE_FOLLOW_FOCUS,
+      WY_PROP_COMPOSITE_FOLLOW_SELECTION, WY_PROP_COMPOSITE_RTL,
+      WY_PROP_COMPOSITE_TYPEAHEAD,        WY_PROP_COMPOSITE_PAGE_STRIDE,
+      WY_PROP_COMPOSITE_ACTIVE_INDEX};
+  for (uint32_t prop : composite_props) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 22, prop, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, 22u);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, prop, &missing), WY_ERR_NOT_FOUND);
+  }
+  const uint32_t composite_actions[] = {
+      WY_ACTION_COMPOSITE_SET_ACTIVE, WY_ACTION_COMPOSITE_HOME,       WY_ACTION_COMPOSITE_END,
+      WY_ACTION_COMPOSITE_PAGE_UP,    WY_ACTION_COMPOSITE_PAGE_DOWN,  WY_ACTION_COMPOSITE_TYPEAHEAD,
+      WY_ACTION_COMPOSITE_SELECT,     WY_ACTION_COMPOSITE_SELECT_ALL, WY_ACTION_CLEAR_SELECTION};
+  for (uint32_t action : composite_actions) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 22, action, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, 22u);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 2, action, &missing), WY_ERR_NOT_FOUND);
+  }
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 22, WY_EVENT_COMPOSITE_ACTIVE_CHANGED, &missing),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_FOCUS));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 22, WY_EVENT_COMPOSITE_SELECTION_CHANGED, &missing),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_SELECTION));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 22, WY_QUERY_COMPOSITE_STATE, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 22, WY_QUERY_COMPOSITE_ITEM, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 2, WY_QUERY_COMPOSITE_STATE, &missing),
+                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 22, WY_PROP_COMPOSITE_ITEM_KEY, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_U64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_SELECTED, &missing), WY_OK);
   const uint32_t trigger_overlay_types[] = {20, 21, 30};
   for (uint32_t type : trigger_overlay_types) {
     WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_TRIGGER, &missing), WY_OK);

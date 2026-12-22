@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <string>
 
@@ -245,6 +246,135 @@ void RunOne(std::mt19937& rng) {
   wy_context_destroy(ctx);
 }
 
+void RunCompositeOne(std::mt19937& rng) {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 180;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style scope_style = {};
+  wy_style_init(&scope_style, sizeof(scope_style));
+  scope_style.width.kind = WY_LENGTH_PX;
+  scope_style.width.value = 200.0f;
+  scope_style.height.kind = WY_LENGTH_PX;
+  scope_style.height.value = 140.0f;
+  const wy_component scope = SmokeCreateType(ctx, WY_TYPE_FOCUS_SCOPE, root, &scope_style);
+  if (scope == 0) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  wy_component items[4] = {};
+  const char* labels[4] = {"Alpha", "Alpine", "Beta", "Bravo"};
+  wy_style item_style = {};
+  wy_style_init(&item_style, sizeof(item_style));
+  item_style.width.kind = WY_LENGTH_PX;
+  item_style.width.value = 48.0f;
+  item_style.height.kind = WY_LENGTH_PX;
+  item_style.height.value = 18.0f;
+  for (int index = 0; index < 4; ++index) {
+    items[index] = SmokeCreateType(ctx, WY_TYPE_BUTTON, scope, &item_style);
+    if (items[index] != 0) {
+      wy_component_set_str(ctx, items[index], WY_PROP_LABEL, labels[index],
+                           static_cast<uint32_t>(std::strlen(labels[index])));
+      if (RandomInt(rng, 0, 3) == 0) {
+        wy_value key_value = wy_value_u64(1000u + static_cast<uint64_t>(RandomInt(rng, 0, 2)));
+        wy_component_set(ctx, items[index], WY_PROP_COMPOSITE_ITEM_KEY, &key_value);
+        wy_component_set_bool(ctx, items[index], WY_PROP_ENABLED, RandomInt(rng, 0, 1));
+        wy_component_set_bool(ctx, items[index], WY_PROP_VISIBLE, RandomInt(rng, 0, 1));
+      }
+    }
+  }
+  wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_ORIENTATION, RandomInt(rng, 0, 2));
+  wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_LOOP, RandomInt(rng, 0, 1));
+  wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE, RandomInt(rng, 0, 3));
+  wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_FOLLOW_FOCUS, RandomInt(rng, 0, 1));
+  wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_FOLLOW_SELECTION, RandomInt(rng, 0, 1));
+  wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_RTL, RandomInt(rng, 0, 1));
+  wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_TYPEAHEAD, RandomInt(rng, 0, 1));
+  wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_PAGE_STRIDE, RandomInt(rng, 1, 4));
+  const int steps = RandomInt(rng, 4, 16);
+  const int32_t keys[] = {
+      WY_KEY_LEFT,    WY_KEY_RIGHT,     WY_KEY_UP,    WY_KEY_DOWN, WY_KEY_HOME, WY_KEY_END,
+      WY_KEY_PAGE_UP, WY_KEY_PAGE_DOWN, WY_KEY_SPACE, 'a',         'b',         'f'};
+  for (int step = 0; step < steps; ++step) {
+    switch (RandomInt(rng, 0, 9)) {
+      case 0:
+      case 1:
+      case 2:
+        wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, keys[RandomInt(rng, 0, 11)],
+                              RandomInt(rng, 0, 3) == 0 ? WY_MOD_SHIFT : 0);
+        break;
+      case 3: {
+        wy_value args[2] = {wy_value_i64(RandomInt(rng, -1, 5)),
+                            wy_value_bool(RandomInt(rng, 0, 1))};
+        wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SET_ACTIVE, args, RandomInt(rng, 1, 2),
+                            nullptr);
+        break;
+      }
+      case 4: {
+        const uint32_t actions[] = {WY_ACTION_COMPOSITE_HOME,       WY_ACTION_COMPOSITE_END,
+                                    WY_ACTION_COMPOSITE_PAGE_UP,    WY_ACTION_COMPOSITE_PAGE_DOWN,
+                                    WY_ACTION_COMPOSITE_SELECT_ALL, WY_ACTION_CLEAR_SELECTION};
+        wy_component_invoke(ctx, scope, actions[RandomInt(rng, 0, 5)], nullptr, 0, nullptr);
+        break;
+      }
+      case 5: {
+        wy_value args[2] = {wy_value_i64(RandomInt(rng, -1, 5)),
+                            wy_value_i64(RandomInt(rng, 0, 3))};
+        wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT, args, RandomInt(rng, 1, 2),
+                            nullptr);
+        break;
+      }
+      case 6: {
+        const std::string query = RandomInt(rng, 0, 1) == 0 ? "al" : "brav";
+        wy_value arg = wy_value_str(query.data(), static_cast<uint32_t>(query.size()));
+        wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_TYPEAHEAD, &arg, 1, nullptr);
+        break;
+      }
+      case 7: {
+        const int index = RandomInt(rng, 0, 3);
+        if (items[index] != 0) {
+          wy_component_set_bool(ctx, items[index], WY_PROP_ENABLED, RandomInt(rng, 0, 1));
+          wy_component_set_bool(ctx, items[index], WY_PROP_VISIBLE, RandomInt(rng, 0, 1));
+        }
+        break;
+      }
+      case 8: {
+        const int index = RandomInt(rng, 0, 3);
+        if (items[index] != 0 && RandomInt(rng, 0, 2) == 0) {
+          wy_component_destroy(ctx, items[index]);
+          items[index] = 0;
+        } else if (items[index] == 0) {
+          items[index] = SmokeCreateType(ctx, WY_TYPE_BUTTON, scope, &item_style);
+          if (items[index] != 0) {
+            wy_value key_value = wy_value_u64(1000u + static_cast<uint64_t>(index % 3));
+            wy_component_set(ctx, items[index], WY_PROP_COMPOSITE_ITEM_KEY, &key_value);
+          }
+        }
+        break;
+      }
+      default: {
+        wy_composite_state state = {};
+        wy_component_query(ctx, scope, WY_QUERY_COMPOSITE_STATE, nullptr, 0, SmokeQueryCallback,
+                           &state);
+        wy_value arg = wy_value_i64(RandomInt(rng, -1, 5));
+        wy_composite_item item = {};
+        wy_component_query(ctx, scope, WY_QUERY_COMPOSITE_ITEM, &arg, 1, SmokeQueryCallback, &item);
+        wy_context_commit(ctx, WY_COMMIT_FORCE);
+        break;
+      }
+    }
+  }
+  wy_context_commit(ctx, WY_COMMIT_FORCE);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -252,7 +382,8 @@ int main() {
   for (int iteration = 0; iteration < 64; ++iteration) {
     RunOne(rng);
     RunOverlayOne(rng);
+    RunCompositeOne(rng);
   }
-  std::printf("fuzz smoke: 64 iterations (canvas + overlay) ok\n");
+  std::printf("fuzz smoke: 64 iterations (canvas + overlay + composite) ok\n");
   return 0;
 }

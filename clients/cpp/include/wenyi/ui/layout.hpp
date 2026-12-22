@@ -156,6 +156,109 @@ class FocusScope : public Element {
   FocusScope& activate() { return action(WY_ACTION_ACTIVATE_SCOPE); }
   FocusScope& deactivate() { return action(WY_ACTION_DEACTIVATE_SCOPE); }
 
+  FocusScope& composite_orientation(int32_t value) {
+    ui().report(component().set_i64(WY_PROP_COMPOSITE_ORIENTATION, value),
+                "focus_scope.composite_orientation");
+    return *this;
+  }
+
+  FocusScope& composite_loop(bool value) {
+    ui().report(component().set_bool(WY_PROP_COMPOSITE_LOOP, value), "focus_scope.composite_loop");
+    return *this;
+  }
+
+  FocusScope& composite_selection_mode(int32_t value) {
+    ui().report(component().set_i64(WY_PROP_COMPOSITE_SELECTION_MODE, value),
+                "focus_scope.composite_selection_mode");
+    return *this;
+  }
+
+  FocusScope& composite_follow_focus(bool value) {
+    ui().report(component().set_bool(WY_PROP_COMPOSITE_FOLLOW_FOCUS, value),
+                "focus_scope.composite_follow_focus");
+    return *this;
+  }
+
+  FocusScope& composite_follow_selection(bool value) {
+    ui().report(component().set_bool(WY_PROP_COMPOSITE_FOLLOW_SELECTION, value),
+                "focus_scope.composite_follow_selection");
+    return *this;
+  }
+
+  FocusScope& composite_rtl(bool value) {
+    ui().report(component().set_bool(WY_PROP_COMPOSITE_RTL, value), "focus_scope.composite_rtl");
+    return *this;
+  }
+
+  FocusScope& composite_typeahead(bool value) {
+    ui().report(component().set_bool(WY_PROP_COMPOSITE_TYPEAHEAD, value),
+                "focus_scope.composite_typeahead");
+    return *this;
+  }
+
+  FocusScope& composite_page_stride(int64_t value) {
+    ui().report(component().set_i64(WY_PROP_COMPOSITE_PAGE_STRIDE, value),
+                "focus_scope.composite_page_stride");
+    return *this;
+  }
+
+  FocusScope& composite_active_index(int64_t value) {
+    ui().report(component().set_i64(WY_PROP_COMPOSITE_ACTIVE_INDEX, value),
+                "focus_scope.composite_active_index");
+    return *this;
+  }
+
+  FocusScope& composite_set_active(int64_t index, bool focus = true) {
+    ui().report(component().composite_set_active(index, focus), "focus_scope.composite_set_active");
+    return *this;
+  }
+
+  FocusScope& composite_home() {
+    ui().report(component().composite_home(), "focus_scope.composite_home");
+    return *this;
+  }
+
+  FocusScope& composite_end() {
+    ui().report(component().composite_end(), "focus_scope.composite_end");
+    return *this;
+  }
+
+  FocusScope& composite_page_up() {
+    ui().report(component().composite_page_up(), "focus_scope.composite_page_up");
+    return *this;
+  }
+
+  FocusScope& composite_page_down() {
+    ui().report(component().composite_page_down(), "focus_scope.composite_page_down");
+    return *this;
+  }
+
+  FocusScope& composite_typeahead(std::string_view text) {
+    ui().report(component().composite_typeahead(text), "focus_scope.composite_typeahead");
+    return *this;
+  }
+
+  FocusScope& composite_select(int64_t index, int64_t mode = 0) {
+    ui().report(component().composite_select(index, mode), "focus_scope.composite_select");
+    return *this;
+  }
+
+  FocusScope& composite_select_all() {
+    ui().report(component().composite_select_all(), "focus_scope.composite_select_all");
+    return *this;
+  }
+
+  FocusScope& composite_clear_selection() {
+    ui().report(component().composite_clear_selection(), "focus_scope.composite_clear_selection");
+    return *this;
+  }
+
+  client::Result<wy_composite_state> composite_state() { return component().composite_state(); }
+
+  client::Result<wy_composite_item> composite_item(int64_t index) {
+    return component().composite_item(index);
+  }
+
   FocusScope& trap_focus(bool value) {
     ui().report(component().set_bool(WY_PROP_FOCUS_TRAP, value), "focus_scope.trap");
     return *this;

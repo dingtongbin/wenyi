@@ -283,6 +283,22 @@ bool OverlayBlocksTarget(wy_context* ctx, wy_node target);
 bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out);
 bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement* out);
 
+// FocusScope composite/roving-focus/selection mechanism.
+void CompositeSetItemSelected(wy_context* ctx, wy_node item, bool selected);
+wy_status CompositeSetProperty(wy_context* ctx, wy_node scope, uint32_t prop,
+                               const wy_value& value);
+wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_value& value);
+int64_t CompositeActiveIndex(wy_context* ctx, wy_node scope);
+int64_t CompositeFocusIndex(wy_context* ctx, wy_node scope);
+bool CompositeFillState(wy_context* ctx, wy_node scope, wy_composite_state* out);
+wy_status CompositeFillItem(wy_context* ctx, wy_node scope, int64_t index, wy_composite_item* out);
+wy_status CompositeInvokeAction(wy_context* ctx, wy_node scope, uint32_t action,
+                                const wy_value* args, uint32_t argc);
+void CompositeHandleFocusChanged(wy_context* ctx, wy_node focus);
+bool CompositeHandleKeyEvent(wy_context* ctx, const DebugEvent& event, wy_node focused);
+void CompositeHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& nodes);
+void CompositeDispatchPendingEvents(wy_context* ctx);
+
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the
 // caller must run LayoutTree once more before painting. This is what makes a

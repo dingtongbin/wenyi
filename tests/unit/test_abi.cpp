@@ -5,6 +5,7 @@
 #include "wenyi/wenyi.hpp"
 #include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_backend.h"
+#include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_platform.h"
 
 #include <cstddef>
@@ -174,6 +175,17 @@ static_assert(offsetof(wy_event, a11y_value) < offsetof(wy_event, candidate_coun
 static_assert(offsetof(wy_event, candidate_count) < offsetof(wy_event, selected_candidate));
 static_assert(offsetof(wy_event, selected_candidate) < offsetof(wy_event, candidates));
 static_assert(offsetof(wy_a11y_info, value_now) < offsetof(wy_a11y_info, input_scope));
+static_assert(std::is_standard_layout_v<wy_composite_state>);
+static_assert(std::is_trivially_copyable_v<wy_composite_state>);
+static_assert(std::is_standard_layout_v<wy_composite_item>);
+static_assert(std::is_trivially_copyable_v<wy_composite_item>);
+static_assert(offsetof(wy_composite_state, struct_size) == 0);
+static_assert(offsetof(wy_composite_state, active_component) <
+              offsetof(wy_composite_state, active_key));
+static_assert(offsetof(wy_composite_item, struct_size) == 0);
+static_assert(offsetof(wy_composite_item, component) < offsetof(wy_composite_item, key));
+static_assert(WY_COMPOSITE_STATE_MIN_SIZE == sizeof(wy_composite_state));
+static_assert(WY_COMPOSITE_ITEM_MIN_SIZE == sizeof(wy_composite_item));
 static_assert(offsetof(wy_frame_stats, tile_cache_misses) <
               offsetof(wy_frame_stats, tile_draw_calls));
 static_assert(offsetof(wy_frame_stats, tile_draw_calls) < offsetof(wy_frame_stats, encode_us));

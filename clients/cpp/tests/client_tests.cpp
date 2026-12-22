@@ -5698,6 +5698,156 @@ void TestClientRunLoopAndPostQueue() {
   CheckOk(app_window->unregister(), "loop message window unregister");
 }
 
+void TestCompositeFocusSelectionWrappers() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 480;
+  app_options.height = 320;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "composite wrapper application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "composite wrapper tests";
+  window_options.native.width = 480;
+  window_options.native.height = 320;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "composite wrapper window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f).gap(8.0f);
+  wenyi::ui::FocusScope scope(page);
+  scope.composite_orientation(WY_COMPOSITE_ORIENTATION_HORIZONTAL)
+      .composite_loop(false)
+      .composite_selection_mode(WY_COMPOSITE_SELECTION_SINGLE)
+      .composite_follow_focus(true)
+      .composite_follow_selection(false)
+      .composite_rtl(false)
+      .composite_typeahead(true)
+      .composite_page_stride(2);
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ORIENTATION).value_or(-1) ==
+            WY_COMPOSITE_ORIENTATION_HORIZONTAL,
+        "composite wrapper orientation");
+  Check(scope.component().get_bool(WY_PROP_COMPOSITE_LOOP).value_or(true) == false,
+        "composite wrapper loop");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_SELECTION_MODE).value_or(-1) ==
+            WY_COMPOSITE_SELECTION_SINGLE,
+        "composite wrapper selection mode");
+  Check(scope.component().get_bool(WY_PROP_COMPOSITE_FOLLOW_FOCUS).value_or(false),
+        "composite wrapper follow focus");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_PAGE_STRIDE).value_or(0) == 2,
+        "composite wrapper page stride");
+
+  wenyi::ui::Button alpha(scope, "Alpha");
+  wenyi::ui::Button bravo(scope, "Bravo");
+  wenyi::ui::Button charlie(scope, "Charlie");
+  CheckOk(alpha.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 101),
+          "composite wrapper item key alpha");
+  CheckOk(bravo.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 102),
+          "composite wrapper item key bravo");
+  CheckOk(charlie.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 103),
+          "composite wrapper item key charlie");
+  Check(alpha.component().get_u64(WY_PROP_COMPOSITE_ITEM_KEY).value_or(0) == 101,
+        "composite wrapper item key getter");
+
+  auto state = scope.composite_state();
+  CheckOk(state, "composite wrapper state");
+  if (state.ok()) {
+    Check(state.value().item_count == 3, "composite wrapper item count");
+    Check(state.value().active_index == -1, "composite wrapper initial active");
+  }
+  auto item = scope.composite_item(1);
+  CheckOk(item, "composite wrapper item query");
+  if (item.ok()) {
+    Check(item.value().index == 1 && item.value().key == 102, "composite wrapper item record");
+    Check(item.value().component == bravo.handle(), "composite wrapper item component");
+  }
+  Check(scope.composite_item(99).status().is(WY_ERR_NOT_FOUND),
+        "composite wrapper item out of range");
+  Check(bravo.component().composite_state().status().is(WY_ERR_UNSUPPORTED),
+        "composite wrapper unsupported state query");
+
+  std::vector<std::pair<uint32_t, int64_t>> events;
+  auto active_sub = scope.component().on_composite_active_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto selection_sub = scope.component().on_composite_selection_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  CheckOk(active_sub, "composite wrapper active subscription");
+  CheckOk(selection_sub, "composite wrapper selection subscription");
+
+  scope.composite_set_active(1);
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ACTIVE_INDEX).value_or(-1) == 1,
+        "composite wrapper set active");
+  Check(bravo.component().get_bool(WY_PROP_FOCUSED).value_or(false),
+        "composite wrapper active focuses item");
+  Check(events.size() == 2 && events[0].first == WY_EVENT_COMPOSITE_ACTIVE_CHANGED &&
+            events[0].second == 1 && events[1].first == WY_EVENT_COMPOSITE_SELECTION_CHANGED &&
+            events[1].second == 1,
+        "composite wrapper active then selection events");
+  Check(bravo.component().get_bool(WY_PROP_SELECTED).value_or(false),
+        "composite wrapper follow focus selects");
+
+  events.clear();
+  Check(wy_context_inject_key(window->context().native_handle(), WY_EVENT_KEY_DOWN, WY_KEY_RIGHT,
+                              0) == WY_OK,
+        "composite wrapper key right");
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper state after key");
+  if (state.ok()) {
+    Check(state.value().active_index == 2, "composite wrapper key moves active");
+    Check(state.value().selected_count == 1, "composite wrapper follow focus selection");
+  }
+  Check(charlie.component().get_bool(WY_PROP_SELECTED).value_or(false),
+        "composite wrapper charlie selected");
+
+  CheckOk(scope.component().composite_typeahead("alp"), "composite wrapper typeahead call");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ACTIVE_INDEX).value_or(-1) == 0,
+        "composite wrapper typeahead wraps to alpha");
+
+  scope.composite_follow_selection(true);
+  events.clear();
+  scope.composite_select(2);
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper follow selection state");
+  if (state.ok()) {
+    Check(state.value().active_index == 2 && state.value().selected_count == 1,
+          "composite wrapper follow selection moves active");
+  }
+  Check(events.size() == 2 && events[0].first == WY_EVENT_COMPOSITE_ACTIVE_CHANGED &&
+            events[1].first == WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+        "composite wrapper follow selection event order");
+
+  Check(scope.component().composite_select_all().status().is(WY_ERR_UNSUPPORTED),
+        "composite wrapper select all unsupported in single mode");
+  scope.composite_selection_mode(WY_COMPOSITE_SELECTION_RANGE);
+  scope.composite_clear_selection();
+  scope.composite_select(0);
+  scope.composite_select(2, 2);
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper range state");
+  if (state.ok()) {
+    Check(state.value().selected_count == 3 && state.value().anchor_index == 0,
+          "composite wrapper range interval");
+  }
+  scope.composite_clear_selection();
+  Check(scope.composite_state().value_or(wy_composite_state{}).selected_count == 0,
+        "composite wrapper clear selection");
+  scope.composite_follow_selection(false);
+  scope.composite_selection_mode(WY_COMPOSITE_SELECTION_MULTIPLE);
+  scope.composite_select_all();
+  Check(scope.composite_state().value_or(wy_composite_state{}).selected_count == 3,
+        "composite wrapper select all multiple");
+}
+
 void TestTextSelectionAndContextMenuWrappers() {
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 480;
@@ -5913,6 +6063,7 @@ int main() {
   TestScrollViewInputImeAreaFollowsScroll();
   TestScrollbarAndNestedWheelContainment();
   TestTextSelectionAndContextMenuWrappers();
+  TestCompositeFocusSelectionWrappers();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

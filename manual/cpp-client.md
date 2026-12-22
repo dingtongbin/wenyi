@@ -90,6 +90,20 @@ and query surface; content is ordinary child elements. `Popup`, `Modal` and
 `on_trigger_changed(...)`; the generic `Component` surface also offers
 `attach_trigger`, `detach_trigger` and `trigger()` over the same C ABI.
 
+`FocusScope` exposes the composite/roving-focus/selection contract through
+`composite_orientation(...)`, `composite_loop(...)`,
+`composite_selection_mode(...)`, `composite_follow_focus(...)`,
+`composite_follow_selection(...)`, `composite_rtl(...)`,
+`composite_typeahead(...)`, `composite_page_stride(...)`,
+`composite_active_index(...)`, action wrappers (`composite_set_active`,
+`composite_home`, `composite_end`, `composite_page_up`, `composite_page_down`,
+`composite_typeahead`, `composite_select`, `composite_select_all`,
+`composite_clear_selection`) and record queries `composite_state()` /
+`composite_item(index)`. The generic `Component` surface offers the same
+helpers plus `set_u64`/`get_u64` for item keys and subscriptions
+`on_composite_active_changed(...)` / `on_composite_selection_changed(...)`.
+Item keys are set on child components with `WY_PROP_COMPOSITE_ITEM_KEY`.
+
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate
 component kit, not code in wenyi core.

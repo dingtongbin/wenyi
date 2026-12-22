@@ -306,6 +306,9 @@ class Component {
   Result<void> set_i64(uint32_t property, int64_t value) {
     return set(property, wy_value_i64(value));
   }
+  Result<void> set_u64(uint32_t property, uint64_t value) {
+    return set(property, wy_value_u64(value));
+  }
   Result<void> set_bool(uint32_t property, bool value) {
     return set(property, wy_value_bool(value ? 1 : 0));
   }
@@ -538,6 +541,28 @@ class Component {
     }
   }
 
+  Result<uint64_t> get_u64(uint32_t property) {
+    Result<wy_value> value = get(property);
+    if (!value.ok()) {
+      return Result<uint64_t>(value.status(), value.error());
+    }
+    const wy_value& raw = value.value();
+    switch (raw.kind) {
+      case WY_VALUE_U64:
+      case WY_VALUE_BOOL:
+        return Result<uint64_t>(raw.u64);
+      case WY_VALUE_I64:
+      case WY_VALUE_INDEX:
+      case WY_VALUE_DURATION_MS:
+        if (raw.i64 < 0) {
+          return Result<uint64_t>(Status(WY_ERR_INVALID_ARGUMENT));
+        }
+        return Result<uint64_t>(static_cast<uint64_t>(raw.i64));
+      default:
+        return Result<uint64_t>(Status(WY_ERR_INVALID_ARGUMENT));
+    }
+  }
+
   Result<double> get_f64(uint32_t property) {
     Result<wy_value> value = get(property);
     if (!value.ok()) {
@@ -693,6 +718,78 @@ class Component {
 
   Result<wy_component> trigger() { return get_handle(WY_PROP_TRIGGER); }
 
+  // FocusScope composite/roving-focus/selection helpers.
+  Result<wy_composite_state> composite_state() {
+    wy_composite_state state{};
+    bool captured = false;
+    std::pair<wy_composite_state*, bool*> capture{&state, &captured};
+    const Result<void> result = query(
+        WY_QUERY_COMPOSITE_STATE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_composite_state)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_composite_state*, bool*>*>(user);
+          *output->first = *static_cast<const wy_composite_state*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_composite_state>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_composite_state>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_composite_state>(state);
+  }
+
+  Result<wy_composite_item> composite_item(int64_t index) {
+    wy_composite_item record{};
+    bool captured = false;
+    std::pair<wy_composite_item*, bool*> capture{&record, &captured};
+    const wy_value arg = wy_value_i64(index);
+    const Result<void> result = query(
+        WY_QUERY_COMPOSITE_ITEM, &arg, 1,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_composite_item)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_composite_item*, bool*>*>(user);
+          *output->first = *static_cast<const wy_composite_item*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_composite_item>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_composite_item>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_composite_item>(record);
+  }
+
+  Result<void> composite_set_active(int64_t index, bool focus = true) {
+    wy_value args[2] = {wy_value_i64(index), wy_value_bool(focus ? 1 : 0)};
+    return as_void(invoke(WY_ACTION_COMPOSITE_SET_ACTIVE, args, 2));
+  }
+  Result<void> composite_home() { return as_void(invoke(WY_ACTION_COMPOSITE_HOME)); }
+  Result<void> composite_end() { return as_void(invoke(WY_ACTION_COMPOSITE_END)); }
+  Result<void> composite_page_up() { return as_void(invoke(WY_ACTION_COMPOSITE_PAGE_UP)); }
+  Result<void> composite_page_down() { return as_void(invoke(WY_ACTION_COMPOSITE_PAGE_DOWN)); }
+  Result<void> composite_typeahead(std::string_view text) {
+    return as_void(invoke_str(WY_ACTION_COMPOSITE_TYPEAHEAD, text));
+  }
+  Result<void> composite_select(int64_t index, int64_t mode = 0) {
+    wy_value args[2] = {wy_value_i64(index), wy_value_i64(mode)};
+    return as_void(invoke(WY_ACTION_COMPOSITE_SELECT, args, 2));
+  }
+  Result<void> composite_select_all() { return as_void(invoke(WY_ACTION_COMPOSITE_SELECT_ALL)); }
+  Result<void> composite_clear_selection() { return as_void(invoke(WY_ACTION_CLEAR_SELECTION)); }
+
   Result<wy_value> invoke_i64(uint32_t action, int64_t value) {
     const wy_value argument = wy_value_i64(value);
     return invoke(action, &argument, 1);
@@ -808,6 +905,20 @@ class Component {
     return subscribe_typed<AnimationCompletedEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
                                                     WY_COMPONENT_EVENT_ANIMATION_COMPLETED,
                                                     std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_composite_active_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS),
+                                           WY_EVENT_COMPOSITE_ACTIVE_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_composite_selection_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION),
+                                           WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                           std::forward<F>(callback));
   }
 
   // Compatibility alias for the committed text-input event. The callback now

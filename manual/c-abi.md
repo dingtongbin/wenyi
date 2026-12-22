@@ -270,7 +270,15 @@ Component communication uses four operations:
   the trigger contract: `WY_PROP_TRIGGER`, `WY_ACTION_ATTACH_TRIGGER`,
   `WY_ACTION_DETACH_TRIGGER` and `WY_EVENT_TRIGGER_CHANGED`. Both record structs
   (`wy_overlay_placement`, `wy_overlay_layer`) are appended with `struct_size`
-  and frozen in the ABI lock.
+  and frozen in the ABI lock. FocusScope composite/roving-focus/selection adds
+  `WY_PROP_COMPOSITE_*` (`0x0904..0x090D`), `WY_ACTION_COMPOSITE_*`
+  (`0x003C..0x0043`), `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS),
+  `WY_EVENT_COMPOSITE_SELECTION_CHANGED` (SELECTION),
+  `WY_QUERY_COMPOSITE_STATE`/`WY_QUERY_COMPOSITE_ITEM` and the frozen
+  `wy_composite_state`/`wy_composite_item` records; `WY_PROP_SELECTED` and
+  `WY_PROP_COMPOSITE_ITEM_KEY` are generic item properties on all component
+  types. The additive contract changes no exported C functions (201 app exports
+  unchanged) and requires the matching lock/layout-probe update.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
 `SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
 state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The

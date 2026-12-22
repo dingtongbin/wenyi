@@ -445,8 +445,34 @@ struct ComponentData {
 
   /* Composition slots keep slot identity for creation-time composition. */
   std::vector<ComponentSlotRecord> slots;
-  /* FocusScope/Modal registered descendants; empty means discover from tree. */
+  /* FocusScope registered descendants; empty means discover from tree. */
   std::vector<wy_component> focusables;
+  /* FocusScope composite/roving-focus/selection state. */
+  int32_t composite_orientation = WY_COMPOSITE_ORIENTATION_BOTH;
+  bool composite_loop = true;
+  int32_t composite_selection_mode = WY_COMPOSITE_SELECTION_NONE;
+  bool composite_follow_focus = false;
+  bool composite_follow_selection = false;
+  bool composite_rtl = false;
+  bool composite_typeahead = true;
+  int64_t composite_page_stride = 1;
+  uint64_t composite_active_key = 0;
+  uint64_t composite_anchor_key = 0;
+  bool composite_has_anchor = false;
+  uint64_t composite_item_key = 0;
+  std::string composite_typeahead_text;
+  double composite_typeahead_timestamp = 0.0;
+  /* Sorted unique item keys for the live selection; active/selection are keyed
+   * so stable retention survives destroy/recycle and slot rebinding. */
+  std::vector<uint64_t> composite_selected_keys;
+  /* Reusable live candidate item handles for the owning FocusScope. */
+  std::vector<wy_node> composite_items;
+  /* Deferred destroy cleanup events (scope survives while items are removed). */
+  bool composite_pending_active = false;
+  int32_t composite_pending_active_old = -1;
+  int32_t composite_pending_active_new = -1;
+  bool composite_pending_selection = false;
+  int32_t composite_pending_selection_index = -1;
 
   /* List data provider and bounded materialized rows. */
   bool has_provider = false;

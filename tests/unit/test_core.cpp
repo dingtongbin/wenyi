@@ -9047,6 +9047,152 @@ void TestCoreOverlayStaleFocusRouting() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreCompositeFocusAndSelection() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 420;
+  config.height = 280;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_style = [](bool hidden) {
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = 80.0f;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = 24.0f;
+    if (hidden) {
+      style.display = WY_DISPLAY_NONE;
+    }
+    return style;
+  };
+  auto make_item = [&](wy_component parent, const char* label, bool hidden = false) {
+    const wy_style style = make_style(hidden);
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_BUTTON;
+    desc.parent = parent;
+    desc.style = &style;
+    wy_component item = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &item), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_str(ctx, item, WY_PROP_LABEL, label,
+                                          static_cast<uint32_t>(std::strlen(label))),
+                     WY_OK);
+    return item;
+  };
+  auto send_key = [&](wy_node focused, int32_t key, uint32_t modifiers, double timestamp) {
+    wenyi::DebugEvent event;
+    event.type = WY_EVENT_KEY_DOWN;
+    event.key = key;
+    event.modifiers = modifiers;
+    event.timestamp = timestamp;
+    return wenyi::CompositeHandleKeyEvent(ctx, event, focused);
+  };
+  auto active_index = [&](wy_component scope) { return wenyi::CompositeActiveIndex(ctx, scope); };
+
+  const wy_component scope = OverlayTestCreate(ctx, WY_TYPE_FOCUS_SCOPE, root, nullptr);
+  const wy_component alpha = make_item(scope, "Alpha");
+  const wy_component beta = make_item(scope, "Beta");
+  const wy_component alpine = make_item(scope, "Alpine");
+  const wy_component gamma = make_item(scope, "Gamma", true);
+  WY_TEST_CHECK(alpha != 0 && alpine != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_ORIENTATION,
+                                        WY_COMPOSITE_ORIENTATION_HORIZONTAL),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_LOOP, 0), WY_OK);
+  wenyi::FocusNode(ctx, alpha);
+  wenyi::ComponentData* scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  if (scope_data == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+
+  // Orientation fall-through, clamp, and RTL horizontal mapping.
+  WY_TEST_CHECK(!send_key(ctx->focused, WY_KEY_UP, 0, 0.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  WY_TEST_CHECK(send_key(ctx->focused, WY_KEY_LEFT, 0, 0.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  WY_TEST_CHECK(send_key(ctx->focused, WY_KEY_RIGHT, 0, 0.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 1);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_RTL, 1), WY_OK);
+  WY_TEST_CHECK(send_key(ctx->focused, WY_KEY_RIGHT, 0, 0.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, scope, WY_PROP_COMPOSITE_RTL, 0), WY_OK);
+
+  // Typeahead timestamp timeout: without the >500 ms reset the final 'p' would
+  // continue the buffered "al" prefix and jump to Alpine.
+  wenyi::FocusNode(ctx, alpha);
+  scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  scope_data->composite_typeahead_text.clear();
+  scope_data->composite_typeahead_timestamp = 0.0;
+  WY_TEST_CHECK(send_key(ctx->focused, 'a', 0, 10.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 2);
+  WY_TEST_CHECK(send_key(ctx->focused, 'l', 0, 10.2));
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  WY_TEST_CHECK(send_key(ctx->focused, 'p', 0, 11.0));
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  // Spaces on a focused Button fall through to standard activation, not typeahead.
+  WY_TEST_CHECK(!send_key(ctx->focused, WY_KEY_SPACE, 0, 11.1));
+
+  // Selection key anchor and destroy/subtree cleanup leave no stale handles.
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, scope, WY_PROP_COMPOSITE_SELECTION_MODE,
+                                        WY_COMPOSITE_SELECTION_RANGE),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SELECT_ALL, nullptr, 0, nullptr), WY_OK);
+  scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  WY_TEST_CHECK(std::find(scope_data->composite_selected_keys.begin(),
+                          scope_data->composite_selected_keys.end(),
+                          0u) == scope_data->composite_selected_keys.end());
+  WY_TEST_CHECK_EQ(scope_data->composite_selected_keys.size(), 3u);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, beta), WY_OK);
+  scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  WY_TEST_CHECK(std::find(scope_data->composite_items.begin(), scope_data->composite_items.end(),
+                          beta) == scope_data->composite_items.end());
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  WY_TEST_CHECK_EQ(scope_data->composite_selected_keys.size(), 2u);
+
+  const wy_component container = OverlayTestCreate(ctx, WY_TYPE_CONTAINER, scope, nullptr);
+  const wy_component nested0 = make_item(container, "Nested0");
+  const wy_component nested1 = make_item(container, "Nested1");
+  wy_value key_arg = wy_value_u64(7001);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, nested0, WY_PROP_COMPOSITE_ITEM_KEY, &key_arg), WY_OK);
+  key_arg = wy_value_u64(7002);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, nested1, WY_PROP_COMPOSITE_ITEM_KEY, &key_arg), WY_OK);
+  WY_TEST_CHECK_EQ(active_index(scope), 0);
+  wy_value active_arg = wy_value_i64(3);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SET_ACTIVE, &active_arg, 1, nullptr),
+      WY_OK);
+  WY_TEST_CHECK_EQ(active_index(scope), 3);
+  scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  WY_TEST_CHECK_EQ(scope_data->composite_active_key, 7001u);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, container), WY_OK);
+  scope_data = wenyi::DataFor(ctx, scope);
+  WY_TEST_CHECK(scope_data != nullptr);
+  WY_TEST_CHECK(std::find(scope_data->composite_items.begin(), scope_data->composite_items.end(),
+                          nested0) == scope_data->composite_items.end());
+  WY_TEST_CHECK(std::find(scope_data->composite_items.begin(), scope_data->composite_items.end(),
+                          nested1) == scope_data->composite_items.end());
+  WY_TEST_CHECK(scope_data->composite_active_key != 0u);
+  WY_TEST_CHECK_EQ(scope_data->composite_selected_keys.size(), 2u);
+  WY_TEST_CHECK_EQ(active_index(scope), 1);
+
+  (void)gamma;
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -9128,6 +9274,7 @@ int main() {
   TestCoreOverlaySharedContextMenuAndMatchWidth();
   TestCoreOverlayPolicyLayoutAndDiagnostics();
   TestCoreOverlayStaleFocusRouting();
+  TestCoreCompositeFocusAndSelection();
   TestMobileRootInsetsAndFocusedEditorReveal();
   TestCoreScrollPaintOnlyAndTouchFling();
   TestChoiceIndicatorVisuals();

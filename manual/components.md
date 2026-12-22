@@ -153,6 +153,75 @@ their existing type-specific controls while sharing the layer, dismissal,
 focus-loss, scroll-lock, fallback, reason, veto and layer-query surface above
 (Popup also exposes `WY_PROP_FOCUS_TRAP`/`WY_PROP_RETURN_FOCUS`).
 
+## FocusScope composite, roving focus and selection
+
+`FocusScope` (type 22) is the core composite/roving-focus/selection mechanism for
+menus, toolbars, tabs, list/grid/tree rows and pickers; it adds no
+component-specific widgets. Its configuration properties are
+`WY_PROP_COMPOSITE_ORIENTATION` (`0=BOTH`, `1=HORIZONTAL`, `2=VERTICAL`, default
+`0`), `WY_PROP_COMPOSITE_LOOP` (default `true`), `WY_PROP_COMPOSITE_SELECTION_MODE`
+(`0=NONE`, `1=SINGLE`, `2=MULTIPLE`, `3=RANGE`, default `0`),
+`WY_PROP_COMPOSITE_FOLLOW_FOCUS`, `WY_PROP_COMPOSITE_FOLLOW_SELECTION`,
+`WY_PROP_COMPOSITE_RTL`, `WY_PROP_COMPOSITE_TYPEAHEAD` (default `true`),
+`WY_PROP_COMPOSITE_PAGE_STRIDE` (`>=1`, default `1`) and read/write
+`WY_PROP_COMPOSITE_ACTIVE_INDEX` (`-1` none or a live item index). Invalid
+values return `WY_ERR_INVALID_ARGUMENT`; `WY_PROP_COMPOSITE_ACTIVE_INDEX` for a
+disabled or hidden item returns `WY_ERR_INVALID_STATE`.
+
+Composite candidate items are the registered `focusables` when non-empty or the
+focusable descendants otherwise. Disabled, invisible, `display:none`, a11y-hidden
+and effectively hidden descendants remain queryable through
+`WY_QUERY_COMPOSITE_ITEM` with `WY_COMPOSITE_ITEM_DISABLED`/`HIDDEN` flags, but
+navigation, typeahead, active changes and selection skip them. Thus item indices
+are stable relative to the candidate order and disabled items cannot be selected
+(`WY_ERR_INVALID_STATE`). Every item has an explicit
+`WY_PROP_COMPOSITE_ITEM_KEY` (`u64`, `0` falls back to
+`ComponentData::stable_id`); active and selected state are stored by key, so a
+rebound/recycled item with the same key inherits active/selection state.
+Duplicate keys resolve to the first item in focusable order. When an active item
+is destroyed and no live item shares its key, active moves to the next enabled
+item at the same index or the previous enabled item, otherwise `-1`.
+
+While focus is inside the scope, key-down handling consumes arrows along the
+configured orientation (`BOTH` accepts all four; perpendicular arrows fall
+through), `Home`/`End`, `PageUp`/`PageDown` and printable typeahead keys.
+`RTL` swaps Left/Right for horizontal/`BOTH`; loop rotates and non-loop clamps.
+Typeahead matches item text/a11y name/debug name case-insensitively from
+`active+1` wrapping; repeated same-character presses cycle matches, and the
+buffer resets after 500 ms when event timestamps are positive, on non-printable
+keys, external active changes and explicit typeahead actions. Editable text
+inputs retain standard text handling. Focus entering any item updates active
+index/key; moving focus outside keeps the last active item (roving focus).
+`WY_PROP_FOCUS_INDEX` remains read-only and reports the live composite active
+index, falling back to the focused descendant's index when no active item is
+set. `WY_ACTION_COMPOSITE_SET_ACTIVE(index[, focus])`,
+`WY_ACTION_COMPOSITE_HOME`/`END`/`PAGE_UP`/`PAGE_DOWN` and
+`WY_ACTION_COMPOSITE_TYPEAHEAD(text)` move active (and focus the item unless
+`focus=false`), applying `follow_focus` when enabled.
+
+Selection follows the mode: `NONE` returns `WY_ERR_UNSUPPORTED` for select and
+select-all while `WY_ACTION_CLEAR_SELECTION` is a no-op; `SINGLE` replaces the
+selection; `MULTIPLE` supports `REPLACE` and `TOGGLE` plus `SELECT_ALL`;
+`RANGE` keeps an anchored contiguous interval with `EXTEND_RANGE` and resets on
+non-extend selection. `WY_ACTION_COMPOSITE_SELECT(index[, mode])` uses
+`0=REPLACE`, `1=TOGGLE`, `2=EXTEND_RANGE`. Selection state mirrors on each
+selected item's `WY_PROP_SELECTED`, `WY_COMPONENT_STATE_SELECTED` state bit and
+`WY_A11Y_SELECTED` accessibility flag (no relation fields yet).
+`follow_focus` selects as active moves (SINGLE replaces, MULTIPLE adds, RANGE
+uses `anchor=active` and extends with Shift+navigation; Shift+Home/End/Page also
+extend in RANGE); `follow_selection` moves and focuses the selected item for
+programmatic select/range updates. `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS
+class) carries the new index in `payload.i64` and the previous index in
+`event.index`; `WY_EVENT_COMPOSITE_SELECTION_CHANGED` (SELECTION class) carries
+the selected count in `payload.i64` and the changed item index or `-1` for
+bulk/clear changes. `WY_QUERY_COMPOSITE_STATE` returns a `wy_composite_state`
+record and `WY_QUERY_COMPOSITE_ITEM(index)` returns a `wy_composite_item` record
+(borrowed for callback lifetime; out of range returns `WY_ERR_NOT_FOUND`, invalid
+argument shape returns `WY_ERR_INVALID_ARGUMENT`). Composite actions, properties
+and queries on other component types return `WY_ERR_UNSUPPORTED`. Selecting
+disabled/hidden items returns `WY_ERR_INVALID_STATE`; item removal cleans
+selection, anchor, active fallback and pending events without dangling handles.
+
 ## Generic component contract
 
 Applications and language bindings use the generic component surface:

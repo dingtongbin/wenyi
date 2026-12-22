@@ -70,6 +70,8 @@ struct Reader {
   }
 };
 
+int32_t WY_CALL FuzzCompositeQueryCallback(void*, const wy_query_item*) { return WY_QUERY_STOP; }
+
 wy_color ReadColor(Reader* reader) {
   wy_color color = {};
   color.r = reader->U8();
@@ -140,6 +142,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
   wy_component trigger_buttons[2] = {};
   wy_component overlay_components[3] = {};
+  wy_component composite_scope = 0;
+  wy_component composite_items[3] = {};
   {
     wy_style trigger_style = {};
     wy_style_init(&trigger_style, sizeof(trigger_style));
@@ -173,11 +177,35 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       desc.style = &overlay_style;
       wy_component_create(ctx, &desc, &overlay_components[index]);
     }
+    wy_component_desc scope_desc = wy_component_desc_zero();
+    scope_desc.type_id = WY_TYPE_FOCUS_SCOPE;
+    scope_desc.parent = wy_context_root(ctx);
+    scope_desc.style = &overlay_style;
+    if (wy_component_create(ctx, &scope_desc, &composite_scope) == WY_OK && composite_scope != 0) {
+      wy_style item_style = {};
+      wy_style_init(&item_style, sizeof(item_style));
+      item_style.width.kind = WY_LENGTH_PX;
+      item_style.width.value = 36.0f;
+      item_style.height.kind = WY_LENGTH_PX;
+      item_style.height.value = 16.0f;
+      const char* labels[3] = {"Alpha", "Beta", "Gamma"};
+      for (int index = 0; index < 3; ++index) {
+        wy_component_desc item_desc = wy_component_desc_zero();
+        item_desc.type_id = WY_TYPE_BUTTON;
+        item_desc.parent = composite_scope;
+        item_desc.style = &item_style;
+        if (wy_component_create(ctx, &item_desc, &composite_items[index]) == WY_OK &&
+            composite_items[index] != 0) {
+          wy_component_set_str(ctx, composite_items[index], WY_PROP_LABEL, labels[index],
+                               static_cast<uint32_t>(std::strlen(labels[index])));
+        }
+      }
+    }
   }
 
   const int ops = 1 + static_cast<int>(reader.U8() % kMaxOps);
   for (int step = 0; step < ops && reader.Remaining(); ++step) {
-    switch (reader.U8() % 27) {
+    switch (reader.U8() % 30) {
       case 0: {  // Style the root or a live box.
         wy_style style = ReadStyle(&reader);
         wy_node target = wy_context_root(ctx);
@@ -540,6 +568,124 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
           if (overlay_components[overlay_index] != 0) {
             wy_component_destroy(ctx, overlay_components[overlay_index]);
             overlay_components[overlay_index] = 0;
+          }
+        }
+        break;
+      }
+      case 27: {  // Composite FocusScope properties, item keys, and invalid values.
+        if (composite_scope == 0) {
+          break;
+        }
+        wy_component target = composite_scope;
+        if (reader.U8() % 5 == 0) {
+          const int item_index = reader.U8() % 3;
+          if (composite_items[item_index] != 0) {
+            target = composite_items[item_index];
+          }
+        }
+        const uint32_t properties[] = {WY_PROP_COMPOSITE_ORIENTATION,
+                                       WY_PROP_COMPOSITE_LOOP,
+                                       WY_PROP_COMPOSITE_SELECTION_MODE,
+                                       WY_PROP_COMPOSITE_FOLLOW_FOCUS,
+                                       WY_PROP_COMPOSITE_FOLLOW_SELECTION,
+                                       WY_PROP_COMPOSITE_RTL,
+                                       WY_PROP_COMPOSITE_TYPEAHEAD,
+                                       WY_PROP_COMPOSITE_PAGE_STRIDE,
+                                       WY_PROP_COMPOSITE_ACTIVE_INDEX,
+                                       WY_PROP_COMPOSITE_ITEM_KEY,
+                                       WY_PROP_SELECTED};
+        const uint32_t property = properties[reader.U8() % 11];
+        if (property == WY_PROP_COMPOSITE_ITEM_KEY) {
+          wy_value value = wy_value_u64((static_cast<uint64_t>(reader.U32()) << 32) |
+                                        static_cast<uint64_t>(reader.U32()));
+          wy_component_set(ctx, target, property, &value);
+        } else if (property == WY_PROP_SELECTED) {
+          wy_value value = wy_value_bool(reader.U8() % 2);
+          wy_component_set(ctx, target, property, &value);
+        } else {
+          const int64_t values[] = {-3, -1, 0, 1, 2, 3, 4, 99, reader.U8()};
+          wy_value value = wy_value_i64(values[reader.U8() % 9]);
+          wy_component_set(ctx, target, property, &value);
+        }
+        wy_value readback = wy_value_zero();
+        wy_component_get(ctx, target, property, &readback);
+        break;
+      }
+      case 28: {  // Composite actions with bad indices, huge strings, and stale handles.
+        wy_component target = composite_scope;
+        if (reader.U8() % 6 == 0) {
+          target = trigger_buttons[reader.U8() % 2];
+        }
+        if (target == 0) {
+          break;
+        }
+        const uint32_t actions[] = {WY_ACTION_COMPOSITE_SET_ACTIVE, WY_ACTION_COMPOSITE_HOME,
+                                    WY_ACTION_COMPOSITE_END,        WY_ACTION_COMPOSITE_PAGE_UP,
+                                    WY_ACTION_COMPOSITE_PAGE_DOWN,  WY_ACTION_COMPOSITE_TYPEAHEAD,
+                                    WY_ACTION_COMPOSITE_SELECT,     WY_ACTION_COMPOSITE_SELECT_ALL,
+                                    WY_ACTION_CLEAR_SELECTION};
+        const uint32_t action = actions[reader.U8() % 9];
+        if (action == WY_ACTION_COMPOSITE_TYPEAHEAD) {
+          size_t length = 0;
+          const uint8_t* bytes = reader.Bytes(&length, 1024);
+          wy_value argument =
+              wy_value_str(reinterpret_cast<const char*>(bytes), static_cast<uint32_t>(length));
+          wy_component_invoke(ctx, target, action, &argument, 1, nullptr);
+        } else if (action == WY_ACTION_COMPOSITE_SET_ACTIVE ||
+                   action == WY_ACTION_COMPOSITE_SELECT) {
+          const int64_t index_values[] = {-5, -1, 0, 1, 2, 3, 77};
+          wy_value args[2] = {
+              wy_value_i64(index_values[reader.U8() % 7]),
+              wy_value_i64(reader.U8() % 5 == 0 ? reader.U8() % 8 : reader.U8() % 2)};
+          wy_component_invoke(ctx, target, action, args, 1 + (reader.U8() % 2), nullptr);
+        } else {
+          wy_component_invoke(ctx, target, action, nullptr, 0, nullptr);
+        }
+        break;
+      }
+      case 29: {  // Composite queries and random item/spawn cleanup with key reuse.
+        if (composite_scope != 0) {
+          wy_composite_state state = {};
+          wy_component_query(ctx, composite_scope, WY_QUERY_COMPOSITE_STATE, nullptr, 0,
+                             FuzzCompositeQueryCallback, &state);
+          const int64_t index_values[] = {-1, 0, 1, 2, 3, 50};
+          wy_value argument = wy_value_i64(index_values[reader.U8() % 6]);
+          wy_composite_item item = {};
+          wy_component_query(ctx, composite_scope, WY_QUERY_COMPOSITE_ITEM, &argument, 1,
+                             FuzzCompositeQueryCallback, &item);
+          if (reader.U8() % 5 == 0) {
+            wy_component_query(ctx, trigger_buttons[reader.U8() % 2], WY_QUERY_COMPOSITE_STATE,
+                               nullptr, 0, FuzzCompositeQueryCallback, &state);
+          }
+          if (reader.U8() % 4 == 0) {
+            const int item_index = reader.U8() % 3;
+            if (composite_items[item_index] != 0) {
+              if (reader.U8() % 2 == 0) {
+                const uint64_t key = 1000u + static_cast<uint64_t>(item_index);
+                wy_value value = wy_value_u64(key);
+                wy_component_set(ctx, composite_items[item_index], WY_PROP_COMPOSITE_ITEM_KEY,
+                                 &value);
+              } else {
+                wy_component_destroy(ctx, composite_items[item_index]);
+                composite_items[item_index] = 0;
+              }
+            } else {
+              wy_style style = {};
+              wy_style_init(&style, sizeof(style));
+              style.width.kind = WY_LENGTH_PX;
+              style.width.value = 36.0f;
+              style.height.kind = WY_LENGTH_PX;
+              style.height.value = 16.0f;
+              wy_component_desc desc = wy_component_desc_zero();
+              desc.type_id = WY_TYPE_BUTTON;
+              desc.parent = composite_scope;
+              desc.style = &style;
+              if (wy_component_create(ctx, &desc, &composite_items[item_index]) == WY_OK) {
+                wy_value value = wy_value_u64(1000u + static_cast<uint64_t>(item_index));
+                wy_component_set(ctx, composite_items[item_index], WY_PROP_COMPOSITE_ITEM_KEY,
+                                 &value);
+              }
+            }
           }
         }
         break;

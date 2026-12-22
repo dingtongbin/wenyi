@@ -152,7 +152,8 @@ bool ValidateStyle(const wy_style& style) {
   }
   if (style.transition_easing < WY_EASING_LINEAR || style.transition_easing > WY_EASING_STEP ||
       (style.transition_properties & ~WY_STYLE_TRANSITION_ALL) != 0 ||
-      (style.transition_flags & ~WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION) != 0) {
+      (style.transition_flags &
+       ~(WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION | WY_STYLE_FLAG_OPACITY_EXPLICIT)) != 0) {
     return false;
   }
   if (!ValidAlign(static_cast<wy_align>(style.align_items)) ||
@@ -171,7 +172,9 @@ bool CopyPublicStyleFromBuffer(const void* data, uint32_t available_bytes, wy_st
   }
   uint32_t declared = 0;
   std::memcpy(&declared, data, sizeof(declared));
-  uint32_t bytes = declared == 0 ? static_cast<uint32_t>(sizeof(wy_style)) : declared;
+  // A zero struct_size is the historical zero-initialized minimal style layout;
+  // never read past its 268-byte footprint.
+  uint32_t bytes = declared == 0 ? kWyStyleLegacySize : declared;
   if (bytes < kWyStyleLegacySize || bytes > available_bytes) {
     return false;
   }
@@ -188,7 +191,7 @@ bool CopyPublicStyle(const wy_style& input, wy_style* out) {
     return false;
   }
   const uint32_t declared = input.struct_size;
-  uint32_t bytes = declared == 0 ? static_cast<uint32_t>(sizeof(wy_style)) : declared;
+  uint32_t bytes = declared == 0 ? kWyStyleLegacySize : declared;
   if (bytes < kWyStyleLegacySize) {
     return false;
   }

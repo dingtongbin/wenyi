@@ -6,6 +6,11 @@
 #include <cstddef>
 #include <cstring>
 
+// The exported symbols stay legacy-safe for old binaries; current source calls
+// the size-aware inline helpers through the public header macros.
+#undef wy_style_init
+#undef wy_canvas_desc_init
+
 namespace {
 
 void set_length(wy_length* value, wy_length_kind kind, float v) {
@@ -46,9 +51,9 @@ void InitStyleBase(wy_style* style, uint32_t limit) {
   // Negative zero marks an unspecified gap while comparing equal to 0.0f and
   // keeping the built-in browser-like zero gap for raw style consumers.
   style->gap = -0.0f;
+  style->opacity = 1.0f;
   style->overflow_x = WY_OVERFLOW_VISIBLE;
   style->overflow_y = WY_OVERFLOW_VISIBLE;
-  style->opacity = 1.0f;
   style->transform[0] = 1.0f;
   style->transform[3] = 1.0f;
   style->blend_mode = WY_BLEND_SRC_OVER;
@@ -93,12 +98,7 @@ void wy_style_init(wy_style* style) {
   if (style == nullptr) {
     return;
   }
-  const uint32_t declared = style->struct_size;
-  uint32_t limit = static_cast<uint32_t>(sizeof(wy_style));
-  if (declared >= wenyi::kWyStyleLegacySize && declared <= sizeof(wy_style)) {
-    limit = declared;
-  }
-  InitStyleBase(style, limit);
+  InitStyleBase(style, wenyi::kWyStyleLegacySize);
 }
 
 void wy_text_style_init(wy_text_style* style) {
@@ -119,26 +119,16 @@ void wy_canvas_desc_init(wy_canvas_desc* desc) {
   if (desc == nullptr) {
     return;
   }
-  constexpr uint32_t kStyleOffset = static_cast<uint32_t>(offsetof(wy_canvas_desc, style));
   constexpr uint32_t kAntialiasOffset = static_cast<uint32_t>(offsetof(wy_canvas_desc, antialias));
   constexpr uint32_t kLegacyDescSize =
       sizeof(wy_canvas_desc) - (sizeof(wy_style) - wenyi::kWyStyleLegacySize);
-  const uint32_t declared = desc->struct_size;
-  uint32_t limit = static_cast<uint32_t>(sizeof(*desc));
-  if (declared >= kLegacyDescSize && declared <= sizeof(*desc)) {
-    limit = declared;
-  }
-  std::memset(desc, 0, limit);
-  desc->struct_size = limit;
-  const uint32_t style_limit =
-      static_cast<uint32_t>(sizeof(wy_style)) - (static_cast<uint32_t>(sizeof(*desc)) - limit);
-  if (style_limit >= kStyleOffset && limit >= kStyleOffset + wenyi::kWyStyleLegacySize) {
-    InitStyleBase(&desc->style, style_limit);
-    const uint32_t antialias_offset =
-        limit - (static_cast<uint32_t>(sizeof(*desc)) - kAntialiasOffset);
-    if (antialias_offset < limit) {
-      reinterpret_cast<uint8_t*>(desc)[antialias_offset] = 1;
-    }
+  std::memset(desc, 0, kLegacyDescSize);
+  desc->struct_size = kLegacyDescSize;
+  InitStyleBase(&desc->style, wenyi::kWyStyleLegacySize);
+  const uint32_t antialias_offset =
+      kLegacyDescSize - (static_cast<uint32_t>(sizeof(*desc)) - kAntialiasOffset);
+  if (antialias_offset < kLegacyDescSize) {
+    reinterpret_cast<uint8_t*>(desc)[antialias_offset] = 1;
   }
 }
 

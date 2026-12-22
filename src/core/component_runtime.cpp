@@ -1163,9 +1163,9 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   // state style whose opacity differs from the base style overrides opacity.
   float opacity = data.opacity;
   if (chosen != nullptr) {
-    const float base_opacity =
-        data.explicit_style.has_value() ? data.explicit_style->opacity : 1.0f;
-    if (chosen->opacity != base_opacity) {
+    const bool opacity_override =
+        chosen->opacity != 1.0f || (chosen->transition_flags & WY_STYLE_FLAG_OPACITY_EXPLICIT) != 0;
+    if (opacity_override) {
       opacity = chosen->opacity;
     }
   }

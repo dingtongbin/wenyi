@@ -1245,11 +1245,11 @@ struct AppRuntime {
   std::string platform_id;
   std::string backend_id;
   NodeStore nodes;
-  ResourceStore<MeshResource> meshes;
-  ResourceStore<TextureResource> textures;
-  ResourceStore<MaterialResource> materials;
-  ResourceStore<InstanceResource> instances;
-  ResourceStore<std::shared_ptr<Font>> fonts;
+  ResourceStore<MeshResource> meshes{1};
+  ResourceStore<TextureResource> textures{2};
+  ResourceStore<MaterialResource> materials{3};
+  ResourceStore<InstanceResource> instances{4};
+  ResourceStore<std::shared_ptr<Font>> fonts{5};
   // Weak content cache keyed by the loaded face bytes. Repeated loads of the
   // same font data in one application (for example two component kits loading
   // the same system font files) share one immutable Font and its raster/layout
@@ -1747,6 +1747,16 @@ const A11ySnapshotNode* A11yNodeChild(const A11ySnapshot& snapshot, const A11ySn
 // C ABI helpers shared by the thin entry points.
 bool ValidStruct(const void* data, size_t size);
 bool Finite(float value);
+// Historical public wy_style ABI sizes: 268 (through shadow_blur), 284
+// (border_colors), 300 (ambient shadow) and 320 (transitions). Public inputs
+// accept any struct_size >= the legacy 268-byte layout and normalize into the
+// current internal layout; outputs write only min(caller_size, library_size).
+inline constexpr uint32_t kWyStyleLegacySize = 268;
+inline constexpr uint32_t kWyStyleBorderColorsSize = 284;
+inline constexpr uint32_t kWyStyleAmbientShadowSize = 300;
+bool CopyPublicStyle(const wy_style& input, wy_style* out);
+bool CopyPublicStyleFromBuffer(const void* data, uint32_t available_bytes, wy_style* out);
+bool WritePublicStyle(const wy_style& style, wy_style* out);
 bool ValidateStyle(const wy_style& style);
 bool ValidateTextStyle(const wy_text_style& style);
 bool ValidateCamera(const wy_camera& camera);

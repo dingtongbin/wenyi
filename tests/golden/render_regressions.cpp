@@ -1815,6 +1815,151 @@ bool TestIconButtonNativeTexture() {
   return ok;
 }
 
+bool TestScrollbarTrackColorReset() {
+  constexpr wy_color kBackground = {6, 8, 12, 255};
+  constexpr wy_color kExplicit = {90, 80, 70, 255};
+  constexpr wy_color kTrack = {20, 30, 40, 255};
+  constexpr wy_color kThumb = {200, 40, 40, 255};
+  bool ok = true;
+  auto check_pixel = [&](wy_context* ctx, int x, int y, wy_color expected, const char* label) {
+    Raster raster;
+    if (!Check(Capture(ctx, &raster), label)) {
+      return false;
+    }
+    return Check(NearColor(Pixel(raster, x, y), expected), label);
+  };
+  auto make_scrollbar = [&](wy_context* ctx, float x, float y, bool vertical) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, x, y, 8.0f, 8.0f);
+    style.background = kExplicit;
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_SCROLLBAR;
+    desc.parent = wy_context_root(ctx);
+    desc.style = &style;
+    wy_component bar = 0;
+    if (wy_component_create(ctx, &desc, &bar) != WY_OK) {
+      return wy_component{0};
+    }
+    wy_component_set_bool(ctx, bar, WY_PROP_VERTICAL, vertical ? 1 : 0);
+    wy_component_set_f64(ctx, bar, WY_PROP_THICKNESS, 8.0);
+    wy_component_set_f64(ctx, bar, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+    wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+    return bar;
+  };
+  auto make_area = [&](wy_context* ctx, float y, bool vertical) {
+    wy_style style = {};
+    wy_style_init(&style);
+    SetAbsoluteStyle(&style, 0.0f, y, 100.0f, 80.0f);
+    style.background = kExplicit;
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_SCROLL_AREA;
+    desc.parent = wy_context_root(ctx);
+    desc.style = &style;
+    wy_component area = 0;
+    if (wy_component_create(ctx, &desc, &area) != WY_OK) {
+      return wy_component{0};
+    }
+    wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, vertical ? 1 : 0);
+    wy_component_set_f64(ctx, area, WY_PROP_THICKNESS, 8.0);
+    wy_component_set_f64(ctx, area, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+    wy_style content_style = {};
+    wy_style_init(&content_style);
+    SetAbsoluteStyle(&content_style, 0.0f, 0.0f, vertical ? 100.0f : 300.0f,
+                     vertical ? 300.0f : 80.0f);
+    wy_component_desc content_desc = wy_component_desc_zero();
+    content_desc.type_id = WY_TYPE_CONTAINER;
+    content_desc.parent = area;
+    content_desc.style = &content_style;
+    wy_component content = 0;
+    if (wy_component_create(ctx, &content_desc, &content) != WY_OK) {
+      return wy_component{0};
+    }
+    return area;
+  };
+
+  wy_context* ctx = CreateContext(120, 100, kBackground);
+  ok = ctx != nullptr && ok;
+  if (ctx != nullptr) {
+    const wy_component bar = make_scrollbar(ctx, 10.0f, 0.0f, true);
+    ok = bar != 0 && ok;
+    ok = check_pixel(ctx, 14, 50, kExplicit, "standalone track starts explicit") && ok;
+    wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    ok = check_pixel(ctx, 14, 50, kTrack, "standalone track property paints") && ok;
+    wy_component_reset(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR);
+    ok = check_pixel(ctx, 14, 50, kExplicit, "standalone track reset restores background") && ok;
+    wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    wy_component_reset(ctx, bar, 0);
+    wy_style restored = {};
+    wy_style_init(&restored);
+    SetAbsoluteStyle(&restored, 10.0f, 0.0f, 8.0f, 8.0f);
+    restored.background = kExplicit;
+    wy_component_set_style(ctx, bar, &restored);
+    wy_component_set_bool(ctx, bar, WY_PROP_VERTICAL, 1);
+    wy_component_set_f64(ctx, bar, WY_PROP_THICKNESS, 8.0);
+    wy_component_set_f64(ctx, bar, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+    wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+    ok = check_pixel(ctx, 14, 50, kExplicit, "standalone reset-all clears track override") && ok;
+    wy_context_destroy(ctx);
+  }
+
+  ctx = CreateContext(120, 100, kBackground);
+  ok = ctx != nullptr && ok;
+  if (ctx != nullptr) {
+    const wy_component bar = make_scrollbar(ctx, 0.0f, 20.0f, false);
+    ok = bar != 0 && ok;
+    ok = check_pixel(ctx, 60, 24, kExplicit, "horizontal standalone track starts explicit") && ok;
+    wy_component_set_color(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    ok = check_pixel(ctx, 60, 24, kTrack, "horizontal standalone track paints") && ok;
+    wy_component_reset(ctx, bar, WY_PROP_SCROLLBAR_TRACK_COLOR);
+    ok = check_pixel(ctx, 60, 24, kExplicit,
+                     "horizontal standalone track reset restores background") &&
+         ok;
+    wy_context_destroy(ctx);
+  }
+
+  ctx = CreateContext(120, 100, kBackground);
+  ok = ctx != nullptr && ok;
+  if (ctx != nullptr) {
+    const wy_component area = make_area(ctx, 0.0f, true);
+    ok = area != 0 && ok;
+    ok = check_pixel(ctx, 95, 50, kExplicit, "vertical area track starts explicit") && ok;
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    ok = check_pixel(ctx, 95, 50, kTrack, "vertical area track property paints") && ok;
+    wy_component_reset(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR);
+    ok = check_pixel(ctx, 95, 50, kExplicit, "vertical area track reset restores background") && ok;
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    wy_component_reset(ctx, area, 0);
+    wy_style restored = {};
+    wy_style_init(&restored);
+    SetAbsoluteStyle(&restored, 0.0f, 0.0f, 100.0f, 80.0f);
+    restored.background = kExplicit;
+    wy_component_set_style(ctx, area, &restored);
+    wy_component_set_bool(ctx, area, WY_PROP_VERTICAL, 1);
+    wy_component_set_f64(ctx, area, WY_PROP_THICKNESS, 8.0);
+    wy_component_set_f64(ctx, area, WY_PROP_SCROLLBAR_RADIUS, 0.0);
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_THUMB_COLOR, kThumb);
+    ok = check_pixel(ctx, 95, 50, kExplicit, "vertical area reset-all clears track override") && ok;
+    wy_context_destroy(ctx);
+  }
+
+  ctx = CreateContext(120, 100, kBackground);
+  ok = ctx != nullptr && ok;
+  if (ctx != nullptr) {
+    const wy_component area = make_area(ctx, 10.0f, false);
+    ok = area != 0 && ok;
+    ok = check_pixel(ctx, 50, 85, kExplicit, "horizontal area track starts explicit") && ok;
+    wy_component_set_color(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR, kTrack);
+    ok = check_pixel(ctx, 50, 85, kTrack, "horizontal area track property paints") && ok;
+    wy_component_reset(ctx, area, WY_PROP_SCROLLBAR_TRACK_COLOR);
+    ok = check_pixel(ctx, 50, 85, kExplicit, "horizontal area track reset restores background") &&
+         ok;
+    wy_context_destroy(ctx);
+  }
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -1839,6 +1984,7 @@ int main() {
   ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
+  ok = Check(TestScrollbarTrackColorReset(), "scrollbar track color reset") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "

@@ -16,7 +16,7 @@ namespace wenyi {
 template <typename T>
 class ResourceStore {
  public:
-  ResourceStore() = default;
+  explicit ResourceStore(uint32_t namespace_id = 0) : namespace_id_(namespace_id & 0x7u) {}
   ResourceStore(const ResourceStore&) = delete;
   ResourceStore& operator=(const ResourceStore&) = delete;
 
@@ -69,7 +69,7 @@ class ResourceStore {
     }
     slot->alive = false;
     slot->value = T{};
-    slot->generation = slot->generation == 0xffffffffu ? 1 : slot->generation + 1;
+    slot->generation = slot->generation == kMaxGeneration ? 1 : slot->generation + 1;
     free_.push_back(index);
     --alive_;
   }
@@ -98,6 +98,9 @@ class ResourceStore {
 
  private:
   static constexpr uint32_t kBlockSize = 128;
+  // Upper 3 bits tag the owning resource kind so independent stores (texture,
+  // font, mesh, material, instance) can never emit colliding numeric handles.
+  static constexpr uint32_t kMaxGeneration = 0x1fffffffu;
 
   struct Slot {
     T value = {};
@@ -120,15 +123,20 @@ class ResourceStore {
   const Slot* At(uint32_t index) const { return const_cast<ResourceStore*>(this)->At(index); }
 
   uint64_t MakeHandle(uint32_t index, uint32_t generation) const {
-    return (static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index + 1);
+    return (static_cast<uint64_t>(namespace_id_) << 61) |
+           (static_cast<uint64_t>(generation & kMaxGeneration) << 32) |
+           static_cast<uint64_t>(index + 1);
   }
 
   bool Decode(uint64_t handle, uint32_t* index, uint32_t* generation) const {
     if (handle == 0) {
       return false;
     }
+    if (static_cast<uint32_t>(handle >> 61) != namespace_id_) {
+      return false;
+    }
     const uint32_t raw_index = static_cast<uint32_t>(handle & 0xffffffffu);
-    const uint32_t raw_generation = static_cast<uint32_t>(handle >> 32);
+    const uint32_t raw_generation = static_cast<uint32_t>((handle >> 32) & kMaxGeneration);
     if (raw_index == 0 || raw_generation == 0) {
       return false;
     }
@@ -137,6 +145,7 @@ class ResourceStore {
     return true;
   }
 
+  uint32_t namespace_id_ = 0;
   std::vector<std::unique_ptr<Slot[]>> blocks_;
   std::vector<uint32_t> free_;
   uint32_t next_index_ = 0;

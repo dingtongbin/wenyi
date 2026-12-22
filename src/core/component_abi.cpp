@@ -1571,7 +1571,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
   }
   switch (lookup.type) {
     case WY_TYPE_CHECKBOX: {
-      wy_style box;
+      wy_style box = {};
       wy_style_init(&box);
       SetBoxLength(&box.width, WY_LENGTH_PX, 16.0f);
       SetBoxLength(&box.height, WY_LENGTH_PX, 16.0f);
@@ -1588,7 +1588,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->indicator_node == 0) {
         return false;
       }
-      wy_style mark;
+      wy_style mark = {};
       wy_style_init(&mark);
       SetBoxLength(&mark.width, WY_LENGTH_PX, 10.0f);
       SetBoxLength(&mark.height, WY_LENGTH_PX, 10.0f);
@@ -1602,7 +1602,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       }
       PushCheckMark(wenyi::FindNode(lookup.ctx, data->mark_node));
       // Indeterminate shows a short white dash instead of a check mark.
-      wy_style dash;
+      wy_style dash = {};
       ApplyBoxStyle(&dash, 8.0f, 2.0f, 1.0f, wy_color{0xFF, 0xFF, 0xFF, 0xFF},
                     wy_color{0, 0, 0, 0});
       dash.position = WY_POSITION_ABSOLUTE;
@@ -1614,7 +1614,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
     case WY_TYPE_RADIO: {
       // The ring is a filled circle (borders are rectangular in the painter),
       // with a white face and an ink dot layered on top.
-      wy_style ring;
+      wy_style ring = {};
       wy_style_init(&ring);
       SetBoxLength(&ring.width, WY_LENGTH_PX, 16.0f);
       SetBoxLength(&ring.height, WY_LENGTH_PX, 16.0f);
@@ -1626,7 +1626,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->indicator_node == 0) {
         return false;
       }
-      wy_style face;
+      wy_style face = {};
       ApplyBoxStyle(&face, 14.0f, 14.0f, 999.0f, wy_color{0xFF, 0xFF, 0xFF, 0xFF},
                     wy_color{0, 0, 0, 0});
       face.position = WY_POSITION_ABSOLUTE;
@@ -1636,7 +1636,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->face_node == 0) {
         return false;
       }
-      wy_style dot;
+      wy_style dot = {};
       ApplyBoxStyle(&dot, 6.0f, 6.0f, 999.0f, kControlInk, wy_color{0, 0, 0, 0});
       dot.position = WY_POSITION_ABSOLUTE;
       SetBoxLength(&dot.left, WY_LENGTH_PX, 5.0f);
@@ -1645,7 +1645,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       return data->mark_node != 0;
     }
     case WY_TYPE_TOGGLE: {
-      wy_style track;
+      wy_style track = {};
       wy_style_init(&track);
       SetBoxLength(&track.width, WY_LENGTH_PX, 34.0f);
       SetBoxLength(&track.height, WY_LENGTH_PX, 18.0f);
@@ -1661,14 +1661,14 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->track_node == 0) {
         return false;
       }
-      wy_style thumb;
+      wy_style thumb = {};
       ApplyBoxStyle(&thumb, 12.0f, 12.0f, 999.0f, wy_color{0xFF, 0xFF, 0xFF, 0xFF},
                     wy_color{0, 0, 0, 0});
       data->thumb_node = CreateVisualChild(lookup.ctx, data->track_node, WY_NODE_BOX, thumb);
       return data->thumb_node != 0;
     }
     case WY_TYPE_RANGE: {
-      wy_style track;
+      wy_style track = {};
       wy_style_init(&track);
       SetBoxLength(&track.width, WY_LENGTH_PERCENT, 100.0f);
       SetBoxLength(&track.height, WY_LENGTH_PX, 4.0f);
@@ -1682,7 +1682,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->track_node == 0) {
         return false;
       }
-      wy_style fill;
+      wy_style fill = {};
       wy_style_init(&fill);
       SetBoxLength(&fill.width, WY_LENGTH_PERCENT, 0.0f);
       SetBoxLength(&fill.height, WY_LENGTH_PERCENT, 100.0f);
@@ -1695,7 +1695,7 @@ bool CreateChoiceChildren(Lookup& lookup) {
       if (data->fill_node == 0) {
         return false;
       }
-      wy_style thumb;
+      wy_style thumb = {};
       ApplyBoxStyle(&thumb, kRangeThumbSize, kRangeThumbSize, 999.0f, kControlInk,
                     wy_color{0, 0, 0, 0});
       thumb.position = WY_POSITION_ABSOLUTE;
@@ -2598,13 +2598,15 @@ wy_status SetActionProperty(Lookup& lookup, uint32_t prop, const wy_value& value
       return WY_OK;
     }
     case WY_PROP_ICON: {
-      if (value.handle != 0 && lookup.ctx->textures.Get(value.handle) == nullptr) {
+      if (value.handle != 0) {
         if (lookup.ctx->fonts.Get(value.handle) != nullptr) {
           return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT,
                       "icon expects a texture handle; font handles are not supported", 35,
                       operation);
         }
-        return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "icon handle is invalid", 34, operation);
+        if (lookup.ctx->textures.Get(value.handle) == nullptr) {
+          return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "icon handle is invalid", 34, operation);
+        }
       }
       data->icon_handle = value.handle;
       UpdateActionVisuals(lookup);
@@ -4661,6 +4663,25 @@ wy_status ResetProperty(Lookup& lookup, uint32_t prop, std::string_view operatio
       return extension_status;
     }
   }
+  if (prop == WY_PROP_SCROLLBAR_TRACK_COLOR) {
+    if (lookup.data == nullptr) {
+      return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+    }
+    lookup.data->scrollbar_track_color = wy_color{};
+    lookup.data->scrollbar_track_color_set = false;
+    if (lookup.type == WY_TYPE_SCROLLBAR) {
+      SyncVisual(lookup);
+      UpdateFeedbackVisuals(lookup);
+    } else if (lookup.type == WY_TYPE_SCROLL_AREA) {
+      wenyi::SyncScrollIndicatorComponent(lookup.ctx, lookup.id);
+    }
+    return WY_OK;
+  }
+  if (prop == WY_PROP_THICKNESS && def->value_kind == WY_VALUE_F64 && def->default_f64 <= 0.0) {
+    const double fallback =
+        (lookup.type == WY_TYPE_SCROLL_AREA || lookup.type == WY_TYPE_SCROLLBAR) ? 4.0 : 1.0;
+    return SetProperty(lookup, prop, MakeF64(fallback), operation);
+  }
   wy_value value = {};
   value.struct_size = WY_VALUE_MIN_SIZE;
   switch (def->value_kind) {
@@ -5412,8 +5433,14 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       }
     }
   }
-  if (desc->style != nullptr && !wenyi::ValidateStyle(*desc->style)) {
-    return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "component style is invalid", 48, "component.create");
+  wy_style normalized_style = {};
+  const bool has_style = desc->style != nullptr;
+  if (has_style) {
+    if (!wenyi::CopyPublicStyle(*desc->style, &normalized_style) ||
+        !wenyi::ValidateStyle(normalized_style)) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "component style is invalid", 48,
+                  "component.create");
+    }
   }
   if (desc->text_style != nullptr && !wenyi::ValidateTextStyle(*desc->text_style)) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "component text style is invalid", 49,
@@ -5429,7 +5456,8 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   }
 
   const wy_node_kind kind = desc->type_id == WY_TYPE_TEXT ? WY_NODE_TEXT : WY_NODE_BOX;
-  const wy_node host = wenyi::CreateNode(ctx, parent, kind, desc->style);
+  const wy_node host =
+      wenyi::CreateNode(ctx, parent, kind, has_style ? &normalized_style : nullptr);
   if (host == 0) {
     return ctx->last_error_status == WY_OK ? WY_ERR_INVALID_STATE : ctx->last_error_status;
   }
@@ -5450,26 +5478,26 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
   } else if (desc->type_id == WY_TYPE_BUTTON) {
     lookup.node->text_style.align = 1;
   }
-  if (desc->style != nullptr) {
+  if (has_style) {
     lookup.data->has_explicit_style = true;
-    lookup.data->explicit_style = *desc->style;
-    lookup.data->opacity = desc->style->opacity;
-    lookup.data->cursor = desc->style->cursor;
-    lookup.data->gap = static_cast<double>(desc->style->gap);
-    lookup.data->padding = wy_insets{desc->style->padding[0], desc->style->padding[1],
-                                     desc->style->padding[2], desc->style->padding[3]};
+    lookup.data->explicit_style = normalized_style;
+    lookup.data->opacity = normalized_style.opacity;
+    lookup.data->cursor = normalized_style.cursor;
+    lookup.data->gap = static_cast<double>(normalized_style.gap);
+    lookup.data->padding = wy_insets{normalized_style.padding[0], normalized_style.padding[1],
+                                     normalized_style.padding[2], normalized_style.padding[3]};
     lookup.data->padding_set = false;
-    lookup.data->margin = wy_insets{desc->style->margin[0], desc->style->margin[1],
-                                    desc->style->margin[2], desc->style->margin[3]};
+    lookup.data->margin = wy_insets{normalized_style.margin[0], normalized_style.margin[1],
+                                    normalized_style.margin[2], normalized_style.margin[3]};
     lookup.data->margin_set = false;
-    lookup.data->background = desc->style->background;
+    lookup.data->background = normalized_style.background;
     lookup.data->background_set = false;
-    lookup.data->border_color = desc->style->border_color;
-    lookup.data->border_width = desc->style->border_width[0];
-    lookup.data->border_radius = desc->style->border_radius[0];
+    lookup.data->border_color = normalized_style.border_color;
+    lookup.data->border_width = normalized_style.border_width[0];
+    lookup.data->border_radius = normalized_style.border_radius[0];
     lookup.data->border_set = false;
-    lookup.data->align_items = desc->style->align_items;
-    lookup.data->justify_content = desc->style->justify_content;
+    lookup.data->align_items = normalized_style.align_items;
+    lookup.data->justify_content = normalized_style.justify_content;
     wenyi::ApplyStateStyle(ctx, host, *lookup.data);
   }
 
@@ -6065,6 +6093,13 @@ wy_status WY_CALL wy_component_reset(wy_context* ctx, wy_component component, ui
       return text_style_status;
     }
     wy_status last = WY_OK;
+    if (lookup.type == WY_TYPE_SCROLLBAR || lookup.type == WY_TYPE_SCROLL_AREA) {
+      const wy_status track_reset =
+          ResetProperty(lookup, WY_PROP_SCROLLBAR_TRACK_COLOR, "component.reset");
+      if (track_reset != WY_OK) {
+        last = track_reset;
+      }
+    }
     const uint32_t owner = ContractOwner(lookup.type);
     for (const auto& member : wenyi::component_registry::kTypeProps) {
       if (member.owner != owner) {
@@ -7705,25 +7740,26 @@ wy_status WY_CALL wy_component_set_style(wy_context* ctx, wy_component component
     wenyi::ApplyStateStyle(ctx, component, *lookup.data);
     return WY_OK;
   }
-  if (!wenyi::ValidateStyle(*style)) {
+  wy_style normalized_style = {};
+  if (!wenyi::CopyPublicStyle(*style, &normalized_style) ||
+      !wenyi::ValidateStyle(normalized_style)) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "style is invalid", 48, "component.set_style");
   }
   lookup.data->has_explicit_style = true;
-  lookup.data->explicit_style = *style;
-  lookup.data->explicit_style->struct_size = sizeof(wy_style);
-  lookup.data->opacity = style->opacity;
-  lookup.data->cursor = style->cursor;
-  lookup.data->gap = static_cast<double>(style->gap);
-  lookup.data->align_items = style->align_items;
-  lookup.data->justify_content = style->justify_content;
-  lookup.data->padding =
-      wy_insets{style->padding[0], style->padding[1], style->padding[2], style->padding[3]};
-  lookup.data->margin =
-      wy_insets{style->margin[0], style->margin[1], style->margin[2], style->margin[3]};
-  lookup.data->background = style->background;
-  lookup.data->border_color = style->border_color;
-  lookup.data->border_width = style->border_width[0];
-  lookup.data->border_radius = style->border_radius[0];
+  lookup.data->explicit_style = normalized_style;
+  lookup.data->opacity = normalized_style.opacity;
+  lookup.data->cursor = normalized_style.cursor;
+  lookup.data->gap = static_cast<double>(normalized_style.gap);
+  lookup.data->align_items = normalized_style.align_items;
+  lookup.data->justify_content = normalized_style.justify_content;
+  lookup.data->padding = wy_insets{normalized_style.padding[0], normalized_style.padding[1],
+                                   normalized_style.padding[2], normalized_style.padding[3]};
+  lookup.data->margin = wy_insets{normalized_style.margin[0], normalized_style.margin[1],
+                                  normalized_style.margin[2], normalized_style.margin[3]};
+  lookup.data->background = normalized_style.background;
+  lookup.data->border_color = normalized_style.border_color;
+  lookup.data->border_width = normalized_style.border_width[0];
+  lookup.data->border_radius = normalized_style.border_radius[0];
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
   return WY_OK;
 }
@@ -7734,7 +7770,7 @@ wy_status WY_CALL wy_component_get_style(wy_context* ctx, wy_component component
   if (status != WY_OK) {
     return status;
   }
-  if (out == nullptr || out->struct_size < sizeof(wy_style)) {
+  if (out == nullptr || out->struct_size < wenyi::kWyStyleLegacySize) {
     return Fail(ctx, WY_ERR_ABI_STRUCT_TOO_SMALL, "style output struct_size is too small", 71,
                 "component.get_style");
   }
@@ -7743,10 +7779,7 @@ wy_status WY_CALL wy_component_get_style(wy_context* ctx, wy_component component
     return Fail(ctx, WY_ERR_NOT_FOUND, "component has no explicit style", 72,
                 "component.get_style");
   }
-  const wy_style& style = *lookup.data->explicit_style;
-  const uint32_t written = std::min<uint32_t>(out->struct_size, sizeof(style));
-  std::memcpy(out, &style, written);
-  out->struct_size = written;
+  wenyi::WritePublicStyle(*lookup.data->explicit_style, out);
   return WY_OK;
 }
 
@@ -7773,12 +7806,13 @@ wy_status WY_CALL wy_component_set_state_style(wy_context* ctx, wy_component com
     }
     return WY_OK;
   }
-  if (!wenyi::ValidateStyle(*style)) {
+  wy_style normalized_style = {};
+  if (!wenyi::CopyPublicStyle(*style, &normalized_style) ||
+      !wenyi::ValidateStyle(normalized_style)) {
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "state style is invalid", 48,
                 "component.set_state_style");
   }
-  lookup.data->state_styles[state] = *style;
-  lookup.data->state_styles[state]->struct_size = sizeof(wy_style);
+  lookup.data->state_styles[state] = normalized_style;
   wenyi::ApplyStateStyle(ctx, component, *lookup.data);
   if (lookup.type == WY_TYPE_LIST) {
     ApplyListRowStyles(lookup);
@@ -7798,17 +7832,14 @@ wy_status WY_CALL wy_component_get_state_style(wy_context* ctx, wy_component com
     return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "style state is invalid", 73,
                 "component.get_state_style");
   }
-  if (out == nullptr || out->struct_size < sizeof(wy_style)) {
+  if (out == nullptr || out->struct_size < wenyi::kWyStyleLegacySize) {
     return Fail(ctx, WY_ERR_ABI_STRUCT_TOO_SMALL, "style output struct_size is too small", 71,
                 "component.get_state_style");
   }
   if (lookup.data == nullptr || !lookup.data->state_styles[state].has_value()) {
     return Fail(ctx, WY_ERR_NOT_FOUND, "state style is not set", 74, "component.get_state_style");
   }
-  const wy_style& style = *lookup.data->state_styles[state];
-  const uint32_t written = std::min<uint32_t>(out->struct_size, sizeof(style));
-  std::memcpy(out, &style, written);
-  out->struct_size = written;
+  wenyi::WritePublicStyle(*lookup.data->state_styles[state], out);
   return WY_OK;
 }
 

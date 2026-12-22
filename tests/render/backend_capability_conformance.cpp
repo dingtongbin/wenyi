@@ -384,8 +384,8 @@ PresentResult CheckPresent(const char* driver) {
     return PresentResult::kFail;
   }
   wy_info info = {};
-  bool ok =
-      wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK && (info.capabilities & WY_RENDER_CAP_PRESENT) != 0;
+  bool ok = wy_context_get_info(ctx, &info, sizeof(info)) == WY_OK &&
+            (info.capabilities & WY_RENDER_CAP_PRESENT) != 0;
   wy_style root_style = {};
   wy_style_init(&root_style, sizeof(root_style));
   root_style.background = kBackground;

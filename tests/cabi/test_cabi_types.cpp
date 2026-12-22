@@ -3646,10 +3646,9 @@ void TestLegacyStyleCompatibility() {
   alignas(wy_canvas_desc) unsigned char direct_legacy_canvas[276 + 32];
   std::memset(direct_legacy_canvas, 0xAB, sizeof(direct_legacy_canvas));
   wy_canvas_desc_init(reinterpret_cast<wy_canvas_desc*>(direct_legacy_canvas), 276u);
-  WY_TEST_CHECK_EQ(
-      reinterpret_cast<const wy_canvas_desc*>(direct_legacy_canvas)->struct_size, 276u);
-  WY_TEST_CHECK_EQ(
-      reinterpret_cast<const wy_style*>(direct_legacy_canvas + 4)->struct_size, 268u);
+  WY_TEST_CHECK_EQ(reinterpret_cast<const wy_canvas_desc*>(direct_legacy_canvas)->struct_size,
+                   276u);
+  WY_TEST_CHECK_EQ(reinterpret_cast<const wy_style*>(direct_legacy_canvas + 4)->struct_size, 268u);
   for (size_t index = 276; index < sizeof(direct_legacy_canvas); ++index) {
     WY_TEST_CHECK_EQ(direct_legacy_canvas[index], static_cast<unsigned char>(0xAB));
   }

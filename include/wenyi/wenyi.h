@@ -2112,8 +2112,7 @@ static inline wy_status wy_window_get_metrics_for_size(wy_window* window, wy_win
 }
 
 #define wy_window_desc_init(desc, bytes) wy_window_desc_init_for_size((desc), (bytes))
-#define wy_context_get_info(ctx, out, bytes) \
-  wy_context_get_info_for_size((ctx), (out), (bytes))
+#define wy_context_get_info(ctx, out, bytes) wy_context_get_info_for_size((ctx), (out), (bytes))
 #define wy_window_get_metrics(window, out, bytes) \
   wy_window_get_metrics_for_size((window), (out), (bytes))
 

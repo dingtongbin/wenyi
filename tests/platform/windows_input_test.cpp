@@ -201,7 +201,8 @@ int main() {
     return 77;
   }
   wy_info info = {};
-  if (wy_context_get_info(ctx, &info, sizeof(info)) != WY_OK || std::strcmp(info.platform_id, "sdl3") != 0) {
+  if (wy_context_get_info(ctx, &info, sizeof(info)) != WY_OK ||
+      std::strcmp(info.platform_id, "sdl3") != 0) {
     std::printf("windows input skipped: SDL3 platform adapter unavailable\n");
     wy_context_destroy(ctx);
     return 77;
@@ -421,9 +422,9 @@ int main() {
   const float by = label_rect.y + label_rect.h * 0.5f;
 
   wy_window_metrics metrics = {};
-  if (wy_window_get_metrics(window, &metrics, sizeof(metrics)) != WY_OK || metrics.logical_width <= 0 ||
-      metrics.logical_height <= 0 || metrics.pixel_width <= 0 || metrics.pixel_height <= 0 ||
-      metrics.scale <= 0.0f) {
+  if (wy_window_get_metrics(window, &metrics, sizeof(metrics)) != WY_OK ||
+      metrics.logical_width <= 0 || metrics.logical_height <= 0 || metrics.pixel_width <= 0 ||
+      metrics.pixel_height <= 0 || metrics.scale <= 0.0f) {
     return Fail("window metrics");
   }
   // SDL3 pointer/pen events use the native client pixel space on Windows. The

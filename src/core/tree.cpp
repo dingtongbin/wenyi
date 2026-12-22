@@ -165,6 +165,53 @@ bool ValidateStyle(const wy_style& style) {
   return true;
 }
 
+bool CopyPublicStyleFromBuffer(const void* data, uint32_t available_bytes, wy_style* out) {
+  if (data == nullptr || out == nullptr || available_bytes < sizeof(uint32_t)) {
+    return false;
+  }
+  uint32_t declared = 0;
+  std::memcpy(&declared, data, sizeof(declared));
+  uint32_t bytes = declared == 0 ? static_cast<uint32_t>(sizeof(wy_style)) : declared;
+  if (bytes < kWyStyleLegacySize || bytes > available_bytes) {
+    return false;
+  }
+  bytes = std::min<uint32_t>(bytes, static_cast<uint32_t>(sizeof(wy_style)));
+  wy_style normalized = {};
+  std::memcpy(&normalized, data, bytes);
+  normalized.struct_size = sizeof(wy_style);
+  *out = normalized;
+  return true;
+}
+
+bool CopyPublicStyle(const wy_style& input, wy_style* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  const uint32_t declared = input.struct_size;
+  uint32_t bytes = declared == 0 ? static_cast<uint32_t>(sizeof(wy_style)) : declared;
+  if (bytes < kWyStyleLegacySize) {
+    return false;
+  }
+  bytes = std::min<uint32_t>(bytes, static_cast<uint32_t>(sizeof(wy_style)));
+  wy_style normalized = {};
+  std::memcpy(&normalized, &input, bytes);
+  normalized.struct_size = sizeof(wy_style);
+  *out = normalized;
+  return true;
+}
+
+bool WritePublicStyle(const wy_style& style, wy_style* out) {
+  if (out == nullptr || out->struct_size < kWyStyleLegacySize) {
+    return false;
+  }
+  const uint32_t written =
+      std::min<uint32_t>(out->struct_size, static_cast<uint32_t>(sizeof(wy_style)));
+  wy_style temp = style;
+  temp.struct_size = written;
+  std::memcpy(out, &temp, written);
+  return true;
+}
+
 bool ValidateTextStyle(const wy_text_style& style) {
   if (!ValidStruct(&style, sizeof(style))) {
     return false;
@@ -317,12 +364,17 @@ wy_node CreateNode(wy_context* ctx, wy_node parent, wy_node_kind kind, const wy_
     SetError(ctx, WY_ERR_INVALID_HANDLE, "parent node does not exist");
     return 0;
   }
-  if (style != nullptr && !ValidateStyle(*style)) {
-    SetError(ctx, WY_ERR_INVALID_ARGUMENT, "style is invalid");
-    return 0;
+  wy_style normalized_style = {};
+  const wy_style* effective_style = nullptr;
+  if (style != nullptr) {
+    if (!CopyPublicStyle(*style, &normalized_style) || !ValidateStyle(normalized_style)) {
+      SetError(ctx, WY_ERR_INVALID_ARGUMENT, "style is invalid");
+      return 0;
+    }
+    effective_style = &normalized_style;
   }
   try {
-    const wy_node id = ctx->nodes.Create(parent, kind, style);
+    const wy_node id = ctx->nodes.Create(parent, kind, effective_style);
     if (id == 0) {
       SetError(ctx, WY_ERR_INVALID_STATE, "node allocation failed");
       return 0;
@@ -412,11 +464,26 @@ wy_node wy_text_create(wy_context* ctx, wy_node parent, const char* utf8, uint32
 wy_node wy_canvas_create(wy_context* ctx, wy_node parent, const wy_canvas_desc* desc) {
   wy_style style = {};
   if (desc != nullptr) {
-    if (!wenyi::ValidStruct(desc, sizeof(*desc))) {
+    constexpr uint32_t kStyleOffset = static_cast<uint32_t>(offsetof(wy_canvas_desc, style));
+    constexpr uint32_t kLegacyDescSize =
+        sizeof(wy_canvas_desc) - (sizeof(wy_style) - wenyi::kWyStyleLegacySize);
+    const uint32_t declared = desc->struct_size;
+    if (declared != 0 && declared < kLegacyDescSize) {
       wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "canvas descriptor is invalid");
       return 0;
     }
-    style = desc->style;
+    uint32_t limit = static_cast<uint32_t>(sizeof(*desc));
+    if (declared >= kLegacyDescSize && declared <= sizeof(*desc)) {
+      limit = declared;
+    }
+    const uint32_t style_available =
+        static_cast<uint32_t>(sizeof(wy_style)) - (static_cast<uint32_t>(sizeof(*desc)) - limit);
+    if (limit < kStyleOffset + wenyi::kWyStyleLegacySize ||
+        !wenyi::CopyPublicStyleFromBuffer(reinterpret_cast<const uint8_t*>(desc) + kStyleOffset,
+                                          style_available, &style)) {
+      wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "canvas style is invalid");
+      return 0;
+    }
   } else {
     wy_style_init(&style);
   }
@@ -452,11 +519,10 @@ wy_status wy_node_set_style(wy_context* ctx, wy_node id, const wy_style* style) 
   if (node == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
-  if (style == nullptr || !wenyi::ValidateStyle(*style)) {
+  wy_style next = {};
+  if (style == nullptr || !wenyi::CopyPublicStyle(*style, &next) || !wenyi::ValidateStyle(next)) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  wy_style next = *style;
-  next.struct_size = sizeof(next);
   const bool layout_changed = !wenyi::SameLayoutStyle(node->style, next);
   const bool paint_changed = !wenyi::SamePaintStyle(node->style, next);
   if (!layout_changed && !paint_changed) {

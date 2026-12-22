@@ -1413,12 +1413,17 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
       style.display = WY_DISPLAY_ROW;
       style.align_items = WY_ALIGN_CENTER;
       style.justify_content = WY_JUSTIFY_CENTER;
-      if (style.gap == 0.0f) {
-        // An explicit style's gap is authoritative, including zero. A state
-        // style that leaves gap unset inherits the base explicit gap, while a
+      if (std::signbit(style.gap)) {
+        // Negative zero marks an unspecified gap. An explicit style's gap is
+        // authoritative, including an explicit zero; an unset state-style gap
+        // inherits the explicit base or normal recipe gap, while a
         // default-created button keeps the intrinsic 6px content gap.
-        if (data.has_explicit_style && data.explicit_style.has_value()) {
+        if (data.has_explicit_style && data.explicit_style.has_value() &&
+            !std::signbit(data.explicit_style->gap)) {
           style.gap = data.explicit_style->gap;
+        } else if (data.state_styles[WY_STYLE_STATE_NORMAL].has_value() &&
+                   !std::signbit(data.state_styles[WY_STYLE_STATE_NORMAL]->gap)) {
+          style.gap = data.state_styles[WY_STYLE_STATE_NORMAL]->gap;
         } else {
           style.gap = 6.0f;
         }
@@ -1449,7 +1454,7 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
     case WY_TYPE_RANGE:
       style.display = WY_DISPLAY_ROW;
       style.align_items = WY_ALIGN_CENTER;
-      if (style.gap == 0.0f) {
+      if (std::signbit(style.gap)) {
         style.gap = 6.0f;
       }
       break;
@@ -1565,6 +1570,9 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   }
   if (data.padding_set) {
     SetPadding(style.padding, data.padding);
+  }
+  if (std::signbit(style.gap)) {
+    style.gap = 0.0f;
   }
   if (data.margin_set) {
     SetMargin(style.margin, data.margin);

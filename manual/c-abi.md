@@ -52,6 +52,14 @@ Descriptors and outputs start with `uint32_t struct_size`.
 - Zero-initialized structures may be accepted as the current minimal layout
   where documented.
 - Reserved fields must be zero unless a future version defines them.
+- `wy_style` extensions are additive and size-tolerant: inputs with legacy
+  268-byte (through `shadow_blur`), 284-byte (`border_colors`), 300-byte
+  (ambient shadow) or current 320-byte layouts are normalized, missing fields
+  read as zero, and style output getters write `min(caller_size, library_size)`
+  bytes and update `struct_size`. Zero-initialize current `wy_style` values
+  before `wy_style_init`; a caller reusing an older-size buffer sets
+  `struct_size` to its declared layout before calling `wy_style_init` so only
+  that many bytes are written.
 
 ### Handles
 

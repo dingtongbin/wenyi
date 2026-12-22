@@ -111,6 +111,9 @@ expose additive indicator properties:
 and `WY_PROP_SCROLLBAR_RADIUS` (`-1` selects the automatic pill radius). Track
 transparent and neutral thumb defaults stay unchanged when unset; hover and
 pressed thumb colors apply to the thumb under the pointer while enabled.
+Resetting `WY_PROP_SCROLLBAR_TRACK_COLOR` (individually or through reset-all)
+clears the track-color override so explicit backgrounds and intrinsic defaults
+show through again in both vertical and horizontal modes.
 `ProgressBar` indeterminate segments advance along the active axis.
 
 `List` treats its state-style slots as per-row recipes:
@@ -459,9 +462,11 @@ NUL-terminated, up to `WY_FONT_FAMILY_MAX` bytes), `font_weight` (OS/2
 using OpenType family/weight/slant metadata, preserving deterministic provider
 order on ties. An explicit non-zero `font` handle remains authoritative and
 ignores the metadata; a missing family falls back to the context default face
-without changing layout validity. `Button` and `IconButton` default to a 6px content gap when
-created without an explicit style; once an explicit style is supplied its
-`gap` value is authoritative, including an explicit zero. `Divider` fills its
+without changing layout validity. `Button` and `IconButton` default to a 6px
+content gap when no gap is declared (including an explicit style that omits
+gap); declaring `gap` in the explicit base style is authoritative, including
+an explicit zero. A state style may leave gap unset to inherit the base gap or
+declare its own gap (including zero) to override it. `Divider` fills its
 main axis and uses `WY_PROP_THICKNESS` only for axes left `AUTO`; explicit
 width/height and flex shrink/grow values remain authoritative. `IconButton`
 accepts only texture resource handles in `WY_PROP_ICON`; passing a font handle

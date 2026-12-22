@@ -1710,8 +1710,10 @@ static inline void wy_style_set_opacity(wy_style* style, float opacity) {
 }
 
 #if defined(__GNUC__) || defined(__clang__)
+#define WY_WENYI_HAS_OBJECT_SIZE 1
 #define WY_WENYI_OBJECT_SIZE_SIZE(expr) __builtin_object_size((expr), 1)
 #else
+#define WY_WENYI_HAS_OBJECT_SIZE 0
 #define WY_WENYI_OBJECT_SIZE_SIZE(expr) ((size_t)-1)
 #endif
 
@@ -1723,10 +1725,10 @@ static inline uint32_t wy_effective_size_for_known(size_t known, uint32_t curren
     }
     return legacy;
   }
-#if defined(_MSC_VER) && !defined(__clang__)
-  return current;
-#else
+#if WY_WENYI_HAS_OBJECT_SIZE
   return legacy;
+#else
+  return current;
 #endif
 }
 
@@ -1742,15 +1744,19 @@ static inline uint32_t wy_effective_size_current_default(size_t known, uint32_t 
 }
 
 /* Source-compatible size-aware initialization macros. Taking the address (for
- * example resolving the exported symbol from an old binary) does not expand. */
-#define wy_style_init(style)                                                                 \
-  wy_style_init_for_size((style),                                                            \
-                         wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(style), \
-                                                           (uint32_t)sizeof(wy_style), 268u))
-#define wy_canvas_desc_init(desc)                                                \
-  wy_canvas_desc_init_for_size(                                                  \
-      (desc), wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
-                                                (uint32_t)sizeof(wy_canvas_desc), 276u))
+ * example resolving the exported symbol from an old binary) does not expand.
+ * When the object size is unknown, style/canvas default to the legacy minimal
+ * layout on object-size-capable toolchains and current layout without
+ * object-size support; window/output/view3d macros default to current layout.
+ * Explicit historical layouts use the exported legacy-safe symbols or the
+ * matching *_for_size helpers. */
+#define wy_style_init(style)                                                                    \
+  wy_style_init_for_size((style), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(style), \
+                                                              (uint32_t)sizeof(wy_style), 268u))
+#define wy_canvas_desc_init(desc)                                          \
+  wy_canvas_desc_init_for_size(                                            \
+      (desc), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
+                                          (uint32_t)sizeof(wy_canvas_desc), 276u))
 /// Initializes a texture descriptor with RGBA8_UNORM.
 WY_API void wy_texture_desc_init(wy_texture_desc* desc);
 
@@ -2129,7 +2135,7 @@ static inline void wy_prepare_legacy_output_size(void* out, size_t known, uint32
   }
   uint32_t* size = (uint32_t*)out;
   if (*size == 0) {
-    *size = wy_effective_size_for_known(known, current, legacy);
+    *size = wy_effective_size_current_default(known, current, legacy);
   }
 }
 
@@ -2146,10 +2152,10 @@ static inline wy_status wy_window_get_metrics_prepare(wy_window* window, wy_wind
   return wy_window_get_metrics(window, out);
 }
 
-#define wy_window_desc_init(desc)                                                           \
-  wy_window_desc_init_for_size((desc),                                                      \
-                               wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
-                                                           (uint32_t)sizeof(wy_window_desc), 72u))
+#define wy_window_desc_init(desc)                                                \
+  wy_window_desc_init_for_size(                                                  \
+      (desc), wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
+                                                (uint32_t)sizeof(wy_window_desc), 72u))
 #define wy_context_get_info(ctx, out) \
   wy_context_get_info_prepare((ctx), (out), WY_WENYI_OBJECT_SIZE_SIZE(out))
 #define wy_window_get_metrics(window, out) \

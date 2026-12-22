@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -17,6 +18,22 @@
 #include "wenyi/wenyi_components.h"
 
 namespace {
+
+#if defined(__GNUC__) || defined(__clang__)
+#define WY_TEST_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define WY_TEST_NOINLINE __declspec(noinline)
+#else
+#define WY_TEST_NOINLINE
+#endif
+
+#if WY_WENYI_HAS_OBJECT_SIZE
+WY_TEST_NOINLINE void InitStyleThroughPointer(wy_style* style) { wy_style_init(style); }
+
+WY_TEST_NOINLINE void InitCanvasDescThroughPointer(wy_canvas_desc* desc) {
+  wy_canvas_desc_init(desc);
+}
+#endif
 
 wy_context* MakeContext(int width = 320, int height = 240) {
   wy_config config = {};
@@ -3637,13 +3654,57 @@ void TestLegacyStyleCompatibility() {
   }
   alignas(wy_style) unsigned char current_storage[sizeof(wy_style) + 32];
   std::memset(current_storage, 0x5A, sizeof(current_storage));
+  wy_style_init(reinterpret_cast<wy_style*>(current_storage));
   auto* current_style = reinterpret_cast<wy_style*>(current_storage);
-  wy_style_init(current_style);
   WY_TEST_CHECK_EQ(current_style->struct_size, sizeof(wy_style));
   WY_TEST_CHECK_EQ(current_style->transition_properties, 0u);
   WY_TEST_CHECK(std::signbit(current_style->gap));
   for (size_t index = sizeof(wy_style); index < sizeof(current_storage); ++index) {
     WY_TEST_CHECK_EQ(current_storage[index], static_cast<unsigned char>(0x5A));
+  }
+
+  /* Legacy style/canvas macros through a pointer helper never write past the
+   * minimal historical layouts when object size is unknown (#101). */
+  {
+    auto* heap_style = static_cast<wy_style*>(std::malloc(sizeof(wy_style) + 32));
+    WY_TEST_CHECK(heap_style != nullptr);
+    if (heap_style != nullptr) {
+      auto* raw = reinterpret_cast<unsigned char*>(heap_style);
+      std::memset(raw, 0xAB, sizeof(wy_style) + 32);
+#if WY_WENYI_HAS_OBJECT_SIZE
+      InitStyleThroughPointer(heap_style);
+#else
+      wy_style_init_for_size(heap_style, 268u);
+#endif
+      WY_TEST_CHECK_EQ(heap_style->struct_size, 268u);
+      WY_TEST_CHECK_EQ(heap_style->display, WY_DISPLAY_BLOCK);
+      WY_TEST_CHECK(heap_style->opacity == 1.0f);
+      WY_TEST_CHECK(heap_style->transform[0] == 1.0f);
+      for (size_t index = 268; index < 268 + 32u; ++index) {
+        WY_TEST_CHECK_EQ(raw[index], static_cast<unsigned char>(0xAB));
+      }
+      std::free(heap_style);
+    }
+  }
+  {
+    auto* heap_canvas = static_cast<wy_canvas_desc*>(std::malloc(sizeof(wy_canvas_desc) + 32));
+    WY_TEST_CHECK(heap_canvas != nullptr);
+    if (heap_canvas != nullptr) {
+      auto* raw = reinterpret_cast<unsigned char*>(heap_canvas);
+      std::memset(raw, 0xAB, sizeof(wy_canvas_desc) + 32);
+#if WY_WENYI_HAS_OBJECT_SIZE
+      InitCanvasDescThroughPointer(heap_canvas);
+#else
+      wy_canvas_desc_init_for_size(heap_canvas, 276u);
+#endif
+      WY_TEST_CHECK_EQ(heap_canvas->struct_size, 276u);
+      WY_TEST_CHECK_EQ(heap_canvas->style.struct_size, 268u);
+      WY_TEST_CHECK_EQ(heap_canvas->style.display, WY_DISPLAY_BLOCK);
+      for (size_t index = 276; index < 276 + 32u; ++index) {
+        WY_TEST_CHECK_EQ(raw[index], static_cast<unsigned char>(0xAB));
+      }
+      std::free(heap_canvas);
+    }
   }
 
   /* Zero-initialized legacy 268-byte styles never read adjacent memory (#93). */

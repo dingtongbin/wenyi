@@ -62,22 +62,34 @@ Descriptors and outputs start with `uint32_t struct_size`.
   inline initializers: current-size objects get full current defaults
   (`struct_size` 320/328, zero transition/extension fields, negative-zero gap
   sentinel); detected legacy buffers get the minimal legacy layout (268/276
-  bytes) and never read `struct_size` or write beyond it. The exported symbols
-  keep the legacy-safe minimal-layout behavior for old binaries, and
-  `wy_style_init_for_size` / `wy_canvas_desc_init_for_size` let callers
-  initialize explicit historical sizes (268/284/300 styles, 276/292/308
-  canvases). The exported `wy3d_view3d_desc_init` symbol is legacy-safe at the
-  376-byte layout without reading `struct_size`; the size-aware header macro and
-  `wy3d_view3d_desc_init_for_size` also initialize current 396-byte objects and
-  explicit 344/360/376-byte layouts at their historical offsets without touching
-  trailing memory. The exported `wy_window_desc_init` symbol initializes the
-  legacy 72-byte layout, while the header macro initializes current 96-byte
-  objects with disabled backdrop defaults; `wy_window_create` treats zero-sized
-  legacy descriptors as 72 bytes and never reads `backdrop`. `wy_context_get_info`
-  and `wy_window_get_metrics` accept legacy 104/36-byte and current 112/64-byte
-  outputs (zero-sized legacy inputs default to the historical size), write only
-  `min(caller_size, library_size)` bytes, and only write appended backdrop fields
-  when the caller declares the current size.
+  bytes) and never read `struct_size` or write beyond it. When object size is
+  unknown, object-size-capable toolchains (GCC/Clang `__builtin_object_size`)
+  default style/canvas to the minimal legacy layout, while toolchains without
+  that builtin (MSVC) default to the current layout; legacy callers on such
+  toolchains must use the exported legacy-safe symbol or an explicit `_for_size`
+  helper. `wy_style_init_for_size` / `wy_canvas_desc_init_for_size` initialize
+  explicit historical sizes (268/284/300 styles, 276/292/308 canvases).
+- `wy3d_view3d_desc_init` initializes the full current 396-byte layout whenever
+  the object is known current-size or its size is unknown, ignoring all
+  pre-existing bytes/`struct_size`; known legacy 376-byte allocations receive
+  the legacy layout. The exported `wy3d_view3d_desc_init` symbol is always
+  legacy-safe at 376 bytes without reading `struct_size`, and
+  `wy3d_view3d_desc_init_for_size` initializes explicit 344/360/376/396-byte
+  layouts at their historical offsets without touching trailing memory.
+- The exported `wy_window_desc_init` symbol initializes the legacy 72-byte
+  layout, while the header macro initializes current 96-byte objects with
+  disabled backdrop defaults (including unknown-size heap/helper calls); a
+  known 72-byte allocation gets the legacy layout. `wy_window_create` treats
+  zero-sized legacy descriptors as 72 bytes and never reads `backdrop`.
+  `wy_context_get_info` and `wy_window_get_metrics` accept legacy 104/36-byte
+  and current 112/64-byte outputs, write only `min(caller_size, library_size)`
+  bytes, and only write appended backdrop fields when the caller declares the
+  current size. On a zero-sized output, the header macro selects the current
+  112/64-byte layout for known current or unknown-size objects and the legacy
+  104/36-byte layout for known legacy allocations; the exported functions treat
+  zero as legacy for old binaries, and callers using legacy outputs on
+  no-builtin toolchains must declare the legacy `struct_size` or use the
+  exported symbol directly.
 - State-style opacity uses an explicit presence marker: a state style preserves
   the base explicit style / `WY_PROP_OPACITY` opacity when opacity is unset;
   non-default opacity or `wy_style_set_opacity` (which also marks an explicit

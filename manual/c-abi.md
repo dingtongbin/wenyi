@@ -66,9 +66,18 @@ Descriptors and outputs start with `uint32_t struct_size`.
   keep the legacy-safe minimal-layout behavior for old binaries, and
   `wy_style_init_for_size` / `wy_canvas_desc_init_for_size` let callers
   initialize explicit historical sizes (268/284/300 styles, 276/292/308
-  canvases). `wy3d_view3d_desc_init` honors declared 344/360/376-byte legacy
-  descriptor sizes at their historical field offsets without touching trailing
-  memory, while 396-byte current behavior is unchanged.
+  canvases). The exported `wy3d_view3d_desc_init` symbol is legacy-safe at the
+  376-byte layout without reading `struct_size`; the size-aware header macro and
+  `wy3d_view3d_desc_init_for_size` also initialize current 396-byte objects and
+  explicit 344/360/376-byte layouts at their historical offsets without touching
+  trailing memory. The exported `wy_window_desc_init` symbol initializes the
+  legacy 72-byte layout, while the header macro initializes current 96-byte
+  objects with disabled backdrop defaults; `wy_window_create` treats zero-sized
+  legacy descriptors as 72 bytes and never reads `backdrop`. `wy_context_get_info`
+  and `wy_window_get_metrics` accept legacy 104/36-byte and current 112/64-byte
+  outputs (zero-sized legacy inputs default to the historical size), write only
+  `min(caller_size, library_size)` bytes, and only write appended backdrop fields
+  when the caller declares the current size.
 - State-style opacity uses an explicit presence marker: a state style preserves
   the base explicit style / `WY_PROP_OPACITY` opacity when opacity is unset;
   non-default opacity or `wy_style_set_opacity` (which also marks an explicit
@@ -194,7 +203,13 @@ Native desktop-behind pixels are never read back. `wy_window_desc_init`
 initializes `backdrop.flags` to 0 (disabled) and `fallback_color` to opaque
 black; alpha 0 in a requested fallback color is normalized to opaque with the
 supplied RGB preserved. Changing the OS high-contrast theme re-evaluates live
-windows during the theme-change event pump.
+windows during the theme-change event pump: entering high contrast explicitly
+disables any previously applied native backdrop (`set_window_backdrop` with
+flags 0) before reporting the fallback state, and leaving high contrast
+reapplies the supported requested fields and restores native-active metrics.
+Zero-`struct_size` legacy 392-byte platform adapters normalize to the current
+layout with null backdrop callbacks; adapters advertising the window-backdrop
+capability must provide the full current 408-byte descriptor and callbacks.
 
 The core scene also exposes retained nodes, style/layout, text/images, canvas
 and animation APIs. Most applications should use the component API instead of

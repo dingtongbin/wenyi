@@ -43,8 +43,11 @@ Generic window backdrop support is reported per selected adapter through
 `WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP` capability and its query/apply
 callbacks. Unsupported fields, failed native application and OS high-contrast
 mode use the deterministic opaque `fallback_color` composited under the scene
-instead of native desktop-behind reading; kit-specific material names remain
-outside wenyi.
+instead of native desktop-behind reading; entering high contrast disables an
+already-applied native backdrop and leaving it reapplies the supported fields.
+Zero-`struct_size` legacy 392-byte platform adapters are copied only through
+the legacy layout and normalize the appended backdrop callbacks to null.
+Kit-specific material names remain outside wenyi.
 
 ## Current Windows profile
 

@@ -112,6 +112,67 @@ WY_API wy_status WY_CALL wy3d_instance_set_transform(wy_context* ctx, wy_instanc
 WY_API wy_status WY_CALL wy3d_instance_get_transform(wy_context* ctx, wy_instance instance,
                                                      float out_transform[16]);
 
+static inline void wy3d_view3d_desc_init_for_size(wy_view3d_desc* desc, uint32_t bytes) {
+  if (desc == NULL || bytes < 344u) {
+    return;
+  }
+  if (bytes > (uint32_t)sizeof(wy_view3d_desc)) {
+    bytes = (uint32_t)sizeof(wy_view3d_desc);
+  }
+  memset(desc, 0, bytes);
+  desc->struct_size = bytes;
+  const uint32_t style_bytes =
+      bytes - ((uint32_t)sizeof(wy_view3d_desc) - (uint32_t)sizeof(wy_style));
+  wy_style* style = (wy_style*)(void*)((uint8_t*)desc + offsetof(wy_view3d_desc, style));
+  wy_style_init_for_size(style, style_bytes);
+  wy_camera camera;
+  memset(&camera, 0, sizeof(camera));
+  wy3d_camera_init(&camera);
+  const uint32_t camera_offset = (uint32_t)offsetof(wy_view3d_desc, style) + style_bytes;
+  memcpy((uint8_t*)desc + camera_offset, &camera, sizeof(camera));
+  const wy_color clear_color = {0, 0, 0, 0};
+  memcpy((uint8_t*)desc + bytes - 12u, &clear_color, sizeof(clear_color));
+  const uint8_t msaa = 4;
+  const uint8_t depth = 1;
+  const uint8_t continuous = 0;
+  const float render_scale = 1.0f;
+  memcpy((uint8_t*)desc + bytes - 8u, &msaa, sizeof(msaa));
+  memcpy((uint8_t*)desc + bytes - 7u, &depth, sizeof(depth));
+  memcpy((uint8_t*)desc + bytes - 6u, &continuous, sizeof(continuous));
+  memcpy((uint8_t*)desc + bytes - 4u, &render_scale, sizeof(render_scale));
+}
+
+static inline uint32_t wy3d_view3d_desc_effective_size(wy_view3d_desc* desc, size_t known) {
+  if (desc == NULL) {
+    return (uint32_t)sizeof(wy_view3d_desc);
+  }
+  if (known != (size_t)-1 && known != 0) {
+    if (known == (size_t)sizeof(wy_view3d_desc) || known >= (size_t)sizeof(wy_view3d_desc) + 32u) {
+      const uint32_t declared = desc->struct_size;
+      if (declared == 344u || declared == 360u || declared == 376u ||
+          declared == (uint32_t)sizeof(wy_view3d_desc)) {
+        return declared;
+      }
+      return (uint32_t)sizeof(wy_view3d_desc);
+    }
+    return 376u;
+  }
+  const uint32_t declared = desc->struct_size;
+  if (declared == 344u || declared == 360u || declared == 376u ||
+      declared == (uint32_t)sizeof(wy_view3d_desc)) {
+    return declared;
+  }
+#if defined(_MSC_VER) && !defined(__clang__)
+  return (uint32_t)sizeof(wy_view3d_desc);
+#else
+  return 376u;
+#endif
+}
+
+#define wy3d_view3d_desc_init(desc) \
+  wy3d_view3d_desc_init_for_size(   \
+      (desc), wy3d_view3d_desc_effective_size(desc, WY_WENYI_OBJECT_SIZE_SIZE(desc)))
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

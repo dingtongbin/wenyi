@@ -161,18 +161,23 @@ bool PlatformGroupComplete(const wy_platform_adapter& adapter) {
 constexpr size_t kLegacyPlatformAdapterSize =
     offsetof(wy_platform_adapter, window_backdrop_capabilities);
 
+size_t PlatformAdapterDeclaredSize(const wy_platform_adapter* adapter) {
+  if (adapter == nullptr) {
+    return 0;
+  }
+  return adapter->struct_size == 0 ? kLegacyPlatformAdapterSize : adapter->struct_size;
+}
+
 bool ValidPlatformAdapter(const wy_platform_adapter* adapter) {
   if (adapter == nullptr || adapter->id == nullptr || adapter->id[0] == '\0') {
     return false;
   }
-  if (adapter->struct_size != 0 && adapter->struct_size < kLegacyPlatformAdapterSize) {
+  const size_t declared = PlatformAdapterDeclaredSize(adapter);
+  if (declared < kLegacyPlatformAdapterSize) {
     return false;
   }
   wy_platform_adapter normalized = {};
-  std::memcpy(&normalized, adapter,
-              adapter->struct_size == 0
-                  ? sizeof(normalized)
-                  : std::min<size_t>(adapter->struct_size, sizeof(normalized)));
+  std::memcpy(&normalized, adapter, std::min<size_t>(declared, sizeof(normalized)));
   return PlatformGroupComplete(normalized);
 }
 
@@ -221,10 +226,8 @@ wy_status RegisterCPlatformAdapter(const wy_platform_adapter* adapter) {
   auto entry = std::make_unique<PlatformEntry>();
   entry->id = adapter->id;
   entry->adapter = {};
-  std::memcpy(&entry->adapter, adapter,
-              adapter->struct_size == 0
-                  ? sizeof(entry->adapter)
-                  : std::min<size_t>(adapter->struct_size, sizeof(entry->adapter)));
+  const size_t declared = PlatformAdapterDeclaredSize(adapter);
+  std::memcpy(&entry->adapter, adapter, std::min<size_t>(declared, sizeof(entry->adapter)));
   entry->adapter.struct_size = sizeof(entry->adapter);
   entry->adapter.id = entry->id.c_str();
   PlatformEntries().push_back(std::move(entry));

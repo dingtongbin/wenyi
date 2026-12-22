@@ -2227,6 +2227,7 @@ void TestPopupOverlayMechanismAbi() {
   WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_ESCAPE) != 0);
   WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS) != 0);
   WY_TEST_CHECK_EQ(capture.layer.return_focus, anchor);
+  WY_TEST_CHECK_EQ(get_value(WY_PROP_RETURN_FOCUS).handle, anchor);
   WY_TEST_CHECK_EQ(
       wy_component_popup_dismiss_reason(ctx, popup, WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE),
       WY_OK);

@@ -4232,6 +4232,9 @@ struct OverlayEventProbe {
   int dismissed = 0;
   int closed = 0;
   int activated = 0;
+  int raw_key_down = 0;
+  int raw_pointer_enter = 0;
+  int node_key_down = 0;
   int64_t request_reason = -1;
   int64_t dismiss_reason = -1;
   bool veto = false;
@@ -4249,6 +4252,14 @@ int32_t WY_CALL ObserveOverlayEvent(void* user, const wy_component_event* event)
     }
     return probe->veto ? WY_EVENT_STOP : WY_EVENT_CONTINUE;
   }
+  if (event->event_id == WY_COMPONENT_EVENT_KEY_DOWN) {
+    ++probe->raw_key_down;
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_COMPONENT_EVENT_POINTER_ENTER) {
+    ++probe->raw_pointer_enter;
+    return WY_EVENT_CONTINUE;
+  }
   if (event->event_id == WY_EVENT_DISMISSED) {
     ++probe->dismissed;
     if (event->payload.kind == WY_VALUE_I64) {
@@ -4260,6 +4271,14 @@ int32_t WY_CALL ObserveOverlayEvent(void* user, const wy_component_event* event)
     ++probe->activated;
   }
   return WY_EVENT_CONTINUE;
+}
+
+int CountNodeKeyEvent(void* user, const wy_event* event) {
+  auto* probe = static_cast<OverlayEventProbe*>(user);
+  if (probe != nullptr && event != nullptr && event->type == WY_EVENT_KEY_DOWN) {
+    ++probe->node_key_down;
+  }
+  return 0;
 }
 
 std::string ReadDiagnosticBuffer(wy_buffer* buffer) {
@@ -7970,6 +7989,495 @@ void TestCoreOverlayLayerMechanism() {
   wy_context_destroy(ctx);
 }
 
+wy_style OverlayTestAbsStyle(float x, float y, float w, float h) {
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  SetStyleBox(&style, x, y, w, h);
+  return style;
+}
+
+wy_style OverlayTestBoxStyle(float w, float h) {
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = w;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = h;
+  return style;
+}
+
+wy_component OverlayTestCreate(wy_context* ctx, uint32_t type, wy_component parent,
+                               const wy_style* style) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type;
+  desc.parent = parent;
+  desc.style = style;
+  wy_component component = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+  return component;
+}
+
+wy_component OverlayTestCreatePopup(wy_context* ctx, wy_component parent, float w, float h,
+                                    wy_component* content_out) {
+  const wy_component popup = OverlayTestCreate(ctx, WY_TYPE_POPUP, parent, nullptr);
+  const wy_style content_style = OverlayTestBoxStyle(w, h);
+  const wy_component content = OverlayTestCreate(ctx, WY_TYPE_CONTAINER, popup, &content_style);
+  if (content_out != nullptr) {
+    *content_out = content;
+  }
+  return popup;
+}
+
+void TestCoreOverlayDestroyFocusRestore() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 360;
+  config.height = 260;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_button = [&](wy_component parent, float x, float y, float w, float h) {
+    const wy_style style = OverlayTestAbsStyle(x, y, w, h);
+    return OverlayTestCreate(ctx, WY_TYPE_BUTTON, parent, &style);
+  };
+  auto make_popup_button = [&](wy_component content) {
+    return make_button(content, 0.0f, 0.0f, 80.0f, 22.0f);
+  };
+
+  // Explicit return focus on a focused trapping Popup restores on destroy.
+  const wy_component ret1 = make_button(root, 20.0f, 200.0f, 70.0f, 24.0f);
+  wy_component content1 = 0;
+  const wy_component popup1 = OverlayTestCreatePopup(ctx, root, 90.0f, 30.0f, &content1);
+  const wy_component child1 = make_popup_button(content1);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup1, WY_PROP_RETURN_FOCUS, ret1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup1, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, ret1, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup1, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child1);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup1), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, ret1);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, ret1, WY_PROP_FOCUSED), 1);
+
+  // Fallback return focus restores when no explicit or captured target exists.
+  const wy_component fallback = make_button(root, 110.0f, 200.0f, 70.0f, 24.0f);
+  wy_component content2 = 0;
+  const wy_component popup2 = OverlayTestCreatePopup(ctx, root, 90.0f, 30.0f, &content2);
+  const wy_component child2 = make_popup_button(content2);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup2, WY_PROP_RETURN_FOCUS_FALLBACK, fallback),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup2, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  wenyi::FocusNode(ctx, 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup2, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child2);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup2), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, fallback);
+
+  // Auto-captured focus restores for a focused non-trapping Popup on destroy.
+  const wy_component bg = make_button(root, 200.0f, 200.0f, 70.0f, 24.0f);
+  wy_component content3 = 0;
+  const wy_component popup3 = OverlayTestCreatePopup(ctx, root, 90.0f, 30.0f, &content3);
+  const wy_component child3 = make_popup_button(content3);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bg, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup3, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, child3, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, child3);
+  wy_value return_value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, popup3, WY_PROP_RETURN_FOCUS, &return_value), WY_OK);
+  WY_TEST_CHECK_EQ(return_value.kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+  WY_TEST_CHECK_EQ(return_value.handle, bg);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup3), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+
+  // Auto-captured focus also restores when the destroyed layer was trapping.
+  wy_component content4 = 0;
+  const wy_component popup4 = OverlayTestCreatePopup(ctx, root, 90.0f, 30.0f, &content4);
+  const wy_component child4 = make_popup_button(content4);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup4, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bg, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup4, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child4);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup4), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+
+  // No valid restore candidate clears focus when the focused subtree is gone.
+  wy_component content5 = 0;
+  const wy_component popup5 = OverlayTestCreatePopup(ctx, root, 90.0f, 30.0f, &content5);
+  const wy_component child5 = make_popup_button(content5);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup5, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  wenyi::FocusNode(ctx, 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup5, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, child5);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, popup5), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, 0u);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreOverlayPointerReleaseAndScrollLock() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_button = [&](wy_component parent, float x, float y, float w, float h) {
+    const wy_style style = OverlayTestAbsStyle(x, y, w, h);
+    return OverlayTestCreate(ctx, WY_TYPE_BUTTON, parent, &style);
+  };
+
+  // B2: press inside a modal layer, release outside. No background dispatch,
+  // no activation, and all core press/drag state is released.
+  wy_component content = 0;
+  const wy_component modal = OverlayTestCreatePopup(ctx, root, 200.0f, 180.0f, &content);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_MODAL, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_FOCUS_TRAP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_BACKDROP, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_ESCAPE, 1), WY_OK);
+  const wy_component button = make_button(content, 10.0f, 10.0f, 90.0f, 24.0f);
+  OverlayEventProbe button_probe;
+  wy_subscription button_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, ObserveOverlayEvent, &button_probe, &button_sub),
+      WY_OK);
+  wy_value point_args[2] = {wy_value_f64(40.0f), wy_value_f64(40.0f)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_OPEN_AT, point_args, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect modal_rect = wy_node_get_layout(ctx, modal);
+  WY_TEST_CHECK(modal_rect.x > 10.0f && modal_rect.y > 10.0f);
+  const float inside_x = modal_rect.x + 20.0f;
+  const float inside_y = modal_rect.y + 20.0f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, inside_x, inside_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 620.0f, 460.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 620.0f, 460.0f, 1), WY_OK);
+  WY_TEST_CHECK_EQ(button_probe.activated, 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, button, WY_PROP_PRESSED), 0);
+  WY_TEST_CHECK_EQ(ctx->app.components->pressed_component, 0u);
+  WY_TEST_CHECK_EQ(ctx->app.components->pressed_node, 0u);
+  WY_TEST_CHECK_EQ(ctx->app.components->pressed_pointer_id, -1);
+
+  // B2: pressing inside a Range and releasing outside clears dragging/range state.
+  const wy_style range_style = OverlayTestAbsStyle(10.0f, 50.0f, 160.0f, 24.0f);
+  const wy_component range = OverlayTestCreate(ctx, WY_TYPE_RANGE, content, &range_style);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect range_rect = wy_node_get_layout(ctx, range);
+  const float range_x = range_rect.x + range_rect.w * 0.5f;
+  const float range_y = range_rect.y + range_rect.h * 0.5f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, range_x, range_y, 1),
+                   WY_OK);
+  wenyi::ComponentData* range_data = wenyi::DataFor(ctx, range);
+  WY_TEST_CHECK(range_data != nullptr && range_data->dragging);
+  WY_TEST_CHECK(ctx->app.components->range_component != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 620.0f, 460.0f, 1), WY_OK);
+  range_data = wenyi::DataFor(ctx, range);
+  WY_TEST_CHECK(range_data != nullptr && !range_data->dragging);
+  WY_TEST_CHECK_EQ(ctx->app.components->range_component, 0u);
+  WY_TEST_CHECK_EQ(ctx->app.components->range_pointer_id, -1);
+
+  // B2: press an internal scrollbar thumb inside the modal, release outside.
+  const wy_style scroll_style = OverlayTestAbsStyle(10.0f, 90.0f, 120.0f, 60.0f);
+  const wy_component scroll = OverlayTestCreate(ctx, WY_TYPE_SCROLL_AREA, content, &scroll_style);
+  wy_style tall = {};
+  wy_style_init(&tall, sizeof(tall));
+  tall.width.kind = WY_LENGTH_PERCENT;
+  tall.width.value = 100.0f;
+  tall.height.kind = WY_LENGTH_PX;
+  tall.height.value = 300.0f;
+  tall.flex_shrink = 0.0f;
+  OverlayTestCreate(ctx, WY_TYPE_CONTAINER, scroll, &tall);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wenyi::ComponentData* scroll_data = wenyi::DataFor(ctx, scroll);
+  WY_TEST_CHECK(scroll_data != nullptr && scroll_data->scrollbar_thumb_node != 0);
+  if (scroll_data != nullptr && scroll_data->scrollbar_thumb_node != 0) {
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, scroll_data->scrollbar_thumb_node);
+    WY_TEST_CHECK(thumb != nullptr);
+    if (thumb != nullptr) {
+      const float thumb_x = thumb->layout.x + thumb->layout.w * 0.5f;
+      const float thumb_y = thumb->layout.y + thumb->layout.h * 0.5f;
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, thumb_x, thumb_y, 1),
+                       WY_OK);
+      WY_TEST_CHECK(ctx->app.components->scrollbar_component == scroll);
+      // Force a cancel target outside the modal layer; the barrier must still
+      // run core scrollbar cleanup instead of leaving drag state stuck.
+      ctx->hover_node = root;
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_CANCEL, 620.0f, 460.0f, 1),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(ctx->app.components->scrollbar_component, 0u);
+      WY_TEST_CHECK_EQ(GetI64ForTest(ctx, scroll, WY_PROP_OFFSET), 0);
+
+      // Releasing a scrollbar drag outside the modal also runs cleanup.
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, thumb_x, thumb_y, 1),
+                       WY_OK);
+      WY_TEST_CHECK(ctx->app.components->scrollbar_component == scroll);
+      WY_TEST_CHECK_EQ(
+          wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, thumb_x, thumb_y + 12.0f, 1),
+          WY_OK);
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 620.0f, 460.0f, 1),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(ctx->app.components->scrollbar_component, 0u);
+      scroll_data = wenyi::DataFor(ctx, scroll);
+      WY_TEST_CHECK(scroll_data != nullptr && !scroll_data->scrollbar_pressed);
+    }
+  }
+
+  // B2: dragging a scrollable inside the modal and releasing outside clears
+  // the active scroll gesture state.
+  const wy_rect scroll_rect = wy_node_get_layout(ctx, scroll);
+  const float scroll_x = scroll_rect.x + 30.0f;
+  const float scroll_press_y = scroll_rect.y + 45.0f;
+  const float scroll_move_y = scroll_rect.y + 10.0f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, scroll_x,
+                                                scroll_press_y, 1, WY_POINTER_TYPE_TOUCH, 9, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK(ctx->app.components->scroll_component == scroll);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_MOVE, scroll_x, scroll_move_y,
+                                                1, WY_POINTER_TYPE_TOUCH, 9, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK(ctx->app.components->scroll_active);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, 620.0f, 460.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 9, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(ctx->app.components->scroll_component, 0u);
+  WY_TEST_CHECK(!ctx->app.components->scroll_active);
+
+  // B2: a pointer cancel outside the modal clears pressed button state.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, inside_x, inside_y, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, button, WY_PROP_PRESSED), 1);
+  ctx->hover_node = root;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_CANCEL, 620.0f, 460.0f, 1),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, button, WY_PROP_PRESSED), 0);
+  WY_TEST_CHECK_EQ(ctx->app.components->pressed_component, 0u);
+  WY_TEST_CHECK_EQ(ctx->app.components->pressed_pointer_id, -1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  // M7: a scroll-lock-only non-modal/non-trapping Popup blocks background
+  // touch scrolling and scrollbar dragging while preserving internal scrolling.
+  const wy_style bg_scroll_style = OverlayTestAbsStyle(260.0f, 40.0f, 220.0f, 120.0f);
+  const wy_component bg_scroll =
+      OverlayTestCreate(ctx, WY_TYPE_SCROLL_AREA, root, &bg_scroll_style);
+  OverlayTestCreate(ctx, WY_TYPE_CONTAINER, bg_scroll, &tall);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_component lock_content = 0;
+  const wy_component lock_popup = OverlayTestCreatePopup(ctx, root, 100.0f, 50.0f, &lock_content);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, lock_popup, WY_PROP_SCROLL_LOCK, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, lock_popup, WY_PROP_CLOSE_ON_BACKDROP, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, lock_popup, WY_PROP_CLOSE_ON_ESCAPE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, lock_popup, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const wy_rect bg_scroll_rect = wy_node_get_layout(ctx, bg_scroll);
+  const float drag_x = bg_scroll_rect.x + 40.0f;
+  const float drag_y = bg_scroll_rect.y + 40.0f;
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_DOWN, drag_x, drag_y, 1,
+                                                WY_POINTER_TYPE_TOUCH, 7, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_MOVE, drag_x, drag_y - 50.0f,
+                                                1, WY_POINTER_TYPE_TOUCH, 7, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer_ex(ctx, WY_EVENT_POINTER_UP, drag_x, drag_y - 50.0f, 1,
+                                                WY_POINTER_TYPE_TOUCH, 7, 1.0f),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetF64ForTest(ctx, bg_scroll, WY_PROP_OFFSET), 0.0);
+  WY_TEST_CHECK_EQ(ctx->app.components->scroll_component, 0u);
+  wenyi::ComponentData* bg_scroll_data = wenyi::DataFor(ctx, bg_scroll);
+  WY_TEST_CHECK(bg_scroll_data != nullptr && bg_scroll_data->scrollbar_thumb_node != 0);
+  if (bg_scroll_data != nullptr && bg_scroll_data->scrollbar_thumb_node != 0) {
+    const wenyi::Node* thumb = wenyi::FindNode(ctx, bg_scroll_data->scrollbar_thumb_node);
+    WY_TEST_CHECK(thumb != nullptr);
+    if (thumb != nullptr) {
+      const float tx = thumb->layout.x + thumb->layout.w * 0.5f;
+      const float ty = thumb->layout.y + thumb->layout.h * 0.5f;
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, tx, ty, 1), WY_OK);
+      WY_TEST_CHECK_EQ(ctx->app.components->scrollbar_component, 0u);
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, tx, ty + 40.0f, 1),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, tx, ty + 40.0f, 1),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(GetF64ForTest(ctx, bg_scroll, WY_PROP_OFFSET), 0.0);
+    }
+  }
+  // Wheel remains blocked on the locked background and works inside the layer.
+  WY_TEST_CHECK_EQ(wy_context_inject_wheel(ctx, drag_x, drag_y, 0.0f, 50.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetF64ForTest(ctx, bg_scroll, WY_PROP_OFFSET), 0.0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, lock_popup, WY_ACTION_HIDE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, button_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreOverlayInertBarriers() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 420;
+  config.height = 280;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_style bg_style = OverlayTestAbsStyle(20.0f, 20.0f, 100.0f, 30.0f);
+  const wy_component bg = OverlayTestCreate(ctx, WY_TYPE_BUTTON, root, &bg_style);
+  OverlayEventProbe bg_probe;
+  wy_subscription activation_sub = 0;
+  wy_subscription raw_key_sub = 0;
+  wy_subscription raw_enter_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_ACTIVATION),
+                             WY_EVENT_ACTIVATED, ObserveOverlayEvent, &bg_probe, &activation_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_KEY),
+                                          WY_COMPONENT_EVENT_KEY_DOWN, ObserveOverlayEvent,
+                                          &bg_probe, &raw_key_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, bg, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_INPUT_POINTER),
+                             WY_COMPONENT_EVENT_POINTER_ENTER, ObserveOverlayEvent, &bg_probe,
+                             &raw_enter_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_node_on_event(ctx, bg, WY_EVENT_MASK(WY_EVENT_KEY_DOWN), CountNodeKeyEvent, &bg_probe),
+      WY_OK);
+
+  // Text-only Modal type 20 (title/message internal labels, no focusable child).
+  const wy_style modal_style = OverlayTestAbsStyle(140.0f, 60.0f, 180.0f, 100.0f);
+  const wy_component modal = OverlayTestCreate(ctx, WY_TYPE_MODAL, root, &modal_style);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_TITLE, "Text only", 9), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, modal, WY_PROP_MESSAGE, "No actions", 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, bg, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->focused, modal);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bg, WY_PROP_FOCUSED), 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.node_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.activated, 0);
+
+  // Defense in depth: a stale background focus target must not receive raw key
+  // dispatch/default handling while a trapping layer is open.
+  ctx->focused = bg;
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+  WY_TEST_CHECK_EQ(bg_probe.raw_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.node_key_down, 0);
+  WY_TEST_CHECK_EQ(bg_probe.activated, 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_TAB, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+
+  // A11y actions on inert background controls are ignored.
+  WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bg, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, bg, WY_A11Y_ACTION_FOCUS, 0.0f), WY_OK);
+  WY_TEST_CHECK_EQ(bg_probe.activated, 0);
+  WY_TEST_CHECK_EQ(ctx->focused, bg);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->focused, modal);
+
+  // Injected/replay pointer enter uses the filtered hover target.
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_ENTER, 60.0f, 35.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->hover_node, 0u);
+  WY_TEST_CHECK_EQ(bg_probe.raw_pointer_enter, 0);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bg, WY_PROP_HOVERED), 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  // Once the barrier closes the same injected enter reaches the background.
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_ENTER, 60.0f, 35.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ctx->hover_node, bg);
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, bg, WY_PROP_HOVERED), 1);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, raw_key_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, raw_enter_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreOverlayTimerVetoOneShot() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 240;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+
+  // Notification timeout emits one dismiss request while vetoed, not one per tick.
+  const wy_style notification_style = OverlayTestAbsStyle(80.0f, 30.0f, 160.0f, 48.0f);
+  const wy_component notification =
+      OverlayTestCreate(ctx, WY_TYPE_NOTIFICATION, root, &notification_style);
+  OverlayEventProbe notification_probe;
+  notification_probe.veto = true;
+  wy_subscription notification_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, notification, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                             ObserveOverlayEvent, &notification_probe, &notification_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, notification, WY_PROP_DURATION_MS, 10), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, notification, WY_ACTION_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  for (int frame = 0; frame < 4; ++frame) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, notification, WY_PROP_OPEN), 1);
+  WY_TEST_CHECK_EQ(notification_probe.dismiss_requested, 1);
+  WY_TEST_CHECK_EQ(notification_probe.dismissed, 0);
+  WY_TEST_CHECK_EQ(notification_probe.closed, 0);
+
+  // Tooltip anchor-leave auto-hide emits one request while vetoed, not per frame.
+  const wy_style anchor_style = OverlayTestAbsStyle(30.0f, 180.0f, 80.0f, 24.0f);
+  const wy_component anchor = OverlayTestCreate(ctx, WY_TYPE_BUTTON, root, &anchor_style);
+  const wy_component tooltip = OverlayTestCreate(ctx, WY_TYPE_TOOLTIP, root, nullptr);
+  OverlayEventProbe tooltip_probe;
+  tooltip_probe.veto = true;
+  wy_subscription tooltip_sub = 0;
+  WY_TEST_CHECK_EQ(
+      wy_component_subscribe(ctx, tooltip, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                             ObserveOverlayEvent, &tooltip_probe, &tooltip_sub),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, tooltip, WY_PROP_ANCHOR, anchor), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, tooltip, WY_PROP_TEXT, "Hint", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, tooltip, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  for (int frame = 0; frame < 4; ++frame) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(GetI64ForTest(ctx, tooltip, WY_PROP_OPEN), 1);
+  WY_TEST_CHECK_EQ(tooltip_probe.dismiss_requested, 1);
+  WY_TEST_CHECK_EQ(tooltip_probe.dismissed, 0);
+  WY_TEST_CHECK_EQ(tooltip_probe.closed, 0);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, notification_sub), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, tooltip_sub), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 #include "test_text_layout.inc"
 
 }  // namespace
@@ -8043,6 +8551,10 @@ int main() {
   TestCoreAnimationKeepsWindowFrameRequestsAlive();
   TestOverlayPlacementMath();
   TestCoreOverlayLayerMechanism();
+  TestCoreOverlayDestroyFocusRestore();
+  TestCoreOverlayPointerReleaseAndScrollLock();
+  TestCoreOverlayInertBarriers();
+  TestCoreOverlayTimerVetoOneShot();
   TestMobileRootInsetsAndFocusedEditorReveal();
   TestCoreScrollPaintOnlyAndTouchFling();
   TestChoiceIndicatorVisuals();

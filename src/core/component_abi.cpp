@@ -4804,9 +4804,14 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
     case WY_PROP_FOCUS_TRAP:
       result = MakeBool(data != nullptr && data->focus_trap);
       break;
-    case WY_PROP_RETURN_FOCUS:
-      result = MakeHandle(data == nullptr ? 0 : data->return_focus);
+    case WY_PROP_RETURN_FOCUS: {
+      const wy_component effective_return_focus =
+          data == nullptr
+              ? 0
+              : (data->return_focus != 0 ? data->return_focus : data->captured_return_focus);
+      result = MakeHandle(effective_return_focus);
       break;
+    }
     case WY_PROP_DRAGGING:
       result = MakeBool(data != nullptr && data->dragging);
       result.flags |= WY_VALUE_FLAG_READ_ONLY;
@@ -7241,8 +7246,14 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
           lookup.data->remaining_ms -= static_cast<int64_t>(delta_ms);
           if (lookup.data->remaining_ms <= 0) {
             lookup.data->remaining_ms = 0;
-            (void)wenyi::OverlayRequestClose(ctx, component, WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
-                                             wenyi::kOverlayCloseEventDismissed, true, true);
+            if (!lookup.data->auto_dismiss_requested) {
+              // One timeout dismiss request per open cycle; a veto does not
+              // re-request on every subsequent tick.
+              lookup.data->auto_dismiss_requested = true;
+              (void)wenyi::OverlayRequestClose(ctx, component,
+                                               WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC,
+                                               wenyi::kOverlayCloseEventDismissed, true, true);
+            }
           }
         }
         return WY_OK;

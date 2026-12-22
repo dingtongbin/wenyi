@@ -2380,12 +2380,14 @@ void OverlayFocusFirst(wy_context* ctx, wy_node id, ComponentData& data) {
   const wy_node target = FirstOverlayFocusable(ctx, id, data);
   if (target != 0) {
     FocusNode(ctx, target);
-  } else {
-    const Node* node = FindNode(ctx, id);
-    if (node != nullptr && node->enabled && node->visible &&
-        (node->a11y_flags & WY_A11Y_FOCUSABLE) != 0) {
-      FocusNode(ctx, id);
-    }
+    return;
+  }
+  const Node* node = FindNode(ctx, id);
+  if (node != nullptr && node->enabled && node->visible &&
+      ((node->a11y_flags & WY_A11Y_FOCUSABLE) != 0 || OverlayLayerIsTrappingData(data))) {
+    // A trapping layer with no focusable descendant still owns focus itself so
+    // background keyboard/raw subscriptions cannot remain active underneath.
+    FocusNode(ctx, id);
   }
 }
 
@@ -3653,6 +3655,7 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
     data->remaining_ms = 0;
   }
   data->tick_accum_ms = 0.0;
+  data->auto_dismiss_requested = false;
   data->placement_cache.valid = false;
   ApplyStateStyle(ctx, id, *data);
   MarkDirty(ctx, id);
@@ -3864,11 +3867,19 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
     return false;
   }
   ComponentRuntime& runtime = *ctx->app.components;
+  auto finishPointerConsumed = [&]() {
+    if (up || cancel) {
+      // Core press/drag cleanup must still run for a release/cancel consumed at
+      // an overlay barrier; no raw/background event is dispatched.
+      UpdateComponentInteractionState(ctx, event, true);
+    }
+  };
   if (runtime.overlay_pointer_consumed && !down) {
     if (cancel || (up && (runtime.overlay_consumed_pointer_id < 0 ||
                           event.pointer_id == runtime.overlay_consumed_pointer_id))) {
       runtime.overlay_pointer_consumed = false;
       runtime.overlay_consumed_pointer_id = -1;
+      finishPointerConsumed();
       return true;
     }
     if (move || wheel || event.pointer_id == runtime.overlay_consumed_pointer_id) {
@@ -3940,6 +3951,7 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
     if (up || cancel) {
       runtime.overlay_pointer_consumed = false;
       runtime.overlay_consumed_pointer_id = -1;
+      finishPointerConsumed();
     }
     return true;
   }
@@ -3950,6 +3962,7 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
       if (up || cancel) {
         runtime.overlay_pointer_consumed = false;
         runtime.overlay_consumed_pointer_id = -1;
+        finishPointerConsumed();
       }
       return true;
     }
@@ -3981,6 +3994,32 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
   } catch (...) {
     anchor_closed.clear();
   }
+  // Capture a valid focus restore target from the destroyed layers before any
+  // handles are cleared and before entries are detached. Explicit return focus,
+  // auto-captured focus and fallback all participate in topmost-first order.
+  wy_node restore = 0;
+  if (contains(ctx->focused)) {
+    for (auto it = runtime.overlay_layers.rbegin(); it != runtime.overlay_layers.rend(); ++it) {
+      if (!contains(it->id)) {
+        continue;
+      }
+      const ComponentData* data = DataFor(ctx, it->id);
+      if (data == nullptr) {
+        continue;
+      }
+      const wy_node candidates[] = {data->return_focus, data->captured_return_focus,
+                                    data->return_focus_fallback};
+      for (wy_node candidate : candidates) {
+        if (!contains(candidate) && OverlayFocusCandidateValid(ctx, candidate, it->id)) {
+          restore = candidate;
+          break;
+        }
+      }
+      if (restore != 0) {
+        break;
+      }
+    }
+  }
   // Clear dangling focus restore/anchor handles first so restoring or closing
   // never targets a node that is about to be removed.
   for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
@@ -4001,28 +4040,8 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
       data->captured_return_focus = 0;
     }
   }
-  if (contains(ctx->focused)) {
-    wy_node restore = 0;
-    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
-      if (!contains(entry.id)) {
-        continue;
-      }
-      const ComponentData* data = DataFor(ctx, entry.id);
-      if (data == nullptr) {
-        continue;
-      }
-      if (OverlayFocusCandidateValid(ctx, data->return_focus, entry.id)) {
-        restore = data->return_focus;
-        break;
-      }
-      if (OverlayFocusCandidateValid(ctx, data->return_focus_fallback, entry.id)) {
-        restore = data->return_focus_fallback;
-        break;
-      }
-    }
-    FocusNode(ctx, restore);
-  }
-  // Remove destroyed layers without events and release their scroll locks.
+  // Remove destroyed layers without events and release their scroll locks
+  // before restoring focus so the destroyed trap no longer blocks restore.
   for (size_t index = 0; index < runtime.overlay_layers.size();) {
     const wy_node id = runtime.overlay_layers[index].id;
     if (!contains(id)) {
@@ -4037,6 +4056,24 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
       OverlayReleaseEntryLock(runtime, runtime.overlay_layers[index]);
     }
     runtime.overlay_layers.erase(runtime.overlay_layers.begin() + static_cast<ptrdiff_t>(index));
+  }
+  if (contains(ctx->focused)) {
+    if (restore != 0) {
+      FocusNode(ctx, restore);
+      if (contains(ctx->focused)) {
+        // Respect a surviving higher trapping layer rather than leaving focus
+        // on a node that is about to be removed.
+        const wy_node surviving = TopTrappingOverlayLayer(ctx);
+        if (surviving != 0) {
+          FocusNode(ctx, surviving);
+        }
+        if (contains(ctx->focused)) {
+          FocusNode(ctx, 0);
+        }
+      }
+    } else {
+      FocusNode(ctx, 0);
+    }
   }
   for (wy_node id : anchor_closed) {
     (void)OverlayRequestClose(ctx, id, WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED,
@@ -4423,6 +4460,10 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       CancelScrollFling(runtime);
       wy_node component = NearestPointerComponentNode(ctx, event.target);
       wy_node scrollbar_target = event.target;
+      const wy_node lock_layer = TopScrollLockOverlayLayer(ctx);
+      const bool scroll_locked_out =
+          lock_layer != 0 && (event.target == 0 || (event.target != lock_layer &&
+                                                    !IsDescendant(ctx, lock_layer, event.target)));
       if (component != 0) {
         wy_node resolved_component = 0;
         wy_node resolved_target = 0;
@@ -4434,6 +4475,13 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       }
       ComponentData* data = DataFor(ctx, component);
       const Node* node = FindNode(ctx, component);
+      if (scroll_locked_out && component != 0 && data != nullptr && node != nullptr &&
+          (IsInternalScrollbarNode(*data, scrollbar_target) ||
+           data->type_id == WY_TYPE_SCROLLBAR)) {
+        // A scroll-lock-only layer freezes background scrollbar dragging while
+        // leaving ordinary non-scroll interaction policy intact.
+        return;
+      }
       ClearRangeDrag(runtime);
       runtime.scroll_component = 0;
       runtime.scroll_pointer_id = -1;
@@ -4503,7 +4551,7 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
         const bool text_selection = text_editor || selectable_text;
         const bool owns_pointer_drag =
             text_selection || data->type_id == WY_TYPE_RANGE || data->type_id == WY_TYPE_SCROLLBAR;
-        if (!owns_pointer_drag) {
+        if (!owns_pointer_drag && !scroll_locked_out) {
           bool horizontal = false;
           const wy_node scroll_node = NearestDragScrollable(ctx, event.target, &horizontal);
           ComponentData* scroll_data = DataFor(ctx, scroll_node);
@@ -4906,6 +4954,9 @@ void UpdateComponentInteractionState(wy_context* ctx, const DebugEvent& event, b
       ApplyTextCandidates(ctx, event);
       return;
     case WY_EVENT_A11Y_ACTION: {
+      if (OverlayBlocksTarget(ctx, event.target)) {
+        return;
+      }
       const wy_node component = NearestComponentNode(ctx, event.target);
       ComponentData* data = DataFor(ctx, component);
       if (component == 0 || data == nullptr) {
@@ -5742,8 +5793,13 @@ void AdvanceTimeBased2D(wy_context* ctx, double dt) {
     if (anchor_hovered && !data->open) {
       wy_value argument = wy_value_f64(delta_ms);
       wy_component_invoke(ctx, tooltip, WY_ACTION_TICK, &argument, 1, nullptr);
-    } else if (!anchor_hovered && data->open) {
+    } else if (!anchor_hovered && data->open && !data->auto_dismiss_requested) {
+      // Auto-hide is one request per leave cycle; a veto keeps the tooltip open
+      // without re-emitting dismiss requests every frame.
+      data->auto_dismiss_requested = true;
       wy_component_invoke(ctx, tooltip, WY_ACTION_HIDE, nullptr, 0, nullptr);
+    } else if (anchor_hovered && data->open) {
+      data->auto_dismiss_requested = false;
     }
   }
   for (wy_node notification : notifications) {

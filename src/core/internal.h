@@ -393,6 +393,7 @@ struct ComponentData {
   int64_t overlay_z = 0;
   bool close_on_focus_loss = false;
   bool scroll_lock = false;
+  bool auto_dismiss_requested = false;
   uint32_t last_dismiss_reason = 0;
   struct OverlayPlacementCache {
     bool valid = false;

@@ -300,6 +300,9 @@ void ApplyDefaultKeyAction(wy_context* ctx, const DebugEvent& event, bool stoppe
   if (stopped || event.type != WY_EVENT_KEY_DOWN || event.repeat || event.key != WY_KEY_TAB) {
     return;
   }
+  if (event.target != 0 && wenyi::OverlayBlocksTarget(ctx, event.target)) {
+    return;
+  }
   // Term consumes Tab itself so terminal key encoding can emit the byte or
   // modified CSI sequence instead of moving focus.
   for (wy_node node = ctx == nullptr ? 0 : ctx->focused; node != 0;) {
@@ -1080,6 +1083,9 @@ int32_t DispatchPlatformEvent(wy_context* ctx, const PlatformEvent& platform_eve
     overlay_consumed = wenyi::OverlayBlocksTarget(ctx, hit);
     ctx->pointer_x = event.x;
     ctx->pointer_y = event.y;
+  } else if (type == WY_EVENT_KEY_DOWN || type == WY_EVENT_KEY_UP) {
+    event.target = ctx->focused;
+    overlay_consumed = ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused);
   } else if (type == WY_EVENT_THEME_CHANGED) {
     event.target = wenyi::SceneRoot(ctx);
   } else if (type != WY_EVENT_CLOSE && type != WY_EVENT_RESIZE && type != WY_EVENT_DPI_CHANGED) {
@@ -1164,7 +1170,8 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
           ctx->hover_node = enter_hit;
           ctx->pointer_x = input.x;
           ctx->pointer_y = input.y;
-          event.target = hit;
+          event.target = enter_hit;
+          overlay_consumed = enter_hit == 0;
           RefreshHoverCursor(ctx);
         } else if (input.event_type == WY_EVENT_POINTER_LEAVE) {
           event.target = ctx->hover_node != 0 ? ctx->hover_node : hit;
@@ -1202,9 +1209,13 @@ wy_status DebugApplyInput(wy_context* ctx, const DebugInput& input) {
         event.target = ctx->focused;
         event.key = input.key;
         event.modifiers = input.modifiers;
+        const bool overlay_consumed =
+            ctx->focused != 0 && wenyi::OverlayBlocksTarget(ctx, ctx->focused);
         ctx->events.push_back(event);
-        const bool stopped = Dispatch(ctx, event);
-        ApplyDefaultKeyAction(ctx, event, stopped);
+        if (!overlay_consumed) {
+          const bool stopped = Dispatch(ctx, event);
+          ApplyDefaultKeyAction(ctx, event, stopped);
+        }
         DebugAfterEvent(ctx, event.type, event.target);
         return WY_OK;
       }
@@ -1533,6 +1544,11 @@ wy_status wy_context_a11y_action(wy_context* ctx, wy_node node_id, int32_t actio
   wenyi::Node* node = wenyi::FindNode(ctx, node_id);
   if (node == nullptr) {
     return WY_ERR_INVALID_HANDLE;
+  }
+  if (wenyi::OverlayBlocksTarget(ctx, node_id)) {
+    // Inert background accessibility actions are ignored while a trapping
+    // modal layer is open.
+    return WY_OK;
   }
   if (action == WY_A11Y_ACTION_FOCUS) {
     wenyi::FocusNode(ctx, node_id);

@@ -4181,8 +4181,10 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
         return Fail(lookup.ctx, WY_ERR_INVALID_HANDLE, "handle is invalid", 23, operation);
       }
       if (prop == WY_PROP_ANCHOR) {
-        if (data->anchor != value.handle) {
-          data->anchor = value.handle;
+        const bool changed = data->anchor != value.handle || data->overlay_point_placement;
+        data->anchor = value.handle;
+        data->overlay_point_placement = false;
+        if (changed) {
           data->placement_cache.valid = false;
           // Anchored Tooltip/Popup placement depends on the anchor handle; mark
           // the layout stale so the next commit repositions the open overlay.
@@ -6945,6 +6947,7 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       if (lookup.type == WY_TYPE_POPUP) {
         lookup.data->anchor = 0;
+        lookup.data->overlay_point_placement = true;
         lookup.data->offset_x = x;
         lookup.data->offset_y = y;
         lookup.data->placement_cache.valid = false;

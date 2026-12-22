@@ -118,9 +118,11 @@ Primary pointer activation, Enter/Space and accessibility activation toggle the
 overlay through the normal dismissal request/veto path with
 `WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE`; disabled triggers ignore activation.
 When `WY_PROP_ANCHOR` is `0`, Popup placement uses the trigger as the effective
-anchor (an explicit anchor always wins). Opening through a trigger uses it as
-fallback return focus when no explicit or captured target exists, without
-persisting the explicit `WY_PROP_RETURN_FOCUS` property. The trigger's
+anchor (an explicit anchor always wins). An explicit `WY_ACTION_OPEN_AT`
+selects scene-point placement that takes precedence over trigger anchor
+fallback until `WY_PROP_ANCHOR` or the trigger binding changes. Opening through
+a trigger uses it as fallback return focus when no explicit or captured target
+exists, without persisting the explicit `WY_PROP_RETURN_FOCUS` property. The trigger's
 `WY_A11Y_EXPANDED` flag mirrors overlay open state while its role, name and
 description remain untouched. Destroying a trigger detaches it and, when the
 overlay is open, requests close with

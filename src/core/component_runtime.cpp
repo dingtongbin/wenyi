@@ -3351,6 +3351,9 @@ bool IsTriggerOverlayType(uint32_t type_id) {
 }
 
 wy_node EffectiveOverlayAnchor(const ComponentData& data) {
+  if (data.overlay_point_placement) {
+    return 0;
+  }
   return data.anchor != 0 ? data.anchor : data.trigger;
 }
 
@@ -3382,6 +3385,9 @@ void DispatchTriggerChangedEvent(wy_context* ctx, wy_node overlay, wy_node trigg
 }
 
 void MarkOverlayAnchorChanged(wy_context* ctx, wy_node overlay, ComponentData& data) {
+  // An explicit trigger binding change ends WY_ACTION_OPEN_AT point mode so
+  // effective-anchor fallback applies again.
+  data.overlay_point_placement = false;
   data.placement_cache.valid = false;
   if (data.type_id == WY_TYPE_POPUP) {
     MarkDirty(ctx, overlay);
@@ -4098,6 +4104,15 @@ void OverlayNotifyFocusChanged(wy_context* ctx, wy_node focus) {
     }
     const ComponentData* data = DataFor(ctx, entry.id);
     if (data == nullptr || !data->close_on_focus_loss) {
+      continue;
+    }
+    const bool focus_in_layer =
+        focus != 0 && (focus == entry.id || IsDescendant(ctx, entry.id, focus));
+    const bool focus_on_own_trigger =
+        focus != 0 && data->trigger != 0 &&
+        (focus == data->trigger || IsDescendant(ctx, data->trigger, focus));
+    if (!focus_in_layer && focus_on_own_trigger) {
+      // Focusing the layer's own trigger is trigger activation, not focus loss.
       continue;
     }
     const int64_t z = EffectiveOverlayZ(*data);

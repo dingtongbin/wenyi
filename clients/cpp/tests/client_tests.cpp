@@ -1316,8 +1316,27 @@ void TestNativeWrappers() {
   CheckOk(popup_trigger, "popup trigger property read");
   Check(popup_trigger.ok() && popup_trigger.value() == button.handle(),
         "popup trigger property matches attached element");
+  popup.open_at(20.0, 30.0);
+  Check(popup.open(), "popup trigger open-at action");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup trigger open-at commit");
+  const auto open_at_placement = popup.placement_info();
+  CheckOk(open_at_placement, "popup trigger open-at placement query");
+  if (open_at_placement.ok()) {
+    Check(open_at_placement.value().anchor == 0, "popup open-at ignores trigger anchor");
+    Check(std::fabs(open_at_placement.value().rect.x - 20.0f) < 0.1f, "popup open-at point x");
+    Check(std::fabs(open_at_placement.value().rect.y - 30.0f) < 0.1f, "popup open-at point y");
+  }
+  popup.hide();
+  CheckOk(popup.component().set_handle(WY_PROP_ANCHOR, 0), "popup anchor reset after open-at");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup anchor reset commit");
   CheckOk(button.component().activate(), "popup trigger activation opens");
   Check(popup.open(), "popup opened through trigger activation");
+  const auto trigger_placement = popup.placement_info();
+  CheckOk(trigger_placement, "popup trigger placement query");
+  if (trigger_placement.ok()) {
+    Check(trigger_placement.value().anchor == button.handle(),
+          "popup trigger activation restores trigger anchor");
+  }
   wy_a11y_info trigger_a11y = {};
   trigger_a11y.struct_size = sizeof(trigger_a11y);
   Check(wy_component_get_a11y(window->context().native_handle(), button.handle(), &trigger_a11y) ==

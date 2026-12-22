@@ -2660,6 +2660,84 @@ void TestTriggerAttachment() {
                    WY_OK);
   WY_TEST_CHECK_EQ(capture.placement.anchor, trigger1);
 
+  // WY_ACTION_OPEN_AT selects explicit point placement and wins over trigger
+  // anchor fallback until an explicit anchor or trigger binding change.
+  wy_value open_at_args[2] = {wy_value_f64(40.0), wy_value_f64(60.0)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_OPEN_AT, open_at_args, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_placement);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, 0u);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.x - 40.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.y - 60.0f) < 0.1f);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK_EQ(capture.layer.anchor, 0u);
+  WY_TEST_CHECK_EQ(get_value(popup, WY_PROP_ANCHOR).handle, 0u);
+  WY_TEST_CHECK_EQ(get_trigger(popup), trigger1);
+  // Point mode persists across programmatic hide/show until explicitly cleared.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, 0u);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.x - 40.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.y - 60.0f) < 0.1f);
+  // A trigger binding change clears point mode and restores trigger fallback.
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger2), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, trigger2);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.x - 120.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_X, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_Y, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, trigger1, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, trigger1);
+  WY_TEST_CHECK(std::fabs(capture.placement.anchor_rect.x - 20.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.x - 20.0f) < 0.1f);
+  WY_TEST_CHECK(std::fabs(capture.placement.rect.y - 48.0f) < 0.1f);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+  // Setting WY_PROP_ANCHOR (even to 0) clears point mode.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_OPEN_AT, open_at_args, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, 0u);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, 0), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, popup, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(capture.placement.anchor, trigger1);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_X, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, popup, WY_PROP_OFFSET_Y, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
+
   // Programmatic open/close and trigger-driven activation sync EXPANDED.
   WY_TEST_CHECK(!is_expanded(trigger1));
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
@@ -2762,6 +2840,176 @@ void TestTriggerAttachment() {
                    WY_OK);
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr), WY_OK);
   WY_TEST_CHECK(!is_open(popup) && !is_expanded(trigger1));
+
+  // Regression B1: close_on_focus_loss must not preempt pointer trigger toggle
+  // on a non-trapping Popup/Notification (no FOCUS_LOSS request/premature close).
+  {
+    const wy_component focus_trigger = create_button(root, 20.0f, 110.0f, 80.0f, 24.0f);
+    const wy_component focus_popup = CreateType(ctx, WY_TYPE_POPUP, root);
+    const wy_style focus_content_style = make_box(100.0f, 40.0f);
+    const wy_component focus_content =
+        CreateType(ctx, WY_TYPE_CONTAINER, focus_popup, &focus_content_style);
+    WY_TEST_CHECK(focus_content != 0);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, focus_popup, WY_PROP_CLOSE_ON_FOCUS_LOSS, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, focus_popup, focus_trigger), WY_OK);
+    OverlayDismissProbe focus_probe;
+    wy_subscription focus_sub = 0;
+    WY_TEST_CHECK_EQ(
+        wy_component_subscribe(ctx, focus_popup, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                               ObserveDismissProbe, &focus_probe, &focus_sub),
+        WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const float focus_x = 60.0f;
+    const float focus_y = 122.0f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK(is_focused(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 0);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(!is_open(focus_popup) && !is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 1);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(get_value(focus_popup, WY_PROP_LAST_DISMISS_REASON).i64,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+
+    // Vetoed pointer trigger toggle keeps the Popup open without focus-loss.
+    focus_probe = OverlayDismissProbe{};
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    focus_probe.veto = true;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 1);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 0);
+    focus_probe.veto = false;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(!is_open(focus_popup) && !is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 2);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+
+    // Press/drag/release away from the trigger does not toggle or focus-loss close.
+    focus_probe = OverlayDismissProbe{};
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 320.0f, 240.0f, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, 320.0f, 240.0f, 1), WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 0);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 0);
+    WY_TEST_CHECK_EQ(get_value(focus_trigger, WY_PROP_PRESSED).u64, 0u);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, focus_x, focus_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(!is_open(focus_popup));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 1);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+
+    // Keyboard and accessibility activation also close once with trigger reason.
+    focus_probe = OverlayDismissProbe{};
+    WY_TEST_CHECK_EQ(wy_component_invoke(ctx, focus_trigger, WY_ACTION_FOCUS, nullptr, 0, nullptr),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_SPACE, 0), WY_OK);
+    WY_TEST_CHECK(!is_open(focus_popup) && !is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 1);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    focus_probe = OverlayDismissProbe{};
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, focus_trigger, WY_A11Y_ACTION_ACTIVATE, 0.0f),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(focus_popup) && is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, focus_trigger, WY_A11Y_ACTION_ACTIVATE, 0.0f),
+                     WY_OK);
+    WY_TEST_CHECK(!is_open(focus_popup) && !is_expanded(focus_trigger));
+    WY_TEST_CHECK_EQ(focus_probe.requests, 1);
+    WY_TEST_CHECK_EQ(focus_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(focus_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(focus_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, focus_sub), WY_OK);
+
+    const wy_component notify_trigger = create_button(root, 20.0f, 210.0f, 80.0f, 24.0f);
+    const wy_component notify_overlay = CreateType(ctx, WY_TYPE_NOTIFICATION, root);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notify_overlay, WY_PROP_CLOSE_ON_FOCUS_LOSS, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_attach_trigger(ctx, notify_overlay, notify_trigger), WY_OK);
+    OverlayDismissProbe notify_probe;
+    wy_subscription notify_sub = 0;
+    WY_TEST_CHECK_EQ(
+        wy_component_subscribe(ctx, notify_overlay, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                               0, ObserveDismissProbe, &notify_probe, &notify_sub),
+        WY_OK);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const float notify_x = 60.0f;
+    const float notify_y = 222.0f;
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, notify_x, notify_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, notify_x, notify_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(is_open(notify_overlay) && is_expanded(notify_trigger));
+    WY_TEST_CHECK_EQ(notify_probe.requests, 0);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_DOWN, notify_x, notify_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_UP, notify_x, notify_y, 1),
+                     WY_OK);
+    WY_TEST_CHECK(!is_open(notify_overlay) && !is_expanded(notify_trigger));
+    WY_TEST_CHECK_EQ(notify_probe.requests, 1);
+    WY_TEST_CHECK_EQ(notify_probe.request_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(notify_probe.dismissed, 1);
+    WY_TEST_CHECK_EQ(notify_probe.dismissed_reason,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(get_value(notify_overlay, WY_PROP_LAST_DISMISS_REASON).i64,
+                     static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+    WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, notify_sub), WY_OK);
+  }
 
   // Explicit return focus wins; trigger fallback restores when none is set and
   // never overwrites WY_PROP_RETURN_FOCUS.

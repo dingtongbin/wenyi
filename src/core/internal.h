@@ -386,6 +386,9 @@ struct ComponentData {
   /* Generic Popup placement: wy_popup_placement, anchor-relative offsets or a
    * screen point when anchor is 0. */
   int32_t placement = 0;
+  /* True after WY_ACTION_OPEN_AT selected explicit point placement; cleared
+   * when an explicit anchor or trigger binding takes over. */
+  bool overlay_point_placement = false;
   double offset_x = 0.0;
   double offset_y = 0.0;
   double collision_padding = 0.0;

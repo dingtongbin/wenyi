@@ -7027,6 +7027,81 @@ void TestMobileRootInsetsAndFocusedEditorReveal() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreAnimationKeepsWindowFrameRequestsAlive() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 220;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style bar_style = {};
+  wy_style_init(&bar_style, sizeof(bar_style));
+  SetStyleBox(&bar_style, 20.0f, 20.0f, 120.0f, 20.0f);
+  wy_component_desc bar_desc = wy_component_desc_zero();
+  bar_desc.type_id = WY_TYPE_PROGRESS_BAR;
+  bar_desc.parent = root;
+  bar_desc.style = &bar_style;
+  wy_component bar = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &bar_desc, &bar), WY_OK);
+
+  wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+  keys[0].prop = WY_PROP_PROGRESS;
+  keys[0].time = 0.0;
+  keys[0].easing = WY_EASING_LINEAR;
+  keys[0].value = wy_value_f64(0.0);
+  keys[1].prop = WY_PROP_PROGRESS;
+  keys[1].time = 1.0;
+  keys[1].easing = WY_EASING_LINEAR;
+  keys[1].value = wy_value_f64(1.0);
+  wy_animation_desc desc = wy_animation_desc_zero();
+  desc.target = bar;
+  desc.keys = keys;
+  desc.key_count = 2;
+  desc.duration_ms = 100;
+  desc.iteration_count = 0;
+  desc.direction = WY_ANIMATION_DIRECTION_NORMAL;
+  desc.fill_mode = WY_ANIMATION_FILL_FORWARDS;
+  wy_animation animation = 0;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  // A committed frame clears dirty/frame_requested flags; the still-playing
+  // animation must keep wy_window_needs_frame true for the next frame.
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(!ctx->dirty);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_pause(ctx, animation), WY_OK);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_stop(ctx, animation), WY_OK);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+
+  // A finite playing animation keeps motion active until it completes.
+  desc.iteration_count = 1;
+  desc.duration_ms = 50;
+  animation = 0;
+  WY_TEST_CHECK_EQ(wy_animation_create(ctx, &desc, &animation), WY_OK);
+  WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.1), WY_OK);
+  wy_animation_info info = {};
+  info.struct_size = WY_ANIMATION_INFO_MIN_SIZE;
+  WY_TEST_CHECK_EQ(wy_animation_get_info(ctx, animation, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.state, static_cast<uint32_t>(WY_ANIMATION_STATE_COMPLETED));
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_animation_destroy(ctx, animation), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestCoreScrollPaintOnlyAndTouchFling() {
   wy_config config = {};
   wy_config_init(&config);
@@ -7202,6 +7277,7 @@ int main() {
   TestCoreProgressBarAxisGeometry();
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();
+  TestCoreAnimationKeepsWindowFrameRequestsAlive();
   TestMobileRootInsetsAndFocusedEditorReveal();
   TestCoreScrollPaintOnlyAndTouchFling();
   TestChoiceIndicatorVisuals();

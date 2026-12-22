@@ -92,6 +92,8 @@ internal headers, C++ ABI, exceptions or private runtime state.
 - [Platform status](manual/platforms.md)
 - [Contributing](CONTRIBUTING.md)
 - [Issues and pull requests](manual/issues-and-prs.md)
+- [Architecture decisions](docs/adr/README.md)
+- [Capability audit](docs/SHADCN_CAPABILITY_AUDIT.md)
 
 ## Contributing
 

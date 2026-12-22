@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <new>
 #include <string>
 #include <utility>
@@ -23,6 +25,113 @@ constexpr int32_t kMaxWindowDimension = 8192;
 constexpr int32_t kWindowDecorationMarginX = 32;
 constexpr int32_t kWindowDecorationMarginY = 48;
 constexpr uint64_t kContentInsetsPollIntervalNs = 100u * 1000u * 1000u;
+constexpr uint32_t kBackdropFieldMask = WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT |
+                                        WY_WINDOW_BACKDROP_NOISE | WY_WINDOW_BACKDROP_DESATURATE;
+constexpr uint32_t LegacyStructSize(uint32_t tail_offset, uint32_t alignment) {
+  return (tail_offset + alignment - 1u) & ~(alignment - 1u);
+}
+constexpr uint32_t kLegacyWindowDescSize =
+    LegacyStructSize(static_cast<uint32_t>(offsetof(wy_window_desc, backdrop)),
+                     static_cast<uint32_t>(alignof(wy_window_desc)));
+constexpr uint32_t kLegacyWindowMetricsSize =
+    LegacyStructSize(static_cast<uint32_t>(offsetof(wy_window_metrics, backdrop)),
+                     static_cast<uint32_t>(alignof(wy_window_metrics)));
+
+wy_color OpaqueBackdropFallback(wy_color color) {
+  color.a = 255;
+  return color;
+}
+
+wy_status ParseWindowBackdrop(wy_context* ctx, const wy_window_desc* desc, uint32_t declared,
+                              wy_window_backdrop_desc* out) {
+  *out = {};
+  out->struct_size = sizeof(*out);
+  out->fallback_color = wy_color{0, 0, 0, 255};
+  if (declared <= kLegacyWindowDescSize) {
+    return WY_OK;
+  }
+  if (declared < sizeof(wy_window_desc)) {
+    SetError(ctx, WY_ERR_INVALID_ARGUMENT, "window descriptor is truncated");
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  const wy_window_backdrop_desc& input = desc->backdrop;
+  if (input.struct_size != 0 && input.struct_size < sizeof(wy_window_backdrop_desc)) {
+    SetError(ctx, WY_ERR_INVALID_ARGUMENT, "window backdrop descriptor is truncated");
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  if ((input.flags & ~kBackdropFieldMask) != 0 || !std::isfinite(input.blur_radius) ||
+      input.blur_radius < 0.0f || input.blur_radius > 64.0f ||
+      !std::isfinite(input.noise_opacity) || input.noise_opacity < 0.0f ||
+      input.noise_opacity > 1.0f || !std::isfinite(input.desaturate) || input.desaturate < 0.0f ||
+      input.desaturate > 1.0f) {
+    SetError(ctx, WY_ERR_INVALID_ARGUMENT, "window backdrop descriptor is invalid");
+    return WY_ERR_INVALID_ARGUMENT;
+  }
+  *out = input;
+  out->struct_size = sizeof(*out);
+  out->fallback_color = OpaqueBackdropFallback(input.fallback_color);
+  return WY_OK;
+}
+
+void ApplyWindowBackdrop(wy_window* window, const wy_window_backdrop_desc& request) {
+  if (window == nullptr || window->scene == nullptr) {
+    return;
+  }
+  window->backdrop_request = request;
+  window->backdrop_request.struct_size = sizeof(wy_window_backdrop_desc);
+  wy_window_backdrop_state state = {};
+  state.struct_size = sizeof(state);
+  state.requested_flags = request.flags & kBackdropFieldMask;
+  state.fallback_color = OpaqueBackdropFallback(request.fallback_color);
+  PlatformAdapter* platform = window->scene->platform.get();
+  uint32_t native_caps = 0;
+  if (platform != nullptr &&
+      platform->window_backdrop_capabilities(window->platform_window, &native_caps)) {
+    native_caps &= kBackdropFieldMask;
+  } else {
+    native_caps = 0;
+  }
+  state.supported_flags = native_caps;
+  state.supported = native_caps != 0 ? 1 : 0;
+  if (state.requested_flags != 0) {
+    const uint32_t theme_flags = window->scene->system_theme.flags |
+                                 (window->ctx != nullptr ? window->ctx->system_theme.flags : 0u);
+    const bool high_contrast = (theme_flags & WY_SYSTEM_THEME_HIGH_CONTRAST) != 0;
+    state.high_contrast_disabled = high_contrast ? 1 : 0;
+    const uint32_t native_request = high_contrast ? 0u : (state.requested_flags & native_caps);
+    uint32_t active_flags = 0;
+    bool native_ok = false;
+    if (native_request != 0 && platform != nullptr) {
+      wy_window_backdrop_desc native = request;
+      native.struct_size = sizeof(native);
+      native.flags = native_request;
+      if (platform->set_window_backdrop(window->platform_window, native, &active_flags)) {
+        active_flags &= native_request;
+        native_ok = active_flags != 0;
+      }
+    }
+    if (native_ok) {
+      state.native_active = 1;
+      state.active = 1;
+      state.active_flags = active_flags;
+    } else {
+      state.fallback_active = 1;
+      state.active = 1;
+      state.active_flags = 0;
+    }
+  } else if (native_caps != 0 && platform != nullptr) {
+    wy_window_backdrop_desc disabled = request;
+    disabled.struct_size = sizeof(disabled);
+    disabled.flags = 0;
+    uint32_t ignored = 0;
+    (void)platform->set_window_backdrop(window->platform_window, disabled, &ignored);
+  }
+  window->backdrop_state = state;
+  window->scene->window_backdrop_fallback_active = state.fallback_active != 0;
+  window->scene->window_backdrop_fallback_color = state.fallback_color;
+  window->scene->dirty = true;
+  window->scene->frame_requested = true;
+}
 
 uint64_t SteadyClockNowNs() {
   return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -399,6 +508,7 @@ void wy_window_desc_init(wy_window_desc* desc) {
   desc->present_mode = WY_PRESENT_MODE_DEFAULT;
   desc->display_index = WY_WINDOW_DISPLAY_PRIMARY;
   desc->centered = 1;
+  wy_window_backdrop_desc_init(&desc->backdrop);
 }
 
 wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_window** out) {
@@ -409,9 +519,17 @@ wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_windo
   if (ctx == nullptr || desc == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  if (desc->struct_size != 0 && desc->struct_size < sizeof(*desc)) {
+  const uint32_t declared_desc_size =
+      desc->struct_size == 0 ? static_cast<uint32_t>(sizeof(*desc)) : desc->struct_size;
+  if (declared_desc_size < wenyi::kLegacyWindowDescSize) {
     wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "window descriptor is truncated");
     return WY_ERR_INVALID_ARGUMENT;
+  }
+  wy_window_backdrop_desc backdrop_request = {};
+  const wy_status backdrop_status =
+      wenyi::ParseWindowBackdrop(ctx, desc, declared_desc_size, &backdrop_request);
+  if (backdrop_status != WY_OK) {
+    return backdrop_status;
   }
   if (desc->width <= 0 || desc->height <= 0 || desc->width > wenyi::kMaxWindowDimension ||
       desc->height > wenyi::kMaxWindowDimension) {
@@ -678,6 +796,7 @@ wy_status wy_window_create(wy_context* ctx, const wy_window_desc* desc, wy_windo
     }
   }
   wenyi::ApplyWindowMetrics(window);
+  wenyi::ApplyWindowBackdrop(window, backdrop_request);
   ctx->platform->set_live_resize_handler(window->platform_window, &wenyi::LiveResizeWindow, window);
   if (window->focused) {
     wenyi::SetPlatformTextInputFocus(scene, true);
@@ -952,22 +1071,30 @@ wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out) {
   if (window == nullptr || out == nullptr) {
     return WY_ERR_INVALID_ARGUMENT;
   }
-  if (out->struct_size != 0 && out->struct_size < sizeof(*out)) {
+  const uint32_t declared =
+      out->struct_size == 0 ? static_cast<uint32_t>(sizeof(*out)) : out->struct_size;
+  if (declared < wenyi::kLegacyWindowMetricsSize) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   wenyi::QueryWindowMetrics(window);
-  out->struct_size = sizeof(*out);
-  out->logical_width = window->logical_width;
-  out->logical_height = window->logical_height;
-  out->pixel_width = window->pixel_width;
-  out->pixel_height = window->pixel_height;
-  out->scale = window->scene != nullptr ? window->scene->render_scale : window->content_scale;
-  out->display_scale = window->device_scale;
-  out->minimized = window->minimized ? 1 : 0;
-  out->fullscreen = window->fullscreen ? 1 : 0;
-  out->focused = window->focused ? 1 : 0;
-  out->visible = window->visible ? 1 : 0;
-  out->maximized = window->maximized ? 1 : 0;
+  wy_window_metrics metrics = {};
+  metrics.struct_size = sizeof(metrics);
+  metrics.logical_width = window->logical_width;
+  metrics.logical_height = window->logical_height;
+  metrics.pixel_width = window->pixel_width;
+  metrics.pixel_height = window->pixel_height;
+  metrics.scale = window->scene != nullptr ? window->scene->render_scale : window->content_scale;
+  metrics.display_scale = window->device_scale;
+  metrics.minimized = window->minimized ? 1 : 0;
+  metrics.fullscreen = window->fullscreen ? 1 : 0;
+  metrics.focused = window->focused ? 1 : 0;
+  metrics.visible = window->visible ? 1 : 0;
+  metrics.maximized = window->maximized ? 1 : 0;
+  metrics.backdrop = window->backdrop_state;
+  metrics.backdrop.struct_size = sizeof(metrics.backdrop);
+  const uint32_t written = std::min<uint32_t>(declared, static_cast<uint32_t>(sizeof(metrics)));
+  std::memcpy(out, &metrics, written);
+  out->struct_size = written;
   return WY_OK;
 }
 
@@ -1080,6 +1207,9 @@ wy_status wy_window_poll_event(wy_window* window, wy_window_event* out) {
         // windows receive a queued theme event so their framework TitleBars can
         // update without waiting for an unrelated focus/resize event.
         for (wy_window* candidate : app->app.windows) {
+          if (candidate->backdrop_request.flags != 0) {
+            wenyi::ApplyWindowBackdrop(candidate, candidate->backdrop_request);
+          }
           if (candidate->scene != nullptr) {
             candidate->scene->dirty = true;
             candidate->scene->frame_requested = true;

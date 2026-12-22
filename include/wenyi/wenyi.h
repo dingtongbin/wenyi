@@ -837,6 +837,50 @@ typedef struct wy_surface_desc {
 /* Sentinel selecting the primary monitor in wy_window_desc.display_index. */
 #define WY_WINDOW_DISPLAY_PRIMARY 0xffffffffu
 
+/* Generic window-backdrop field bits used by wy_window_backdrop_desc.flags,
+ * wy_window_backdrop_state.* and wy_info.window_backdrop_capabilities. The
+ * bits describe generic capabilities only; kit-specific material names and
+ * recipes stay outside wenyi. */
+enum {
+  WY_WINDOW_BACKDROP_BLUR = 1u << 0,
+  WY_WINDOW_BACKDROP_TINT = 1u << 1,
+  WY_WINDOW_BACKDROP_NOISE = 1u << 2,
+  WY_WINDOW_BACKDROP_DESATURATE = 1u << 3
+};
+
+/* Generic window backdrop request. `flags` selects requested fields; fields
+ * not selected are ignored. blur_radius is in logical pixels (0..64),
+ * noise_opacity and desaturate are 0..1. fallback_color is used as an opaque
+ * deterministic composited background when the selected fields are unsupported
+ * or suppressed by OS high contrast; alpha 0 selects opaque black. */
+typedef struct wy_window_backdrop_desc {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_WINDOW_BACKDROP_* */
+  float blur_radius;
+  wy_color tint;
+  float noise_opacity;
+  float desaturate;
+  wy_color fallback_color;
+} wy_window_backdrop_desc;
+
+/* Resolved per-window backdrop activation/capability state. supported_flags is
+ * the platform's native honored-field mask for this window (0 when unsupported);
+ * active_flags are native fields actually honored; fallback_active means the
+ * core composited the opaque fallback_color instead of a native backdrop. */
+typedef struct wy_window_backdrop_state {
+  uint32_t struct_size;
+  uint32_t supported_flags;
+  uint32_t requested_flags;
+  uint32_t active_flags;
+  uint8_t supported;
+  uint8_t active;
+  uint8_t native_active;
+  uint8_t fallback_active;
+  uint8_t high_contrast_disabled;
+  uint8_t reserved[3];
+  wy_color fallback_color;
+} wy_window_backdrop_state;
+
 /* Framework-owned top-level window. Applications create any number of windows
  * on one application context with wy_window_create(); no SDL/Win32/X11 handle
  * crosses the app ABI. All windows share the context's GPU device/backend,
@@ -891,6 +935,8 @@ typedef struct wy_window_desc {
   /* 1 marks the child as modal for the platform (requires parent). The
    * framework does not trap input itself; the native adapter owns modality. */
   uint8_t modal;
+  /* Optional generic window backdrop request. flags == 0 disables it. */
+  wy_window_backdrop_desc backdrop;
 } wy_window_desc;
 
 /* Custom-chrome hit-test region. Use wy_window_hit_test_chrome() with logical
@@ -988,6 +1034,8 @@ typedef struct wy_window_metrics {
   uint8_t focused;
   uint8_t visible;
   uint8_t maximized;
+  /* Resolved generic window backdrop request/activation/capability state. */
+  wy_window_backdrop_state backdrop;
 } wy_window_metrics;
 
 /* Scale model snapshot. `layout_*` is the reflowed layout viewport in layout
@@ -1108,6 +1156,9 @@ typedef struct wy_info {
   wy_system_theme system_theme;
   /* Bitmask of WY_FONT_CAP_* capabilities of the context font provider. */
   uint32_t font_capabilities;
+  /* Bitmask of WY_WINDOW_BACKDROP_* fields the selected platform can honor
+   * natively for its windows; 0 means core fallback colors only. */
+  uint32_t window_backdrop_capabilities;
 } wy_info;
 
 /*
@@ -1845,6 +1896,25 @@ static inline void wy_window_event_init(wy_window_event* event) {
   memset(event, 0, sizeof(*event));
   event->struct_size = (uint32_t)sizeof(*event);
   event->type = WY_WINDOW_EVENT_NONE;
+}
+
+static inline void wy_window_backdrop_desc_init(wy_window_backdrop_desc* desc) {
+  if (desc == NULL) {
+    return;
+  }
+  desc->struct_size = (uint32_t)sizeof(*desc);
+  desc->flags = 0;
+  desc->blur_radius = 0.0f;
+  desc->tint.r = 0;
+  desc->tint.g = 0;
+  desc->tint.b = 0;
+  desc->tint.a = 0;
+  desc->noise_opacity = 0.0f;
+  desc->desaturate = 0.0f;
+  desc->fallback_color.r = 0;
+  desc->fallback_color.g = 0;
+  desc->fallback_color.b = 0;
+  desc->fallback_color.a = 255;
 }
 
 static inline void wy_system_theme_init(wy_system_theme* theme) {

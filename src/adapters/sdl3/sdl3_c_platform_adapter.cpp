@@ -548,6 +548,33 @@ int Sdl3CGetFallbackFonts(void* handle, wy_platform_font_discovery* out) {
   return 1;
 }
 
+int Sdl3CWindowBackdropCapabilities(void* handle, wy_platform_window* window, uint32_t* out_flags) {
+  Sdl3CState* state = State(handle);
+  if (state == nullptr || out_flags == nullptr) {
+    return 0;
+  }
+  uint32_t flags = 0;
+  if (!state->adapter->window_backdrop_capabilities(FromCWindow(window), &flags)) {
+    return 0;
+  }
+  *out_flags = flags;
+  return 1;
+}
+
+int Sdl3CSetWindowBackdrop(void* handle, wy_platform_window* window,
+                           const wy_window_backdrop_desc* desc, uint32_t* out_active_flags) {
+  Sdl3CState* state = State(handle);
+  if (state == nullptr || window == nullptr || desc == nullptr || out_active_flags == nullptr) {
+    return 0;
+  }
+  uint32_t active = 0;
+  if (!state->adapter->set_window_backdrop(FromCWindow(window), *desc, &active)) {
+    return 0;
+  }
+  *out_active_flags = active;
+  return 1;
+}
+
 int Sdl3CShowMessageDialog(void* handle, wy_platform_window* window,
                            const wy_platform_message_dialog_desc* desc, int32_t* out_button) {
   Sdl3CState* state = State(handle);
@@ -591,7 +618,7 @@ const wy_platform_adapter& BuiltinSdl3CPlatformAdapter() {
         WY_PLATFORM_CAPABILITY_CLIPBOARD | WY_PLATFORM_CAPABILITY_DRAG_DROP |
         WY_PLATFORM_CAPABILITY_FILE_DIALOG | WY_PLATFORM_CAPABILITY_MESSAGE_DIALOG |
         WY_PLATFORM_CAPABILITY_SYSTEM_THEME | WY_PLATFORM_CAPABILITY_FONT_DISCOVERY |
-        WY_PLATFORM_CAPABILITY_PRESENT_MODE;
+        WY_PLATFORM_CAPABILITY_PRESENT_MODE | WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP;
 #if defined(__ANDROID__)
     // The Android host has no desktop cursor/drag-drop route; touch, pen,
     // pressure, multi-pointer, gestures and SDL dialog/clipboard/theme routes
@@ -642,6 +669,8 @@ const wy_platform_adapter& BuiltinSdl3CPlatformAdapter() {
     value.show_message_dialog = &Sdl3CShowMessageDialog;
     value.get_system_theme = &Sdl3CGetSystemTheme;
     value.get_fallback_fonts = &Sdl3CGetFallbackFonts;
+    value.window_backdrop_capabilities = &Sdl3CWindowBackdropCapabilities;
+    value.set_window_backdrop = &Sdl3CSetWindowBackdrop;
     return value;
   }();
   return adapter;

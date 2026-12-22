@@ -1060,6 +1060,10 @@ struct wy_context {
   // a window still owns an independent scene for legacy and embedder use.
   wy_config config = {};
   wy_node scene_root = 0;
+  /* Deterministic opaque background composited under the scene when a window
+   * backdrop request falls back to core rendering. */
+  bool window_backdrop_fallback_active = false;
+  wy_color window_backdrop_fallback_color = {0, 0, 0, 255};
   // Scale model. `layout_width/height` is the reflowed layout viewport in
   // layout units; `device_scale` maps layout units to physical pixels at page
   // zoom 1; `page_zoom` reflows (layout units shrink as zoom grows);

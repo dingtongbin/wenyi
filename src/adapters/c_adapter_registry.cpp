@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "adapters/c_adapter_registry.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -148,17 +151,29 @@ bool PlatformGroupComplete(const wy_platform_adapter& adapter) {
        adapter.begin_window_drag == nullptr || adapter.show_system_menu == nullptr)) {
     return false;
   }
+  if ((adapter.capabilities & WY_PLATFORM_CAPABILITY_WINDOW_BACKDROP) != 0 &&
+      (adapter.window_backdrop_capabilities == nullptr || adapter.set_window_backdrop == nullptr)) {
+    return false;
+  }
   return true;
 }
+
+constexpr size_t kLegacyPlatformAdapterSize =
+    offsetof(wy_platform_adapter, window_backdrop_capabilities);
 
 bool ValidPlatformAdapter(const wy_platform_adapter* adapter) {
   if (adapter == nullptr || adapter->id == nullptr || adapter->id[0] == '\0') {
     return false;
   }
-  if (adapter->struct_size != 0 && adapter->struct_size < sizeof(wy_platform_adapter)) {
+  if (adapter->struct_size != 0 && adapter->struct_size < kLegacyPlatformAdapterSize) {
     return false;
   }
-  return PlatformGroupComplete(*adapter);
+  wy_platform_adapter normalized = {};
+  std::memcpy(&normalized, adapter,
+              adapter->struct_size == 0
+                  ? sizeof(normalized)
+                  : std::min<size_t>(adapter->struct_size, sizeof(normalized)));
+  return PlatformGroupComplete(normalized);
 }
 
 bool ValidBackendAdapter(const wy_render_backend_adapter* adapter) {
@@ -205,7 +220,12 @@ wy_status RegisterCPlatformAdapter(const wy_platform_adapter* adapter) {
   }
   auto entry = std::make_unique<PlatformEntry>();
   entry->id = adapter->id;
-  entry->adapter = *adapter;
+  entry->adapter = {};
+  std::memcpy(&entry->adapter, adapter,
+              adapter->struct_size == 0
+                  ? sizeof(entry->adapter)
+                  : std::min<size_t>(adapter->struct_size, sizeof(entry->adapter)));
+  entry->adapter.struct_size = sizeof(entry->adapter);
   entry->adapter.id = entry->id.c_str();
   PlatformEntries().push_back(std::move(entry));
   return WY_OK;

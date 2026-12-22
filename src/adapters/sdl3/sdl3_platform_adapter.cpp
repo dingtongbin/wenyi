@@ -1030,6 +1030,46 @@ class Sdl3PlatformAdapter final : public PlatformAdapter {
     return window != nullptr && SDL_ShowWindowSystemMenu(static_cast<SDL_Window*>(window), x, y);
   }
 
+  bool window_backdrop_capabilities(void* window, uint32_t* out_flags) override {
+    (void)window;
+    if (out_flags == nullptr) {
+      return false;
+    }
+#if defined(_WIN32)
+    *out_flags = WY_WINDOW_BACKDROP_BLUR;
+    return true;
+#else
+    *out_flags = 0;
+    return false;
+#endif
+  }
+
+  bool set_window_backdrop(void* window, const wy_window_backdrop_desc& desc,
+                           uint32_t* out_active_flags) override {
+    if (window == nullptr || out_active_flags == nullptr) {
+      return false;
+    }
+#if defined(_WIN32)
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+    HWND hwnd = WindowHwnd(static_cast<SDL_Window*>(window));
+    if (hwnd == nullptr) {
+      return false;
+    }
+    const int type = (desc.flags & WY_WINDOW_BACKDROP_BLUR) != 0 ? 3 : 1; /* acrylic / none */
+    if (FAILED(DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type)))) {
+      return false;
+    }
+    *out_active_flags = type == 1 ? 0u : static_cast<uint32_t>(WY_WINDOW_BACKDROP_BLUR);
+    return true;
+#else
+    (void)desc;
+    *out_active_flags = 0;
+    return false;
+#endif
+  }
+
   bool window_focused(void* window) const override {
     return window != nullptr &&
            (SDL_GetWindowFlags(static_cast<SDL_Window*>(window)) & SDL_WINDOW_INPUT_FOCUS) != 0;

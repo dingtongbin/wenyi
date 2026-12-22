@@ -979,6 +979,15 @@ wy_status wy_context_get_info(wy_context* ctx, wy_info* out) {
   if (ctx->font_provider.color_emoji) {
     out->font_capabilities |= WY_FONT_CAP_COLOR_EMOJI;
   }
+  out->window_backdrop_capabilities = 0;
+  if (ctx->platform != nullptr) {
+    uint32_t backdrop_flags = 0;
+    if (ctx->platform->window_backdrop_capabilities(ctx->native_window, &backdrop_flags)) {
+      out->window_backdrop_capabilities =
+          backdrop_flags & (WY_WINDOW_BACKDROP_BLUR | WY_WINDOW_BACKDROP_TINT |
+                            WY_WINDOW_BACKDROP_NOISE | WY_WINDOW_BACKDROP_DESATURATE);
+    }
+  }
   return WY_OK;
 }
 

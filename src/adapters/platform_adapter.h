@@ -395,6 +395,20 @@ class PlatformAdapter {
     (void)window;
     return false;
   }
+  // Optional generic window backdrop routes. Adapters without native support
+  // return false; core then uses deterministic opaque fallback colors.
+  virtual bool window_backdrop_capabilities(void* window, uint32_t* out_flags) {
+    (void)window;
+    (void)out_flags;
+    return false;
+  }
+  virtual bool set_window_backdrop(void* window, const wy_window_backdrop_desc& desc,
+                                   uint32_t* out_active_flags) {
+    (void)window;
+    (void)desc;
+    (void)out_active_flags;
+    return false;
+  }
   virtual bool window_parenting_available() const { return false; }
   virtual bool window_modal_available() const { return false; }
   virtual bool set_window_parent(void* window, void* parent) {

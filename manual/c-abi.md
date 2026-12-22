@@ -56,10 +56,23 @@ Descriptors and outputs start with `uint32_t struct_size`.
   268-byte (through `shadow_blur`), 284-byte (`border_colors`), 300-byte
   (ambient shadow) or current 320-byte layouts are normalized, missing fields
   read as zero, and style output getters write `min(caller_size, library_size)`
-  bytes and update `struct_size`. Zero-initialize current `wy_style` values
-  before `wy_style_init`; a caller reusing an older-size buffer sets
-  `struct_size` to its declared layout before calling `wy_style_init` so only
-  that many bytes are written.
+  bytes and update `struct_size`. A zero `struct_size` input is normalized as
+  the minimal 268-byte legacy layout and never causes reads past byte 268.
+- `wy_style_init` and `wy_canvas_desc_init` source calls use size-aware header
+  inline initializers: current-size objects get full current defaults
+  (`struct_size` 320/328, zero transition/extension fields, negative-zero gap
+  sentinel); detected legacy buffers get the minimal legacy layout (268/276
+  bytes) and never read `struct_size` or write beyond it. The exported symbols
+  keep the legacy-safe minimal-layout behavior for old binaries, and
+  `wy_style_init_for_size` / `wy_canvas_desc_init_for_size` let callers
+  initialize explicit historical sizes (268/284/300 styles, 276/292/308
+  canvases). `wy3d_view3d_desc_init` honors declared 344/360/376-byte legacy
+  descriptor sizes at their historical field offsets without touching trailing
+  memory, while 396-byte current behavior is unchanged.
+- State-style opacity uses an explicit presence marker: a state style preserves
+  the base explicit style / `WY_PROP_OPACITY` opacity when opacity is unset;
+  non-default opacity or `wy_style_set_opacity` (which also marks an explicit
+  `1.0f`) overrides and participates in opacity transitions.
 
 ### Handles
 

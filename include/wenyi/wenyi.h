@@ -652,7 +652,10 @@ enum {
 enum {
   /* Run declared transitions even when WY_SYSTEM_THEME_REDUCED_MOTION is set.
    * By default the reduced-motion preference snaps directly to the target. */
-  WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION = 1u << 0
+  WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION = 1u << 0,
+  /* Set by wy_style_set_opacity to distinguish an intentional opacity value
+   * (including the default-looking 1.0) from an unset field in state styles. */
+  WY_STYLE_FLAG_OPACITY_EXPLICIT = 1u << 16
 };
 
 typedef struct wy_style {
@@ -1611,12 +1614,123 @@ WY_API void wy_context_request_quit(wy_context* ctx);
 /// Returns 1 after an explicit quit request, a platform quit event, or when the
 /// last live window is destroyed. Creating a new window clears the flag.
 WY_API uint8_t wy_context_should_quit(wy_context* ctx);
-/// Initializes a default border-box style.
+/// Initializes a default border-box style. The exported symbol writes only the
+/// minimum legacy 268-byte layout so old binaries never overrun old objects;
+/// current source calls expand to a size-aware inline initializer.
 WY_API void wy_style_init(wy_style* style);
 /// Initializes a default 16px text style.
 WY_API void wy_text_style_init(wy_text_style* style);
 /// Initializes a canvas descriptor with a default style.
 WY_API void wy_canvas_desc_init(wy_canvas_desc* desc);
+
+/* Explicitly-sized style/canvas initializers. Callers with legacy buffers may
+ * pass their declared historical size; fields outside the requested size are
+ * never written. */
+static inline void wy_style_init_for_size(wy_style* style, uint32_t bytes) {
+  if (style == NULL || bytes < 268u) {
+    return;
+  }
+  if (bytes > (uint32_t)sizeof(wy_style)) {
+    bytes = (uint32_t)sizeof(wy_style);
+  }
+  memset(style, 0, bytes);
+  style->struct_size = bytes;
+  style->display = WY_DISPLAY_BLOCK;
+  style->position = WY_POSITION_RELATIVE;
+  style->box_sizing = WY_BOX_BORDER_BOX;
+  style->width.kind = WY_LENGTH_AUTO;
+  style->width.value = 0.0f;
+  style->height.kind = WY_LENGTH_AUTO;
+  style->height.value = 0.0f;
+  style->left.kind = WY_LENGTH_AUTO;
+  style->left.value = 0.0f;
+  style->top.kind = WY_LENGTH_AUTO;
+  style->top.value = 0.0f;
+  style->right.kind = WY_LENGTH_AUTO;
+  style->right.value = 0.0f;
+  style->bottom.kind = WY_LENGTH_AUTO;
+  style->bottom.value = 0.0f;
+  style->min_width.kind = WY_LENGTH_AUTO;
+  style->min_width.value = 0.0f;
+  style->min_height.kind = WY_LENGTH_AUTO;
+  style->min_height.value = 0.0f;
+  style->max_width.kind = WY_LENGTH_AUTO;
+  style->max_width.value = 0.0f;
+  style->max_height.kind = WY_LENGTH_AUTO;
+  style->max_height.value = 0.0f;
+  style->flex_basis.kind = WY_LENGTH_AUTO;
+  style->flex_basis.value = 0.0f;
+  style->flex_shrink = 1.0f;
+  style->align_items = WY_ALIGN_STRETCH;
+  style->align_self = WY_ALIGN_AUTO;
+  style->justify_content = WY_JUSTIFY_START;
+  style->gap = -0.0f;
+  style->overflow_x = WY_OVERFLOW_VISIBLE;
+  style->overflow_y = WY_OVERFLOW_VISIBLE;
+  style->opacity = 1.0f;
+  style->transform[0] = 1.0f;
+  style->transform[3] = 1.0f;
+  style->blend_mode = WY_BLEND_SRC_OVER;
+  style->blur_radius = 0.0f;
+  style->shadow_color.r = 0;
+  style->shadow_color.g = 0;
+  style->shadow_color.b = 0;
+  style->shadow_color.a = 0;
+  style->shadow_offset_x = 0.0f;
+  style->shadow_offset_y = 0.0f;
+  style->shadow_blur = 0.0f;
+}
+
+static inline void wy_canvas_desc_init_for_size(wy_canvas_desc* desc, uint32_t bytes) {
+  if (desc == NULL || bytes < 276u) {
+    return;
+  }
+  if (bytes > (uint32_t)sizeof(wy_canvas_desc)) {
+    bytes = (uint32_t)sizeof(wy_canvas_desc);
+  }
+  memset(desc, 0, bytes);
+  desc->struct_size = bytes;
+  const uint32_t style_bytes =
+      (uint32_t)sizeof(wy_style) - ((uint32_t)sizeof(wy_canvas_desc) - bytes);
+  wy_style* embedded_style = (wy_style*)(void*)((uint8_t*)desc + offsetof(wy_canvas_desc, style));
+  wy_style_init_for_size(embedded_style, style_bytes);
+  const uint32_t antialias_offset =
+      bytes - ((uint32_t)sizeof(wy_canvas_desc) - (uint32_t)offsetof(wy_canvas_desc, antialias));
+  if (antialias_offset < bytes) {
+    ((uint8_t*)desc)[antialias_offset] = 1;
+  }
+}
+
+static inline void wy_style_set_opacity(wy_style* style, float opacity) {
+  if (style == NULL) {
+    return;
+  }
+  style->opacity = opacity;
+  style->transition_flags |= WY_STYLE_FLAG_OPACITY_EXPLICIT;
+}
+
+static inline uint32_t wy_init_effective_size(const void* ptr, uint32_t current,
+                                              uint32_t minimum_legacy) {
+#if defined(__GNUC__) || defined(__clang__)
+  const size_t known = __builtin_object_size(ptr, 1);
+  if (known != (size_t)-1 && known != 0) {
+    if (known == (size_t)current || known >= (size_t)current + 32u) {
+      return current;
+    }
+    return minimum_legacy;
+  }
+#endif
+  return current;
+}
+
+/* Source-compatible size-aware initialization macros. Taking the address (for
+ * example resolving the exported symbol from an old binary) does not expand. */
+#define wy_style_init(style) \
+  wy_style_init_for_size(    \
+      (style), wy_init_effective_size((const void*)(style), (uint32_t)sizeof(wy_style), 268u))
+#define wy_canvas_desc_init(desc) \
+  wy_canvas_desc_init_for_size(   \
+      (desc), wy_init_effective_size((const void*)(desc), (uint32_t)sizeof(wy_canvas_desc), 276u))
 /// Initializes a texture descriptor with RGBA8_UNORM.
 WY_API void wy_texture_desc_init(wy_texture_desc* desc);
 

@@ -239,6 +239,39 @@ void TestResourceLifecycle() {
   WY_TEST_CHECK_EQ(view_desc.depth, 1);
   WY_TEST_CHECK(std::fabs(view_desc.render_scale - 1.0f) < 1e-6f);
 
+  /* Legacy 344/360/376-byte descriptors stay bounded and initialize at their
+   * historical offsets without touching trailing canaries (#91). */
+  for (uint32_t declared : {344u, 360u, 376u, static_cast<uint32_t>(sizeof(wy_view3d_desc))}) {
+    alignas(wy_view3d_desc) unsigned char storage[sizeof(wy_view3d_desc) + 32];
+    std::memset(storage, 0xAB, sizeof(storage));
+    std::memcpy(storage, &declared, sizeof(declared));
+    auto* legacy = reinterpret_cast<wy_view3d_desc*>(storage);
+    wy3d_view3d_desc_init(legacy);
+    uint32_t written_size = 0;
+    std::memcpy(&written_size, storage, sizeof(written_size));
+    WY_TEST_CHECK_EQ(written_size, declared);
+    for (size_t index = declared; index < sizeof(storage); ++index) {
+      WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
+    }
+    const uint32_t style_size = declared - 76u;
+    const auto* style = reinterpret_cast<const wy_style*>(storage + 4);
+    WY_TEST_CHECK_EQ(style->struct_size, style_size);
+    WY_TEST_CHECK_EQ(style->display, WY_DISPLAY_BLOCK);
+    WY_TEST_CHECK(style->opacity == 1.0f);
+    WY_TEST_CHECK(std::signbit(style->gap));
+    const auto* camera = reinterpret_cast<const wy_camera*>(storage + 4 + style_size);
+    WY_TEST_CHECK_EQ(camera->struct_size, sizeof(wy_camera));
+    WY_TEST_CHECK_EQ(camera->projection, WY_PROJECTION_PERSPECTIVE);
+    WY_TEST_CHECK(std::fabs(camera->position[2] - 3.0f) < 1e-6f);
+    WY_TEST_CHECK(std::fabs(camera->fov_y_degrees - 45.0f) < 1e-6f);
+    WY_TEST_CHECK_EQ(storage[declared - 8], static_cast<unsigned char>(4));
+    WY_TEST_CHECK_EQ(storage[declared - 7], static_cast<unsigned char>(1));
+    WY_TEST_CHECK_EQ(storage[declared - 6], static_cast<unsigned char>(0));
+    float render_scale = 0.0f;
+    std::memcpy(&render_scale, storage + declared - 4, sizeof(render_scale));
+    WY_TEST_CHECK(std::fabs(render_scale - 1.0f) < 1e-6f);
+  }
+
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
   if (ctx == nullptr) {

@@ -3500,6 +3500,92 @@ void TestStyleStateTransitions() {
   wy_context_destroy(ctx);
 }
 
+void TestStateStyleOpacityPresence() {
+  wy_context* ctx = MakeContext(320, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_base = [](float left, float top) {
+    wy_style base = {};
+    wy_style_init(&base);
+    base.position = WY_POSITION_ABSOLUTE;
+    base.left.kind = WY_LENGTH_PX;
+    base.left.value = left;
+    base.top.kind = WY_LENGTH_PX;
+    base.top.value = top;
+    base.width.kind = WY_LENGTH_PX;
+    base.width.value = 100.0f;
+    base.height.kind = WY_LENGTH_PX;
+    base.height.value = 40.0f;
+    base.background = wy_color{0, 0, 0, 255};
+    return base;
+  };
+  auto near = [](float actual, float expected, float tolerance = 0.02f) {
+    return std::fabs(actual - expected) <= tolerance;
+  };
+  wy_style base = make_base(10.0f, 10.0f);
+  base.opacity = 0.5f;
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &base);
+  WY_TEST_CHECK(button != 0);
+  wy_style partial_hover = {};
+  wy_style_init(&partial_hover);
+  partial_hover.background = wy_color{200, 40, 80, 255};
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &partial_hover),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0), WY_OK);
+  wy_style computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 200);
+  WY_TEST_CHECK(near(computed.opacity, 0.5f));
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, button, WY_PROP_OPACITY, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 200);
+  WY_TEST_CHECK(near(computed.opacity, 0.25f));
+
+  wy_style explicit_one = {};
+  wy_style_init(&explicit_one);
+  explicit_one.background = wy_color{200, 40, 80, 255};
+  wy_style_set_opacity(&explicit_one, 1.0f);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &explicit_one),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK(near(computed.opacity, 1.0f));
+  wy_style explicit_half = explicit_one;
+  wy_style_set_opacity(&explicit_half, 0.5f);
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &explicit_half),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, button).opacity, 0.5f));
+
+  /* Explicit opacity overrides still participate in transitions. */
+  wy_style transition_base = make_base(10.0f, 100.0f);
+  transition_base.opacity = 0.5f;
+  transition_base.transition_duration_ms = 100;
+  transition_base.transition_easing = WY_EASING_LINEAR;
+  transition_base.transition_properties = WY_STYLE_TRANSITION_OPACITY;
+  const wy_component transition_button = CreateType(ctx, WY_TYPE_BUTTON, root, &transition_base);
+  wy_style transition_hover = {};
+  wy_style_init(&transition_hover);
+  transition_hover.background = wy_color{20, 30, 40, 255};
+  wy_style_set_opacity(&transition_hover, 1.0f);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, transition_button, WY_STYLE_STATE_HOVER, &transition_hover),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 120.0f, 0), WY_OK);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, transition_button).opacity, 0.5f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, transition_button).opacity, 0.75f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, transition_button).opacity, 1.0f));
+  wy_context_destroy(ctx);
+}
+
 void TestLegacyStyleCompatibility() {
   wy_context* ctx = MakeContext(240, 200);
   WY_TEST_CHECK(ctx != nullptr);
@@ -3511,7 +3597,7 @@ void TestLegacyStyleCompatibility() {
     std::memset(storage, 0xAB, sizeof(storage));
     std::memcpy(storage, &declared, sizeof(declared));
     wy_style* style = reinterpret_cast<wy_style*>(storage);
-    wy_style_init(style);
+    wy_style_init_for_size(style, declared);
     return style;
   };
   for (uint32_t size : {268u, 284u, 300u}) {
@@ -3520,6 +3606,7 @@ void TestLegacyStyleCompatibility() {
     WY_TEST_CHECK_EQ(legacy->display, WY_DISPLAY_BLOCK);
     WY_TEST_CHECK(legacy->opacity == 1.0f);
     WY_TEST_CHECK(legacy->transform[0] == 1.0f);
+    WY_TEST_CHECK(std::signbit(legacy->gap));
     for (size_t index = size; index < sizeof(storage); ++index) {
       WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
     }
@@ -3531,6 +3618,68 @@ void TestLegacyStyleCompatibility() {
   WY_TEST_CHECK_EQ(fresh.border_colors[0].a, 0);
   WY_TEST_CHECK_EQ(fresh.shadow_ambient_blur, 0.0f);
   WY_TEST_CHECK_EQ(fresh.transition_properties, 0u);
+  WY_TEST_CHECK(std::signbit(fresh.gap));
+
+  /* Uninitialized struct_size garbage and canary safety (#92). */
+  void (*legacy_init_symbol)(wy_style*) = &wy_style_init;
+  for (uint32_t garbage : {300u, 268u, 320u, 100u, 1000u}) {
+    alignas(wy_style) unsigned char symbol_storage[sizeof(wy_style) + 32];
+    std::memset(symbol_storage, 0xAB, sizeof(symbol_storage));
+    std::memcpy(symbol_storage, &garbage, sizeof(garbage));
+    legacy_init_symbol(reinterpret_cast<wy_style*>(symbol_storage));
+    const auto* initialized = reinterpret_cast<const wy_style*>(symbol_storage);
+    WY_TEST_CHECK_EQ(initialized->struct_size, 268u);
+    WY_TEST_CHECK_EQ(initialized->display, WY_DISPLAY_BLOCK);
+    WY_TEST_CHECK(initialized->opacity == 1.0f);
+    for (size_t index = 268; index < sizeof(symbol_storage); ++index) {
+      WY_TEST_CHECK_EQ(symbol_storage[index], static_cast<unsigned char>(0xAB));
+    }
+  }
+  alignas(wy_style) unsigned char current_storage[sizeof(wy_style) + 32];
+  std::memset(current_storage, 0x5A, sizeof(current_storage));
+  auto* current_style = reinterpret_cast<wy_style*>(current_storage);
+  wy_style_init(current_style);
+  WY_TEST_CHECK_EQ(current_style->struct_size, sizeof(wy_style));
+  WY_TEST_CHECK_EQ(current_style->transition_properties, 0u);
+  WY_TEST_CHECK(std::signbit(current_style->gap));
+  for (size_t index = sizeof(wy_style); index < sizeof(current_storage); ++index) {
+    WY_TEST_CHECK_EQ(current_storage[index], static_cast<unsigned char>(0x5A));
+  }
+
+  /* Zero-initialized legacy 268-byte styles never read adjacent memory (#93). */
+  alignas(wy_style) unsigned char zero_legacy_storage[268 + 64];
+  std::memset(zero_legacy_storage, 0xFF, sizeof(zero_legacy_storage));
+  std::memset(zero_legacy_storage, 0, 268);
+  auto* zero_legacy = reinterpret_cast<wy_style*>(zero_legacy_storage);
+  zero_legacy->position = WY_POSITION_ABSOLUTE;
+  zero_legacy->left.kind = WY_LENGTH_PX;
+  zero_legacy->left.value = 4.0f;
+  zero_legacy->top.kind = WY_LENGTH_PX;
+  zero_legacy->top.value = 4.0f;
+  zero_legacy->width.kind = WY_LENGTH_PX;
+  zero_legacy->width.value = 50.0f;
+  zero_legacy->height.kind = WY_LENGTH_PX;
+  zero_legacy->height.value = 20.0f;
+  zero_legacy->background = wy_color{1, 2, 3, 255};
+  zero_legacy->border_color = wy_color{4, 5, 6, 255};
+  const wy_node zero_box = wy_box_create(ctx, wy_context_root(ctx), zero_legacy);
+  WY_TEST_CHECK(zero_box != 0);
+  if (zero_box != 0) {
+    WY_TEST_CHECK_EQ(wy_node_set_style(ctx, zero_box, zero_legacy), WY_OK);
+  }
+  wy_component_desc zero_desc = wy_component_desc_zero();
+  zero_desc.type_id = WY_TYPE_BUTTON;
+  zero_desc.parent = wy_context_root(ctx);
+  zero_desc.style = zero_legacy;
+  wy_component zero_button = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &zero_desc, &zero_button), WY_OK);
+  if (zero_button != 0) {
+    WY_TEST_CHECK_EQ(wy_component_set_style(ctx, zero_button, zero_legacy), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_destroy(ctx, zero_button), WY_OK);
+  }
+  for (size_t index = 268; index < sizeof(zero_legacy_storage); ++index) {
+    WY_TEST_CHECK_EQ(zero_legacy_storage[index], static_cast<unsigned char>(0xFF));
+  }
 
   const wy_component root = wy_context_root(ctx);
   wy_style* legacy = legacy_style(268u);
@@ -3566,7 +3715,7 @@ void TestLegacyStyleCompatibility() {
       static_cast<uint32_t>(sizeof(wy_canvas_desc) - (sizeof(wy_style) - 268u));
   std::memcpy(canvas_storage, &legacy_canvas_size, sizeof(legacy_canvas_size));
   wy_canvas_desc* legacy_canvas = reinterpret_cast<wy_canvas_desc*>(canvas_storage);
-  wy_canvas_desc_init(legacy_canvas);
+  wy_canvas_desc_init_for_size(legacy_canvas, legacy_canvas_size);
   WY_TEST_CHECK_EQ(legacy_canvas->struct_size, legacy_canvas_size);
   WY_TEST_CHECK_EQ(legacy_canvas->style.struct_size, 268u);
   WY_TEST_CHECK_EQ(canvas_storage[legacy_canvas_size - 4], static_cast<unsigned char>(1));
@@ -4066,6 +4215,7 @@ int main() {
   TestAnimation();
   TestTypedComponentEvents();
   TestStyleStateTransitions();
+  TestStateStyleOpacityPresence();
   TestLegacyStyleCompatibility();
   TestPointerFocusStateStyles();
   TestFocusVisibleStateFlag();

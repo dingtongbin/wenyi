@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -17,6 +18,18 @@
 #include "wenyi/wenyi_diagnostics.h"
 
 namespace {
+
+#if defined(__GNUC__) || defined(__clang__)
+#define WY_TEST_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define WY_TEST_NOINLINE __declspec(noinline)
+#else
+#define WY_TEST_NOINLINE
+#endif
+
+WY_TEST_NOINLINE void InitView3dThroughPointer(wy_view3d_desc* desc) {
+  wy3d_view3d_desc_init(desc);
+}
 
 wy_context* MakeContext(int width = 320, int height = 240) {
   wy_config config = {};
@@ -239,14 +252,77 @@ void TestResourceLifecycle() {
   WY_TEST_CHECK_EQ(view_desc.depth, 1);
   WY_TEST_CHECK(std::fabs(view_desc.render_scale - 1.0f) < 1e-6f);
 
+  /* Current-size objects ignore pre-existing struct_size/bytes (#102). */
+  for (uint32_t polluted : {0u, 344u, 360u, 376u, 0xABABABABu}) {
+    wy_view3d_desc current = {};
+    std::memset(&current, 0x5A, sizeof(current));
+    current.struct_size = polluted;
+    reinterpret_cast<unsigned char*>(&current)[390] = 0x5A;
+    wy3d_view3d_desc_init(&current);
+    WY_TEST_CHECK_EQ(current.struct_size, sizeof(wy_view3d_desc));
+    WY_TEST_CHECK_EQ(current.style.struct_size, sizeof(wy_style));
+    WY_TEST_CHECK_EQ(current.style.display, WY_DISPLAY_BLOCK);
+    WY_TEST_CHECK_EQ(current.camera.struct_size, sizeof(wy_camera));
+    WY_TEST_CHECK(std::fabs(current.camera.fov_y_degrees - 45.0f) < 1e-6f);
+    WY_TEST_CHECK_EQ(current.msaa, 4);
+    WY_TEST_CHECK_EQ(current.depth, 1);
+    WY_TEST_CHECK_EQ(current.continuous, 0);
+    WY_TEST_CHECK(std::fabs(current.render_scale - 1.0f) < 1e-6f);
+  }
+  {
+    alignas(wy_view3d_desc) unsigned char storage[sizeof(wy_view3d_desc) + 32];
+    std::memset(storage, 0xAB, sizeof(storage));
+    const uint32_t polluted = 344u;
+    std::memcpy(storage, &polluted, sizeof(polluted));
+    storage[390] = 0x5A;
+    wy3d_view3d_desc_init(reinterpret_cast<wy_view3d_desc*>(storage));
+    uint32_t written_size = 0;
+    std::memcpy(&written_size, storage, sizeof(written_size));
+    WY_TEST_CHECK_EQ(written_size, sizeof(wy_view3d_desc));
+    WY_TEST_CHECK_EQ(reinterpret_cast<const wy_style*>(storage + 4)->struct_size, 320u);
+    WY_TEST_CHECK_EQ(storage[388], static_cast<unsigned char>(4));
+    WY_TEST_CHECK_EQ(storage[389], static_cast<unsigned char>(1));
+    WY_TEST_CHECK_EQ(storage[390], static_cast<unsigned char>(0));
+    for (size_t index = sizeof(wy_view3d_desc); index < sizeof(storage); ++index) {
+      WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
+    }
+  }
+
+  /* Heap/pointer-helper current 396-byte layout with unknown object size (#101). */
+  for (int fill = 0; fill < 2; ++fill) {
+    auto* heap = static_cast<wy_view3d_desc*>(std::malloc(sizeof(wy_view3d_desc) + 32));
+    WY_TEST_CHECK(heap != nullptr);
+    if (heap == nullptr) {
+      return;
+    }
+    auto* raw = reinterpret_cast<unsigned char*>(heap);
+    std::memset(raw, fill == 0 ? 0 : 0xAB, sizeof(wy_view3d_desc) + 32);
+    if (fill == 0) {
+      std::memset(raw, 0, sizeof(wy_view3d_desc));
+    }
+    std::memset(raw + sizeof(wy_view3d_desc), 0xAB, 32);
+    InitView3dThroughPointer(heap);
+    WY_TEST_CHECK_EQ(heap->struct_size, sizeof(wy_view3d_desc));
+    WY_TEST_CHECK_EQ(heap->style.struct_size, sizeof(wy_style));
+    WY_TEST_CHECK_EQ(heap->camera.struct_size, sizeof(wy_camera));
+    WY_TEST_CHECK_EQ(heap->msaa, 4);
+    WY_TEST_CHECK_EQ(heap->depth, 1);
+    WY_TEST_CHECK_EQ(heap->continuous, 0);
+    WY_TEST_CHECK(std::fabs(heap->render_scale - 1.0f) < 1e-6f);
+    for (size_t index = sizeof(wy_view3d_desc); index < sizeof(wy_view3d_desc) + 32u; ++index) {
+      WY_TEST_CHECK_EQ(raw[index], static_cast<unsigned char>(0xAB));
+    }
+    std::free(heap);
+  }
+
   /* Legacy 344/360/376-byte descriptors stay bounded and initialize at their
-   * historical offsets without touching trailing canaries (#91). */
+   * historical offsets without touching trailing canaries (#91/#102). */
   for (uint32_t declared : {344u, 360u, 376u, static_cast<uint32_t>(sizeof(wy_view3d_desc))}) {
     alignas(wy_view3d_desc) unsigned char storage[sizeof(wy_view3d_desc) + 32];
     std::memset(storage, 0xAB, sizeof(storage));
     std::memcpy(storage, &declared, sizeof(declared));
     auto* legacy = reinterpret_cast<wy_view3d_desc*>(storage);
-    wy3d_view3d_desc_init(legacy);
+    wy3d_view3d_desc_init_for_size(legacy, declared);
     uint32_t written_size = 0;
     std::memcpy(&written_size, storage, sizeof(written_size));
     WY_TEST_CHECK_EQ(written_size, declared);
@@ -296,7 +372,7 @@ void TestResourceLifecycle() {
     WY_TEST_CHECK_EQ(storage[368], static_cast<unsigned char>(4));
     WY_TEST_CHECK_EQ(storage[369], static_cast<unsigned char>(1));
   }
-#if !defined(_MSC_VER)
+#if WY_WENYI_HAS_OBJECT_SIZE
   {
     alignas(wy_view3d_desc) unsigned char storage[376 + 32];
     std::memset(storage, 0xAB, sizeof(storage));
@@ -307,6 +383,20 @@ void TestResourceLifecycle() {
     for (size_t index = 376; index < sizeof(storage); ++index) {
       WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
     }
+    WY_TEST_CHECK_EQ(reinterpret_cast<const wy_style*>(storage + 4)->struct_size, 300u);
+  }
+#else
+  {
+    alignas(wy_view3d_desc) unsigned char storage[376 + 32];
+    std::memset(storage, 0xAB, sizeof(storage));
+    wy3d_view3d_desc_init_for_size(reinterpret_cast<wy_view3d_desc*>(storage), 376u);
+    uint32_t written_size = 0;
+    std::memcpy(&written_size, storage, sizeof(written_size));
+    WY_TEST_CHECK_EQ(written_size, 376u);
+    for (size_t index = 376; index < sizeof(storage); ++index) {
+      WY_TEST_CHECK_EQ(storage[index], static_cast<unsigned char>(0xAB));
+    }
+    WY_TEST_CHECK_EQ(reinterpret_cast<const wy_style*>(storage + 4)->struct_size, 300u);
   }
 #endif
 

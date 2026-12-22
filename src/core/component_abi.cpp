@@ -1474,7 +1474,7 @@ void SetBoxLength(wy_length* length, int32_t kind, float value) {
 
 void ApplyBoxStyle(wy_style* style, float width, float height, float radius, wy_color background,
                    wy_color border) {
-  wy_style_init(style);
+  wy_style_init_for_size(style, static_cast<uint32_t>(sizeof(wy_style)));
   SetBoxLength(&style->width, WY_LENGTH_PX, width);
   SetBoxLength(&style->height, WY_LENGTH_PX, height);
   style->border_radius[0] = style->border_radius[1] = style->border_radius[2] =

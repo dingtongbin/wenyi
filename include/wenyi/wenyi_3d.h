@@ -148,25 +148,14 @@ static inline uint32_t wy3d_view3d_desc_effective_size(wy_view3d_desc* desc, siz
   }
   if (known != (size_t)-1 && known != 0) {
     if (known == (size_t)sizeof(wy_view3d_desc) || known >= (size_t)sizeof(wy_view3d_desc) + 32u) {
-      const uint32_t declared = desc->struct_size;
-      if (declared == 344u || declared == 360u || declared == 376u ||
-          declared == (uint32_t)sizeof(wy_view3d_desc)) {
-        return declared;
-      }
       return (uint32_t)sizeof(wy_view3d_desc);
     }
-    return 376u;
+    if (known >= 376u) {
+      return 376u;
+    }
+    return known >= 360u ? 360u : 344u;
   }
-  const uint32_t declared = desc->struct_size;
-  if (declared == 344u || declared == 360u || declared == 376u ||
-      declared == (uint32_t)sizeof(wy_view3d_desc)) {
-    return declared;
-  }
-#if defined(_MSC_VER) && !defined(__clang__)
   return (uint32_t)sizeof(wy_view3d_desc);
-#else
-  return 376u;
-#endif
 }
 
 #define wy3d_view3d_desc_init(desc) \

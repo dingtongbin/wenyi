@@ -593,13 +593,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                                        WY_PROP_COMPOSITE_PAGE_STRIDE,
                                        WY_PROP_COMPOSITE_ACTIVE_INDEX,
                                        WY_PROP_COMPOSITE_ITEM_KEY,
-                                       WY_PROP_SELECTED};
-        const uint32_t property = properties[reader.U8() % 11];
+                                       WY_PROP_SELECTED,
+                                       WY_PROP_FOCUSABLE};
+        const uint32_t property = properties[reader.U8() % 12];
         if (property == WY_PROP_COMPOSITE_ITEM_KEY) {
           wy_value value = wy_value_u64((static_cast<uint64_t>(reader.U32()) << 32) |
                                         static_cast<uint64_t>(reader.U32()));
           wy_component_set(ctx, target, property, &value);
-        } else if (property == WY_PROP_SELECTED) {
+        } else if (property == WY_PROP_SELECTED || property == WY_PROP_FOCUSABLE) {
           wy_value value = wy_value_bool(reader.U8() % 2);
           wy_component_set(ctx, target, property, &value);
         } else {

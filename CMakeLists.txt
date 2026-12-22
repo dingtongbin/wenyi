@@ -1218,6 +1218,18 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_cabi_types COMMAND wenyi_cabi_types)
 
+  add_executable(wenyi_cabi_composite_oom tests/cabi/test_composite_oom.cpp)
+  target_link_libraries(wenyi_cabi_composite_oom PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_cabi_composite_oom PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_cabi_composite_oom PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_cabi_composite_oom PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_cabi_composite_oom COMMAND wenyi_cabi_composite_oom)
+
   add_executable(wenyi_cabi_selection tests/cabi/test_cabi_selection.cpp)
   target_link_libraries(wenyi_cabi_selection PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_cabi_selection PRIVATE

@@ -186,15 +186,20 @@ While focus is inside the scope, key-down handling consumes arrows along the
 configured orientation (`BOTH` accepts all four; perpendicular arrows fall
 through), `Home`/`End`, `PageUp`/`PageDown` and printable typeahead keys.
 `RTL` swaps Left/Right for horizontal/`BOTH`; loop rotates and non-loop clamps.
-Typeahead matches item text/a11y name/debug name case-insensitively from
-`active+1` wrapping; repeated same-character presses cycle matches, and the
-buffer resets after 500 ms when event timestamps are positive, on non-printable
-keys, external active changes and explicit typeahead actions. Editable text
-inputs retain standard text handling. Focus entering any item updates active
+Typeahead matches item text/a11y name/debug name with locale-independent
+case-insensitive UTF-8 prefix matching from `active+1` wrapping; repeated
+same-character presses cycle matches, and the buffer resets after 500 ms when
+event timestamps are positive, on non-printable keys, external active changes
+and explicit typeahead actions. Case folding covers Unicode simple mappings for
+ASCII, Latin-1 Supplement, paired Latin Extended-A letters, Greek, Cyrillic,
+Armenian, Georgian and Fullwidth Latin; other scalar values compare by value
+(multi-codepoint expansions such as sharp-s to `ss` are not applied). Editable
+text inputs retain standard text handling. Focus entering any item or its
+descendant subtree maps to the nearest candidate item and updates active
 index/key; moving focus outside keeps the last active item (roving focus).
 `WY_PROP_FOCUS_INDEX` remains read-only and reports the live composite active
-index, falling back to the focused descendant's index when no active item is
-set. `WY_ACTION_COMPOSITE_SET_ACTIVE(index[, focus])`,
+index, falling back to the focused descendant's index in the legacy focusable
+order when no active item is set. `WY_ACTION_COMPOSITE_SET_ACTIVE(index[, focus])`,
 `WY_ACTION_COMPOSITE_HOME`/`END`/`PAGE_UP`/`PAGE_DOWN` and
 `WY_ACTION_COMPOSITE_TYPEAHEAD(text)` move active (and focus the item unless
 `focus=false`), applying `follow_focus` when enabled.
@@ -206,8 +211,17 @@ selection; `MULTIPLE` supports `REPLACE` and `TOGGLE` plus `SELECT_ALL`;
 non-extend selection. `WY_ACTION_COMPOSITE_SELECT(index[, mode])` uses
 `0=REPLACE`, `1=TOGGLE`, `2=EXTEND_RANGE`. Selection state mirrors on each
 selected item's `WY_PROP_SELECTED`, `WY_COMPONENT_STATE_SELECTED` state bit and
-`WY_A11Y_SELECTED` accessibility flag (no relation fields yet).
-`follow_focus` selects as active moves (SINGLE replaces, MULTIPLE adds, RANGE
+`WY_A11Y_SELECTED` accessibility flag (no relation fields yet). Direct
+`WY_PROP_SELECTED` writes on a composite candidate route through the owning
+FocusScope's selection mode (`NONE` rejects true with `WY_ERR_UNSUPPORTED`;
+`SINGLE`, `MULTIPLE` and `RANGE` update keys/anchor/mirrored flags/events and
+apply `follow_selection`); standalone items retain plain selected state.
+`ADD_FOCUSABLE`/`REMOVE_FOCUSABLE`/`CLEAR_FOCUSABLES` and candidate
+`WY_PROP_FOCUSABLE` changes reconcile the candidate universe immediately
+(clearing removed selection visuals, anchors and active state with fallback and
+events); destroyed registered handles are pruned from `focusables`. Selection
+mode transitions clear stale anchors (`NONE`/`SINGLE`/`MULTIPLE`) and normalize
+`RANGE` selection to one anchored item. `follow_focus` selects as active moves (SINGLE replaces, MULTIPLE adds, RANGE
 uses `anchor=active` and extends with Shift+navigation; Shift+Home/End/Page also
 extend in RANGE); `follow_selection` moves and focuses the selected item for
 programmatic select/range updates. `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS

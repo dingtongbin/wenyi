@@ -175,6 +175,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                                 (selector + step) % 2);
           wy_component_set_bool(ctx, composite_items[item_index], WY_PROP_VISIBLE,
                                 (selector + step + 1) % 2);
+          if (selector % 3 == 0) {
+            wy_component_set_bool(ctx, composite_items[item_index], WY_PROP_FOCUSABLE,
+                                  (selector + step + 2) % 2);
+          }
         }
       }
     }

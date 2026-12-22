@@ -342,6 +342,9 @@ void RunCompositeOne(std::mt19937& rng) {
         if (items[index] != 0) {
           wy_component_set_bool(ctx, items[index], WY_PROP_ENABLED, RandomInt(rng, 0, 1));
           wy_component_set_bool(ctx, items[index], WY_PROP_VISIBLE, RandomInt(rng, 0, 1));
+          if (RandomInt(rng, 0, 2) == 0) {
+            wy_component_set_bool(ctx, items[index], WY_PROP_FOCUSABLE, RandomInt(rng, 0, 1));
+          }
         }
         break;
       }

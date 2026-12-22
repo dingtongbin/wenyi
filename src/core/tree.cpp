@@ -150,6 +150,11 @@ bool ValidateStyle(const wy_style& style) {
   if (style.blend_mode < WY_BLEND_SRC_OVER || style.blend_mode > WY_BLEND_OVERLAY) {
     return false;
   }
+  if (style.transition_easing < WY_EASING_LINEAR || style.transition_easing > WY_EASING_STEP ||
+      (style.transition_properties & ~WY_STYLE_TRANSITION_ALL) != 0 ||
+      (style.transition_flags & ~WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION) != 0) {
+    return false;
+  }
   if (!ValidAlign(static_cast<wy_align>(style.align_items)) ||
       !ValidAlign(static_cast<wy_align>(style.align_self)) ||
       style.justify_content < WY_JUSTIFY_START || style.justify_content > WY_JUSTIFY_SPACE_AROUND ||
@@ -435,9 +440,9 @@ wy_node wy_image_node_create(wy_context* ctx, wy_node parent, wy_texture texture
   const wy_node id = wenyi::CreateNode(ctx, parent, WY_NODE_IMAGE, nullptr);
   wenyi::Node* node = wenyi::FindNode(ctx, id);
   if (node != nullptr) {
-    node->texture = texture;
+    node->Extras().texture = texture;
     node->Extras().image_src = src;
-    node->image_fit = fit;
+    node->Extras().image_fit = fit;
   }
   return id;
 }

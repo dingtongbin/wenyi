@@ -694,6 +694,7 @@ wy_status wy_context_frame(wy_context* ctx, double dt) {
   }
   wenyi::AdvanceTimeBased2D(ctx, dt);
   wenyi::AdvanceAnimations(ctx, dt);
+  wenyi::AdvanceStyleTransitions(ctx, dt);
   const bool needed = ctx->dirty || ctx->frame_requested;
   const uint32_t flags = ctx->frame_requested ? WY_COMMIT_FORCE : WY_COMMIT_NONE;
   ctx->debug_frame_dt = dt;

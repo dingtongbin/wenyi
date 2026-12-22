@@ -283,6 +283,24 @@ class Style {
     return *this;
   }
   Style& translate(float x, float y) { return transform(1.0f, 0.0f, 0.0f, 1.0f, x, y); }
+  Style& transition(uint32_t properties, uint32_t duration_ms, int32_t easing = 0) {
+    style_.transition_properties = properties;
+    style_.transition_duration_ms = duration_ms;
+    style_.transition_easing = easing;
+    return *this;
+  }
+  Style& transition_delay(uint32_t delay_ms) {
+    style_.transition_delay_ms = delay_ms;
+    return *this;
+  }
+  Style& transition_ignore_reduced_motion(bool ignore = true) {
+    if (ignore) {
+      style_.transition_flags |= WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION;
+    } else {
+      style_.transition_flags &= ~WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION;
+    }
+    return *this;
+  }
   Style& fill_width() { return width_percent(100.0f); }
   Style& fill_height() { return height_percent(100.0f); }
 

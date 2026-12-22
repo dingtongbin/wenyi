@@ -67,6 +67,9 @@ struct ComponentAnimation {
 struct ComponentRuntime {
   std::vector<ComponentSubscription> subscriptions;
   std::vector<ComponentAnimation> animations;
+  /* Nodes with an active style-state transition; pruned on completion or
+   * subtree destruction. */
+  std::vector<wy_node> style_transitions;
   /* Last rect reported to WY_EVENT_LAYOUT_CHANGED subscribers. Baseline entries
    * are recorded at subscription time so unchanged geometry stays silent. */
   std::vector<std::pair<wy_node, wy_rect>> layout_reported;

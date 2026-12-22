@@ -486,6 +486,16 @@ void AppendStyle(JsonWriter& out, const wy_style& style) {
   out.EndArray();
   out.Key("shadow_ambient_blur");
   out.Double(style.shadow_ambient_blur);
+  out.Key("transition_duration_ms");
+  out.UInt(style.transition_duration_ms);
+  out.Key("transition_delay_ms");
+  out.UInt(style.transition_delay_ms);
+  out.Key("transition_easing");
+  out.Int(style.transition_easing);
+  out.Key("transition_properties");
+  out.UInt(style.transition_properties);
+  out.Key("transition_flags");
+  out.UInt(style.transition_flags);
   out.EndObject();
 }
 

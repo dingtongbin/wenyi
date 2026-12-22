@@ -621,8 +621,8 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "4a6821ea0ea398d45dc8acbff2cfb2a67e5d3d8bf60a59e773f29ef044ac2663",
-    "include/wenyi/wenyi.hpp": "99581cb5d87cc06b59a3e483e8b8f6fe09d002615bb3af56e5f2f916bbfc1a34",
+    "include/wenyi/wenyi.h": "cb82dac8819b56f69d5b4c32b60d8400b21c7d0f03befd572ab0f946cbfbf606",
+    "include/wenyi/wenyi.hpp": "42d11807073b15e46fb8c3ae3b713d995bbaf075005f79f23ef6aea2416488a4",
     "include/wenyi/wenyi_3d.h": "8f7f6fe7bd9560396a13bdd9f6e12ecdcc12bb90874f8dd322754f46fdef979c",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "a584a5281e17fe5f2b2d43a6004ea99ccf6c89cd42f00c775724b192b318e659",
@@ -821,10 +821,15 @@
         "struct_size": 0,
         "top": 40,
         "transform": 216,
+        "transition_delay_ms": 304,
+        "transition_duration_ms": 300,
+        "transition_easing": 308,
+        "transition_flags": 316,
+        "transition_properties": 312,
         "width": 16,
         "z_index": 212
       },
-      "size": 300
+      "size": 320
     },
     {
       "align": 8,
@@ -1202,11 +1207,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 304,
+        "antialias": 324,
         "struct_size": 0,
         "style": 4
       },
-      "size": 308
+      "size": 328
     },
     {
       "align": 4,
@@ -1286,16 +1291,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 304,
-        "clear_color": 364,
-        "continuous": 370,
-        "depth": 369,
-        "msaa": 368,
-        "render_scale": 372,
+        "camera": 324,
+        "clear_color": 384,
+        "continuous": 390,
+        "depth": 389,
+        "msaa": 388,
+        "render_scale": 392,
         "struct_size": 0,
         "style": 4
       },
-      "size": 376
+      "size": 396
     },
     {
       "align": 8,
@@ -3101,10 +3106,15 @@
         "struct_size": 0,
         "top": 40,
         "transform": 216,
+        "transition_delay_ms": 304,
+        "transition_duration_ms": 300,
+        "transition_easing": 308,
+        "transition_flags": 316,
+        "transition_properties": 312,
         "width": 16,
         "z_index": 212
       },
-      "size": 300
+      "size": 320
     },
     {
       "align": 8,
@@ -3482,11 +3492,11 @@
       "align": 4,
       "name": "wy_canvas_desc",
       "offsets": {
-        "antialias": 304,
+        "antialias": 324,
         "struct_size": 0,
         "style": 4
       },
-      "size": 308
+      "size": 328
     },
     {
       "align": 4,
@@ -3566,16 +3576,16 @@
       "align": 4,
       "name": "wy_view3d_desc",
       "offsets": {
-        "camera": 304,
-        "clear_color": 364,
-        "continuous": 370,
-        "depth": 369,
-        "msaa": 368,
-        "render_scale": 372,
+        "camera": 324,
+        "clear_color": 384,
+        "continuous": 390,
+        "depth": 389,
+        "msaa": 388,
+        "render_scale": 392,
         "struct_size": 0,
         "style": 4
       },
-      "size": 376
+      "size": 396
     },
     {
       "align": 4,

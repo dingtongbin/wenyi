@@ -2247,6 +2247,16 @@ void AppendCheckpointStyle(JsonWriter& out, const wy_style& style) {
   out.EndArray();
   out.Key("shadow_ambient_blur");
   out.Double(style.shadow_ambient_blur);
+  out.Key("transition_duration_ms");
+  out.UInt(style.transition_duration_ms);
+  out.Key("transition_delay_ms");
+  out.UInt(style.transition_delay_ms);
+  out.Key("transition_easing");
+  out.Int(style.transition_easing);
+  out.Key("transition_properties");
+  out.UInt(style.transition_properties);
+  out.Key("transition_flags");
+  out.UInt(style.transition_flags);
   out.EndObject();
 }
 
@@ -2586,6 +2596,27 @@ bool ParseCheckpointStyle(const JsonValue& value, wy_style* out) {
   if (value.Find("shadow_ambient_blur") != nullptr) {
     if (!ReadDouble(value, "shadow_ambient_blur", &scalar)) return false;
     style.shadow_ambient_blur = static_cast<float>(scalar);
+  }
+  auto read_optional_u32 = [&](const char* key, uint32_t* out_value) {
+    if (value.Find(key) == nullptr) {
+      return true;
+    }
+    uint64_t integer = 0;
+    if (!ReadUInt(value, key, &integer) || integer > UINT32_MAX) {
+      return false;
+    }
+    *out_value = static_cast<uint32_t>(integer);
+    return true;
+  };
+  if (!read_optional_u32("transition_duration_ms", &style.transition_duration_ms) ||
+      !read_optional_u32("transition_delay_ms", &style.transition_delay_ms) ||
+      !read_optional_u32("transition_properties", &style.transition_properties) ||
+      !read_optional_u32("transition_flags", &style.transition_flags)) {
+    return false;
+  }
+  if (value.Find("transition_easing") != nullptr) {
+    if (!ReadInt(value, "transition_easing", &number)) return false;
+    style.transition_easing = static_cast<int32_t>(number);
   }
   style.struct_size = sizeof(style);
   if (!ValidateStyle(style)) {

@@ -1939,8 +1939,8 @@ void TestIconButtonNativeIcon() {
   WY_TEST_CHECK(image != nullptr);
   if (image != nullptr) {
     WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_BLOCK);
-    WY_TEST_CHECK_EQ(image->texture, texture);
-    WY_TEST_CHECK_EQ(image->image_fit, WY_FIT_CONTAIN);
+    WY_TEST_CHECK_EQ(image->Extras().texture, texture);
+    WY_TEST_CHECK_EQ(image->Extras().image_fit, WY_FIT_CONTAIN);
   }
   const wy_rect image_rect = wy_node_get_layout(ctx, icon_node);
   const float content = host_rect.w - 2.0f;
@@ -1956,7 +1956,7 @@ void TestIconButtonNativeIcon() {
   WY_TEST_CHECK_EQ(wy_component_get(ctx, icon, WY_PROP_ICON, &value), WY_OK);
   WY_TEST_CHECK_EQ(value.handle, texture);
   image = wenyi::FindNode(ctx, icon_node);
-  WY_TEST_CHECK(image != nullptr && image->texture == texture);
+  WY_TEST_CHECK(image != nullptr && image->Extras().texture == texture);
 
   WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, icon, WY_PROP_SIZE, 64.0), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
@@ -1975,7 +1975,7 @@ void TestIconButtonNativeIcon() {
   WY_TEST_CHECK(image != nullptr);
   if (image != nullptr) {
     WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_NONE);
-    WY_TEST_CHECK_EQ(image->texture, 0u);
+    WY_TEST_CHECK_EQ(image->Extras().texture, 0u);
   }
 
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, icon, WY_PROP_ICON, font), WY_ERR_INVALID_ARGUMENT);
@@ -1986,7 +1986,7 @@ void TestIconButtonNativeIcon() {
   WY_TEST_CHECK(image != nullptr);
   if (image != nullptr) {
     WY_TEST_CHECK_EQ(image->style.display, WY_DISPLAY_NONE);
-    WY_TEST_CHECK_EQ(image->texture, 0u);
+    WY_TEST_CHECK_EQ(image->Extras().texture, 0u);
   }
 
   if (texture != 0) {
@@ -2568,6 +2568,216 @@ wy_style ComputedStyle(wy_context* ctx, wy_component component) {
   return out;
 }
 
+void TestStyleStateTransitions() {
+  wy_context* ctx = MakeContext(460, 360);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto make_base = [](float top, uint32_t duration_ms, int32_t easing, uint32_t delay_ms,
+                      uint32_t flags) {
+    wy_style base = {};
+    wy_style_init(&base);
+    base.position = WY_POSITION_ABSOLUTE;
+    base.left.kind = WY_LENGTH_PX;
+    base.left.value = 10.0f;
+    base.top.kind = WY_LENGTH_PX;
+    base.top.value = top;
+    base.width.kind = WY_LENGTH_PX;
+    base.width.value = 100.0f;
+    base.height.kind = WY_LENGTH_PX;
+    base.height.value = 40.0f;
+    base.background = wy_color{0, 0, 0, 255};
+    base.border_color = wy_color{10, 20, 30, 255};
+    for (int index = 0; index < 4; ++index) {
+      base.border_width[index] = 1.0f;
+      base.border_radius[index] = 2.0f;
+    }
+    base.opacity = 1.0f;
+    base.transition_duration_ms = duration_ms;
+    base.transition_delay_ms = delay_ms;
+    base.transition_easing = easing;
+    base.transition_properties = WY_STYLE_TRANSITION_ALL;
+    base.transition_flags = flags;
+    return base;
+  };
+  auto near = [](float actual, float expected, float tolerance = 0.02f) {
+    return std::fabs(actual - expected) <= tolerance;
+  };
+
+  wy_style base = make_base(10.0f, 100, WY_EASING_LINEAR, 0, 0);
+  const wy_component button = CreateType(ctx, WY_TYPE_BUTTON, root, &base);
+  WY_TEST_CHECK(button != 0);
+  wy_style invalid = base;
+  invalid.transition_easing = WY_EASING_STEP + 1;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &invalid), WY_ERR_INVALID_ARGUMENT);
+  invalid = base;
+  invalid.transition_properties = 1u << 20;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &invalid), WY_ERR_INVALID_ARGUMENT);
+  invalid = base;
+  invalid.transition_flags = 1u << 20;
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, button, &invalid), WY_ERR_INVALID_ARGUMENT);
+
+  wy_style hover = base;
+  hover.background = wy_color{200, 40, 80, 255};
+  hover.border_color = wy_color{110, 130, 150, 255};
+  for (int index = 0; index < 4; ++index) {
+    hover.border_width[index] = 3.0f;
+    hover.border_radius[index] = 12.0f;
+    hover.padding[index] = 8.0f;
+  }
+  hover.opacity = 0.5f;
+  hover.transform[0] = 2.0f;
+  hover.transform[3] = 2.0f;
+  hover.transform[4] = 20.0f;
+  hover.transform[5] = 10.0f;
+  hover.width.value = 200.0f;
+  hover.height.value = 80.0f;
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, button, WY_STYLE_STATE_HOVER, &hover), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wy_style computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 0);
+  WY_TEST_CHECK(near(computed.opacity, 1.0f));
+  WY_TEST_CHECK(near(computed.width.value, 100.0f));
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 0);
+  WY_TEST_CHECK(near(computed.opacity, 1.0f));
+  WY_TEST_CHECK(near(computed.width.value, 100.0f));
+
+  /* Deterministic midpoint: linear progress over 100 ms applies to background,
+   * border, opacity, transform and geometry together. */
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 100);
+  WY_TEST_CHECK_EQ(computed.background.g, 20);
+  WY_TEST_CHECK_EQ(computed.border_color.r, 60);
+  WY_TEST_CHECK(near(computed.border_width[0], 2.0f));
+  WY_TEST_CHECK(near(computed.border_radius[0], 7.0f));
+  WY_TEST_CHECK(near(computed.opacity, 0.75f));
+  WY_TEST_CHECK(near(computed.transform[0], 1.5f));
+  WY_TEST_CHECK(near(computed.transform[3], 1.5f));
+  WY_TEST_CHECK(near(computed.transform[4], 10.0f));
+  WY_TEST_CHECK(near(computed.transform[5], 5.0f));
+  WY_TEST_CHECK(near(computed.width.value, 150.0f));
+  WY_TEST_CHECK(near(computed.height.value, 60.0f));
+  WY_TEST_CHECK(near(computed.padding[0], 4.0f));
+  wy_rect layout = wy_node_get_layout(ctx, button);
+  WY_TEST_CHECK(near(layout.w, 150.0f, 0.1f));
+  WY_TEST_CHECK(near(layout.h, 60.0f, 0.1f));
+
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 200);
+  WY_TEST_CHECK_EQ(computed.background.g, 40);
+  WY_TEST_CHECK_EQ(computed.border_color.r, 110);
+  WY_TEST_CHECK(near(computed.border_width[0], 3.0f));
+  WY_TEST_CHECK(near(computed.border_radius[0], 12.0f));
+  WY_TEST_CHECK(near(computed.opacity, 0.5f));
+  WY_TEST_CHECK(near(computed.transform[0], 2.0f));
+  WY_TEST_CHECK(near(computed.transform[4], 20.0f));
+  WY_TEST_CHECK(near(computed.width.value, 200.0f));
+  WY_TEST_CHECK(near(computed.height.value, 80.0f));
+  layout = wy_node_get_layout(ctx, button);
+  WY_TEST_CHECK(near(layout.w, 200.0f, 0.1f));
+  WY_TEST_CHECK(near(layout.h, 80.0f, 0.1f));
+
+  /* Interruption restarts from the current interpolated values. */
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 450.0f, 350.0f, 0), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 200);
+  WY_TEST_CHECK(near(computed.width.value, 200.0f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.04), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 120);
+  WY_TEST_CHECK(near(computed.width.value, 160.0f));
+  WY_TEST_CHECK(near(computed.opacity, 0.7f));
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 30.0f, 0), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 120);
+  WY_TEST_CHECK(near(computed.width.value, 160.0f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 160);
+  WY_TEST_CHECK(near(computed.width.value, 180.0f));
+  WY_TEST_CHECK(near(computed.opacity, 0.6f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  computed = ComputedStyle(ctx, button);
+  WY_TEST_CHECK_EQ(computed.background.r, 200);
+  WY_TEST_CHECK(near(computed.width.value, 200.0f));
+  WY_TEST_CHECK(near(computed.opacity, 0.5f));
+
+  /* Delayed ease-out transition: the delay holds the start value, then the
+   * easing curve lands exactly on the target at convergence. */
+  wy_style delayed = make_base(160.0f, 100, WY_EASING_EASE_OUT, 50, 0);
+  const wy_component delayed_button = CreateType(ctx, WY_TYPE_BUTTON, root, &delayed);
+  wy_style delayed_hover = delayed;
+  delayed_hover.background = wy_color{200, 0, 0, 255};
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, delayed_button, WY_STYLE_STATE_HOVER, &delayed_hover),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 180.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.04), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, delayed_button).background.r, 0);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.06), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, delayed_button).background.r, 150);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, delayed_button).background.r, 200);
+
+  /* Reduced motion snaps immediately; the explicit ignore flag opts out. */
+  ctx->system_theme_valid = true;
+  ctx->system_theme.flags = static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION);
+  wy_style reduced = make_base(240.0f, 100, WY_EASING_LINEAR, 0, 0);
+  const wy_component reduced_button = CreateType(ctx, WY_TYPE_BUTTON, root, &reduced);
+  wy_style reduced_hover = reduced;
+  reduced_hover.background = wy_color{200, 0, 0, 255};
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, reduced_button, WY_STYLE_STATE_HOVER, &reduced_hover),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 60.0f, 260.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, reduced_button).background.r, 200);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, reduced_button).background.r, 200);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 450.0f, 350.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, reduced_button).background.r, 0);
+
+  wy_style ignoring =
+      make_base(240.0f, 100, WY_EASING_LINEAR, 0, WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION);
+  ignoring.left.value = 200.0f;
+  const wy_component ignoring_button = CreateType(ctx, WY_TYPE_BUTTON, root, &ignoring);
+  wy_style ignoring_hover = ignoring;
+  ignoring_hover.background = wy_color{200, 0, 0, 255};
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, ignoring_button, WY_STYLE_STATE_HOVER, &ignoring_hover),
+      WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_context_inject_pointer(ctx, WY_EVENT_POINTER_MOVE, 250.0f, 260.0f, 0), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, ignoring_button).background.r, 0);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, ignoring_button).background.r, 100);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK_EQ(ComputedStyle(ctx, ignoring_button).background.r, 200);
+
+  /* The common opacity property uses the same transition configuration. */
+  ctx->system_theme.flags = 0;
+  const wy_component opacity_button = CreateType(ctx, WY_TYPE_BUTTON, root, &base);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, opacity_button, WY_PROP_OPACITY, 0.25), WY_OK);
+  wy_value opacity_value = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, opacity_button, WY_PROP_OPACITY, &opacity_value), WY_OK);
+  WY_TEST_CHECK(near(static_cast<float>(opacity_value.f64), 0.25f));
+  WY_TEST_CHECK(near(ComputedStyle(ctx, opacity_button).opacity, 1.0f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, opacity_button).opacity, 0.625f));
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+  WY_TEST_CHECK(near(ComputedStyle(ctx, opacity_button).opacity, 0.25f));
+
+  wy_context_destroy(ctx);
+}
+
 void TestPointerFocusStateStyles() {
   wy_context* ctx = MakeContext(360, 240);
   WY_TEST_CHECK(ctx != nullptr);
@@ -2967,6 +3177,7 @@ int main() {
   TestOverlaysAndFocus();
   TestAnimation();
   TestTypedComponentEvents();
+  TestStyleStateTransitions();
   TestPointerFocusStateStyles();
   TestFocusVisibleStateFlag();
   TestFocusChangedCarriesFocusVisibleFlag();

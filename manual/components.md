@@ -441,6 +441,16 @@ shadow (`shadow_ambient_color`, `shadow_ambient_offset_x`,
 `shadow_ambient_offset_y`, `shadow_ambient_blur`). When the ambient layer has
 alpha 0 the original single-shadow path is unchanged; when active it is
 composited beneath the primary shadow and expands the effect/damage margin.
+Style-state changes can animate instead of switching instantly by setting
+`transition_duration_ms` (nonzero), `transition_properties`
+(`WY_STYLE_TRANSITION_BACKGROUND`, `BORDER`, `OPACITY`, `TRANSFORM`,
+`GEOMETRY` or `ALL`), optional `transition_delay_ms` and `transition_easing`
+(`WY_EASING_*` values). An empty mask or zero duration preserves the default
+instant behavior. Interrupted transitions restart from the current
+interpolated style values, reduced-motion snaps directly to the target unless
+`WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION` is set, and transitions
+advance deterministically through `wy_context_frame` / `wy_window_frame` like
+property animations, converging exactly on the target style.
 Style values are explicit data, not a global theme singleton. `TextStyle` / `wy_text_style`
 can request a face without a hard-coded font file: `font_family` (UTF-8,
 NUL-terminated, up to `WY_FONT_FAMILY_MAX` bytes), `font_weight` (OS/2
@@ -471,7 +481,9 @@ On Windows, the platform adapter can attach UIA to framework windows.
 2D property animation is part of the component/core surface. Animation
 descriptors support create/destroy, play/pause/stop/seek/info, deterministic
 frame advancement, reduced-motion behavior and completion events. Animations
-belong to the retained component/environment; no UI DSL is involved.
+belong to the retained component/environment; no UI DSL is involved. Style
+state transitions declared on `wy_style` share the same frame timeline and
+reduced-motion policy without creating public animation handles.
 
 ## Registry and schemas
 

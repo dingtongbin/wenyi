@@ -635,6 +635,26 @@ typedef struct wy_gradient {
   uint32_t stop_count;
 } wy_gradient;
 
+/* Bits in wy_style.transition_properties. A nonempty mask with a nonzero
+ * transition_duration_ms animates component style-state and style property
+ * changes instead of switching instantly. Fields outside the mask still update
+ * immediately. */
+enum {
+  WY_STYLE_TRANSITION_BACKGROUND = 1u << 0,
+  WY_STYLE_TRANSITION_BORDER = 1u << 1,
+  WY_STYLE_TRANSITION_OPACITY = 1u << 2,
+  WY_STYLE_TRANSITION_TRANSFORM = 1u << 3,
+  WY_STYLE_TRANSITION_GEOMETRY = 1u << 4,
+  WY_STYLE_TRANSITION_ALL = (1u << 5) - 1u
+};
+
+/* Bits in wy_style.transition_flags. */
+enum {
+  /* Run declared transitions even when WY_SYSTEM_THEME_REDUCED_MOTION is set.
+   * By default the reduced-motion preference snaps directly to the target. */
+  WY_STYLE_TRANSITION_FLAG_IGNORE_REDUCED_MOTION = 1u << 0
+};
+
 typedef struct wy_style {
   uint32_t struct_size;
   int32_t display;
@@ -684,6 +704,16 @@ typedef struct wy_style {
   float shadow_ambient_offset_x;
   float shadow_ambient_offset_y;
   float shadow_ambient_blur;
+  /* Optional style-state transition. Zero duration or an empty properties
+   * mask keeps the default instant behavior. An interrupted transition starts
+   * from the current interpolated style values. transition_easing uses
+   * WY_EASING_* values (0 linear, 1 ease-in, 2 ease-out, 3 ease-in-out,
+   * 4 step). */
+  uint32_t transition_duration_ms;
+  uint32_t transition_delay_ms;
+  int32_t transition_easing;
+  uint32_t transition_properties; /* WY_STYLE_TRANSITION_* */
+  uint32_t transition_flags;      /* WY_STYLE_TRANSITION_FLAG_* */
 } wy_style;
 
 /* Maximum UTF-8 bytes including the terminating NUL for wy_text_style.font_family. */

@@ -128,7 +128,11 @@ void AppendStyle(std::ostringstream& out, const wy_style& style) {
   AppendColor(out, style.shadow_ambient_color);
   out << ",\"ambient_shadow_offset\":[" << style.shadow_ambient_offset_x << ","
       << style.shadow_ambient_offset_y << "],\"ambient_shadow_blur\":" << style.shadow_ambient_blur
-      << "}";
+      << ",\"transition_duration_ms\":" << style.transition_duration_ms
+      << ",\"transition_delay_ms\":" << style.transition_delay_ms
+      << ",\"transition_easing\":" << style.transition_easing
+      << ",\"transition_properties\":" << style.transition_properties
+      << ",\"transition_flags\":" << style.transition_flags << "}";
 }
 
 void AppendTextStyle(std::ostringstream& out, const wy_text_style& style) {
@@ -169,9 +173,10 @@ void AppendNode(std::ostringstream& out, const wy_context* ctx, wy_node id) {
   out << ",\"text_style\":";
   AppendTextStyle(out, ToPublicTextStyle(*node));
   out << ",\"paint\":{\"canvas_commands\":" << node->Extras().canvas.size()
-      << ",\"image_texture\":" << node->texture << ",\"image_src\":[" << node->Extras().image_src.x
-      << "," << node->Extras().image_src.y << "," << node->Extras().image_src.w << ","
-      << node->Extras().image_src.h << "],\"image_fit\":" << static_cast<int>(node->image_fit)
+      << ",\"image_texture\":" << node->Extras().texture << ",\"image_src\":["
+      << node->Extras().image_src.x << "," << node->Extras().image_src.y << ","
+      << node->Extras().image_src.w << "," << node->Extras().image_src.h
+      << "],\"image_fit\":" << static_cast<int>(node->Extras().image_fit)
       << ",\"view3d_instances\":" << node->Extras().view3d_instances.size() << "}";
   out << ",\"text\":\"" << EscapeJson(node->text) << "\"";
   out << ",\"children\":[";

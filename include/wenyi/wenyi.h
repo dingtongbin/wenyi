@@ -1730,15 +1730,27 @@ static inline uint32_t wy_effective_size_for_known(size_t known, uint32_t curren
 #endif
 }
 
+static inline uint32_t wy_effective_size_current_default(size_t known, uint32_t current,
+                                                         uint32_t legacy) {
+  if (known != (size_t)-1 && known != 0) {
+    if (known == (size_t)current || known >= (size_t)current + 32u) {
+      return current;
+    }
+    return legacy;
+  }
+  return current;
+}
+
 /* Source-compatible size-aware initialization macros. Taking the address (for
  * example resolving the exported symbol from an old binary) does not expand. */
-#define wy_style_init(style)                                                                    \
-  wy_style_init_for_size((style), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(style), \
-                                                              (uint32_t)sizeof(wy_style), 268u))
-#define wy_canvas_desc_init(desc)                                          \
-  wy_canvas_desc_init_for_size(                                            \
-      (desc), wy_effective_size_for_known(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
-                                          (uint32_t)sizeof(wy_canvas_desc), 276u))
+#define wy_style_init(style)                                                                 \
+  wy_style_init_for_size((style),                                                            \
+                         wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(style), \
+                                                           (uint32_t)sizeof(wy_style), 268u))
+#define wy_canvas_desc_init(desc)                                                \
+  wy_canvas_desc_init_for_size(                                                  \
+      (desc), wy_effective_size_current_default(WY_WENYI_OBJECT_SIZE_SIZE(desc), \
+                                                (uint32_t)sizeof(wy_canvas_desc), 276u))
 /// Initializes a texture descriptor with RGBA8_UNORM.
 WY_API void wy_texture_desc_init(wy_texture_desc* desc);
 

@@ -2250,6 +2250,121 @@ void TestPopupOverlayMechanismAbi() {
   wy_context_destroy(ctx);
 }
 
+void TestSharedOverlayContractAbi() {
+  wy_context* ctx = MakeContext(360, 240);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style anchor_style = {};
+  wy_style_init(&anchor_style, sizeof(anchor_style));
+  anchor_style.position = WY_POSITION_ABSOLUTE;
+  anchor_style.left.kind = WY_LENGTH_PX;
+  anchor_style.left.value = 30.0f;
+  anchor_style.top.kind = WY_LENGTH_PX;
+  anchor_style.top.value = 30.0f;
+  anchor_style.width.kind = WY_LENGTH_PX;
+  anchor_style.width.value = 60.0f;
+  anchor_style.height.kind = WY_LENGTH_PX;
+  anchor_style.height.value = 24.0f;
+  const wy_component anchor = CreateType(ctx, WY_TYPE_BUTTON, root, &anchor_style);
+  auto get_value = [&](wy_component component, uint32_t prop) {
+    wy_value value = wy_value_none();
+    WY_TEST_CHECK_EQ(wy_component_get(ctx, component, prop, &value), WY_OK);
+    return value;
+  };
+
+  // Modal shares overlay_z, focus-loss, scroll-lock, fallback, reason, veto,
+  // dismiss-reason action and layer query, while placement stays Popup-only.
+  const wy_component modal = CreateType(ctx, WY_TYPE_MODAL, root);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, modal, WY_PROP_OVERLAY_Z, 333), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_CLOSE_ON_FOCUS_LOSS, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, modal, WY_PROP_SCROLL_LOCK, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, modal, WY_PROP_RETURN_FOCUS_FALLBACK, anchor),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_OVERLAY_Z).i64, 333);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_CLOSE_ON_FOCUS_LOSS).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_SCROLL_LOCK).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_RETURN_FOCUS_FALLBACK).handle, anchor);
+  EventCounter modal_requests;
+  wy_subscription modal_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, modal, WY_EVENT_DISMISS_REQUESTED, CountEvent,
+                                                &modal_requests, &modal_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_SHOW, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  OverlayQueryCapture capture;
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, modal, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK_EQ(capture.layer.z_index, 333);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_OPEN) != 0);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK) != 0);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS) != 0);
+  WY_TEST_CHECK_EQ(capture.layer.scroll_lock_depth, 1u);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK(wy_component_query(ctx, modal, WY_QUERY_OVERLAY_PLACEMENT, nullptr, 0,
+                                   CaptureOverlayQuery, &capture) != WY_OK);
+  wy_value reason = wy_value_i64(WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, modal, WY_ACTION_DISMISS_REASON, &reason, 1, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_OPEN).u64, 0u);
+  WY_TEST_CHECK_EQ(get_value(modal, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS));
+  WY_TEST_CHECK_EQ(modal_requests.total, 1);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, modal_sub), WY_OK);
+
+  // ContextMenu contract forwards shared properties through SetMenuProperty.
+  const wy_component menu = CreateType(ctx, WY_TYPE_CONTEXT_MENU, root);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, menu, WY_PROP_OVERLAY_Z, 444), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, menu, WY_PROP_CLOSE_ON_FOCUS_LOSS, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, menu, WY_PROP_SCROLL_LOCK, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, menu, WY_PROP_RETURN_FOCUS_FALLBACK, anchor),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_OVERLAY_Z).i64, 444);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_CLOSE_ON_FOCUS_LOSS).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_SCROLL_LOCK).u64, 1u);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_RETURN_FOCUS_FALLBACK).handle, anchor);
+  EventCounter menu_requests;
+  wy_subscription menu_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, menu, WY_EVENT_DISMISS_REQUESTED, CountEvent,
+                                                &menu_requests, &menu_sub),
+                   WY_OK);
+  wy_value menu_point[2] = {wy_value_f64(100.0f), wy_value_f64(80.0f)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, menu, WY_ACTION_OPEN_AT, menu_point, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  capture = OverlayQueryCapture{};
+  WY_TEST_CHECK_EQ(wy_component_query(ctx, menu, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                                      CaptureOverlayQuery, &capture),
+                   WY_OK);
+  WY_TEST_CHECK(capture.got_layer);
+  WY_TEST_CHECK_EQ(capture.layer.z_index, 444);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_TOPMOST) != 0);
+  WY_TEST_CHECK((capture.layer.flags & WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK) != 0);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_ESCAPE) != 0);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER) != 0);
+  WY_TEST_CHECK((capture.layer.dismiss_policy & WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS) != 0);
+  wy_value menu_reason = wy_value_i64(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, menu, WY_ACTION_DISMISS_REASON, &menu_reason, 1, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_OPEN).u64, 0u);
+  WY_TEST_CHECK_EQ(get_value(menu, WY_PROP_LAST_DISMISS_REASON).i64,
+                   static_cast<int64_t>(WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE));
+  WY_TEST_CHECK_EQ(menu_requests.total, 1);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, menu_sub), WY_OK);
+
+  const wy_component tooltip = CreateType(ctx, WY_TYPE_TOOLTIP, root);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, tooltip, WY_PROP_OVERLAY_Z, 55), WY_OK);
+  WY_TEST_CHECK_EQ(get_value(tooltip, WY_PROP_OVERLAY_Z).i64, 55);
+  const wy_component notification = CreateType(ctx, WY_TYPE_NOTIFICATION, root);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, notification, WY_PROP_SCROLL_LOCK, 1), WY_OK);
+  WY_TEST_CHECK_EQ(get_value(notification, WY_PROP_SCROLL_LOCK).u64, 1u);
+  wy_context_destroy(ctx);
+}
+
 void TestChoiceIndicatorTheming() {
   wy_context* ctx = MakeContext(260, 260);
   WY_TEST_CHECK(ctx != nullptr);
@@ -4444,6 +4559,7 @@ int main() {
   TestTooltipWrappingAndClamping();
   TestPopupGenericOverlayHost();
   TestPopupOverlayMechanismAbi();
+  TestSharedOverlayContractAbi();
   TestChoiceIndicatorTheming();
   TestScrollbarStylingProperties();
   TestFeedbackAndUtility();

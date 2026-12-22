@@ -259,10 +259,14 @@ Component communication uses four operations:
 - **Event**: typed callbacks delivered to subscribers, with capture/target/bubble
   phase metadata for raw input events.
 - **Action**: invoke a named semantic operation such as activate, toggle,
-  increment, scroll, select, confirm or dismiss. Generic overlay Popup type 30
-  adds `WY_ACTION_DISMISS_REASON` together with `WY_PROP_*` placement/layer/
-  dismissal properties, `WY_QUERY_OVERLAY_PLACEMENT`/`WY_QUERY_OVERLAY_LAYER`
-  record queries and `WY_EVENT_DISMISS_REQUESTED`; its two record structs
+  increment, scroll, select, confirm or dismiss. The shared overlay contract
+  (Popup 30, Modal 20, ContextMenu 28, Notification 21 and Tooltip 19) adds
+  `WY_ACTION_DISMISS_REASON`, shared layer/dismissal properties
+  (`WY_PROP_OVERLAY_Z`, `WY_PROP_CLOSE_ON_FOCUS_LOSS`, `WY_PROP_SCROLL_LOCK`,
+  `WY_PROP_RETURN_FOCUS_FALLBACK`, read-only `WY_PROP_LAST_DISMISS_REASON`/
+  `WY_PROP_OVERLAY_INERT`), `WY_EVENT_DISMISS_REQUESTED` and record query
+  `WY_QUERY_OVERLAY_LAYER`; Popup additionally owns placement configuration and
+  the `WY_QUERY_OVERLAY_PLACEMENT` record. Both record structs
   (`wy_overlay_placement`, `wy_overlay_layer`) are appended with `struct_size`
   and frozen in the ABI lock.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/

@@ -1359,6 +1359,16 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_fuzz_smoke COMMAND wenyi_fuzz_smoke)
 
+  add_executable(wenyi_overlay_fuzz_smoke tests/fuzz/fuzz_overlay.cpp)
+  target_link_libraries(wenyi_overlay_fuzz_smoke PRIVATE wenyi::wenyi)
+  target_compile_definitions(wenyi_overlay_fuzz_smoke PRIVATE WY_FUZZ_STANDALONE_MAIN=1)
+  if(MSVC)
+    target_compile_options(wenyi_overlay_fuzz_smoke PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_overlay_fuzz_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_overlay_fuzz_smoke COMMAND wenyi_overlay_fuzz_smoke)
+
   # Thin C++ client lane: wrapper/framework tests and the static boundary gate
   # run in the root build without changing the client project.
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/clients/cpp/tests/client_tests.cpp")

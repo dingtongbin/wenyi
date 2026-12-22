@@ -9,7 +9,7 @@
 
 namespace wenyi::component_registry {
 
-inline constexpr char kSchemaSha256[] = "3d7be5e3b5386969331ba5ecd445fad394fc48899f34518351b685983efbce2d";
+inline constexpr char kSchemaSha256[] = "5497b8ba693e032b83594453a556cc8bed31ca3e2d578df79af2811045d7bbb2";
 
 struct TypeDef {
   uint32_t id;
@@ -414,7 +414,7 @@ inline constexpr PropertyDef kProperties[287] = {
     {3609u, 3u, 0u, 0u, 0u, 1u, 1u, 0u, "media_control_height", 0, 36.0, "", 20.0, 120.0},
 };
 
-inline constexpr MemberDef kTypeProps[907] = {
+inline constexpr MemberDef kTypeProps[931] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -947,6 +947,12 @@ inline constexpr MemberDef kTypeProps[907] = {
     {19u, 774u, 0u},
     {19u, 786u, 0u},
     {19u, 1537u, 32u},
+    {19u, 1552u, 32u},
+    {19u, 1553u, 32u},
+    {19u, 1554u, 32u},
+    {19u, 1555u, 32u},
+    {19u, 1556u, 34u},
+    {19u, 1557u, 34u},
     {19u, 2817u, 0u},
     {19u, 2818u, 0u},
     {19u, 2819u, 0u},
@@ -978,6 +984,12 @@ inline constexpr MemberDef kTypeProps[907] = {
     {20u, 1543u, 32u},
     {20u, 1544u, 32u},
     {20u, 1545u, 32u},
+    {20u, 1552u, 32u},
+    {20u, 1553u, 32u},
+    {20u, 1554u, 32u},
+    {20u, 1555u, 32u},
+    {20u, 1556u, 34u},
+    {20u, 1557u, 34u},
     {20u, 2817u, 0u},
     {20u, 2818u, 0u},
     {20u, 2819u, 0u},
@@ -1005,6 +1017,12 @@ inline constexpr MemberDef kTypeProps[907] = {
     {21u, 774u, 0u},
     {21u, 786u, 0u},
     {21u, 1546u, 32u},
+    {21u, 1552u, 32u},
+    {21u, 1553u, 32u},
+    {21u, 1554u, 32u},
+    {21u, 1555u, 32u},
+    {21u, 1556u, 34u},
+    {21u, 1557u, 34u},
     {21u, 2817u, 0u},
     {21u, 2818u, 0u},
     {21u, 2819u, 0u},
@@ -1231,6 +1249,12 @@ inline constexpr MemberDef kTypeProps[907] = {
     {28u, 774u, 0u},
     {28u, 786u, 0u},
     {28u, 1281u, 34u},
+    {28u, 1552u, 32u},
+    {28u, 1553u, 32u},
+    {28u, 1554u, 32u},
+    {28u, 1555u, 32u},
+    {28u, 1556u, 34u},
+    {28u, 1557u, 34u},
     {28u, 2817u, 0u},
     {28u, 2818u, 0u},
     {28u, 2819u, 0u},
@@ -1324,7 +1348,7 @@ inline constexpr MemberDef kTypeProps[907] = {
     {30u, 2821u, 0u},
 };
 
-inline constexpr MemberDef kTypeEvents[827] = {
+inline constexpr MemberDef kTypeEvents[831] = {
     {1u, 32u, 0u},
     {1u, 33u, 0u},
     {1u, 34u, 0u},
@@ -1832,6 +1856,7 @@ inline constexpr MemberDef kTypeEvents[827] = {
     {19u, 280u, 0u},
     {19u, 281u, 0u},
     {19u, 283u, 0u},
+    {19u, 284u, 32u},
     {20u, 32u, 0u},
     {20u, 33u, 0u},
     {20u, 34u, 0u},
@@ -1864,6 +1889,7 @@ inline constexpr MemberDef kTypeEvents[827] = {
     {20u, 280u, 0u},
     {20u, 281u, 0u},
     {20u, 283u, 0u},
+    {20u, 284u, 32u},
     {21u, 32u, 0u},
     {21u, 33u, 0u},
     {21u, 34u, 0u},
@@ -1892,6 +1918,7 @@ inline constexpr MemberDef kTypeEvents[827] = {
     {21u, 280u, 0u},
     {21u, 281u, 0u},
     {21u, 283u, 0u},
+    {21u, 284u, 32u},
     {22u, 32u, 0u},
     {22u, 33u, 0u},
     {22u, 34u, 0u},
@@ -2089,6 +2116,7 @@ inline constexpr MemberDef kTypeEvents[827] = {
     {28u, 280u, 0u},
     {28u, 281u, 0u},
     {28u, 283u, 0u},
+    {28u, 284u, 32u},
     {29u, 32u, 0u},
     {29u, 33u, 0u},
     {29u, 34u, 0u},
@@ -2154,7 +2182,7 @@ inline constexpr MemberDef kTypeEvents[827] = {
     {30u, 284u, 32u},
 };
 
-inline constexpr MemberDef kTypeActions[237] = {
+inline constexpr MemberDef kTypeActions[241] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {2u, 1u, 0u},
@@ -2262,6 +2290,7 @@ inline constexpr MemberDef kTypeActions[237] = {
     {19u, 28u, 32u},
     {19u, 29u, 32u},
     {19u, 30u, 32u},
+    {19u, 57u, 32u},
     {20u, 1u, 0u},
     {20u, 2u, 0u},
     {20u, 10u, 32u},
@@ -2277,6 +2306,7 @@ inline constexpr MemberDef kTypeActions[237] = {
     {20u, 40u, 32u},
     {20u, 41u, 32u},
     {20u, 42u, 32u},
+    {20u, 57u, 32u},
     {21u, 1u, 0u},
     {21u, 2u, 0u},
     {21u, 10u, 32u},
@@ -2284,6 +2314,7 @@ inline constexpr MemberDef kTypeActions[237] = {
     {21u, 28u, 32u},
     {21u, 29u, 32u},
     {21u, 30u, 32u},
+    {21u, 57u, 32u},
     {22u, 1u, 0u},
     {22u, 2u, 0u},
     {22u, 36u, 32u},
@@ -2368,6 +2399,7 @@ inline constexpr MemberDef kTypeActions[237] = {
     {28u, 49u, 32u},
     {28u, 50u, 32u},
     {28u, 56u, 32u},
+    {28u, 57u, 32u},
     {29u, 1u, 0u},
     {29u, 2u, 0u},
     {29u, 1281u, 32u},
@@ -2394,7 +2426,7 @@ inline constexpr MemberDef kTypeActions[237] = {
     {30u, 57u, 32u},
 };
 
-inline constexpr MemberDef kTypeQueries[388] = {
+inline constexpr MemberDef kTypeQueries[392] = {
     {1u, 1u, 0u},
     {1u, 2u, 0u},
     {1u, 3u, 0u},
@@ -2636,6 +2668,7 @@ inline constexpr MemberDef kTypeQueries[388] = {
     {19u, 10u, 0u},
     {19u, 16u, 0u},
     {19u, 1283u, 0u},
+    {19u, 2561u, 32u},
     {20u, 1u, 0u},
     {20u, 2u, 0u},
     {20u, 3u, 0u},
@@ -2647,6 +2680,7 @@ inline constexpr MemberDef kTypeQueries[388] = {
     {20u, 10u, 0u},
     {20u, 16u, 0u},
     {20u, 1283u, 0u},
+    {20u, 2561u, 32u},
     {21u, 1u, 0u},
     {21u, 2u, 0u},
     {21u, 3u, 0u},
@@ -2658,6 +2692,7 @@ inline constexpr MemberDef kTypeQueries[388] = {
     {21u, 10u, 0u},
     {21u, 16u, 0u},
     {21u, 1283u, 0u},
+    {21u, 2561u, 32u},
     {22u, 1u, 0u},
     {22u, 2u, 0u},
     {22u, 3u, 0u},
@@ -2755,6 +2790,7 @@ inline constexpr MemberDef kTypeQueries[388] = {
     {28u, 517u, 32u},
     {28u, 519u, 32u},
     {28u, 1283u, 0u},
+    {28u, 2561u, 32u},
     {29u, 1u, 0u},
     {29u, 2u, 0u},
     {29u, 3u, 0u},

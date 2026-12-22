@@ -255,7 +255,7 @@ enum OverlayCloseEvent : uint32_t {
 void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id);
 bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCloseEvent event,
                          bool allow_veto, bool restore_focus);
-void OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id);
+bool OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id);
 void OverlayLayerClosed(wy_context* ctx, wy_node id);
 void SyncOverlayLayerState(wy_context* ctx, wy_node id);
 // Handles open layers inside a subtree about to be destroyed or anchored to a

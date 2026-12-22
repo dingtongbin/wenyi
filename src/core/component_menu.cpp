@@ -411,7 +411,15 @@ bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node 
   ApplyStateStyle(ctx, menu, *data);
   MarkDirty(ctx, menu);
   InvalidateLayout(ctx);
-  OverlayLayerOpened(ctx, menu, WY_TYPE_CONTEXT_MENU);
+  if (!OverlayLayerOpened(ctx, menu, WY_TYPE_CONTEXT_MENU)) {
+    data->open = false;
+    runtime.context_menu = 0;
+    data->selected_index = -1;
+    ApplyStateStyle(ctx, menu, *data);
+    MarkDirty(ctx, menu);
+    InvalidateLayout(ctx);
+    return false;
+  }
   FocusNode(ctx, menu);
   DispatchMenuEvent(ctx, menu, WY_EVENT_OPENED, nullptr);
   DispatchMenuEvent(ctx, menu, WY_EVENT_SHOWN, nullptr);

@@ -403,6 +403,26 @@ void TestPropertyEventActionQueryCatalogs() {
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 30, WY_QUERY_OVERLAY_PLACEMENT, &missing), WY_OK);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_DISMISS_REQUESTED, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  const uint32_t shared_overlay_types[] = {19, 20, 21, 28, 30};
+  const uint32_t shared_overlay_props[] = {
+      WY_PROP_OVERLAY_Z,           WY_PROP_CLOSE_ON_FOCUS_LOSS,
+      WY_PROP_SCROLL_LOCK,         WY_PROP_RETURN_FOCUS_FALLBACK,
+      WY_PROP_LAST_DISMISS_REASON, WY_PROP_OVERLAY_INERT};
+  for (uint32_t type : shared_overlay_types) {
+    for (uint32_t prop : shared_overlay_props) {
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, prop, &missing), WY_OK);
+      WY_TEST_CHECK_EQ(missing.owner, type);
+    }
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_DISMISS_REQUESTED, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DISMISS_REASON, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, WY_QUERY_OVERLAY_LAYER, &missing), WY_OK);
+    if (type != 30) {
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_COLLISION_PADDING, &missing),
+                       WY_ERR_NOT_FOUND);
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, WY_QUERY_OVERLAY_PLACEMENT, &missing),
+                       WY_ERR_NOT_FOUND);
+    }
+  }
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 29, WY_PROP_MEDIA_SOURCE, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.owner, 29u);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 29, WY_COMPONENT_EVENT_MEDIA_ERROR, &missing), WY_OK);

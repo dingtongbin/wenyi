@@ -153,12 +153,20 @@ uint32_t RunLayoutPass(wy_context* ctx) {
         wenyi::SyncScrollIndicators(ctx);
       }
     }
-    if (ctx->app.components != nullptr && ctx->app.components->overlay_relayout_requested) {
+    const bool wants_relayout =
+        ctx->app.components != nullptr && ctx->app.components->overlay_relayout_requested;
+    if (wants_relayout && attempt + 1 < 4) {
       // Match-anchor-width changed the overlay extent; reflow once more with
       // the new width before reporting layout complete.
       ctx->layout_valid = false;
       continue;
     }
+    if (wants_relayout && ctx->app.components != nullptr) {
+      // Bounded retry exhausted: finalize the last completed layout
+      // consistently and stop requesting another pass.
+      ctx->app.components->overlay_relayout_requested = false;
+    }
+    ctx->layout_valid = true;
     wenyi::SyncComponentLayoutEvents(ctx);
     break;
   }

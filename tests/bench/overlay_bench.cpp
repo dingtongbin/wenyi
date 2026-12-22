@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Overlay mechanism hot-path benchmark: generic Popup open/close commit cycle,
-// anchor reposition with placement cache invalidation, and the pure collision
-// placement solver. Measurements are retained as JSON artifacts; thresholds are
+// anchor reposition with placement cache invalidation, the pure collision
+// placement solver, a 32-layer stack routing/query path, and match-anchor-width
+// reflow. Measurements are retained as JSON artifacts; thresholds are
 // deliberately conservative frame-scale budgets, not hardware claims.
 #include <chrono>
 #include <cmath>
@@ -24,16 +25,53 @@ namespace {
 constexpr int kSamples = 101;
 constexpr int kWarmup = 10;
 constexpr int kPlacementIterationsPerSample = 20000;
+constexpr int kLayerStackSize = 32;
+constexpr int kLayerOperationsPerSample = 100;
 constexpr double kMaxOpenCloseP50Ms = 16.0;
+constexpr double kMaxOpenCloseP99Ms = 32.0;
 constexpr double kMaxRepositionP50Ms = 12.0;
+constexpr double kMaxRepositionP99Ms = 24.0;
 constexpr double kMaxPlacementBatchP50Ms = 5.0;
+constexpr double kMaxPlacementBatchP99Ms = 10.0;
+constexpr double kMaxLayerStackP50Ms = 8.0;
+constexpr double kMaxLayerStackP99Ms = 16.0;
+constexpr double kMaxMatchWidthP50Ms = 12.0;
+constexpr double kMaxMatchWidthP99Ms = 24.0;
 
 struct BenchResult {
   wenyi_bench::Percentiles open_close_ms;
   wenyi_bench::Percentiles reposition_ms;
   wenyi_bench::Percentiles placement_batch_ms;
+  wenyi_bench::Percentiles layer_stack_ms;
+  wenyi_bench::Percentiles match_width_ms;
   bool valid = false;
 };
+
+struct BenchVetoState {
+  int requests = 0;
+};
+
+int32_t WY_CALL VetoDismissRequested(void* user, const wy_component_event* event) {
+  auto* state = static_cast<BenchVetoState*>(user);
+  if (state == nullptr || event == nullptr) {
+    return WY_EVENT_STOP;
+  }
+  if (event->event_id == WY_EVENT_DISMISS_REQUESTED) {
+    ++state->requests;
+    return WY_EVENT_STOP;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+int32_t WY_CALL CaptureLayerQuery(void* user, const wy_query_item* item) {
+  auto* out = static_cast<wy_overlay_layer*>(user);
+  if (out == nullptr || item == nullptr || item->data == nullptr ||
+      item->data_size < sizeof(wy_overlay_layer)) {
+    return WY_QUERY_STOP;
+  }
+  *out = *static_cast<const wy_overlay_layer*>(item->data);
+  return WY_QUERY_STOP;
+}
 
 wy_style AbsStyle(float x, float y, float w, float h) {
   wy_style style = {};
@@ -60,6 +98,19 @@ wy_style BoxStyle(float w, float h) {
   return style;
 }
 
+wy_component CreateType(wy_context* ctx, uint32_t type, wy_component parent,
+                        const wy_style* style) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = type;
+  desc.parent = parent;
+  desc.style = style;
+  wy_component component = 0;
+  if (wy_component_create(ctx, &desc, &component) != WY_OK) {
+    return 0;
+  }
+  return component;
+}
+
 BenchResult RunOverlayBench() {
   BenchResult result;
   wy_config config = {};
@@ -74,40 +125,13 @@ BenchResult RunOverlayBench() {
   }
   const wy_component root = wy_context_root(ctx);
   wy_style anchor_style = AbsStyle(320.0f, 220.0f, 120.0f, 32.0f);
-  wy_component_desc desc = wy_component_desc_zero();
-  desc.type_id = WY_TYPE_BUTTON;
-  desc.parent = root;
-  desc.style = &anchor_style;
-  wy_component anchor = 0;
-  if (wy_component_create(ctx, &desc, &anchor) != WY_OK) {
-    wy_context_destroy(ctx);
-    return result;
-  }
-  desc = wy_component_desc_zero();
-  desc.type_id = WY_TYPE_POPUP;
-  desc.parent = root;
-  wy_component popup = 0;
-  if (wy_component_create(ctx, &desc, &popup) != WY_OK) {
-    wy_context_destroy(ctx);
-    return result;
-  }
+  const wy_component anchor = CreateType(ctx, WY_TYPE_BUTTON, root, &anchor_style);
+  const wy_component popup = CreateType(ctx, WY_TYPE_POPUP, root, nullptr);
   wy_style content_style = BoxStyle(200.0f, 96.0f);
-  desc = wy_component_desc_zero();
-  desc.type_id = WY_TYPE_CONTAINER;
-  desc.parent = popup;
-  desc.style = &content_style;
-  wy_component content = 0;
-  if (wy_component_create(ctx, &desc, &content) != WY_OK) {
-    wy_context_destroy(ctx);
-    return result;
-  }
+  const wy_component content = CreateType(ctx, WY_TYPE_CONTAINER, popup, &content_style);
   wy_style child_style = BoxStyle(120.0f, 24.0f);
-  desc = wy_component_desc_zero();
-  desc.type_id = WY_TYPE_BUTTON;
-  desc.parent = content;
-  desc.style = &child_style;
-  wy_component child = 0;
-  if (wy_component_create(ctx, &desc, &child) != WY_OK) {
+  const wy_component child = CreateType(ctx, WY_TYPE_BUTTON, content, &child_style);
+  if (anchor == 0 || popup == 0 || content == 0 || child == 0) {
     wy_context_destroy(ctx);
     return result;
   }
@@ -194,6 +218,116 @@ BenchResult RunOverlayBench() {
   wy_component_invoke(ctx, popup, WY_ACTION_HIDE, nullptr, 0, nullptr);
   wy_context_commit(ctx, WY_COMMIT_FORCE);
   wy_context_destroy(ctx);
+
+  // 32-layer stack: repeated topmost Escape veto routing plus layer query.
+  {
+    wy_context* stack_ctx = wy_context_create(&config);
+    if (stack_ctx == nullptr) {
+      return result;
+    }
+    const wy_component stack_root = wy_context_root(stack_ctx);
+    wy_component top_popup = 0;
+    const wy_style small_content = BoxStyle(80.0f, 30.0f);
+    for (int index = 0; index < kLayerStackSize; ++index) {
+      const wy_component layer_popup = CreateType(stack_ctx, WY_TYPE_POPUP, stack_root, nullptr);
+      if (layer_popup == 0 ||
+          CreateType(stack_ctx, WY_TYPE_CONTAINER, layer_popup, &small_content) == 0) {
+        wy_context_destroy(stack_ctx);
+        return result;
+      }
+      wy_component_set_i64(stack_ctx, layer_popup, WY_PROP_OVERLAY_Z, 100 + index);
+      wy_component_set_bool(stack_ctx, layer_popup, WY_PROP_CLOSE_ON_ESCAPE, 1);
+      wy_component_invoke(stack_ctx, layer_popup, WY_ACTION_SHOW, nullptr, 0, nullptr);
+      top_popup = layer_popup;
+    }
+    if (wy_context_commit(stack_ctx, WY_COMMIT_FORCE) == 0) {
+      wy_context_destroy(stack_ctx);
+      return result;
+    }
+    BenchVetoState veto;
+    wy_subscription veto_sub = 0;
+    if (wy_component_subscribe(stack_ctx, top_popup, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                               0, VetoDismissRequested, &veto, &veto_sub) != WY_OK) {
+      wy_context_destroy(stack_ctx);
+      return result;
+    }
+    std::vector<double> layer_stack;
+    layer_stack.reserve(kSamples);
+    for (int iteration = 0; iteration < kWarmup + kSamples; ++iteration) {
+      const int requests_before = veto.requests;
+      const auto begin = std::chrono::steady_clock::now();
+      for (int op = 0; op < kLayerOperationsPerSample; ++op) {
+        if (wy_context_inject_key(stack_ctx, WY_EVENT_KEY_DOWN, WY_KEY_ESCAPE, 0) != WY_OK) {
+          wy_context_destroy(stack_ctx);
+          return result;
+        }
+        wy_overlay_layer layer = {};
+        if (wy_component_query(stack_ctx, top_popup, WY_QUERY_OVERLAY_LAYER, nullptr, 0,
+                               CaptureLayerQuery, &layer) != WY_OK ||
+            (layer.flags & WY_OVERLAY_LAYER_FLAG_TOPMOST) == 0 || layer.rank != 31) {
+          wy_context_destroy(stack_ctx);
+          return result;
+        }
+      }
+      const auto end = std::chrono::steady_clock::now();
+      if (veto.requests != requests_before + kLayerOperationsPerSample) {
+        wy_context_destroy(stack_ctx);
+        return result;
+      }
+      wy_context_clear_events(stack_ctx);
+      if (iteration >= kWarmup) {
+        layer_stack.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+      }
+    }
+    wy_component_unsubscribe(stack_ctx, veto_sub);
+    wy_context_destroy(stack_ctx);
+    result.layer_stack_ms = wenyi_bench::Summarize(layer_stack);
+  }
+
+  // Match-anchor-width reflow: toggle anchor width and commit each sample.
+  {
+    wy_context* reflow_ctx = wy_context_create(&config);
+    if (reflow_ctx == nullptr) {
+      return result;
+    }
+    const wy_component reflow_root = wy_context_root(reflow_ctx);
+    wy_style reflow_anchor_style = AbsStyle(240.0f, 180.0f, 120.0f, 32.0f);
+    const wy_component reflow_anchor =
+        CreateType(reflow_ctx, WY_TYPE_BUTTON, reflow_root, &reflow_anchor_style);
+    const wy_component reflow_popup = CreateType(reflow_ctx, WY_TYPE_POPUP, reflow_root, nullptr);
+    wy_style reflow_content = BoxStyle(100.0f, 60.0f);
+    const wy_component reflow_content_node =
+        CreateType(reflow_ctx, WY_TYPE_CONTAINER, reflow_popup, &reflow_content);
+    if (reflow_anchor == 0 || reflow_popup == 0 || reflow_content_node == 0) {
+      wy_context_destroy(reflow_ctx);
+      return result;
+    }
+    wy_component_set_handle(reflow_ctx, reflow_popup, WY_PROP_ANCHOR, reflow_anchor);
+    wy_component_set_bool(reflow_ctx, reflow_popup, WY_PROP_MATCH_ANCHOR_WIDTH, 1);
+    wy_component_invoke(reflow_ctx, reflow_popup, WY_ACTION_SHOW, nullptr, 0, nullptr);
+    if (wy_context_commit(reflow_ctx, WY_COMMIT_FORCE) == 0) {
+      wy_context_destroy(reflow_ctx);
+      return result;
+    }
+    std::vector<double> match_width;
+    match_width.reserve(kSamples);
+    for (int iteration = 0; iteration < kWarmup + kSamples; ++iteration) {
+      reflow_anchor_style.width.value = (iteration % 2 == 0) ? 120.0f : 150.0f;
+      const auto begin = std::chrono::steady_clock::now();
+      if (wy_node_set_style(reflow_ctx, reflow_anchor, &reflow_anchor_style) != WY_OK ||
+          wy_context_commit(reflow_ctx, WY_COMMIT_FORCE) == 0) {
+        wy_context_destroy(reflow_ctx);
+        return result;
+      }
+      const auto end = std::chrono::steady_clock::now();
+      if (iteration >= kWarmup) {
+        match_width.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+      }
+    }
+    wy_context_destroy(reflow_ctx);
+    result.match_width_ms = wenyi_bench::Summarize(match_width);
+  }
+
   result.open_close_ms = wenyi_bench::Summarize(open_close);
   result.reposition_ms = wenyi_bench::Summarize(reposition);
   result.placement_batch_ms = wenyi_bench::Summarize(placement_batch);
@@ -227,27 +361,53 @@ int main(int argc, char** argv) {
               result.reposition_ms.p99);
   std::printf("placement_batch(%d): p50=%.3f ms p99=%.3f ms\n", kPlacementIterationsPerSample,
               result.placement_batch_ms.p50, result.placement_batch_ms.p99);
+  std::printf("layer_stack(%d): p50=%.3f ms p99=%.3f ms\n", kLayerStackSize,
+              result.layer_stack_ms.p50, result.layer_stack_ms.p99);
+  std::printf("match_width_reflow: p50=%.3f ms p99=%.3f ms\n", result.match_width_ms.p50,
+              result.match_width_ms.p99);
 
   const bool pass = result.open_close_ms.p50 <= kMaxOpenCloseP50Ms &&
+                    result.open_close_ms.p99 <= kMaxOpenCloseP99Ms &&
                     result.reposition_ms.p50 <= kMaxRepositionP50Ms &&
-                    result.placement_batch_ms.p50 <= kMaxPlacementBatchP50Ms;
+                    result.reposition_ms.p99 <= kMaxRepositionP99Ms &&
+                    result.placement_batch_ms.p50 <= kMaxPlacementBatchP50Ms &&
+                    result.placement_batch_ms.p99 <= kMaxPlacementBatchP99Ms &&
+                    result.layer_stack_ms.p50 <= kMaxLayerStackP50Ms &&
+                    result.layer_stack_ms.p99 <= kMaxLayerStackP99Ms &&
+                    result.match_width_ms.p50 <= kMaxMatchWidthP50Ms &&
+                    result.match_width_ms.p99 <= kMaxMatchWidthP99Ms;
   const wenyi_bench::MachineInfo machine = wenyi_bench::QueryMachine();
   std::string artifact = "{\"harness\":\"wenyi_overlay_bench\",\"schema\":1,";
   artifact += "\"workload\":{\"width\":1280,\"height\":800,\"samples\":101,\"warmup\":10,";
-  artifact += "\"placement_iterations_per_sample\":20000},";
+  artifact += "\"placement_iterations_per_sample\":20000,\"layer_stack_size\":32,";
+  artifact += "\"layer_ops_per_sample\":100},";
   artifact += "\"machine\":";
   {
     std::ostringstream machine_json;
     wenyi_bench::WriteMachineJson(machine_json, machine);
     artifact += machine_json.str();
   }
-  artifact += ",\"budgets_p50_ms\":{\"open_close\":";
+  artifact += ",\"budgets\":{\"open_close\":{\"p50_ms\":";
   artifact += std::to_string(kMaxOpenCloseP50Ms);
-  artifact += ",\"reposition\":";
+  artifact += ",\"p99_ms\":";
+  artifact += std::to_string(kMaxOpenCloseP99Ms);
+  artifact += "},\"reposition\":{\"p50_ms\":";
   artifact += std::to_string(kMaxRepositionP50Ms);
-  artifact += ",\"placement_batch\":";
+  artifact += ",\"p99_ms\":";
+  artifact += std::to_string(kMaxRepositionP99Ms);
+  artifact += "},\"placement_batch\":{\"p50_ms\":";
   artifact += std::to_string(kMaxPlacementBatchP50Ms);
-  artifact += "},\"cases\":[";
+  artifact += ",\"p99_ms\":";
+  artifact += std::to_string(kMaxPlacementBatchP99Ms);
+  artifact += "},\"layer_stack\":{\"p50_ms\":";
+  artifact += std::to_string(kMaxLayerStackP50Ms);
+  artifact += ",\"p99_ms\":";
+  artifact += std::to_string(kMaxLayerStackP99Ms);
+  artifact += "},\"match_width_reflow\":{\"p50_ms\":";
+  artifact += std::to_string(kMaxMatchWidthP50Ms);
+  artifact += ",\"p99_ms\":";
+  artifact += std::to_string(kMaxMatchWidthP99Ms);
+  artifact += "}},\"cases\":[";
   {
     std::ostringstream cases;
     WriteCase(cases, "open_close", result.open_close_ms);
@@ -255,6 +415,10 @@ int main(int argc, char** argv) {
     WriteCase(cases, "anchor_reposition", result.reposition_ms);
     cases << ",";
     WriteCase(cases, "placement_solve_x20000", result.placement_batch_ms);
+    cases << ",";
+    WriteCase(cases, "layer_stack_32_veto_query_x100", result.layer_stack_ms);
+    cases << ",";
+    WriteCase(cases, "match_width_reflow", result.match_width_ms);
     artifact += cases.str();
   }
   artifact += "],\"pass\":";
@@ -266,7 +430,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (!pass) {
-    std::fprintf(stderr, "overlay benchmark p50 exceeded configured budget\n");
+    std::fprintf(stderr, "overlay benchmark p50/p99 exceeded configured budget\n");
     return 1;
   }
   return 0;

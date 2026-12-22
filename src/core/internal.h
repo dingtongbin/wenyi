@@ -389,6 +389,7 @@ struct ComponentData {
   bool match_anchor_width = false;
   bool match_width_applied = false;
   wy_length match_width_previous = {};
+  wy_length match_width_applied_value = {};
   bool overlay_rtl = false;
   int64_t overlay_z = 0;
   bool close_on_focus_loss = false;

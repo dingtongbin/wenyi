@@ -1136,6 +1136,11 @@ void ApplyStateStyle(wy_context* ctx, wy_node id, ComponentData& data) {
   if (node == nullptr) {
     return;
   }
+  if (data.match_width_applied) {
+    // Any base/state style application supersedes the temporary matched width.
+    data.match_width_applied = false;
+    data.match_width_applied_value = {};
+  }
   const wy_style previous = node->style;
   const uint32_t selected = ActiveStyleState(*node, data);
   data.applied_style_state = selected;
@@ -1563,7 +1568,7 @@ void ApplyIntrinsicStyle(wy_context* ctx, wy_node id, ComponentData& data) {
     case WY_TYPE_CONTEXT_MENU:
       style.display = data.open ? WY_DISPLAY_BLOCK : WY_DISPLAY_NONE;
       style.position = WY_POSITION_ABSOLUTE;
-      style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 60;
+      style.z_index = data.overlay_z != 0 ? static_cast<int32_t>(data.overlay_z) : 80;
       SetLength(&style.width, WY_LENGTH_PX, data.menu_width);
       SetLength(&style.height, WY_LENGTH_PX, data.menu_height);
       SetLength(&style.left, WY_LENGTH_PX, data.menu_x);
@@ -2235,7 +2240,7 @@ int64_t OverlayTypeDefaultZ(uint32_t type_id) {
     case WY_TYPE_NOTIFICATION:
       return 50;
     case WY_TYPE_CONTEXT_MENU:
-      return 60;
+      return 80;
     case WY_TYPE_POPUP:
       return 70;
     default:
@@ -2255,10 +2260,10 @@ bool OverlayLayerIsTrappingData(const ComponentData& data) {
 }
 
 bool OverlayLayerLocksScrollData(const ComponentData& data) {
-  if (data.type_id == WY_TYPE_MODAL) {
+  if (data.type_id == WY_TYPE_MODAL || data.scroll_lock) {
     return true;
   }
-  return data.type_id == WY_TYPE_POPUP && (data.modal || data.scroll_lock);
+  return data.type_id == WY_TYPE_POPUP && data.modal;
 }
 
 ComponentOverlayLayer* FindOverlayEntry(ComponentRuntime& runtime, wy_node id) {
@@ -3361,11 +3366,15 @@ wy_node TopOverlayLayerWhere(wy_context* ctx, Predicate predicate) {
 
 uint32_t OverlayDismissPolicyFor(const ComponentData& data) {
   uint32_t policy = 0;
-  if (data.close_on_escape) {
-    policy |= WY_OVERLAY_DISMISS_POLICY_ESCAPE;
-  }
-  if (data.close_on_backdrop) {
-    policy |= WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER;
+  if (data.type_id == WY_TYPE_CONTEXT_MENU) {
+    policy |= WY_OVERLAY_DISMISS_POLICY_ESCAPE | WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER;
+  } else {
+    if (data.close_on_escape) {
+      policy |= WY_OVERLAY_DISMISS_POLICY_ESCAPE;
+    }
+    if (data.close_on_backdrop) {
+      policy |= WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER;
+    }
   }
   if (data.close_on_focus_loss) {
     policy |= WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS;
@@ -3429,14 +3438,14 @@ uint32_t OverlayScrollLockDepth(const wy_context* ctx) {
   return ctx->app.components->overlay_scroll_lock_depth;
 }
 
-void OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id) {
+bool OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id) {
   if (ctx == nullptr || ctx->app.components == nullptr || id == 0) {
-    return;
+    return false;
   }
   ComponentRuntime& runtime = *ctx->app.components;
   ComponentData* data = DataFor(ctx, id);
   if (data == nullptr) {
-    return;
+    return false;
   }
   if (!IsOverlayLayerType(type_id)) {
     type_id = data->type_id;
@@ -3454,11 +3463,13 @@ void OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id) {
       existing->type_id = type_id;
       existing->z_index = EffectiveOverlayZ(*data);
     }
-    SyncOverlayLayerState(ctx, id);
   } catch (...) {
     SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "overlay layer allocation failed",
                        WY_DOMAIN_COMPONENT, 1, 2, "overlay.layer");
+    return false;
   }
+  SyncOverlayLayerState(ctx, id);
+  return FindOverlayEntry(runtime, id) != nullptr;
 }
 
 void OverlayLayerClosed(wy_context* ctx, wy_node id) {
@@ -3488,7 +3499,7 @@ void SyncOverlayLayerState(wy_context* ctx, wy_node id) {
   ComponentOverlayLayer* entry = FindOverlayEntry(runtime, id);
   if (entry == nullptr) {
     if (data->open) {
-      OverlayLayerOpened(ctx, id, data->type_id);
+      (void)OverlayLayerOpened(ctx, id, data->type_id);
     }
     return;
   }
@@ -3567,7 +3578,7 @@ bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out) {
     return false;
   }
   ComponentData* data = DataFor(ctx, id);
-  if (data == nullptr) {
+  if (data == nullptr || !IsOverlayLayerType(data->type_id)) {
     return false;
   }
   OverlayLayerInfoFill(ctx, *data, out);
@@ -3602,8 +3613,7 @@ bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out) {
   if (self->scroll_locked) {
     out->flags |= WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK;
   }
-  if (TopInteractiveOverlayLayer(ctx) == id &&
-      TopOverlayLayerWhere(
+  if (TopOverlayLayerWhere(
           ctx, [](const ComponentData&, const ComponentOverlayLayer&) { return true; }) == id) {
     out->flags |= WY_OVERLAY_LAYER_FLAG_TOPMOST;
   }
@@ -3637,11 +3647,13 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
   data->type_id = type_id;
   const bool modal_type = type_id == WY_TYPE_MODAL;
   const bool popup_trap = type_id == WY_TYPE_POPUP && (data->focus_trap || data->modal);
+  bool captured_new_focus = false;
   if ((type_id == WY_TYPE_POPUP || modal_type || popup_trap) && data->return_focus == 0 &&
       data->captured_return_focus == 0) {
     const wy_node previous = ctx->focused;
     if (previous != 0 && previous != id && !IsDescendant(ctx, id, previous)) {
       data->captured_return_focus = previous;
+      captured_new_focus = true;
     }
   }
   if (popup_trap || modal_type) {
@@ -3659,7 +3671,20 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
   data->placement_cache.valid = false;
   ApplyStateStyle(ctx, id, *data);
   MarkDirty(ctx, id);
-  OverlayLayerOpened(ctx, id, type_id);
+  if (!OverlayLayerOpened(ctx, id, type_id)) {
+    // Roll back an open that could not register in the scene layer stack.
+    data->open = false;
+    data->active = false;
+    if (captured_new_focus) {
+      data->captured_return_focus = 0;
+    }
+    if (type_id == WY_TYPE_NOTIFICATION) {
+      data->queue_count = 0;
+    }
+    ApplyStateStyle(ctx, id, *data);
+    MarkDirty(ctx, id);
+    return;
+  }
   if (type_id == WY_TYPE_MODAL || type_id == WY_TYPE_POPUP) {
     DispatchComponentEvent(ctx, id, WY_EVENT_OPENED, nullptr, nullptr, nullptr, 0, 0);
     DispatchComponentEvent(ctx, id, WY_EVENT_SHOWN, nullptr, nullptr, nullptr, 0, 0);
@@ -3700,29 +3725,38 @@ bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCl
     }
   }
   ComponentRuntime& runtime = *ctx->app.components;
-  // Close nested open layers first so focus restoration and ancestor destroy
-  // cleanup run from the topmost layer down.
-  std::vector<wy_node> nested;
-  try {
+  // Close nested open layers first, topmost first, without allocating a
+  // temporary list so ancestor-close cleanup cannot fail under allocation
+  // pressure.
+  while (true) {
+    wy_node child = 0;
+    int64_t best_z = 0;
+    uint64_t best_order = 0;
     for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
-      if (entry.id != id && OverlayEntryValid(ctx, entry) && IsDescendant(ctx, id, entry.id)) {
-        nested.push_back(entry.id);
+      if (entry.id == id || !OverlayEntryValid(ctx, entry) || !IsDescendant(ctx, id, entry.id)) {
+        continue;
+      }
+      const ComponentData* child_data = DataFor(ctx, entry.id);
+      if (child_data == nullptr) {
+        continue;
+      }
+      const int64_t z = EffectiveOverlayZ(*child_data);
+      if (child == 0 || OverlayEntryAbove(z, entry.order, best_z, best_order)) {
+        child = entry.id;
+        best_z = z;
+        best_order = entry.order;
       }
     }
-  } catch (...) {
-    nested.clear();
-  }
-  std::sort(nested.begin(), nested.end(), [&](wy_node a, wy_node b) {
-    const ComponentOverlayLayer* ea = FindOverlayEntry(runtime, a);
-    const ComponentOverlayLayer* eb = FindOverlayEntry(runtime, b);
-    if (ea == nullptr || eb == nullptr) {
-      return a < b;
+    if (child == 0) {
+      break;
     }
-    return OverlayEntryAbove(ea->z_index, ea->order, eb->z_index, eb->order);
-  });
-  for (wy_node child : nested) {
     (void)OverlayRequestClose(ctx, child, WY_OVERLAY_DISMISS_REASON_ANCESTOR_CLOSE,
                               kOverlayCloseEventDismissed, false, restore_focus);
+    node = FindNode(ctx, id);
+    data = DataFor(ctx, id);
+    if (node == nullptr || data == nullptr || !data->open) {
+      return false;
+    }
   }
   node = FindNode(ctx, id);
   data = DataFor(ctx, id);
@@ -3782,7 +3816,7 @@ bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCl
   if (data != nullptr && node != nullptr && restore_focus &&
       (type_id == WY_TYPE_POPUP || type_id == WY_TYPE_MODAL || type_id == WY_TYPE_CONTEXT_MENU ||
        was_trapping || data->return_focus != 0 || captured_return_focus != 0 ||
-       context_return_focus != 0)) {
+       context_return_focus != 0 || data->return_focus_fallback != 0)) {
     RestoreOverlayFocus(ctx, id, *data, captured_return_focus, was_trapping);
   }
   data = DataFor(ctx, id);
@@ -3921,15 +3955,10 @@ bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event) {
   const bool close_backdrop = data->close_on_backdrop || data->type_id == WY_TYPE_CONTEXT_MENU;
   if (down) {
     if (close_backdrop) {
-      if (data->type_id == WY_TYPE_CONTEXT_MENU) {
-        CloseContextMenu(ctx, top, true, true, WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER);
-      } else {
-        const OverlayCloseEvent close_event = data->type_id == WY_TYPE_MODAL
-                                                  ? kOverlayCloseEventCanceled
-                                                  : kOverlayCloseEventDismissed;
-        (void)OverlayRequestClose(ctx, top, WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER, close_event,
-                                  true, true);
-      }
+      const OverlayCloseEvent close_event =
+          data->type_id == WY_TYPE_MODAL ? kOverlayCloseEventCanceled : kOverlayCloseEventDismissed;
+      (void)OverlayRequestClose(ctx, top, WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER, close_event,
+                                true, true);
     }
     if (close_backdrop || modal) {
       runtime.overlay_pointer_consumed = true;
@@ -3978,22 +4007,6 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
     return id != 0 && std::find(nodes.begin(), nodes.end(), id) != nodes.end();
   };
   ComponentRuntime& runtime = *ctx->app.components;
-  // Overlays outside the destroyed subtree whose anchor lived inside it must
-  // close before the anchor disappears. Capture them before clearing handles.
-  std::vector<wy_node> anchor_closed;
-  try {
-    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
-      if (contains(entry.id)) {
-        continue;
-      }
-      const ComponentData* data = DataFor(ctx, entry.id);
-      if (data != nullptr && contains(data->anchor)) {
-        anchor_closed.push_back(entry.id);
-      }
-    }
-  } catch (...) {
-    anchor_closed.clear();
-  }
   // Capture a valid focus restore target from the destroyed layers before any
   // handles are cleared and before entries are detached. Explicit return focus,
   // auto-captured focus and fallback all participate in topmost-first order.
@@ -4020,15 +4033,13 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
       }
     }
   }
-  // Clear dangling focus restore/anchor handles first so restoring or closing
-  // never targets a node that is about to be removed.
+  // Clear dangling focus restore handles first so restoring or closing never
+  // targets a node that is about to be removed. Anchors are handled below so
+  // anchored overlays can still be identified and closed with a reason.
   for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
     ComponentData* data = DataFor(ctx, entry.id);
     if (data == nullptr) {
       continue;
-    }
-    if (contains(data->anchor)) {
-      data->anchor = 0;
     }
     if (contains(data->return_focus)) {
       data->return_focus = 0;
@@ -4075,8 +4086,26 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, const std::vector<wy_node>& 
       FocusNode(ctx, 0);
     }
   }
-  for (wy_node id : anchor_closed) {
-    (void)OverlayRequestClose(ctx, id, WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED,
+  // Close overlays outside the destroyed subtree whose anchor lived inside it,
+  // rescanning without a temporary allocation so cleanup cannot be skipped.
+  while (true) {
+    wy_node anchored = 0;
+    for (const ComponentOverlayLayer& entry : runtime.overlay_layers) {
+      if (contains(entry.id)) {
+        continue;
+      }
+      ComponentData* data = DataFor(ctx, entry.id);
+      if (data == nullptr || !data->open || !contains(data->anchor)) {
+        continue;
+      }
+      data->anchor = 0;
+      anchored = entry.id;
+      break;
+    }
+    if (anchored == 0) {
+      break;
+    }
+    (void)OverlayRequestClose(ctx, anchored, WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED,
                               kOverlayCloseEventDismissed, false, true);
   }
   if (contains(ctx->focused)) {
@@ -5296,26 +5325,46 @@ void PlacePopup(wy_context* ctx, const wy_rect& viewport, Node& node, ComponentD
   const Node* anchor =
       data.anchor != 0 && data.anchor != node.id ? FindNode(ctx, data.anchor) : nullptr;
   if (data.match_anchor_width && anchor != nullptr) {
-    const float desired = std::max(0.0f, anchor->layout.w);
+    const wy_rect anchor_rect =
+        TransformSceneRect(AccumulatedSceneTransform(ctx, *anchor), anchor->layout);
+    const float desired = std::max(0.0f, anchor_rect.w);
     if (!data.match_width_applied) {
       data.match_width_previous = node.style.width;
       data.match_width_applied = true;
+    } else {
+      const bool current_is_applied =
+          data.match_width_applied_value.kind == WY_LENGTH_PX &&
+          node.style.width.kind == WY_LENGTH_PX &&
+          std::fabs(node.style.width.value - data.match_width_applied_value.value) <= 0.01f;
+      if (!current_is_applied) {
+        // An external style update changed width while match mode was active;
+        // remember that explicit width as the new restore target.
+        data.match_width_previous = node.style.width;
+      }
     }
     const bool already = node.style.width.kind == WY_LENGTH_PX &&
                          std::fabs(node.style.width.value - desired) <= 0.01f;
     if (!already) {
       node.style.width.kind = WY_LENGTH_PX;
       node.style.width.value = desired;
+      data.match_width_applied_value = node.style.width;
       MarkDirty(ctx, node.id);
       Runtime(ctx).overlay_relayout_requested = true;
       return;
     }
+    data.match_width_applied_value = node.style.width;
   } else if (data.match_width_applied) {
-    node.style.width = data.match_width_previous;
+    const bool current_is_applied =
+        data.match_width_applied_value.kind == WY_LENGTH_PX &&
+        node.style.width.kind == WY_LENGTH_PX &&
+        std::fabs(node.style.width.value - data.match_width_applied_value.value) <= 0.01f;
     data.match_width_applied = false;
-    MarkDirty(ctx, node.id);
-    Runtime(ctx).overlay_relayout_requested = true;
-    return;
+    if (current_is_applied) {
+      node.style.width = data.match_width_previous;
+      MarkDirty(ctx, node.id);
+      Runtime(ctx).overlay_relayout_requested = true;
+      return;
+    }
   }
   const OverlayPlacementSpec spec = BuildPopupPlacementSpec(ctx, node, data, viewport);
   ComponentRuntime& runtime = Runtime(ctx);
@@ -5375,7 +5424,6 @@ bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement*
   const Node* root = FindNode(ctx, SceneRoot(ctx));
   const wy_rect viewport = root != nullptr ? root->layout : wy_rect{};
   const OverlayPlacementSpec spec = BuildPopupPlacementSpec(ctx, *node, *data, viewport);
-  const ComponentRuntime& runtime = Runtime(ctx);
   OverlayPlacementSolution solved;
   uint32_t generation = 0;
   if (data->placement_cache.valid && SameOverlayPlacementSpec(spec, data->placement_cache.spec)) {
@@ -5398,7 +5446,6 @@ bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement*
   out->collision_padding = static_cast<float>(data->collision_padding);
   out->arrow_size = static_cast<float>(data->arrow_size);
   out->gap = spec.gap;
-  (void)runtime;
   return true;
 }
 

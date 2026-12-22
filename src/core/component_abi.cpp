@@ -3465,6 +3465,11 @@ wy_status SetMenuProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
                                     nullptr, 0, 0);
       return WY_OK;
     }
+    case WY_PROP_OVERLAY_Z:
+    case WY_PROP_CLOSE_ON_FOCUS_LOSS:
+    case WY_PROP_SCROLL_LOCK:
+    case WY_PROP_RETURN_FOCUS_FALLBACK:
+      return SetOverlayProperty(lookup, prop, value, operation);
     default:
       return Fail(lookup.ctx, WY_ERR_UNSUPPORTED, "property is not implemented for this type", 22,
                   operation);
@@ -4103,8 +4108,15 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
         data->match_anchor_width = parsed;
         data->placement_cache.valid = false;
         if (!parsed && data->match_width_applied && lookup.node != nullptr) {
-          lookup.node->style.width = data->match_width_previous;
+          const bool current_is_applied = data->match_width_applied_value.kind == WY_LENGTH_PX &&
+                                          lookup.node->style.width.kind == WY_LENGTH_PX &&
+                                          std::fabs(lookup.node->style.width.value -
+                                                    data->match_width_applied_value.value) <= 0.01f;
+          if (current_is_applied) {
+            lookup.node->style.width = data->match_width_previous;
+          }
           data->match_width_applied = false;
+          data->match_width_applied_value = {};
           if (lookup.type == WY_TYPE_POPUP) {
             wenyi::MarkDirty(lookup.ctx, lookup.id);
           }
@@ -7176,13 +7188,17 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       return WY_OK;
     }
     case WY_ACTION_DISMISS_REASON: {
-      if (lookup.type != WY_TYPE_POPUP) {
+      if (lookup.type != WY_TYPE_CONTEXT_MENU && lookup.type != WY_TYPE_NOTIFICATION &&
+          lookup.type != WY_TYPE_MODAL && lookup.type != WY_TYPE_TOOLTIP &&
+          lookup.type != WY_TYPE_POPUP) {
         return WY_ERR_UNSUPPORTED;
       }
       int64_t reason = 0;
-      if (argc != 1 || !IntegerValue(args[0], &reason) || reason < 0 ||
-          reason > WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED) {
-        return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "dismiss reason must be a known reason", 39,
+      if (argc != 1 || !IntegerValue(args[0], &reason) ||
+          reason < WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC ||
+          reason > WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS) {
+        return Fail(ctx, WY_ERR_INVALID_ARGUMENT,
+                    "dismiss reason must be a public overlay reason (1..5)", 39,
                     "component.invoke");
       }
       (void)wenyi::OverlayRequestClose(ctx, component, static_cast<uint32_t>(reason),

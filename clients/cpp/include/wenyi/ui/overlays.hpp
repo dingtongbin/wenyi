@@ -42,78 +42,82 @@ class Popup : public Element {
   }
 
   Popup& placement(int32_t value) {
-    component().set_i64(WY_PROP_PLACEMENT, value);
+    ui().report(component().set_i64(WY_PROP_PLACEMENT, value), "popup.placement");
     return *this;
   }
 
   Popup& offset(double x, double y) {
-    component().set_f64(WY_PROP_OFFSET_X, x);
-    component().set_f64(WY_PROP_OFFSET_Y, y);
+    ui().report(component().set_f64(WY_PROP_OFFSET_X, x), "popup.offset_x");
+    ui().report(component().set_f64(WY_PROP_OFFSET_Y, y), "popup.offset_y");
     return *this;
   }
 
   Popup& collision_padding(double value) {
-    component().set_f64(WY_PROP_COLLISION_PADDING, value);
+    ui().report(component().set_f64(WY_PROP_COLLISION_PADDING, value), "popup.collision_padding");
     return *this;
   }
 
   Popup& arrow_size(double value) {
-    component().set_f64(WY_PROP_ARROW_SIZE, value);
+    ui().report(component().set_f64(WY_PROP_ARROW_SIZE, value), "popup.arrow_size");
     return *this;
   }
 
   Popup& match_anchor_width(bool value) {
-    component().set_bool(WY_PROP_MATCH_ANCHOR_WIDTH, value);
+    ui().report(component().set_bool(WY_PROP_MATCH_ANCHOR_WIDTH, value),
+                "popup.match_anchor_width");
     return *this;
   }
 
   Popup& rtl(bool value) {
-    component().set_bool(WY_PROP_OVERLAY_RTL, value);
+    ui().report(component().set_bool(WY_PROP_OVERLAY_RTL, value), "popup.rtl");
     return *this;
   }
 
   Popup& layer_z(int64_t value) {
-    component().set_i64(WY_PROP_OVERLAY_Z, value);
+    ui().report(component().set_i64(WY_PROP_OVERLAY_Z, value), "popup.layer_z");
     return *this;
   }
 
   Popup& modal(bool value) {
-    component().set_bool(WY_PROP_MODAL, value);
+    ui().report(component().set_bool(WY_PROP_MODAL, value), "popup.modal");
     return *this;
   }
 
   Popup& focus_trap(bool value) {
-    component().set_bool(WY_PROP_FOCUS_TRAP, value);
+    ui().report(component().set_bool(WY_PROP_FOCUS_TRAP, value), "popup.focus_trap");
     return *this;
   }
 
   Popup& close_on_escape(bool value) {
-    component().set_bool(WY_PROP_CLOSE_ON_ESCAPE, value);
+    ui().report(component().set_bool(WY_PROP_CLOSE_ON_ESCAPE, value), "popup.close_on_escape");
     return *this;
   }
 
   Popup& close_on_backdrop(bool value) {
-    component().set_bool(WY_PROP_CLOSE_ON_BACKDROP, value);
+    ui().report(component().set_bool(WY_PROP_CLOSE_ON_BACKDROP, value), "popup.close_on_backdrop");
     return *this;
   }
 
   Popup& close_on_focus_loss(bool value) {
-    component().set_bool(WY_PROP_CLOSE_ON_FOCUS_LOSS, value);
+    ui().report(component().set_bool(WY_PROP_CLOSE_ON_FOCUS_LOSS, value),
+                "popup.close_on_focus_loss");
     return *this;
   }
 
   Popup& scroll_lock(bool value) {
-    component().set_bool(WY_PROP_SCROLL_LOCK, value);
+    ui().report(component().set_bool(WY_PROP_SCROLL_LOCK, value), "popup.scroll_lock");
     return *this;
   }
 
   Popup& return_focus(Element& element) {
-    component().set_handle(WY_PROP_RETURN_FOCUS, element.handle());
+    ui().report(component().set_handle(WY_PROP_RETURN_FOCUS, element.handle()),
+                "popup.return_focus");
     return *this;
   }
 
   Popup& return_focus_fallback(Element& element) {
-    component().set_handle(WY_PROP_RETURN_FOCUS_FALLBACK, element.handle());
+    ui().report(component().set_handle(WY_PROP_RETURN_FOCUS_FALLBACK, element.handle()),
+                "popup.return_focus_fallback");
     return *this;
   }
 

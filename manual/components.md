@@ -68,21 +68,38 @@ geometry. `WY_QUERY_OVERLAY_PLACEMENT` returns a `wy_overlay_placement` record
 with the requested/resolved placement, final rects, arrow rect, flags, cache
 generation and viewport/anchor rects; unchanged inputs reuse the cached solve.
 
-Popup, Modal, ContextMenu, Notification and Tooltip participate in one
-scene-level layer stack ordered by effective z (`WY_PROP_OVERLAY_Z` overrides the
-type z-index) and open order. Escape and outside-pointer routing target the
-topmost interactive layer only; outside presses that dismiss or hit a
-modal/trapping layer are consumed through the matching pointer-up so clicks do
-not leak to the background. `WY_PROP_CLOSE_ON_ESCAPE`,
-`WY_PROP_CLOSE_ON_BACKDROP` and `WY_PROP_CLOSE_ON_FOCUS_LOSS` configure
-dismissal; closing an ancestor layer closes nested layers with the
-ancestor-close reason. A close request emits `WY_EVENT_DISMISS_REQUESTED` with
-an `i64` `WY_OVERLAY_DISMISS_REASON_*` payload; returning `WY_EVENT_STOP`
-vetoes it. Allowed closes store `WY_PROP_LAST_DISMISS_REASON`, emit
-`WY_EVENT_DISMISSED` with the same reason payload and then `closed`/`hidden`;
-`WY_ACTION_DISMISS_REASON` supplies an explicit reason for programmatic closes.
-`WY_QUERY_OVERLAY_LAYER` returns a `wy_overlay_layer` record with open/z/rank,
-flags, dismissal policy, scroll-lock depth and effective focus-restore targets;
+Popup, Modal (20), ContextMenu (28), Notification (21) and Tooltip (19)
+participate in one scene-level layer stack ordered by effective z
+(`WY_PROP_OVERLAY_Z` is available on every overlay type and overrides its type
+z-index; ContextMenu defaults above Popup) and open order. Escape and
+outside-pointer routing target the topmost interactive layer only; outside
+presses that dismiss or hit a modal/trapping layer are consumed through the
+matching pointer-up so clicks do not leak to the background. `WY_PROP_MODAL`
+(Popup/Modal) marks a trapping modal layer; ContextMenu always handles Escape
+and outside-pointer dismissal; Modal and Popup expose `WY_PROP_CLOSE_ON_ESCAPE`
+and `WY_PROP_CLOSE_ON_BACKDROP`. Every overlay type exposes
+`WY_PROP_CLOSE_ON_FOCUS_LOSS`, `WY_PROP_SCROLL_LOCK`,
+`WY_PROP_RETURN_FOCUS_FALLBACK`, `WY_PROP_LAST_DISMISS_REASON` and read-only
+`WY_PROP_OVERLAY_INERT` under its contract, plus the shared
+`WY_EVENT_DISMISS_REQUESTED`, `WY_ACTION_DISMISS_REASON` and
+`WY_QUERY_OVERLAY_LAYER` operations. Closing an ancestor layer closes nested
+layers with the ancestor-close reason.
+
+A close request routed through the vetoable path emits
+`WY_EVENT_DISMISS_REQUESTED` with an `i64` `WY_OVERLAY_DISMISS_REASON_*`
+payload; returning `WY_EVENT_STOP` vetoes it. Allowed closes store
+`WY_PROP_LAST_DISMISS_REASON`. `WY_ACTION_DISMISS_REASON` accepts the public
+reasons 1..5 (programmatic, escape, outside pointer, trigger toggle, focus loss);
+internal lifecycle reasons (ancestor close, destroy, anchor destroyed) are not
+accepted from the public action. The close event contract remains type-specific:
+Popup/ContextMenu dismissals emit `WY_EVENT_DISMISSED` with the reason payload
+then `closed`/`hidden`; Modal Escape/outside dismissal preserves the Modal
+cancel contract by emitting `canceled` then `closed`/`hidden` (explicit Modal
+dismiss/confirm/cancel actions emit their matching events); Notification and
+Tooltip emit `dismissed` for explicit/timeout dismiss paths and `hidden` on
+close, with `shown` on open. `WY_QUERY_OVERLAY_LAYER` returns a
+`wy_overlay_layer` record for every overlay type with open/z/rank, flags,
+dismissal policy, scroll-lock depth and effective focus-restore targets;
 `WY_PROP_OVERLAY_INERT` reports whether a layer is inert under a higher modal
 layer.
 
@@ -93,15 +110,20 @@ push/pop through the layer order and restore `WY_PROP_RETURN_FOCUS` (defaulting
 to the component focused before open), then `WY_PROP_RETURN_FOCUS_FALLBACK`, and
 clear safely if both targets are disabled, hidden or destroyed. Modal Popups and
 Modal type 20 acquire a reference-counted background scroll lock when open;
-`WY_PROP_SCROLL_LOCK` opts additional Popups into the same lock while internal
+`WY_PROP_SCROLL_LOCK` opts any overlay type into the same lock while internal
 scroll areas inside the topmost layer remain scrollable. Anchor or subtree
 destruction closes affected overlays and releases their locks. Popup defaults
 to the `WY_A11Y_ROLE_GROUP` role and is focusable, and the common
 `WY_PROP_A11Y_ROLE`/a11y properties override its role and metadata.
-Open/close emit `opened`/`closed` and `shown`/`hidden`; dismissal emits
-`dismissed`. Existing Tooltip/Modal/Notification/ContextMenu behavior integrates
-with the same layer ordering and dismissal policy without changing their public
-contracts.
+
+Popup-specific placement configuration (`WY_PROP_ANCHOR`,
+`WY_PROP_PLACEMENT`, `WY_PROP_OFFSET_X/Y`, `WY_PROP_COLLISION_PADDING`,
+`WY_PROP_ARROW_SIZE`, `WY_PROP_MATCH_ANCHOR_WIDTH`, `WY_PROP_OVERLAY_RTL`,
+`WY_PROP_RETURN_FOCUS`, `WY_PROP_FOCUS_TRAP` and
+`WY_QUERY_OVERLAY_PLACEMENT`) is scoped to the Popup type contract; Modal,
+ContextMenu, Notification and Tooltip retain their existing type-specific
+contracts while sharing the layer, dismissal, focus-loss, scroll-lock, fallback,
+reason, veto and layer-query surface above.
 
 ## Generic component contract
 

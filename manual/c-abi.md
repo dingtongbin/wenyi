@@ -163,6 +163,8 @@ Descriptors and outputs start with `uint32_t struct_size`.
 
 - Do not destroy the currently executing context, component, window, page or
   runtime object from inside its own callback.
+- `wy_context_frame` is not reentrant: a nested frame call from a callback
+  returns `WY_ERR_REENTRANT` without advancing or committing the inner frame.
 - Do not hold pointers to internal node data across any call that can mutate
   layout, the scene tree or runtime state.
 - Use public queries and handles instead of caching private structures.

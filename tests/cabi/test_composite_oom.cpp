@@ -185,6 +185,30 @@ void WarmInputEventBuffer(wy_context* ctx) {
   wy_context_clear_events(ctx);
 }
 
+struct PresenceEventCounts {
+  int phase_changed = 0;
+  int enter_completed = 0;
+  int exit_completed = 0;
+  int visibility_changed = 0;
+};
+
+int32_t WY_CALL CountPresenceEvent(void* user, const wy_component_event* event) {
+  auto* counts = static_cast<PresenceEventCounts*>(user);
+  if (counts == nullptr || event == nullptr) {
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_EVENT_PRESENCE_PHASE_CHANGED) {
+    ++counts->phase_changed;
+  } else if (event->event_id == WY_EVENT_PRESENCE_ENTER_COMPLETED) {
+    ++counts->enter_completed;
+  } else if (event->event_id == WY_EVENT_PRESENCE_EXIT_COMPLETED) {
+    ++counts->exit_completed;
+  } else if (event->event_id == WY_EVENT_VISIBILITY_CHANGED) {
+    ++counts->visibility_changed;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 struct EventCounts {
   int active = 0;
   int selection = 0;
@@ -808,6 +832,149 @@ int main() {
     wy_context_destroy(ctx);
   }
   Check(saw_presence_oom && saw_presence_success, "presence action OOM coverage");
+
+  // Presence action event-snapshot preflight: with warmed active-list capacity
+  // and a lifecycle subscription, failing event-snapshot allocation must return
+  // OOM before mutating phase/visibility or dispatching events.
+  bool saw_event_action_oom = false;
+  bool saw_event_action_success = false;
+  for (int skip = 0; skip < 4 && !(saw_event_action_oom && saw_event_action_success); ++skip) {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "presence event action OOM context");
+    if (ctx == nullptr) {
+      continue;
+    }
+    const wy_component button = MakeButton(ctx, wy_context_root(ctx), "PresenceEvent");
+    Check(button != 0 && wy_component_set_i64(ctx, button, WY_PROP_PRESENCE_EXIT_MS, 100) == WY_OK,
+          "presence event action OOM setup");
+    // Warm presence_active capacity without a subscription (no event snapshot).
+    Check(
+        wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr) == WY_OK &&
+            wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_SHOW, nullptr, 0, nullptr) == WY_OK,
+        "presence event action OOM warm active capacity");
+    PresenceEventCounts counts;
+    wy_subscription sub = 0;
+    Check(wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                                 CountPresenceEvent, &counts, &sub) == WY_OK,
+          "presence event action OOM subscribe");
+    FailAllocationAfter(skip);
+    const wy_status status =
+        wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr);
+    ClearAllocationFault();
+    wy_presence_state state = {};
+    const wy_status query_status = QueryPresence(ctx, button, &state);
+    if (status == WY_ERR_OUT_OF_MEMORY) {
+      saw_event_action_oom = true;
+      CheckOomError(ctx, "presence event action OOM error");
+      Check(query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_VISIBLE &&
+                state.elapsed_ms == 0.0 && state.exit_ms == 100 &&
+                GetBool(ctx, button, WY_PROP_VISIBLE) && counts.phase_changed == 0 &&
+                counts.enter_completed == 0 && counts.exit_completed == 0 &&
+                counts.visibility_changed == 0,
+            "presence event action OOM leaves state and events unchanged");
+      Check(
+          wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr) == WY_OK &&
+              QueryPresence(ctx, button, &state) == WY_OK &&
+              state.phase == WY_PRESENCE_PHASE_EXITING && counts.phase_changed == 1 &&
+              GetBool(ctx, button, WY_PROP_VISIBLE),
+          "presence event action retry succeeds");
+    } else {
+      Check(status == WY_OK && query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_EXITING &&
+                counts.phase_changed == 1,
+            "presence event action success path");
+      saw_event_action_success = true;
+    }
+    wy_context_destroy(ctx);
+  }
+  Check(saw_event_action_oom && saw_event_action_success, "presence action event OOM coverage");
+
+  // Presence advance scratch OOM returns WY_ERR_OUT_OF_MEMORY structurally and
+  // leaves the active transition uncommitted for retry.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "presence scratch OOM context");
+    if (ctx != nullptr) {
+      const wy_component button = MakeButton(ctx, wy_context_root(ctx), "PresenceScratch");
+      Check(button != 0 &&
+                wy_component_set_i64(ctx, button, WY_PROP_PRESENCE_EXIT_MS, 100) == WY_OK &&
+                wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr) ==
+                    WY_OK,
+            "presence scratch OOM setup");
+      wy_presence_state state = {};
+      Check(QueryPresence(ctx, button, &state) == WY_OK &&
+                state.phase == WY_PRESENCE_PHASE_EXITING && state.elapsed_ms == 0.0,
+            "presence scratch OOM initial exiting state");
+      FailAllocationAfter(0);
+      const wy_status status = wy_context_frame(ctx, 0.1);
+      ClearAllocationFault();
+      Check(status == WY_ERR_OUT_OF_MEMORY, "presence scratch OOM frame status");
+      CheckOomError(ctx, "presence scratch OOM error");
+      Check(QueryPresence(ctx, button, &state) == WY_OK &&
+                state.phase == WY_PRESENCE_PHASE_EXITING && state.elapsed_ms == 0.0 &&
+                GetBool(ctx, button, WY_PROP_VISIBLE),
+            "presence scratch OOM leaves state unchanged");
+      Check(wy_context_frame(ctx, 0.1) == WY_OK && QueryPresence(ctx, button, &state) == WY_OK &&
+                state.phase == WY_PRESENCE_PHASE_HIDDEN && !GetBool(ctx, button, WY_PROP_VISIBLE),
+            "presence scratch OOM retry completes");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Presence completion event-snapshot OOM during wy_context_frame: warm the
+  // per-frame scratch on a partial advance, subscribe, fail the completion
+  // preflight, and assert phase/elapsed/visibility/events are untouched.
+  bool saw_completion_event_oom = false;
+  bool saw_completion_event_success = false;
+  for (int skip = 0; skip < 4 && !(saw_completion_event_oom && saw_completion_event_success);
+       ++skip) {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "presence completion event OOM context");
+    if (ctx == nullptr) {
+      continue;
+    }
+    const wy_component button = MakeButton(ctx, wy_context_root(ctx), "PresenceCompletion");
+    Check(button != 0 &&
+              wy_component_set_i64(ctx, button, WY_PROP_PRESENCE_EXIT_MS, 100) == WY_OK &&
+              wy_component_invoke(ctx, button, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr) ==
+                  WY_OK &&
+              wy_context_frame(ctx, 0.01) == WY_OK,
+          "presence completion event OOM warm partial frame");
+    wy_presence_state state = {};
+    Check(QueryPresence(ctx, button, &state) == WY_OK && state.phase == WY_PRESENCE_PHASE_EXITING &&
+              state.elapsed_ms == 10.0,
+          "presence completion event OOM partial state");
+    PresenceEventCounts counts;
+    wy_subscription sub = 0;
+    Check(wy_component_subscribe(ctx, button, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                                 CountPresenceEvent, &counts, &sub) == WY_OK,
+          "presence completion event OOM subscribe");
+    FailAllocationAfter(skip);
+    const wy_status status = wy_context_frame(ctx, 0.1);
+    ClearAllocationFault();
+    const wy_status query_status = QueryPresence(ctx, button, &state);
+    if (status == WY_ERR_OUT_OF_MEMORY) {
+      saw_completion_event_oom = true;
+      CheckOomError(ctx, "presence completion event OOM error");
+      Check(query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_EXITING &&
+                state.elapsed_ms == 10.0 && GetBool(ctx, button, WY_PROP_VISIBLE) &&
+                counts.phase_changed == 0 && counts.exit_completed == 0 &&
+                counts.visibility_changed == 0,
+            "presence completion event OOM leaves state and events unchanged");
+      Check(wy_context_frame(ctx, 0.1) == WY_OK && QueryPresence(ctx, button, &state) == WY_OK &&
+                state.phase == WY_PRESENCE_PHASE_HIDDEN && state.elapsed_ms == 100.0 &&
+                !GetBool(ctx, button, WY_PROP_VISIBLE) && counts.phase_changed == 1 &&
+                counts.exit_completed == 1 && counts.visibility_changed == 1,
+            "presence completion event OOM retry succeeds");
+    } else {
+      Check(status == WY_OK && query_status == WY_OK && state.phase == WY_PRESENCE_PHASE_HIDDEN &&
+                counts.phase_changed == 1 && counts.exit_completed == 1,
+            "presence completion event success path");
+      saw_completion_event_success = true;
+    }
+    wy_context_destroy(ctx);
+  }
+  Check(saw_completion_event_oom && saw_completion_event_success,
+        "presence completion event OOM coverage");
 
   // m1: fresh node creation uses geometric free-list growth (bounded
   // allocations), and node destruction remains allocation-free.

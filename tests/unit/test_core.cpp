@@ -7525,6 +7525,83 @@ void TestCorePresenceIdleAndPaintOnlyFrames() {
   wy_context_destroy(ctx);
 }
 
+void TestCoreFocusedInputPresenceCaretFrameNeed() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_window window = {};
+  window.scene = ctx;
+  const wy_component root = wy_context_root(ctx);
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  style.width.kind = WY_LENGTH_PX;
+  style.width.value = 120.0f;
+  style.height.kind = WY_LENGTH_PX;
+  style.height.value = 28.0f;
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_INPUT;
+  desc.parent = root;
+  desc.style = &style;
+  wy_component input = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &input), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, input, WY_PROP_PRESENCE_EXIT_MS, 100), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wenyi::ComputeMotionFrameReasons(ctx).caret);
+  WY_TEST_CHECK_EQ(wenyi::HasActiveTimeBasedMotion(ctx), true);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 1);
+
+  // Exiting stops caret motion immediately; completion hides the input and
+  // returns a clean idle window with no lingering caret frame need.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(!wenyi::ComputeMotionFrameReasons(ctx).caret);
+  WY_TEST_CHECK(wenyi::ComputeMotionFrameReasons(ctx).presence);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 1);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.1), WY_OK);
+  const wenyi::ComponentData* input_data = wenyi::DataFor(ctx, input);
+  WY_TEST_CHECK(input_data != nullptr && input_data->presence_phase == WY_PRESENCE_PHASE_HIDDEN);
+  WY_TEST_CHECK(!wy_node_is_visible(ctx, input));
+  WY_TEST_CHECK(!wenyi::ComputeMotionFrameReasons(ctx).caret);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+  WY_TEST_CHECK(!ctx->dirty);
+  const wy_frame_id idle_frame = ctx->frame_index;
+  const uint64_t idle_layout_passes = ctx->layout_passes;
+  for (int index = 0; index < 32; ++index) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  }
+  WY_TEST_CHECK_EQ(ctx->frame_index, idle_frame);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, idle_layout_passes);
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+
+  // Reopening restores visibility and focusable caret motion.
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_PRESENCE_SHOW, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK(wy_node_is_visible(ctx, input));
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_FOCUS, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(wenyi::ComputeMotionFrameReasons(ctx).caret);
+  WY_TEST_CHECK(wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, input, WY_ACTION_BLUR, nullptr, 0, nullptr), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(!wenyi::ComputeMotionFrameReasons(ctx).caret);
+  WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+  WY_TEST_CHECK_EQ(wy_window_needs_frame(&window), 0);
+  wy_context_destroy(ctx);
+}
+
 void TestCoreScrollPaintOnlyAndTouchFling() {
   wy_config config = {};
   wy_config_init(&config);
@@ -9387,6 +9464,7 @@ int main() {
   TestCoreHorizontalScrollArea();
   TestCoreAnimationKeepsWindowFrameRequestsAlive();
   TestCorePresenceIdleAndPaintOnlyFrames();
+  TestCoreFocusedInputPresenceCaretFrameNeed();
   TestOverlayPlacementMath();
   TestCoreOverlayLayerMechanism();
   TestCoreOverlayDestroyFocusRestore();

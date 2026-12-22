@@ -413,6 +413,43 @@ void TestMotionSnapshotAndReplay() {
     }
   }
 
+  // Destroyed animation targets invalidate their retained animation entries;
+  // motion count/list/reason must exclude them consistently.
+  {
+    wy_context* ctx = MakeContext();
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component button = MakeButtonComponent(ctx, wy_context_root(ctx), "destroyed-anim");
+      WY_TEST_CHECK(button != 0);
+      wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+      keys[0].prop = WY_PROP_OPACITY;
+      keys[0].time = 0.0;
+      keys[0].easing = WY_EASING_LINEAR;
+      keys[0].value = wy_value_f64(1.0);
+      keys[1].prop = WY_PROP_OPACITY;
+      keys[1].time = 1.0;
+      keys[1].easing = WY_EASING_LINEAR;
+      keys[1].value = wy_value_f64(0.5);
+      wy_animation_desc animation_desc = wy_animation_desc_zero();
+      animation_desc.target = button;
+      animation_desc.keys = keys;
+      animation_desc.key_count = 2;
+      animation_desc.duration_ms = 100;
+      wy_animation animation = 0;
+      WY_TEST_CHECK_EQ(wy_animation_create(ctx, &animation_desc, &animation), WY_OK);
+      WY_TEST_CHECK_EQ(wy_animation_play(ctx, animation), WY_OK);
+      const std::string live_motion = ContextJson(ctx, WY_DIAG_CORE_MOTION);
+      WY_TEST_CHECK(Has(live_motion, "\"animations\":{\"count\":1"));
+      WY_TEST_CHECK_EQ(wy_component_destroy(ctx, button), WY_OK);
+      WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+      const std::string dead_motion = ContextJson(ctx, WY_DIAG_CORE_MOTION);
+      WY_TEST_CHECK(Has(dead_motion, "\"needs_frame\":false"));
+      WY_TEST_CHECK(Has(dead_motion, "\"animations\":false"));
+      WY_TEST_CHECK(Has(dead_motion, "\"animations\":{\"count\":0,\"items\":[]}"));
+      wy_context_destroy(ctx);
+    }
+  }
+
   // Replay determinism: identical frame dt sequences reproduce presence state
   // and motion diagnostics.
   {
@@ -491,6 +528,72 @@ void TestMotionSnapshotAndReplay() {
       WY_TEST_CHECK(Has(motion, "\"count\":1030"));
       WY_TEST_CHECK(Has(motion, "\"truncated\":true"));
       WY_TEST_CHECK(Has(motion, "\"frame_reasons\":{\"dirty\":true"));
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Bounds: active animation handle list is capped and truncation is marked.
+  {
+    wy_context* ctx = MakeContext();
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component button = MakeButtonComponent(ctx, wy_context_root(ctx), "anim-bounds");
+      WY_TEST_CHECK(button != 0);
+      wy_animation_key keys[2] = {wy_animation_key_zero(), wy_animation_key_zero()};
+      keys[0].prop = WY_PROP_OPACITY;
+      keys[0].time = 0.0;
+      keys[0].easing = WY_EASING_LINEAR;
+      keys[0].value = wy_value_f64(1.0);
+      keys[1].prop = WY_PROP_OPACITY;
+      keys[1].time = 1.0;
+      keys[1].easing = WY_EASING_LINEAR;
+      keys[1].value = wy_value_f64(0.5);
+      wy_animation_desc animation_desc = wy_animation_desc_zero();
+      animation_desc.target = button;
+      animation_desc.keys = keys;
+      animation_desc.key_count = 2;
+      animation_desc.duration_ms = 100;
+      for (int index = 0; index < 1030; ++index) {
+        wy_animation animation = 0;
+        WY_TEST_CHECK_EQ(wy_animation_create(ctx, &animation_desc, &animation), WY_OK);
+      }
+      const std::string motion = ContextJson(ctx, WY_DIAG_CORE_MOTION);
+      WY_TEST_CHECK(Has(motion, "\"animations\":{\"count\":1030"));
+      WY_TEST_CHECK(Has(motion, "\"truncated\":true"));
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Bounds: active style-transition target list is capped and truncation marked.
+  {
+    wy_context* ctx = MakeContext();
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      wy_style base = {};
+      wy_style_init(&base, sizeof(base));
+      base.width.kind = WY_LENGTH_PX;
+      base.width.value = 8.0f;
+      base.height.kind = WY_LENGTH_PX;
+      base.height.value = 8.0f;
+      base.opacity = 0.4f;
+      base.transition_duration_ms = 10000;
+      base.transition_easing = WY_EASING_LINEAR;
+      base.transition_properties = WY_STYLE_TRANSITION_OPACITY;
+      wy_style changed = base;
+      changed.opacity = 0.9f;
+      for (int index = 0; index < 1030; ++index) {
+        wy_component_desc desc = wy_component_desc_zero();
+        desc.type_id = WY_TYPE_BUTTON;
+        desc.parent = root;
+        desc.style = &base;
+        wy_component component = 0;
+        WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+        WY_TEST_CHECK_EQ(wy_component_set_style(ctx, component, &changed), WY_OK);
+      }
+      const std::string motion = ContextJson(ctx, WY_DIAG_CORE_MOTION);
+      WY_TEST_CHECK(Has(motion, "\"style_transitions\":{\"count\":1030"));
+      WY_TEST_CHECK(Has(motion, "\"truncated\":true"));
       wy_context_destroy(ctx);
     }
   }

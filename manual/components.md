@@ -260,10 +260,23 @@ transitions `VISIBLE` or `ENTERING` to `EXITING` (resetting `elapsed_ms`) when
 in the same or target phase are no-ops with no events and no allocation. `SHOW`
 during `EXITING` cancels the exit and removes any pending exit completion;
 `HIDE` during `ENTERING` reverses to `EXITING` without firing enter completion.
+After presence has been initialized in a stable phase (`VISIBLE`/`HIDDEN`), a
+direct `WY_PROP_VISIBLE` write that changes the stable phase updates the stored
+phase, emits `WY_EVENT_PRESENCE_PHASE_CHANGED` followed by the matching
+`ENTER_COMPLETED`/`EXIT_COMPLETED` event after state commit, and also emits the
+ordinary visibility event. Direct visibility writes while the phase is
+`ENTERING` or `EXITING` change node visibility without overriding the active
+phase; before any presence action, direct visibility determines only the
+derived initial phase and emits no presence events.
 
 Presence advances through `wy_context_frame(ctx, dt)`; zero, negative or
 non-finite `dt` values are ignored, and a `dt` larger than the remaining
-duration completes the phase. While `ENTERING` or `EXITING`, presence keeps
+duration completes the phase. `wy_context_frame` is not reentrant: a nested
+call from a presence/time-based callback returns `WY_ERR_REENTRANT` without
+advancing or committing the inner frame. Action/advance event-snapshot and
+active/scratch allocations are preflighted before state mutation; allocation
+failure returns `WY_ERR_OUT_OF_MEMORY` with a structured memory error and leaves
+the failing transition uncommitted. While `ENTERING` or `EXITING`, presence keeps
 `wy_window_needs_frame` true; progress is paint-only and does not invalidate
 layout. Only final hide visibility (`WY_PROP_PRESENCE_HIDE_ON_EXIT`) marks
 layout dirty like an ordinary visibility change. When the context's
@@ -283,7 +296,10 @@ focus and pointer/key/a11y activation are rejected until completion hides it or
 `SHOW` cancels the exit. Destroying a component or subtree removes its active
 presence tracking and pending completion events without dangling handles.
 Presence applies to generic component types; raw scene nodes do not add
-presence state.
+presence state. Exiting subtrees are also non-interactive for programmatic
+activation actions (`ACTIVATE`, `TOGGLE`, `ACTIVATE_SCOPE`) and report a
+blocked action with a normalized `VALUE_NONE` result when a result pointer is
+provided.
 
 ## Generic component contract
 

@@ -2366,7 +2366,17 @@ std::string SnapshotMotion(const wy_context* ctx) {
   out.UInt(reason_bits);
   out.EndObject();
 
-  const size_t animation_count = runtime == nullptr ? 0 : runtime->animations.size();
+  const auto animation_live = [&](const ComponentAnimation& animation) {
+    return animation.active && FindNode(ctx, animation.target) != nullptr;
+  };
+  size_t animation_count = 0;
+  if (runtime != nullptr) {
+    for (const ComponentAnimation& animation : runtime->animations) {
+      if (animation_live(animation)) {
+        ++animation_count;
+      }
+    }
+  }
   out.Key("animations");
   out.BeginObject();
   out.Key("count");
@@ -2376,6 +2386,9 @@ std::string SnapshotMotion(const wy_context* ctx) {
   if (runtime != nullptr) {
     size_t emitted = 0;
     for (const ComponentAnimation& animation : runtime->animations) {
+      if (!animation_live(animation)) {
+        continue;
+      }
       if (emitted >= kSnapshotItemLimit) {
         out.MarkTruncated();
         break;
@@ -2400,7 +2413,21 @@ std::string SnapshotMotion(const wy_context* ctx) {
   out.EndArray();
   out.EndObject();
 
-  const size_t transition_count = runtime == nullptr ? 0 : runtime->style_transitions.size();
+  const auto transition_live = [&](wy_node id) {
+    if (FindNode(ctx, id) == nullptr) {
+      return false;
+    }
+    const ComponentData* data = DataFor(ctx, id);
+    return data != nullptr && data->style_transition && data->style_transition->active;
+  };
+  size_t transition_count = 0;
+  if (runtime != nullptr) {
+    for (wy_node id : runtime->style_transitions) {
+      if (transition_live(id)) {
+        ++transition_count;
+      }
+    }
+  }
   out.Key("style_transitions");
   out.BeginObject();
   out.Key("count");
@@ -2408,12 +2435,17 @@ std::string SnapshotMotion(const wy_context* ctx) {
   out.Key("targets");
   out.BeginArray();
   if (runtime != nullptr) {
-    const size_t limit = std::min(transition_count, kSnapshotItemLimit);
-    for (size_t index = 0; index < limit; ++index) {
-      out.UInt(runtime->style_transitions[index]);
-    }
-    if (transition_count > kSnapshotItemLimit) {
-      out.MarkTruncated();
+    size_t emitted = 0;
+    for (wy_node id : runtime->style_transitions) {
+      if (!transition_live(id)) {
+        continue;
+      }
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      out.UInt(id);
+      ++emitted;
     }
   }
   out.EndArray();

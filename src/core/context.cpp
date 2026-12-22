@@ -720,6 +720,27 @@ wy_status wy_context_frame(wy_context* ctx, double dt) {
   if (ctx == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
+  wenyi::ComponentRuntime* motion_runtime = ctx->app.components.get();
+  if (ctx->frame_depth != 0 ||
+      (motion_runtime != nullptr && motion_runtime->motion_frame_depth != 0)) {
+    wenyi::SetStructuredError(ctx, WY_ERR_REENTRANT, "context frame is already in progress",
+                              WY_DOMAIN_STATE, 9, 2, "context.frame");
+    return WY_ERR_REENTRANT;
+  }
+  struct FrameDepthGuard {
+    wy_context* ctx;
+    wenyi::ComponentRuntime* runtime;
+    ~FrameDepthGuard() {
+      --ctx->frame_depth;
+      if (runtime != nullptr) {
+        --runtime->motion_frame_depth;
+      }
+    }
+  } frame_depth_guard{ctx, motion_runtime};
+  ++ctx->frame_depth;
+  if (motion_runtime != nullptr) {
+    ++motion_runtime->motion_frame_depth;
+  }
   if (!wenyi::DebugStepAllowed(ctx, WY_DEBUG_STEP_FRAME)) {
     // A paused session does not advance animations or time. The frame stays
     // dirty/requested so resume or a frame step can produce it normally.
@@ -736,7 +757,10 @@ wy_status wy_context_frame(wy_context* ctx, double dt) {
   wenyi::AdvanceTimeBased2D(ctx, dt);
   wenyi::AdvanceAnimations(ctx, dt);
   wenyi::AdvanceStyleTransitions(ctx, dt);
-  wenyi::AdvancePresence(ctx, dt);
+  const wy_status presence_status = wenyi::AdvancePresence(ctx, dt);
+  if (presence_status != WY_OK) {
+    return presence_status;
+  }
   const bool needed = ctx->dirty || ctx->frame_requested;
   const uint32_t flags = ctx->frame_requested ? WY_COMMIT_FORCE : WY_COMMIT_NONE;
   ctx->debug_frame_dt = dt;

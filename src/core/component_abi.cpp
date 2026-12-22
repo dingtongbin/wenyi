@@ -841,15 +841,31 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "visible expects bool", 10, operation);
       }
       if (node->visible != parsed) {
+        const bool presence_phase_change =
+            data != nullptr && wenyi::PresenceStableVisibilityChanges(*data, parsed);
+        if (presence_phase_change) {
+          const wy_status event_status =
+              wenyi::PresencePrepareStableVisibility(lookup.ctx, *data, parsed);
+          if (event_status != WY_OK) {
+            return event_status;
+          }
+        }
         node->visible = parsed;
-        if (data != nullptr) {
-          wenyi::PresenceSyncStableVisibility(lookup.ctx, lookup.id, *data, parsed);
+        uint64_t presence_generation = 0;
+        if (presence_phase_change) {
+          wenyi::PresenceApplyStableVisibility(*data, parsed);
+          presence_generation = data->presence_generation;
         }
         wenyi::MarkDirty(lookup.ctx, lookup.id);
         wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
         wy_value payload = MakeBool(parsed);
         wenyi::DispatchComponentEvent(lookup.ctx, lookup.id, WY_EVENT_VISIBILITY_CHANGED, &payload,
                                       nullptr, nullptr, 0, 0);
+        if (presence_phase_change) {
+          wenyi::PresenceDispatchStableVisibility(
+              lookup.ctx, lookup.id, presence_generation,
+              parsed ? WY_PRESENCE_PHASE_VISIBLE : WY_PRESENCE_PHASE_HIDDEN);
+        }
       }
       return WY_OK;
     }
@@ -6965,20 +6981,20 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
                   "component.invoke");
     }
   }
-  if (EnsureData(lookup, "component.invoke") != WY_OK) {
-    return WY_ERR_OUT_OF_MEMORY;
-  }
-  if (lookup.data != nullptr && lookup.data->presence_started &&
-      lookup.data->presence_phase == WY_PRESENCE_PHASE_EXITING &&
-      (action == WY_ACTION_ACTIVATE || action == WY_ACTION_TOGGLE ||
-       action == WY_ACTION_ACTIVATE_SCOPE)) {
-    // An exiting component remains visible for its exit duration but is
-    // non-interactive until exit completes or PRESENCE_SHOW cancels it.
-    return WY_OK;
-  }
   if (result != nullptr) {
     result->struct_size = WY_VALUE_MIN_SIZE;
     result->kind = WY_VALUE_NONE;
+  }
+  if ((action == WY_ACTION_ACTIVATE || action == WY_ACTION_TOGGLE ||
+       action == WY_ACTION_ACTIVATE_SCOPE) &&
+      !wenyi::PresenceNodeInteractive(ctx, lookup.id)) {
+    // An exiting component (or any descendant under an exiting ancestor)
+    // remains visible for its exit duration but is non-interactive until exit
+    // completes or PRESENCE_SHOW cancels it. Initialized result is returned.
+    return WY_OK;
+  }
+  if (EnsureData(lookup, "component.invoke") != WY_OK) {
+    return WY_ERR_OUT_OF_MEMORY;
   }
 
   if (action != WY_ACTION_FOCUS && action != WY_ACTION_BLUR && lookup.data != nullptr &&

@@ -96,6 +96,9 @@ struct ComponentRuntime {
   /* Nodes currently in ENTERING/EXITING with a positive duration. */
   std::vector<wy_node> presence_active;
   std::vector<wy_node> presence_scratch;
+  /* Guards shared motion scratch vectors (presence/timed-2D) against nested
+   * wy_context_frame calls across contexts sharing this app runtime. */
+  uint32_t motion_frame_depth = 0;
   /* Tooltip/Notification components with time-based TICK work; avoids a
    * full-tree scan on idle frames and is pruned on subtree destruction. */
   std::vector<wy_node> timed_2d_nodes;
@@ -323,11 +326,15 @@ void CompositeDispatchPendingEvents(wy_context* ctx);
 
 // Generic component presence lifecycle (hidden/entering/visible/exiting).
 uint32_t PresencePhaseFor(const wy_context* ctx, wy_node id, const ComponentData* data);
-void PresenceSyncStableVisibility(wy_context* ctx, wy_node id, ComponentData& data, bool visible);
+bool PresenceStableVisibilityChanges(const ComponentData& data, bool visible);
+wy_status PresencePrepareStableVisibility(wy_context* ctx, const ComponentData& data, bool visible);
+void PresenceApplyStableVisibility(ComponentData& data, bool visible);
+void PresenceDispatchStableVisibility(wy_context* ctx, wy_node id, uint64_t generation,
+                                      uint32_t phase);
 wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data, uint32_t action);
 void PresenceFillState(wy_context* ctx, wy_node id, const ComponentData* data,
                        wy_presence_state* out);
-void AdvancePresence(wy_context* ctx, double dt);
+wy_status AdvancePresence(wy_context* ctx, double dt);
 void PresenceHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
 void PresenceResetState(wy_context* ctx, wy_node id, ComponentData& data);
 bool PresenceNodeInteractive(const wy_context* ctx, wy_node id);

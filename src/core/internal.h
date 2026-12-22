@@ -1209,6 +1209,9 @@ struct wy_context {
   int32_t cursor_shape = WY_CURSOR_AUTO;
   bool pointer_capture = false;
   uint64_t frame_index = 0;
+  // Reentrancy guard for wy_context_frame: nested frame calls return
+  // WY_ERR_REENTRANT before advancing shared motion scratch state.
+  uint32_t frame_depth = 0;
   // Frame delta supplied to wy_context_frame for deterministic animation and
   // replay recording. Commit-only callers report 0.
   double debug_frame_dt = 0.0;

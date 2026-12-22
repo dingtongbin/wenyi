@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -189,6 +190,9 @@ struct PresenceReenterProbe {
   int exit_completed = 0;
   bool hide_on_visible = false;
   bool destroy_on_entering = false;
+  bool nested_frame_on_hidden = false;
+  int nested_frame_calls = 0;
+  wy_status nested_frame_status = WY_OK;
   wy_status destroy_status = WY_OK;
 };
 
@@ -206,6 +210,10 @@ int32_t WY_CALL ReenterPresenceEvent(void* user, const wy_component_event* event
       probe->hide_on_visible = false;
       wy_component_invoke(probe->ctx, probe->component, WY_ACTION_PRESENCE_HIDE, nullptr, 0,
                           nullptr);
+    } else if (probe->nested_frame_on_hidden && event->payload.i64 == WY_PRESENCE_PHASE_HIDDEN) {
+      probe->nested_frame_on_hidden = false;
+      ++probe->nested_frame_calls;
+      probe->nested_frame_status = wy_context_frame(probe->ctx, 0.05);
     }
   } else if (event->event_id == WY_EVENT_PRESENCE_ENTER_COMPLETED) {
     ++probe->enter_completed;
@@ -772,6 +780,36 @@ void TestPresenceLifecycleAndFrameScheduling() {
       WY_TEST_CHECK_EQ(state.hide_on_exit, 0u);
       WY_TEST_CHECK(get_bool(ctx, button, WY_PROP_VISIBLE));
       WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
+      // Direct WY_PROP_VISIBLE changes on a stable phase synchronize presence
+      // and emit phase-changed plus the matching completion event.
+      log.count = 0;
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_VISIBLE, 0), WY_OK);
+      WY_TEST_CHECK_EQ(log.count, 0);
+      WY_TEST_CHECK_EQ(query_presence(ctx, button, &state), WY_OK);
+      WY_TEST_CHECK_EQ(state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_HIDDEN));
+      WY_TEST_CHECK(!get_bool(ctx, button, WY_PROP_VISIBLE));
+      log.count = 0;
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_VISIBLE, 1), WY_OK);
+      WY_TEST_CHECK_EQ(log.count, 2);
+      WY_TEST_CHECK_EQ(log.entries[0].event_id,
+                       static_cast<uint32_t>(WY_EVENT_PRESENCE_PHASE_CHANGED));
+      WY_TEST_CHECK_EQ(log.entries[0].payload, static_cast<int64_t>(WY_PRESENCE_PHASE_VISIBLE));
+      WY_TEST_CHECK_EQ(log.entries[1].event_id,
+                       static_cast<uint32_t>(WY_EVENT_PRESENCE_ENTER_COMPLETED));
+      WY_TEST_CHECK_EQ(log.entries[1].payload, static_cast<int64_t>(WY_PRESENCE_PHASE_VISIBLE));
+      WY_TEST_CHECK_EQ(query_presence(ctx, button, &state), WY_OK);
+      WY_TEST_CHECK_EQ(state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_VISIBLE));
+      log.count = 0;
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, button, WY_PROP_VISIBLE, 0), WY_OK);
+      WY_TEST_CHECK_EQ(log.count, 2);
+      WY_TEST_CHECK_EQ(log.entries[0].event_id,
+                       static_cast<uint32_t>(WY_EVENT_PRESENCE_PHASE_CHANGED));
+      WY_TEST_CHECK_EQ(log.entries[0].payload, static_cast<int64_t>(WY_PRESENCE_PHASE_HIDDEN));
+      WY_TEST_CHECK_EQ(log.entries[1].event_id,
+                       static_cast<uint32_t>(WY_EVENT_PRESENCE_EXIT_COMPLETED));
+      WY_TEST_CHECK_EQ(log.entries[1].payload, static_cast<int64_t>(WY_PRESENCE_PHASE_HIDDEN));
+      WY_TEST_CHECK_EQ(query_presence(ctx, button, &state), WY_OK);
+      WY_TEST_CHECK_EQ(state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_HIDDEN));
       WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
       const wy_component raw_box = wy_box_create(ctx, root, nullptr);
       WY_TEST_CHECK(raw_box != 0);
@@ -965,8 +1003,19 @@ void TestPresenceLifecycleAndFrameScheduling() {
                     button);
       WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
       WY_TEST_CHECK_EQ(activations.count, 0);
-      WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
-                       WY_OK);
+      WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+      WY_TEST_CHECK_EQ(activations.count, 0);
+      const std::shared_ptr<const wenyi::A11ySnapshot> exiting_snapshot =
+          wenyi::BuildA11ySnapshot(ctx, 0.0f, 0.0f);
+      const wenyi::A11ySnapshotNode* exiting_node =
+          exiting_snapshot == nullptr ? nullptr
+                                      : wenyi::FindA11ySnapshotNode(*exiting_snapshot, button);
+      WY_TEST_CHECK(exiting_node != nullptr && !wenyi::A11yNodeFocusable(*exiting_node));
+      wy_value blocked_result = wy_value_i64(123);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, button, WY_ACTION_ACTIVATE, nullptr, 0, &blocked_result), WY_OK);
+      WY_TEST_CHECK_EQ(blocked_result.struct_size, WY_VALUE_MIN_SIZE);
+      WY_TEST_CHECK_EQ(blocked_result.kind, WY_VALUE_NONE);
       WY_TEST_CHECK_EQ(activations.count, 0);
       WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_BLUR, nullptr, 0, nullptr),
                        WY_OK);
@@ -986,7 +1035,53 @@ void TestPresenceLifecycleAndFrameScheduling() {
       WY_TEST_CHECK_EQ(wy_component_invoke(ctx, button, WY_ACTION_FOCUS, nullptr, 0, nullptr),
                        WY_OK);
       WY_TEST_CHECK(get_bool(ctx, button, WY_PROP_FOCUSED));
+      const std::shared_ptr<const wenyi::A11ySnapshot> restored_snapshot =
+          wenyi::BuildA11ySnapshot(ctx, 0.0f, 0.0f);
+      const wenyi::A11ySnapshotNode* restored_node =
+          restored_snapshot == nullptr ? nullptr
+                                       : wenyi::FindA11ySnapshotNode(*restored_snapshot, button);
+      WY_TEST_CHECK(restored_node != nullptr && wenyi::A11yNodeFocusable(*restored_node));
+      WY_TEST_CHECK_EQ(wy_context_a11y_action(ctx, button, WY_A11Y_ACTION_ACTIVATE, 0.0f), WY_OK);
+      WY_TEST_CHECK_EQ(activations.count, 1);
       WY_TEST_CHECK_EQ(wy_context_inject_key(ctx, WY_EVENT_KEY_DOWN, WY_KEY_ENTER, 0), WY_OK);
+      WY_TEST_CHECK_EQ(activations.count, 2);
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Programmatic activation is blocked for a child under an exiting ancestor
+  // and still normalizes a non-null result value.
+  {
+    wy_context* ctx = MakeContext();
+    WY_TEST_CHECK(ctx != nullptr);
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component parent = CreateType(ctx, WY_TYPE_CONTAINER, root);
+      const wy_component child = CreateType(ctx, WY_TYPE_BUTTON, parent);
+      ActivationCounter activations;
+      wy_subscription activation_sub = 0;
+      WY_TEST_CHECK_EQ(
+          wy_component_subscribe_event(ctx, child, WY_EVENT_ACTIVATED, CountActivationEvent,
+                                       &activations, &activation_sub),
+          WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, parent, WY_PROP_PRESENCE_EXIT_MS, 100), WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, parent, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr), WY_OK);
+      wy_presence_state parent_state = {};
+      WY_TEST_CHECK_EQ(query_presence(ctx, parent, &parent_state), WY_OK);
+      WY_TEST_CHECK_EQ(parent_state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_EXITING));
+      wy_value blocked_result = wy_value_i64(77);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, child, WY_ACTION_ACTIVATE, nullptr, 0, &blocked_result), WY_OK);
+      WY_TEST_CHECK_EQ(blocked_result.struct_size, WY_VALUE_MIN_SIZE);
+      WY_TEST_CHECK_EQ(blocked_result.kind, WY_VALUE_NONE);
+      WY_TEST_CHECK_EQ(activations.count, 0);
+      WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.1), WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, parent, WY_ACTION_PRESENCE_SHOW, nullptr, 0, nullptr), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_invoke(ctx, child, WY_ACTION_ACTIVATE, nullptr, 0, nullptr),
+                       WY_OK);
       WY_TEST_CHECK_EQ(activations.count, 1);
       WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, activation_sub), WY_OK);
       wy_context_destroy(ctx);
@@ -1044,6 +1139,47 @@ void TestPresenceLifecycleAndFrameScheduling() {
       WY_TEST_CHECK_EQ(probe.enter_completed, 1);
       WY_TEST_CHECK(!wenyi::HasActiveTimeBasedMotion(ctx));
       WY_TEST_CHECK_EQ(wy_component_destroy(ctx, button), WY_OK);
+
+      // Nested wy_context_frame from a completion callback is rejected with
+      // WY_ERR_REENTRANT and does not clobber or double-advance other active
+      // presence entries.
+      wy_component frame_a = CreateType(ctx, WY_TYPE_BUTTON, root);
+      wy_component frame_b = CreateType(ctx, WY_TYPE_BUTTON, root);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, frame_a, WY_PROP_PRESENCE_EXIT_MS, 50), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_i64(ctx, frame_b, WY_PROP_PRESENCE_ENTER_MS, 100), WY_OK);
+      WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, frame_b, WY_PROP_VISIBLE, 0), WY_OK);
+      PresenceReenterProbe frame_probe;
+      frame_probe.ctx = ctx;
+      frame_probe.component = frame_a;
+      frame_probe.nested_frame_on_hidden = true;
+      sub = 0;
+      WY_TEST_CHECK_EQ(
+          wy_component_subscribe(ctx, frame_a, WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE), 0,
+                                 ReenterPresenceEvent, &frame_probe, &sub),
+          WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, frame_a, WY_ACTION_PRESENCE_HIDE, nullptr, 0, nullptr), WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_invoke(ctx, frame_b, WY_ACTION_PRESENCE_SHOW, nullptr, 0, nullptr), WY_OK);
+      WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+      WY_TEST_CHECK_EQ(frame_probe.nested_frame_calls, 1);
+      WY_TEST_CHECK_EQ(frame_probe.nested_frame_status, WY_ERR_REENTRANT);
+      WY_TEST_CHECK_EQ(frame_probe.phase_events, 2);
+      WY_TEST_CHECK_EQ(frame_probe.exit_completed, 1);
+      wy_presence_state a_state = {};
+      wy_presence_state b_state = {};
+      WY_TEST_CHECK_EQ(query_presence(ctx, frame_a, &a_state), WY_OK);
+      WY_TEST_CHECK_EQ(query_presence(ctx, frame_b, &b_state), WY_OK);
+      WY_TEST_CHECK_EQ(a_state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_HIDDEN));
+      WY_TEST_CHECK_EQ(b_state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_ENTERING));
+      WY_TEST_CHECK(std::fabs(b_state.elapsed_ms - 50.0) < 1e-6);
+      WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.05), WY_OK);
+      WY_TEST_CHECK_EQ(query_presence(ctx, frame_b, &b_state), WY_OK);
+      WY_TEST_CHECK_EQ(b_state.phase, static_cast<uint32_t>(WY_PRESENCE_PHASE_VISIBLE));
+      WY_TEST_CHECK_EQ(b_state.elapsed_ms, 100.0);
+      WY_TEST_CHECK_EQ(frame_probe.phase_events, 2);
+      WY_TEST_CHECK_EQ(frame_probe.exit_completed, 1);
+      WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, sub), WY_OK);
       wy_context_destroy(ctx);
     }
   }

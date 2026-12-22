@@ -43,10 +43,12 @@ active motion state: `needs_frame`, `frame_reasons` (`dirty`, `frame_requested`,
 `animations`, `style_transitions`, `presence`, `caret`, `scroll_fling`,
 `extension_motion`, `other` and aggregate `bits`), bounded `animations`
 (`count` plus `id`, `target`, `state`, `current_time_ms`, `duration_ms`,
-`iteration` items), bounded `style_transitions` (`count` and `targets`), and
-bounded `presence` (`count` plus component, phase, `elapsed_ms`, `enter_ms`,
-`exit_ms`, `hide_on_exit`, `reduced_motion` items for active entering/exiting
-components). Lists are capped at the shared snapshot item limit and set
+`iteration` items for live active animation handles whose target node still
+exists; `frame_reasons.animations` is true only while such a handle is playing),
+bounded `style_transitions` (`count` and live active `targets`), and bounded
+`presence` (`count` plus component, phase, `elapsed_ms`, `enter_ms`, `exit_ms`,
+`hide_on_exit`, `reduced_motion` items for active entering/exiting components).
+Lists are capped at the shared snapshot item limit and set
 `truncated` when more entries exist; motion records contain no text and remain
 safe under strict redaction. Identical `wy_context_frame` delta sequences
 produce identical presence state and motion data, enabling deterministic

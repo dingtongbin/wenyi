@@ -70,6 +70,15 @@ void PresenceEnterPhase(ComponentData& data, uint32_t phase) {
   ++data.presence_generation;
 }
 
+void PresenceInitializeState(ComponentData& data, uint32_t phase) {
+  if (data.presence_started) {
+    return;
+  }
+  data.presence_started = true;
+  data.presence_phase = phase;
+  data.presence_elapsed_ms = 0.0;
+}
+
 }  // namespace
 
 uint32_t PresencePhaseFor(const wy_context* ctx, wy_node id, const ComponentData* data) {
@@ -80,20 +89,47 @@ uint32_t PresencePhaseFor(const wy_context* ctx, wy_node id, const ComponentData
   return node != nullptr && node->visible ? WY_PRESENCE_PHASE_VISIBLE : WY_PRESENCE_PHASE_HIDDEN;
 }
 
-void PresenceSyncStableVisibility(wy_context* ctx, wy_node id, ComponentData& data, bool visible) {
-  (void)ctx;
-  (void)id;
+bool PresenceStableVisibilityChanges(const ComponentData& data, bool visible) {
   if (!data.presence_started) {
+    return false;
+  }
+  if (data.presence_phase != WY_PRESENCE_PHASE_VISIBLE &&
+      data.presence_phase != WY_PRESENCE_PHASE_HIDDEN) {
+    return false;
+  }
+  const uint32_t next = visible ? WY_PRESENCE_PHASE_VISIBLE : WY_PRESENCE_PHASE_HIDDEN;
+  return data.presence_phase != next;
+}
+
+wy_status PresencePrepareStableVisibility(wy_context* ctx, const ComponentData& data,
+                                          bool visible) {
+  if (!PresenceStableVisibilityChanges(data, visible)) {
+    return WY_OK;
+  }
+  return PrepareComponentEventDispatch(ctx);
+}
+
+void PresenceApplyStableVisibility(ComponentData& data, bool visible) {
+  if (!PresenceStableVisibilityChanges(data, visible)) {
     return;
   }
-  if (data.presence_phase == WY_PRESENCE_PHASE_VISIBLE ||
-      data.presence_phase == WY_PRESENCE_PHASE_HIDDEN) {
-    const uint32_t next = visible ? WY_PRESENCE_PHASE_VISIBLE : WY_PRESENCE_PHASE_HIDDEN;
-    if (data.presence_phase != next) {
-      PresenceEnterPhase(data, next);
-    }
-    data.presence_elapsed_ms = 0.0;
+  PresenceEnterPhase(data, visible ? WY_PRESENCE_PHASE_VISIBLE : WY_PRESENCE_PHASE_HIDDEN);
+  data.presence_elapsed_ms = 0.0;
+}
+
+void PresenceDispatchStableVisibility(wy_context* ctx, wy_node id, uint64_t generation,
+                                      uint32_t phase) {
+  if (!PresenceStillCurrent(ctx, id, generation)) {
+    return;
   }
+  DispatchPresenceEvent(ctx, id, WY_EVENT_PRESENCE_PHASE_CHANGED, phase);
+  if (!PresenceStillCurrent(ctx, id, generation)) {
+    return;
+  }
+  DispatchPresenceEvent(ctx, id,
+                        phase == WY_PRESENCE_PHASE_VISIBLE ? WY_EVENT_PRESENCE_ENTER_COMPLETED
+                                                           : WY_EVENT_PRESENCE_EXIT_COMPLETED,
+                        phase);
 }
 
 wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data, uint32_t action) {
@@ -104,27 +140,29 @@ wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data,
   if (node == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
-  ComponentRuntime& runtime = Runtime(ctx);
   const uint32_t initial_phase = PresencePhaseFor(ctx, id, &data);
-  if (!data.presence_started) {
-    data.presence_started = true;
-    data.presence_phase = initial_phase;
-    data.presence_elapsed_ms = 0.0;
-  }
-  const uint32_t phase = data.presence_phase;
   const bool reduced_motion = PresenceReducedMotion(ctx);
 
   if (action == WY_ACTION_PRESENCE_SHOW) {
-    if (phase == WY_PRESENCE_PHASE_VISIBLE || phase == WY_PRESENCE_PHASE_ENTERING) {
+    if (initial_phase == WY_PRESENCE_PHASE_VISIBLE || initial_phase == WY_PRESENCE_PHASE_ENTERING) {
+      PresenceInitializeState(data, initial_phase);
       return WY_OK;
     }
     const bool immediate = data.presence_enter_ms == 0 || reduced_motion;
+    ComponentRuntime& runtime = Runtime(ctx);
     if (!immediate && !PresenceActiveContains(runtime, id)) {
       const wy_status reserved = PresenceReserveActiveSlot(ctx, runtime);
       if (reserved != WY_OK) {
         return reserved;
       }
     }
+    // Preflight event-snapshot storage before mutating phase/visibility so an
+    // OOM leaves the component exactly as it was.
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+    PresenceInitializeState(data, initial_phase);
     bool visibility_changed = false;
     if (!node->visible) {
       node->visible = true;
@@ -168,16 +206,25 @@ wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data,
   }
 
   if (action == WY_ACTION_PRESENCE_HIDE) {
-    if (phase == WY_PRESENCE_PHASE_HIDDEN || phase == WY_PRESENCE_PHASE_EXITING) {
+    if (initial_phase == WY_PRESENCE_PHASE_HIDDEN || initial_phase == WY_PRESENCE_PHASE_EXITING) {
+      PresenceInitializeState(data, initial_phase);
       return WY_OK;
     }
     const bool immediate = data.presence_exit_ms == 0 || reduced_motion;
+    ComponentRuntime& runtime = Runtime(ctx);
     if (!immediate && !PresenceActiveContains(runtime, id)) {
       const wy_status reserved = PresenceReserveActiveSlot(ctx, runtime);
       if (reserved != WY_OK) {
         return reserved;
       }
     }
+    // Preflight event-snapshot storage before mutating phase/visibility so an
+    // OOM leaves the component exactly as it was.
+    const wy_status event_status = PrepareComponentEventDispatch(ctx);
+    if (event_status != WY_OK) {
+      return event_status;
+    }
+    PresenceInitializeState(data, initial_phase);
     data.presence_elapsed_ms = 0.0;
     if (immediate) {
       PresenceRemoveActive(runtime, id);
@@ -233,31 +280,36 @@ void PresenceFillState(wy_context* ctx, wy_node id, const ComponentData* data,
   out->component = id;
 }
 
-void AdvancePresence(wy_context* ctx, double dt) {
+wy_status AdvancePresence(wy_context* ctx, double dt) {
   if (ctx == nullptr || ctx->app.components == nullptr || !IsOwnerThread(ctx) ||
       !std::isfinite(dt) || dt <= 0.0) {
-    return;
+    return WY_OK;
   }
   ComponentRuntime& runtime = *ctx->app.components;
   if (runtime.presence_active.empty()) {
-    return;
+    return WY_OK;
   }
   try {
     runtime.presence_scratch.clear();
     runtime.presence_scratch.reserve(runtime.presence_active.size());
   } catch (...) {
-    return;
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "presence advance allocation failed",
+                       WY_DOMAIN_MEMORY, 1, 2, "presence.advance");
+    return WY_ERR_OUT_OF_MEMORY;
   }
-  // Use a dedicated scratch vector: completion callbacks may re-enter presence
-  // actions and mutate runtime.presence_active.
+  // wy_context_frame rejects reentrant frame calls before reaching this pass,
+  // so this per-context scratch vector has a single active owner.
   try {
     runtime.presence_scratch.assign(runtime.presence_active.begin(), runtime.presence_active.end());
   } catch (...) {
     runtime.presence_scratch.clear();
-    return;
+    SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "presence advance allocation failed",
+                       WY_DOMAIN_MEMORY, 1, 2, "presence.advance");
+    return WY_ERR_OUT_OF_MEMORY;
   }
   const double delta_ms = dt * 1000.0;
   const bool reduced_motion = PresenceReducedMotion(ctx);
+  wy_status advance_status = WY_OK;
   for (wy_node id : runtime.presence_scratch) {
     Node* node = FindNode(ctx, id);
     ComponentData* data = DataFor(ctx, id);
@@ -270,6 +322,11 @@ void AdvancePresence(wy_context* ctx, double dt) {
       const double next = data->presence_elapsed_ms + delta_ms;
       if (reduced_motion || duration == 0 || !std::isfinite(next) ||
           next >= static_cast<double>(duration)) {
+        const wy_status event_status = PrepareComponentEventDispatch(ctx);
+        if (event_status != WY_OK) {
+          advance_status = event_status;
+          break;
+        }
         data->presence_elapsed_ms = duration == 0 ? 0.0 : static_cast<double>(duration);
         PresenceRemoveActive(runtime, id);
         PresenceEnterPhase(*data, WY_PRESENCE_PHASE_VISIBLE);
@@ -290,6 +347,11 @@ void AdvancePresence(wy_context* ctx, double dt) {
       const double next = data->presence_elapsed_ms + delta_ms;
       if (reduced_motion || duration == 0 || !std::isfinite(next) ||
           next >= static_cast<double>(duration)) {
+        const wy_status event_status = PrepareComponentEventDispatch(ctx);
+        if (event_status != WY_OK) {
+          advance_status = event_status;
+          break;
+        }
         data->presence_elapsed_ms = duration == 0 ? 0.0 : static_cast<double>(duration);
         PresenceRemoveActive(runtime, id);
         PresenceEnterPhase(*data, WY_PRESENCE_PHASE_HIDDEN);
@@ -323,6 +385,7 @@ void AdvancePresence(wy_context* ctx, double dt) {
     }
   }
   runtime.presence_scratch.clear();
+  return advance_status;
 }
 
 void PresenceHandleSubtreeDestroyed(wy_context* ctx, wy_node root) {

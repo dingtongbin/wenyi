@@ -6046,7 +6046,12 @@ bool FocusedInputBlinksCaret(wy_context* ctx) {
   }
   const Node* node = FindNode(ctx, ctx->focused);
   const ComponentData* data = DataFor(ctx, ctx->focused);
-  if (node == nullptr || data == nullptr || !node->focused || !node->enabled || data->read_only) {
+  if (node == nullptr || data == nullptr || !node->focused || !node->visible || !node->enabled ||
+      data->read_only) {
+    return false;
+  }
+  if (PresencePhaseFor(ctx, ctx->focused, data) == WY_PRESENCE_PHASE_HIDDEN ||
+      !PresenceNodeInteractive(ctx, ctx->focused)) {
     return false;
   }
   return data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA;
@@ -6157,7 +6162,8 @@ MotionFrameReasons ComputeMotionFrameReasons(wy_context* ctx) {
   if (ctx->app.components != nullptr) {
     const ComponentRuntime& runtime = *ctx->app.components;
     for (const ComponentAnimation& animation : runtime.animations) {
-      if (animation.active && animation.state == WY_ANIMATION_STATE_PLAYING) {
+      if (animation.active && animation.state == WY_ANIMATION_STATE_PLAYING &&
+          FindNode(ctx, animation.target) != nullptr) {
         reasons.animations = true;
         break;
       }

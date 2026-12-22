@@ -486,6 +486,14 @@ width/height and flex shrink/grow values remain authoritative. `IconButton`
 accepts only texture resource handles in `WY_PROP_ICON`; passing a font handle
 fails with `WY_ERR_INVALID_ARGUMENT` and leaves the current icon unchanged.
 
+Native `Tooltip` labels wrap by default with character breaking
+(`WY_PROP_TEXT_WRAP` defaults to `2`) inside a viewport-derived maximum width
+and height; explicit `wy_style.width`/`max_width`/`max_height` and
+`WY_PROP_TEXT_WRAP` remain configurable. Long labels grow the tooltip height to
+fit wrapped lines, narrow viewports clamp both axes inside the viewport, and
+placement still flips/clamps around the anchor. Short labels keep their
+intrinsic single-line layout.
+
 There is no built-in global theme system. A design system should be a separate
 component kit with its own components and local style values.
 

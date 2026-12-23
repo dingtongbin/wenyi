@@ -399,6 +399,7 @@ add_library(wenyi_render_software OBJECT
   src/render/stroke_geometry.cpp
   src/render/software/software_backend.cpp
   src/render/software/software_blend.cpp
+  src/render/software/software_blur.cpp
   src/render/software/software_damage.cpp
   src/render/software/software_clip.cpp
   src/render/software/software_effects.cpp

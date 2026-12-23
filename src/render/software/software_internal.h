@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -253,6 +254,12 @@ void RefreshTileCache(wy_context* ctx, const FrameSnapshot& frame,
 
 Color FromWyColor(wy_color color);
 float Clamp01(float value);
+// Converts a normalized color channel value to an 8-bit sRGB byte with the
+// round-to-nearest quantization used by GPU UNORM render targets and
+// Chromium's software compositor instead of truncating fractional values.
+inline uint8_t QuantizeByte(float value) {
+  return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
 float BlendChannel(float dst, float src, int32_t mode);
 inline const float* ByteToFloatTable() {
   static const std::array<float, 256> table = [] {
@@ -370,6 +377,9 @@ bool PointInRoundedRect(float x, float y, wy_rect rect, const float radius[4]);
 float RoundedRectDistance(float x, float y, const wy_rect& rect, const float radius[4]);
 
 void BlurImage(Image* image, float radius);
+// Blurs only the alpha channel for a constant-color shadow layer, preserving
+// the shadow color without straight-alpha color bleeding.
+void BlurShadowAlpha(Image* image, float radius);
 void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
                     int32_t blend, const std::vector<Clip>& clips);
 bool PaintHasShadow(const PaintState& state);

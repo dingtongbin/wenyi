@@ -87,10 +87,9 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
       const float coverage_y = std::max(0.0f, bottom - top);
       if (opaque && coverage_y >= 1.0f && full_x1 > full_x0) {
         uint8_t* row = surface.pixels + static_cast<size_t>(y) * surface.stride;
-        const uint32_t packed =
-            static_cast<uint32_t>(static_cast<uint8_t>(color.r * 255.0f)) |
-            (static_cast<uint32_t>(static_cast<uint8_t>(color.g * 255.0f)) << 8) |
-            (static_cast<uint32_t>(static_cast<uint8_t>(color.b * 255.0f)) << 16) | (255u << 24);
+        const uint32_t packed = static_cast<uint32_t>(QuantizeByte(color.r)) |
+                                (static_cast<uint32_t>(QuantizeByte(color.g)) << 8) |
+                                (static_cast<uint32_t>(QuantizeByte(color.b)) << 16) | (255u << 24);
         std::fill_n(reinterpret_cast<uint32_t*>(row + static_cast<size_t>(full_x0) * 4),
                     static_cast<size_t>(full_x1 - full_x0), packed);
         for (int x = ax0; x < full_x0; ++x) {
@@ -144,11 +143,9 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
     }
     const bool opaque = color.a >= 1.0f && rect.state.opacity >= 1.0f &&
                         rect.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
-    const uint32_t packed =
-        static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
-        (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
-        (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.b) * 255.0f)) << 16) |
-        (255u << 24);
+    const uint32_t packed = static_cast<uint32_t>(QuantizeByte(color.r)) |
+                            (static_cast<uint32_t>(QuantizeByte(color.g)) << 8) |
+                            (static_cast<uint32_t>(QuantizeByte(color.b)) << 16) | (255u << 24);
     for (int y = ay0; y < ay1; ++y) {
       const float top = std::max(bounds.y, static_cast<float>(y));
       const float bottom = std::min(bounds.y + bounds.h, static_cast<float>(y + 1));
@@ -259,11 +256,9 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
     const float half_h = rounded.h * 0.5f;
     const bool opaque = color.a >= 1.0f && rect.state.opacity >= 1.0f &&
                         rect.state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
-    const uint32_t packed =
-        static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
-        (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
-        (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.b) * 255.0f)) << 16) |
-        (255u << 24);
+    const uint32_t packed = static_cast<uint32_t>(QuantizeByte(color.r)) |
+                            (static_cast<uint32_t>(QuantizeByte(color.g)) << 8) |
+                            (static_cast<uint32_t>(QuantizeByte(color.b)) << 16) | (255u << 24);
     auto blend_shape_span = [&](int y, int begin, int end, bool use_edge_coverage) {
       for (int x = begin; x < end; ++x) {
         const float distance = RoundedRectDistance(
@@ -573,10 +568,9 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState
                                state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
   uint32_t packed = 0;
   if (opaque_src_over) {
-    packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.g) * 255.0f)) << 8) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.b) * 255.0f)) << 16) |
-             (255u << 24);
+    packed = static_cast<uint32_t>(QuantizeByte(flat_color.r)) |
+             (static_cast<uint32_t>(QuantizeByte(flat_color.g)) << 8) |
+             (static_cast<uint32_t>(QuantizeByte(flat_color.b)) << 16) | (255u << 24);
   }
   const bool axis_aligned = combined.m[1] == 0.0f && combined.m[2] == 0.0f &&
                             combined.m[0] > 0.0f && combined.m[3] > 0.0f;
@@ -622,15 +616,12 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState
       if (pixel[3] == 255) {
         const float blend_inverse = 1.0f - source_alpha;
         const float* byte_to_float = ByteToFloatTable();
-        pixel[0] = static_cast<uint8_t>(
-            Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
-            255.0f);
-        pixel[1] = static_cast<uint8_t>(
-            Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
-            255.0f);
-        pixel[2] = static_cast<uint8_t>(
-            Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
-            255.0f);
+        pixel[0] =
+            QuantizeByte(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse);
+        pixel[1] =
+            QuantizeByte(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse);
+        pixel[2] =
+            QuantizeByte(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse);
         return;
       }
       BlendCoverage(surface, x, y, color, 1.0f, state.opacity, state.blend);
@@ -670,15 +661,12 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState
         if (pixel[3] == 255) {
           const float blend_inverse = 1.0f - source_alpha;
           const float* byte_to_float = ByteToFloatTable();
-          pixel[0] = static_cast<uint8_t>(
-              Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
-              255.0f);
-          pixel[1] = static_cast<uint8_t>(
-              Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
-              255.0f);
-          pixel[2] = static_cast<uint8_t>(
-              Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
-              255.0f);
+          pixel[0] =
+              QuantizeByte(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse);
+          pixel[1] =
+              QuantizeByte(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse);
+          pixel[2] =
+              QuantizeByte(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse);
           return;
         }
       }
@@ -871,15 +859,12 @@ bool RasterizeShapeSdf(Surface& surface, const PaintPath& path, const PaintState
         if (pixel[3] == 255) {
           const float blend_inverse = 1.0f - source_alpha;
           const float* byte_to_float = ByteToFloatTable();
-          pixel[0] = static_cast<uint8_t>(
-              Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse) *
-              255.0f);
-          pixel[1] = static_cast<uint8_t>(
-              Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse) *
-              255.0f);
-          pixel[2] = static_cast<uint8_t>(
-              Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse) *
-              255.0f);
+          pixel[0] =
+              QuantizeByte(flat_color.r * source_alpha + byte_to_float[pixel[0]] * blend_inverse);
+          pixel[1] =
+              QuantizeByte(flat_color.g * source_alpha + byte_to_float[pixel[1]] * blend_inverse);
+          pixel[2] =
+              QuantizeByte(flat_color.b * source_alpha + byte_to_float[pixel[2]] * blend_inverse);
           continue;
         }
       }

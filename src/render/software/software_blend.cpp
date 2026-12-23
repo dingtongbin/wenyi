@@ -44,9 +44,9 @@ void BlendPixel(Surface& surface, int x, int y, Color src, float opacity, int32_
       count = static_cast<uint16_t>(std::min<uint32_t>(count + 1, 65535));
     }
     uint8_t* pixel = surface.pixels + static_cast<size_t>(y) * surface.stride + x * 4;
-    pixel[0] = static_cast<uint8_t>(Clamp01(src.r) * 255.0f);
-    pixel[1] = static_cast<uint8_t>(Clamp01(src.g) * 255.0f);
-    pixel[2] = static_cast<uint8_t>(Clamp01(src.b) * 255.0f);
+    pixel[0] = QuantizeByte(src.r);
+    pixel[1] = QuantizeByte(src.g);
+    pixel[2] = QuantizeByte(src.b);
     pixel[3] = 255;
     return;
   }
@@ -83,10 +83,10 @@ void BlendPixel(Surface& surface, int x, int y, Color src, float opacity, int32_
     out_b = ((1.0f - dst_a) * src.b * src.a + dst_a * bb * src.a + dst_b * dst_a * (1.0f - src.a)) /
             out_a;
   }
-  pixel[0] = static_cast<uint8_t>(Clamp01(out_r) * 255.0f);
-  pixel[1] = static_cast<uint8_t>(Clamp01(out_g) * 255.0f);
-  pixel[2] = static_cast<uint8_t>(Clamp01(out_b) * 255.0f);
-  pixel[3] = static_cast<uint8_t>(Clamp01(out_a) * 255.0f);
+  pixel[0] = QuantizeByte(out_r);
+  pixel[1] = QuantizeByte(out_g);
+  pixel[2] = QuantizeByte(out_b);
+  pixel[3] = QuantizeByte(out_a);
 }
 
 void BlendCoverage(Surface& surface, int x, int y, Color color, float coverage, float opacity,
@@ -104,9 +104,9 @@ void BlendCoverage(Surface& surface, int x, int y, Color color, float coverage, 
       uint16_t& count = surface.overdraw[static_cast<size_t>(y) * surface.width + x];
       count = static_cast<uint16_t>(std::min<uint32_t>(count + 1, 65535));
     }
-    pixel[0] = static_cast<uint8_t>(Clamp01(color.r) * 255.0f);
-    pixel[1] = static_cast<uint8_t>(Clamp01(color.g) * 255.0f);
-    pixel[2] = static_cast<uint8_t>(Clamp01(color.b) * 255.0f);
+    pixel[0] = QuantizeByte(color.r);
+    pixel[1] = QuantizeByte(color.g);
+    pixel[2] = QuantizeByte(color.b);
     pixel[3] = 255;
     return;
   }
@@ -117,12 +117,9 @@ void BlendCoverage(Surface& surface, int x, int y, Color color, float coverage, 
     }
     const float inverse = 1.0f - source_alpha;
     const float* byte_to_float = ByteToFloatTable();
-    pixel[0] = static_cast<uint8_t>(
-        Clamp01(color.r * source_alpha + byte_to_float[pixel[0]] * inverse) * 255.0f);
-    pixel[1] = static_cast<uint8_t>(
-        Clamp01(color.g * source_alpha + byte_to_float[pixel[1]] * inverse) * 255.0f);
-    pixel[2] = static_cast<uint8_t>(
-        Clamp01(color.b * source_alpha + byte_to_float[pixel[2]] * inverse) * 255.0f);
+    pixel[0] = QuantizeByte(color.r * source_alpha + byte_to_float[pixel[0]] * inverse);
+    pixel[1] = QuantizeByte(color.g * source_alpha + byte_to_float[pixel[1]] * inverse);
+    pixel[2] = QuantizeByte(color.b * source_alpha + byte_to_float[pixel[2]] * inverse);
     return;
   }
   BlendPixel(surface, x, y, Color{color.r, color.g, color.b, source_alpha}, 1.0f, mode);
@@ -150,12 +147,9 @@ void BlendCoverageRgb(Surface& surface, int x, int y, Color color, float coverag
   const float alpha_g = Clamp01(color.a * coverage_g * opacity);
   const float alpha_b = Clamp01(color.a * coverage_b * opacity);
   const float* byte_to_float = ByteToFloatTable();
-  pixel[0] = static_cast<uint8_t>(
-      Clamp01(color.r * alpha_r + byte_to_float[pixel[0]] * (1.0f - alpha_r)) * 255.0f);
-  pixel[1] = static_cast<uint8_t>(
-      Clamp01(color.g * alpha_g + byte_to_float[pixel[1]] * (1.0f - alpha_g)) * 255.0f);
-  pixel[2] = static_cast<uint8_t>(
-      Clamp01(color.b * alpha_b + byte_to_float[pixel[2]] * (1.0f - alpha_b)) * 255.0f);
+  pixel[0] = QuantizeByte(color.r * alpha_r + byte_to_float[pixel[0]] * (1.0f - alpha_r));
+  pixel[1] = QuantizeByte(color.g * alpha_g + byte_to_float[pixel[1]] * (1.0f - alpha_g));
+  pixel[2] = QuantizeByte(color.b * alpha_b + byte_to_float[pixel[2]] * (1.0f - alpha_b));
 }
 
 void Clear(Surface& surface, Color color) {
@@ -163,10 +157,9 @@ void Clear(Surface& surface, Color color) {
     return;
   }
   if (color.a >= 0.999f) {
-    const uint32_t pixel = static_cast<uint32_t>(Clamp01(color.r) * 255.0f + 0.5f) |
-                           (static_cast<uint32_t>(Clamp01(color.g) * 255.0f + 0.5f) << 8) |
-                           (static_cast<uint32_t>(Clamp01(color.b) * 255.0f + 0.5f) << 16) |
-                           (255u << 24);
+    const uint32_t pixel = static_cast<uint32_t>(QuantizeByte(color.r)) |
+                           (static_cast<uint32_t>(QuantizeByte(color.g)) << 8) |
+                           (static_cast<uint32_t>(QuantizeByte(color.b)) << 16) | (255u << 24);
     if (surface.stride == surface.width * 4) {
       std::fill_n(reinterpret_cast<uint32_t*>(surface.pixels),
                   static_cast<size_t>(surface.width) * static_cast<size_t>(surface.height), pixel);

@@ -479,6 +479,47 @@ bool SamePaintColor(const wy_color& a, const wy_color& b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+bool HasUniformOpaqueRoundedBorder(const wy_style& style) {
+  float width = 0.0f;
+  for (int index = 0; index < 4; ++index) {
+    if (!(style.border_width[index] > 0.0f) || !std::isfinite(style.border_width[index])) {
+      return false;
+    }
+    if (index == 0) {
+      width = style.border_width[index];
+    } else if (style.border_width[index] != width) {
+      return false;
+    }
+    if (EffectiveBorderColor(style, index).a != 255) {
+      return false;
+    }
+  }
+  return width > 0.0f && HasRoundedBorderRadius(style);
+}
+
+void EmitNodeBackground(CommandBuilder& builder, const Node& node, const PaintState& state) {
+  const wy_style& style = node.style;
+  if (style.background.a == 0 || node.layout.w <= 0.0f || node.layout.h <= 0.0f) {
+    return;
+  }
+  if (HasUniformOpaqueRoundedBorder(style)) {
+    // An opaque rounded border is part of the element's outer silhouette: the
+    // background must not bleed through the border ring's antialiased outer
+    // edge. Clip the fill to the padding box with CSS inner radii.
+    const float width = style.border_width[0];
+    const wy_rect inner{node.layout.x + width, node.layout.y + width,
+                        std::max(0.0f, node.layout.w - 2.0f * width),
+                        std::max(0.0f, node.layout.h - 2.0f * width)};
+    float inner_radius[4] = {};
+    for (int index = 0; index < 4; ++index) {
+      inner_radius[index] = std::max(0.0f, style.border_radius[index] - width);
+    }
+    EmitRect(builder, inner, style.background, inner_radius, state);
+    return;
+  }
+  EmitRect(builder, node.layout, style.background, style.border_radius, state);
+}
+
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   wy_color side_colors[4];
@@ -1333,9 +1374,8 @@ void EmitChildren(wy_context* ctx, const Node& node, CommandBuilder& builder,
       if (child->children.empty()) {
         // Clean-state box leaf: inline its own background/border emission
         // instead of entering the full node-state walk.
-        const wy_rect layout = child->layout;
-        if ((flags & kNodePaintBackground) != 0 && layout.w > 0.0f && layout.h > 0.0f) {
-          EmitRect(builder, layout, child->style.background, child->style.border_radius, state);
+        if ((flags & kNodePaintBackground) != 0) {
+          EmitNodeBackground(builder, *child, state);
         }
         if ((flags & kNodePaintBorder) != 0) {
           EmitBorder(builder, *child, state);
@@ -1394,9 +1434,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     if (node.children.empty()) {
       // A clean-state box leaf has no clip, layer, component or child work;
       // emit its own background/border directly from the parent state.
-      if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f &&
-          node.layout.h > 0.0f) {
-        EmitRect(builder, node.layout, style.background, style.border_radius, parent_state);
+      if ((paint_flags & kNodePaintBackground) != 0) {
+        EmitNodeBackground(builder, node, parent_state);
       }
       if ((paint_flags & kNodePaintBorder) != 0) {
         EmitBorder(builder, node, parent_state);
@@ -1460,8 +1499,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     layer.layer.shadow_ambient_blur = node.style.shadow_ambient_blur;
   }
 
-  if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {
-    EmitRect(builder, node.layout, style.background, style.border_radius, state);
+  if ((paint_flags & kNodePaintBackground) != 0) {
+    EmitNodeBackground(builder, node, state);
   }
   if ((paint_flags & kNodePaintBorder) != 0) {
     EmitBorder(builder, node, state);

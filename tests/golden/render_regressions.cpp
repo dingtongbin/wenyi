@@ -2036,6 +2036,135 @@ bool TestListRowRecipeRendering() {
   return ok;
 }
 
+bool TestOpaqueRoundedBorderClip() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kFill = {14, 165, 233, 255};
+  constexpr wy_color kBorder = {248, 250, 252, 255};
+  wy_context* ctx = CreateContext(110, 80, kBackground);
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  SetAbsoluteStyle(&style, 8.0f, 8.0f, 92.0f, 56.0f);
+  style.background = kFill;
+  style.border_color = kBorder;
+  for (int index = 0; index < 4; ++index) {
+    style.border_width[index] = 6.0f;
+    style.border_radius[index] = 10.0f;
+  }
+  const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+  Raster raster;
+  const bool captured = created && Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  // Bottom-left outer corner antialiasing must composite the opaque border
+  // against the background, not leak the padding-box fill through the ring.
+  const uint8_t* corner = Pixel(raster, 12, 62);
+  bool ok = Check(corner[1] >= 20 && corner[1] - corner[0] <= 12 && corner[2] - corner[0] <= 24,
+                  "opaque rounded border outer corner has no fill halo");
+  const uint8_t* ring = Pixel(raster, 10, 36);
+  ok = Check(NearColor(ring, kBorder), "opaque rounded border ring stays solid") && ok;
+  const uint8_t* interior = Pixel(raster, 54, 36);
+  ok = Check(NearColor(interior, kFill), "opaque rounded border interior fill remains") && ok;
+  return ok;
+}
+
+bool TestBlendQuantizationRounding() {
+  wy_context* ctx = CreateContext(64, 48, wy_color{8, 12, 24, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc, sizeof(desc));
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 64.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 48.0f;
+  wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{0.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{192, 132, 252, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_MULTIPLY);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{0.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{74, 222, 128, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SRC_OVER);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{32.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{249, 115, 22, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SCREEN);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{32.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{56, 189, 248, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SRC_OVER);
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  bool ok = CheckPixel(raster, 16, 24, wy_color{56, 115, 126, 255},
+                       "multiply blend rounds to nearest byte", 1.0f, 0) &&
+            CheckPixel(raster, 48, 24, wy_color{250, 219, 249, 255},
+                       "screen blend rounds to nearest byte", 1.0f, 0);
+  return ok;
+}
+
+bool TestPremultipliedLayerBlur() {
+  wy_context* ctx = CreateContext(96, 96, wy_color{8, 12, 24, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style group = {};
+  wy_style_init(&group, sizeof(group));
+  SetAbsoluteStyle(&group, 8.0f, 8.0f, 64.0f, 64.0f);
+  group.background = wy_color{0, 0, 0, 0};
+  group.blur_radius = 3.0f;
+  const wy_node group_node = wy_box_create(ctx, wy_context_root(ctx), &group);
+  if (group_node == 0) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_style orange = {};
+  wy_style_init(&orange, sizeof(orange));
+  SetAbsoluteStyle(&orange, 6.0f, 10.0f, 26.0f, 30.0f);
+  orange.background = wy_color{251, 146, 60, 255};
+  for (float& radius : orange.border_radius) {
+    radius = 8.0f;
+  }
+  wy_style blue = {};
+  wy_style_init(&blue, sizeof(blue));
+  SetAbsoluteStyle(&blue, 24.0f, 22.0f, 28.0f, 26.0f);
+  blue.background = wy_color{56, 189, 248, 255};
+  for (float& radius : blue.border_radius) {
+    radius = 8.0f;
+  }
+  const bool created =
+      wy_box_create(ctx, group_node, &orange) != 0 && wy_box_create(ctx, group_node, &blue) != 0;
+  Raster raster;
+  const bool captured = created && Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  // Straight-alpha blurring of transparent-black neighbors darkens this edge
+  // to nearly background black; premultiplied blur keeps the orange halo.
+  const uint8_t* halo = Pixel(raster, 13, 20);
+  bool ok = Check(halo[0] >= 30 && halo[0] > halo[2] && halo[1] >= 20,
+                  "blurred shape edge keeps unpremultiplied color halo");
+  const uint8_t* core = Pixel(raster, 44, 40);
+  ok = Check(core[2] >= 200 && core[0] <= 90, "blurred blue shape core stays blue") && ok;
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -2060,12 +2189,16 @@ int main() {
   ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
+  ok = Check(TestOpaqueRoundedBorderClip(), "opaque rounded border background clip") && ok;
+  ok = Check(TestBlendQuantizationRounding(), "blend quantization rounding") && ok;
+  ok = Check(TestPremultipliedLayerBlur(), "premultiplied layer blur") && ok;
   ok = Check(TestScrollbarTrackColorReset(), "scrollbar track color reset") && ok;
   ok = Check(TestListRowRecipeRendering(), "list row recipe rendering") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "
-        "native icon textures, device-pixel snapping, transformed paint ok\n");
+        "native icon textures, device-pixel snapping, transformed paint, premultiplied blur and "
+        "rounded blend quantization ok\n");
     return 0;
   }
   return 1;

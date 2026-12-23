@@ -1102,6 +1102,20 @@ wy_status BuildRangeSelectionKeys(wy_context* ctx, wy_node scope, const Componen
   return WY_OK;
 }
 
+void SyncCompositeActiveDescendantFromCache(wy_context* ctx, wy_node scope,
+                                            const ComponentData& data) {
+  wy_node active = 0;
+  if (data.composite_active_key != 0) {
+    for (wy_node item : data.composite_items) {
+      if (FindNode(ctx, item) != nullptr && EffectiveKey(ctx, item) == data.composite_active_key) {
+        active = item;
+        break;
+      }
+    }
+  }
+  SyncCompositeActiveDescendantHandle(ctx, scope, active);
+}
+
 wy_status SetActiveKeyInternal(wy_context* ctx, wy_node scope_id, uint64_t new_key,
                                bool focus_target, bool apply_follow_focus, bool extend_selection,
                                bool clear_typeahead, bool follow_when_unchanged = false,
@@ -1191,6 +1205,7 @@ wy_status SetActiveKeyInternal(wy_context* ctx, wy_node scope_id, uint64_t new_k
       if (clear_typeahead) {
         ClearTypeahead(*data);
       }
+      SyncCompositeActiveDescendantHandle(ctx, scope_id, target);
       DispatchActiveChanged(ctx, scope_id, new_index, old_index);
       data = DataFor(ctx, scope_id);
       if (data == nullptr || data->type_id != WY_TYPE_FOCUS_SCOPE ||
@@ -1894,6 +1909,7 @@ wy_status ReconcileCandidateScopesInternal(wy_context* ctx, const std::vector<wy
     scope_data.composite_active_key = plan.new_active_key;
     scope_data.composite_has_anchor = plan.new_has_anchor;
     scope_data.composite_anchor_key = plan.new_anchor_key;
+    SyncCompositeActiveDescendantFromCache(ctx, plan.scope, scope_data);
     MirrorSelection(ctx, plan.scope, scope_data);
     if (plan.active_changed) {
       QueueDeferredActive(scope_data, plan.old_active_index, plan.new_active_index);
@@ -2795,6 +2811,17 @@ void CompositeHandleSubtreeDestroyed(wy_context* ctx, wy_node root) try {
     scope_data.focusables.erase(
         std::remove_if(scope_data.focusables.begin(), scope_data.focusables.end(), contains),
         scope_data.focusables.end());
+    wy_node active_descendant = 0;
+    if (scope_data.composite_active_key != 0) {
+      ForEachFreshCompositeCandidate(
+          ctx, scope_id, scope_data, root, false, survivor_use_registered, [&](wy_node item) {
+            if (active_descendant == 0 &&
+                EffectiveKey(ctx, item) == scope_data.composite_active_key) {
+              active_descendant = item;
+            }
+          });
+    }
+    SyncCompositeActiveDescendantHandle(ctx, scope_id, active_descendant);
   });
 } catch (...) {
   ReportCompositeAllocationFailure(ctx, "composite.destroy_cleanup");

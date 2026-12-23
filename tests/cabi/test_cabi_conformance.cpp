@@ -4014,6 +4014,351 @@ void TestOverlayPlacementRegressions() {
   wy_context_destroy(ctx);
 }
 
+struct RelationsCapture {
+  wy_a11y_relations value = {};
+  bool captured = false;
+};
+
+int32_t WY_CALL CaptureRelations(void* user, const wy_query_item* item) {
+  auto* capture = static_cast<RelationsCapture*>(user);
+  if (capture == nullptr || item == nullptr || item->data == nullptr ||
+      item->data_size < sizeof(wy_a11y_relations)) {
+    return WY_QUERY_STOP;
+  }
+  capture->value = *static_cast<const wy_a11y_relations*>(item->data);
+  capture->captured = true;
+  return WY_QUERY_STOP;
+}
+
+bool QueryRelations(wy_context* ctx, wy_component component, wy_a11y_relations* out) {
+  RelationsCapture capture;
+  const wy_status status = wy_component_query(ctx, component, WY_QUERY_A11Y_RELATIONS, nullptr, 0,
+                                              CaptureRelations, &capture);
+  if (status == WY_OK && capture.captured && out != nullptr) {
+    *out = capture.value;
+  }
+  return status == WY_OK && capture.captured;
+}
+
+wy_style QueryComputedStyle(wy_context* ctx, wy_component component) {
+  wy_style computed = {};
+  WY_TEST_CHECK_EQ(wy_component_query(
+                       ctx, component, WY_QUERY_COMPUTED_STYLE, nullptr, 0,
+                       [](void* user, const wy_query_item* item) -> wy_status {
+                         if (item->data != nullptr && item->data_size >= sizeof(wy_style)) {
+                           *static_cast<wy_style*>(user) =
+                               *static_cast<const wy_style*>(item->data);
+                         }
+                         return WY_QUERY_STOP;
+                       },
+                       &computed),
+                   WY_OK);
+  return computed;
+}
+
+std::string QueryA11ySnapshot(wy_context* ctx) {
+  wy_buffer* buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_snapshot_json(ctx, WY_DIAG_CORE_A11Y, 0, &buffer), WY_OK);
+  if (buffer == nullptr) {
+    return {};
+  }
+  uint32_t size = 0;
+  const char* data = wy_buffer_data(buffer, &size);
+  std::string result = data == nullptr ? std::string() : std::string(data, size);
+  wy_buffer_release(buffer);
+  return result;
+}
+
+struct InvalidEventLog {
+  int count = 0;
+  uint32_t last_event = 0;
+  bool last_bool = false;
+};
+
+int32_t WY_CALL CaptureInvalidChanged(void* user, const wy_component_event* event) {
+  auto* log = static_cast<InvalidEventLog*>(user);
+  if (log == nullptr || event == nullptr) {
+    return WY_EVENT_CONTINUE;
+  }
+  if (event->event_id == WY_EVENT_INVALID_CHANGED) {
+    ++log->count;
+    log->last_event = event->event_id;
+    log->last_bool = event->payload.kind == WY_VALUE_BOOL && event->payload.u64 != 0;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
+void TestA11yRelationsValidationAndAutoSync() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  const wy_component owner = Create(ctx, WY_TYPE_CONTAINER, root);
+  const wy_component target = Create(ctx, WY_TYPE_BUTTON, root);
+  const wy_component alternate = Create(ctx, WY_TYPE_TEXT, root);
+  const wy_component child = Create(ctx, WY_TYPE_BUTTON, owner);
+
+  wy_a11y_relations relations = {};
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.struct_size, WY_A11Y_RELATIONS_MIN_SIZE);
+  WY_TEST_CHECK_EQ(relations.labelled_by, 0u);
+  WY_TEST_CHECK_EQ(relations.described_by, 0u);
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+  WY_TEST_CHECK_EQ(relations.owns, 0u);
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+  WY_TEST_CHECK_EQ(relations.required, 0u);
+  WY_TEST_CHECK_EQ(relations.invalid, 0u);
+  for (uint64_t reserved : relations.reserved) {
+    WY_TEST_CHECK_EQ(reserved, 0u);
+  }
+
+  const wy_value non_handle = wy_value_i64(1);
+  WY_TEST_CHECK_EQ(wy_component_set(ctx, owner, WY_PROP_A11Y_LABELLED_BY, &non_handle),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, owner),
+                   WY_ERR_INVALID_ARGUMENT);
+  const wy_component stale = Create(ctx, WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, stale), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, stale),
+                   WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, target),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, child),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, target), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_DESCRIBED_BY, alternate),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_CONTROLS, target), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_OWNS, alternate), WY_OK);
+
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.labelled_by, target);
+  WY_TEST_CHECK_EQ(relations.described_by, alternate);
+  WY_TEST_CHECK_EQ(relations.controls, target);
+  WY_TEST_CHECK_EQ(relations.owns, alternate);
+  WY_TEST_CHECK_EQ(relations.active_descendant, child);
+  const wy_value labelled = Get(ctx, owner, WY_PROP_A11Y_LABELLED_BY);
+  WY_TEST_CHECK_EQ(labelled.kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+  WY_TEST_CHECK_EQ(labelled.handle, target);
+  WY_TEST_CHECK_EQ(Get(ctx, owner, WY_PROP_A11Y_DESCRIBED_BY).handle, alternate);
+  WY_TEST_CHECK_EQ(Get(ctx, owner, WY_PROP_A11Y_CONTROLS).handle, target);
+  WY_TEST_CHECK_EQ(Get(ctx, owner, WY_PROP_A11Y_OWNS).handle, alternate);
+  WY_TEST_CHECK_EQ(Get(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT).handle, child);
+
+  // Target destruction clears every referencing relation without events.
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, target), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.labelled_by, 0u);
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+  WY_TEST_CHECK_EQ(relations.described_by, alternate);
+  WY_TEST_CHECK_EQ(relations.owns, alternate);
+  WY_TEST_CHECK_EQ(relations.active_descendant, child);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, alternate), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.described_by, 0u);
+  WY_TEST_CHECK_EQ(relations.owns, 0u);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+
+  // Required/invalid state, flags, event and error style selection.
+  const wy_component field = Create(ctx, WY_TYPE_BUTTON, root);
+  InvalidEventLog invalid_log;
+  wy_subscription invalid_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, field, WY_EVENT_INVALID_CHANGED,
+                                                CaptureInvalidChanged, &invalid_log, &invalid_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetBool(ctx, field, WY_PROP_REQUIRED), 0u);
+  WY_TEST_CHECK_EQ(GetBool(ctx, field, WY_PROP_INVALID), 0u);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, field, WY_PROP_REQUIRED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(GetBool(ctx, field, WY_PROP_REQUIRED), 1u);
+  wy_a11y_info info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, field, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_REQUIRED) != 0);
+  WY_TEST_CHECK((info.flags & WY_A11Y_INVALID) == 0);
+  WY_TEST_CHECK(QueryRelations(ctx, field, &relations));
+  WY_TEST_CHECK_EQ(relations.required, 1u);
+  WY_TEST_CHECK_EQ(relations.invalid, 0u);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, field, WY_PROP_REQUIRED, 0), WY_OK);
+
+  wy_style error_style = {};
+  wy_style_init(&error_style, sizeof(error_style));
+  error_style.background = wy_color{200, 20, 30, 255};
+  WY_TEST_CHECK_EQ(wy_component_set_state_style(ctx, field, WY_STYLE_STATE_ERROR, &error_style),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, field, WY_PROP_INVALID, 1), WY_OK);
+  WY_TEST_CHECK_EQ(invalid_log.count, 1);
+  WY_TEST_CHECK_EQ(invalid_log.last_event, static_cast<uint32_t>(WY_EVENT_INVALID_CHANGED));
+  WY_TEST_CHECK(invalid_log.last_bool);
+  WY_TEST_CHECK_EQ(GetBool(ctx, field, WY_PROP_INVALID), 1u);
+  WY_TEST_CHECK(QueryRelations(ctx, field, &relations));
+  WY_TEST_CHECK_EQ(relations.invalid, 1u);
+  WY_TEST_CHECK((relations.flags & WY_A11Y_INVALID) != 0);
+  WY_TEST_CHECK_EQ(QueryI64(ctx, field, WY_QUERY_STYLE_STATE), WY_STYLE_STATE_ERROR);
+  WY_TEST_CHECK_EQ(QueryComputedStyle(ctx, field).background.r, 200);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, field, WY_PROP_INVALID, 1), WY_OK);
+  WY_TEST_CHECK_EQ(invalid_log.count, 1);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, field, WY_PROP_INVALID, 0), WY_OK);
+  WY_TEST_CHECK_EQ(invalid_log.count, 2);
+  WY_TEST_CHECK(!invalid_log.last_bool);
+  WY_TEST_CHECK_EQ(GetBool(ctx, field, WY_PROP_INVALID), 0u);
+  WY_TEST_CHECK(QueryRelations(ctx, field, &relations));
+  WY_TEST_CHECK_EQ(relations.invalid, 0u);
+  WY_TEST_CHECK((relations.flags & WY_A11Y_INVALID) == 0);
+  Commit(ctx);
+  WY_TEST_CHECK(QueryComputedStyle(ctx, field).background.r != 200);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, invalid_sub), WY_OK);
+
+  // Generic description property mirrors a11y help text until explicit
+  // WY_PROP_A11Y_DESCRIPTION is set.
+  const wy_component described = Create(ctx, WY_TYPE_BUTTON, root);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, described, WY_PROP_DESCRIPTION, "help", 4), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, described, WY_PROP_DESCRIPTION) == "help");
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, described, &info), WY_OK);
+  WY_TEST_CHECK(std::string(info.description) == "help");
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, described, WY_PROP_A11Y_DESCRIPTION, "explicit", 8),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, described, WY_PROP_DESCRIPTION, "changed", 7), WY_OK);
+  WY_TEST_CHECK(GetString(ctx, described, WY_PROP_DESCRIPTION) == "changed");
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, described, &info), WY_OK);
+  WY_TEST_CHECK(std::string(info.description) == "explicit");
+
+  // Trigger auto-sync: has_popup, auto controls and expanded, while explicit
+  // controls are preserved; modal flags follow overlay modal state.
+  const wy_component trigger = Create(ctx, WY_TYPE_BUTTON, root);
+  const wy_component popup = Create(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, trigger, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_HAS_POPUP) != 0);
+  WY_TEST_CHECK((info.flags & WY_A11Y_EXPANDED) == 0);
+  WY_TEST_CHECK(QueryRelations(ctx, trigger, &relations));
+  WY_TEST_CHECK_EQ(relations.controls, popup);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_OPEN, 1), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, trigger, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_EXPANDED) != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup, WY_PROP_OPEN, 0), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, trigger, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_EXPANDED) == 0);
+  WY_TEST_CHECK((info.flags & WY_A11Y_HAS_POPUP) != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, 0), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, trigger, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_HAS_POPUP) == 0);
+  WY_TEST_CHECK(QueryRelations(ctx, trigger, &relations));
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+
+  const wy_component explicit_target = Create(ctx, WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, trigger, WY_PROP_A11Y_CONTROLS, explicit_target),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, trigger), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, trigger, &relations));
+  WY_TEST_CHECK_EQ(relations.controls, explicit_target);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, popup, WY_PROP_TRIGGER, 0), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, trigger, &relations));
+  WY_TEST_CHECK_EQ(relations.controls, explicit_target);
+
+  // Overlay and trigger destruction clear auto-sync flags and relations.
+  const wy_component destroy_trigger = Create(ctx, WY_TYPE_BUTTON, root);
+  const wy_component destroy_popup = Create(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, destroy_popup, WY_PROP_TRIGGER, destroy_trigger),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, destroy_popup, WY_PROP_OPEN, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, destroy_popup), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, destroy_trigger, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_HAS_POPUP) == 0);
+  WY_TEST_CHECK((info.flags & WY_A11Y_EXPANDED) == 0);
+  WY_TEST_CHECK(QueryRelations(ctx, destroy_trigger, &relations));
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+
+  const wy_component destroyed_trigger = Create(ctx, WY_TYPE_BUTTON, root);
+  const wy_component surviving_popup = Create(ctx, WY_TYPE_POPUP, root);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, surviving_popup, WY_PROP_TRIGGER, destroyed_trigger), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, destroyed_trigger), WY_OK);
+  const wy_value popup_trigger = Get(ctx, surviving_popup, WY_PROP_TRIGGER);
+  WY_TEST_CHECK_EQ(popup_trigger.handle, 0u);
+
+  const wy_component modal = Create(ctx, WY_TYPE_MODAL, root);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, modal, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) != 0);
+  const wy_component popup_modal = Create(ctx, WY_TYPE_POPUP, root);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, popup_modal, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) == 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup_modal, WY_PROP_MODAL, 1), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, popup_modal, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) != 0);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, popup_modal, WY_PROP_MODAL, 0), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, popup_modal, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) == 0);
+
+  // Composite active item syncs the FocusScope active_descendant relation.
+  const wy_component scope = Create(ctx, WY_TYPE_FOCUS_SCOPE, root);
+  const wy_component item0 = Create(ctx, WY_TYPE_BUTTON, scope);
+  const wy_component item1 = Create(ctx, WY_TYPE_BUTTON, scope);
+  wy_value active_arg = wy_value_i64(0);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SET_ACTIVE, &active_arg, 1, nullptr),
+      WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, scope, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, item0);
+  active_arg = wy_value_i64(1);
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, scope, WY_ACTION_COMPOSITE_SET_ACTIVE, &active_arg, 1, nullptr),
+      WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, scope, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, item1);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, item1), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, scope, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, item0);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, item0), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, scope, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+
+  // A11y dump and diagnostics snapshot include relation handles and flags.
+  const wy_component relation_owner = Create(ctx, WY_TYPE_BUTTON, root);
+  const wy_component relation_target = Create(ctx, WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, relation_owner, WY_PROP_A11Y_LABELLED_BY, relation_target),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, relation_owner, WY_PROP_REQUIRED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, relation_owner, WY_PROP_INVALID, 1), WY_OK);
+  const std::string dump = A11yDump(ctx);
+  WY_TEST_CHECK(dump.find("\"labelled_by\":" + std::to_string(relation_target)) !=
+                std::string::npos);
+  WY_TEST_CHECK(dump.find("\"active_descendant\":0") != std::string::npos);
+  const std::string snapshot = QueryA11ySnapshot(ctx);
+  WY_TEST_CHECK(snapshot.find("\"labelled_by\":" + std::to_string(relation_target)) !=
+                std::string::npos);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, relation_owner, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & (WY_A11Y_REQUIRED | WY_A11Y_INVALID)) ==
+                (WY_A11Y_REQUIRED | WY_A11Y_INVALID));
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -4049,6 +4394,7 @@ int main(int argc, char** argv) {
   TestCard30();
   TestCoreDefectRegressions();
   TestOverlayPlacementRegressions();
+  TestA11yRelationsValidationAndAutoSync();
 
   const int expected[30] = {9, 5, 5, 6,  5,  4,  5,  5, 6,  6,  8, 10, 8,  9,  8,
                             7, 8, 8, 12, 13, 10, 11, 8, 12, 12, 8, 14, 14, 14, 10};

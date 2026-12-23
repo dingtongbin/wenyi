@@ -289,7 +289,12 @@ enum {
   /* The focused text input must not expose composition or candidate payloads to
    * app event callbacks, event dumps or replay. Commit text still arrives as
    * WY_EVENT_TEXT_INPUT. */
-  WY_A11Y_SECURE = 1u << 6
+  WY_A11Y_SECURE = 1u << 6,
+  /* Generic a11y relations/flags appended by the T1.4 additive slice. */
+  WY_A11Y_HAS_POPUP = 1u << 7,
+  WY_A11Y_MODAL = 1u << 8,
+  WY_A11Y_REQUIRED = 1u << 9,
+  WY_A11Y_INVALID = 1u << 10
 };
 
 /* Text-input domain carried by wy_a11y_info.input_scope for text-input roles.

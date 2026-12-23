@@ -104,6 +104,15 @@ helpers plus `set_u64`/`get_u64` for item keys and subscriptions
 `on_composite_active_changed(...)` / `on_composite_selection_changed(...)`.
 Item keys are set on child components with `WY_PROP_COMPOSITE_ITEM_KEY`.
 
+The generic `Component` surface offers `slot_attach(slot_id, child, name)`,
+`slot_detach(slot_id)`, `slot_clear()` and `on_slot_changed(...)`; `slots()`
+continues to query ordered records. Relation/validation helpers are
+`set_a11y_labelled_by`, `set_a11y_described_by`, `set_a11y_controls`,
+`set_a11y_owns`, `set_a11y_active_descendant`, `a11y_relations()`,
+`set_description`, `set_invalid`, `set_required` and `on_invalid_changed(...)`.
+`generate_component_registry`/schema/registry/lock updates keep these typed
+wrappers aligned with the C header.
+
 Every generic `Component` exposes presence lifecycle helpers
 `presence_state()` (returns `wy_presence_state`), `presence_show()`,
 `presence_hide()` and event subscriptions `on_presence_phase_changed(...)`,

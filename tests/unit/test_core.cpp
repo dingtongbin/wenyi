@@ -7602,6 +7602,80 @@ void TestCoreFocusedInputPresenceCaretFrameNeed() {
   wy_context_destroy(ctx);
 }
 
+struct SlotReentryProbe {
+  wy_context* ctx = nullptr;
+  wy_component host = 0;
+  wy_component child = 0;
+  int events = 0;
+  wy_status host_destroy = WY_OK;
+  wy_status child_destroy = WY_OK;
+};
+
+int32_t WY_CALL ProbeSlotReentry(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<SlotReentryProbe*>(user);
+  if (probe == nullptr || event == nullptr || event->event_id != WY_EVENT_SLOT_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  ++probe->events;
+  probe->host_destroy = wy_component_destroy(probe->ctx, probe->host);
+  probe->child_destroy = wy_component_destroy(probe->ctx, probe->child);
+  return WY_EVENT_CONTINUE;
+}
+
+void TestCoreSlotA11yCleanupAndReentrancy() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_NULL;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_CONTAINER;
+  desc.parent = root;
+  wy_component owner = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &owner), WY_OK);
+  desc.type_id = WY_TYPE_BUTTON;
+  wy_component target = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &target), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, target), WY_OK);
+  wenyi::Node* owner_node = wenyi::FindNode(ctx, owner);
+  WY_TEST_CHECK(owner_node != nullptr && owner_node->A11yRelations().labelled_by == target);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, target), WY_OK);
+  owner_node = wenyi::FindNode(ctx, owner);
+  WY_TEST_CHECK(owner_node != nullptr && owner_node->A11yRelations().labelled_by == 0);
+  WY_TEST_CHECK(ctx->app.components->has_a11y_relations);
+
+  desc.type_id = WY_TYPE_TEXT;
+  desc.parent = root;
+  wy_component child = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &child), WY_OK);
+  SlotReentryProbe probe;
+  probe.ctx = ctx;
+  probe.host = owner;
+  probe.child = child;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, owner, WY_EVENT_SLOT_CHANGED, ProbeSlotReentry,
+                                                &probe, &subscription),
+                   WY_OK);
+  wy_value args[3] = {wy_value_i64(5), wy_value_handle(child), wy_value_str("leaf", 4)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, owner, WY_ACTION_SLOT_ATTACH, args, 3, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(probe.events, 1);
+  WY_TEST_CHECK_EQ(probe.host_destroy, WY_ERR_REENTRANT);
+  WY_TEST_CHECK_EQ(probe.child_destroy, WY_OK);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, owner) == 1);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child) == 0);
+  wenyi::ComponentData* owner_data = wenyi::DataFor(ctx, owner);
+  WY_TEST_CHECK(owner_data != nullptr && owner_data->slots.empty());
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestCoreScrollPaintOnlyAndTouchFling() {
   wy_config config = {};
   wy_config_init(&config);
@@ -9465,6 +9539,7 @@ int main() {
   TestCoreAnimationKeepsWindowFrameRequestsAlive();
   TestCorePresenceIdleAndPaintOnlyFrames();
   TestCoreFocusedInputPresenceCaretFrameNeed();
+  TestCoreSlotA11yCleanupAndReentrancy();
   TestOverlayPlacementMath();
   TestCoreOverlayLayerMechanism();
   TestCoreOverlayDestroyFocusRestore();

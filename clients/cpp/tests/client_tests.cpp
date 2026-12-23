@@ -418,6 +418,119 @@ void TestSlots() {
             "slot child handles");
     }
   }
+
+  wy_component_desc third_desc = wy_component_desc_zero();
+  third_desc.type_id = WY_TYPE_TEXT;
+  third_desc.parent = root.handle();
+  auto third = wenyi::client::Component::create(*context, third_desc);
+  CheckOk(third, "slot third child");
+  if (!third.ok()) {
+    return;
+  }
+  int slot_events = 0;
+  auto slot_sub = host->on_slot_changed([&](const wenyi::client::ComponentEvent& event) {
+    ++slot_events;
+    Check(event.event_id == WY_EVENT_SLOT_CHANGED, "slot event id");
+  });
+  CheckOk(slot_sub, "slot changed subscription");
+  CheckOk(host->slot_attach(43, third->handle(), "footer"), "slot attach wrapper");
+  Check(slot_events == 1, "slot attach event");
+  auto dynamic_slots = host->slots();
+  CheckOk(dynamic_slots, "slot dynamic query");
+  if (dynamic_slots.ok()) {
+    Check(dynamic_slots.value().size() == 3, "slot attach count");
+    if (dynamic_slots.value().size() == 3) {
+      Check(dynamic_slots.value()[2].id == 43 && dynamic_slots.value()[2].name == "footer" &&
+                dynamic_slots.value()[2].child == third->handle(),
+            "slot attach record");
+    }
+  }
+  CheckOk(host->slot_detach(43), "slot detach wrapper");
+  Check(slot_events == 2, "slot detach event");
+  Check(third->valid(), "slot detach keeps child");
+  CheckOk(host->slot_clear(), "slot clear wrapper");
+  Check(slot_events == 3, "slot clear event");
+  dynamic_slots = host->slots();
+  Check(dynamic_slots.ok() && dynamic_slots.value().empty(), "slot clear empties host");
+}
+
+void TestA11yRelationsAndValidation() {
+  wenyi::client::Config config;
+  config.width = 320;
+  config.height = 200;
+  config.headless = true;
+  auto context = wenyi::client::Context::create(config);
+  CheckOk(context, "a11y relation context");
+  if (!context.ok()) {
+    return;
+  }
+  const wenyi::client::Scene scene = wenyi::client::Scene::context_root(*context);
+  auto owner = wenyi::client::Component::view(*context, scene.handle());
+  auto container =
+      wenyi::client::Component::create_generic(*context, owner.handle(), wenyi::client::Style{});
+  CheckOk(container, "a11y relation owner");
+  if (!container.ok()) {
+    return;
+  }
+  wy_component_desc target_desc = wy_component_desc_zero();
+  target_desc.type_id = WY_TYPE_BUTTON;
+  target_desc.parent = owner.handle();
+  auto target = wenyi::client::Component::create(*context, target_desc);
+  CheckOk(target, "a11y relation target");
+  if (!target.ok()) {
+    return;
+  }
+  wy_component_desc child_desc = wy_component_desc_zero();
+  child_desc.type_id = WY_TYPE_TEXT;
+  child_desc.parent = container->handle();
+  auto child = wenyi::client::Component::create(*context, child_desc);
+  CheckOk(child, "a11y relation descendant");
+  if (!child.ok()) {
+    return;
+  }
+  CheckOk(container->set_a11y_labelled_by(target->handle()), "set labelled_by wrapper");
+  CheckOk(container->set_a11y_described_by(target->handle()), "set described_by wrapper");
+  CheckOk(container->set_a11y_controls(target->handle()), "set controls wrapper");
+  CheckOk(container->set_a11y_owns(target->handle()), "set owns wrapper");
+  CheckOk(container->set_a11y_active_descendant(child->handle()), "set active descendant wrapper");
+  auto relations = container->a11y_relations();
+  CheckOk(relations, "query a11y relations wrapper");
+  if (relations.ok()) {
+    Check(relations.value().struct_size == WY_A11Y_RELATIONS_MIN_SIZE, "relations struct size");
+    Check(relations.value().labelled_by == target->handle() &&
+              relations.value().described_by == target->handle() &&
+              relations.value().controls == target->handle() &&
+              relations.value().owns == target->handle() &&
+              relations.value().active_descendant == child->handle(),
+          "relation handles round trip");
+  }
+  int invalid_events = 0;
+  auto invalid_sub = container->on_invalid_changed([&](const wenyi::client::ComponentEvent& event) {
+    ++invalid_events;
+    Check(event.payload.kind == WY_VALUE_BOOL && event.payload.u64 != 0, "invalid changed payload");
+  });
+  CheckOk(invalid_sub, "invalid changed subscription");
+  CheckOk(container->set_invalid(true), "set invalid wrapper");
+  Check(invalid_events == 1, "invalid changed event");
+  CheckOk(container->set_required(true), "set required wrapper");
+  relations = container->a11y_relations();
+  Check(relations.ok() && relations.value().invalid == 1 && relations.value().required == 1 &&
+            (relations.value().flags & WY_A11Y_INVALID) != 0 &&
+            (relations.value().flags & WY_A11Y_REQUIRED) != 0,
+        "invalid required relation state");
+  CheckOk(container->set_description("Help"), "set description wrapper");
+  wy_a11y_info a11y{};
+  a11y.struct_size = sizeof(a11y);
+  Check(wy_component_get_a11y(context->native_handle(), container->handle(), &a11y) == WY_OK,
+        "get a11y after description");
+  Check(a11y.description != nullptr && std::string(a11y.description) == "Help",
+        "description mirrors a11y description");
+  CheckOk(target->destroy(), "destroy relation target");
+  relations = container->a11y_relations();
+  Check(relations.ok() && relations.value().labelled_by == 0 &&
+            relations.value().described_by == 0 && relations.value().controls == 0 &&
+            relations.value().owns == 0 && relations.value().active_descendant == child->handle(),
+        "destroyed relation target auto-clears");
 }
 
 void TestCompositionAndReactive() {
@@ -6166,6 +6279,7 @@ int main() {
   TestEvents();
   TestTypedComponentEvents();
   TestSlots();
+  TestA11yRelationsAndValidation();
   TestCompositionAndReactive();
   TestEditorKeyRepeat();
   TestNativeWrappers();

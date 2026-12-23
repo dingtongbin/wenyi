@@ -105,6 +105,9 @@ struct ComponentRuntime {
   std::vector<wy_node> timed_2d_scratch;
   bool has_view3d_motion_candidates = false;
   bool has_media_view_motion_candidates = false;
+  /* Set once any node stores nonzero a11y relations; avoids tree scans for
+   * cleanup when the feature is unused. */
+  bool has_a11y_relations = false;
   /* Pointer interaction state owned by the core input path. */
   wy_node pressed_component = 0;
   wy_node pressed_node = 0;
@@ -339,6 +342,19 @@ void PresenceHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
 void PresenceResetState(wy_context* ctx, wy_node id, ComponentData& data);
 bool PresenceNodeInteractive(const wy_context* ctx, wy_node id);
 bool PresenceHasActiveMotion(const wy_context* ctx);
+
+// Generic a11y relations, validation state, and auto-sync helpers.
+wy_status SetA11yRelationProperty(wy_context* ctx, wy_node id, uint32_t prop, const wy_value& value,
+                                  std::string_view operation);
+wy_status SetInvalidProperty(wy_context* ctx, wy_node id, ComponentData& data,
+                             const wy_value& value, std::string_view operation);
+wy_status SetRequiredProperty(wy_context* ctx, wy_node id, ComponentData& data,
+                              const wy_value& value, std::string_view operation);
+void FillA11yRelations(const wy_context* ctx, wy_node id, const ComponentData* data,
+                       wy_a11y_relations* out);
+void A11yHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void SyncCompositeActiveDescendantHandle(wy_context* ctx, wy_node scope, wy_node active);
+void SyncOverlayModalA11y(wy_context* ctx, wy_node id, const ComponentData& data);
 
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the

@@ -1618,12 +1618,39 @@ void TestBoundsAndUnavailable() {
   wy_context_destroy(ctx);
 }
 
+void TestA11yRelationSnapshotFields() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component owner =
+      MakeComponent(ctx, WY_TYPE_CONTAINER, "a11y.owner", "Owner", WY_A11Y_ROLE_GROUP);
+  const wy_component target =
+      MakeComponent(ctx, WY_TYPE_BUTTON, "a11y.target", "Target", WY_A11Y_ROLE_BUTTON);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, target), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_CONTROLS, target), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, owner, WY_PROP_REQUIRED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, owner, WY_PROP_INVALID, 1), WY_OK);
+  wy_buffer* dump_buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_dump_a11y(ctx, &dump_buffer), WY_OK);
+  const std::string dump = dump_buffer == nullptr ? std::string() : ReadBuffer(dump_buffer);
+  WY_TEST_CHECK(Has(dump, ("\"labelled_by\":" + std::to_string(target)).c_str()));
+  WY_TEST_CHECK(Has(dump, ("\"controls\":" + std::to_string(target)).c_str()));
+  const std::string snapshot = ContextJson(ctx, WY_DIAG_CORE_A11Y);
+  WY_TEST_CHECK(Has(snapshot, ("\"labelled_by\":" + std::to_string(target)).c_str()));
+  WY_TEST_CHECK(Has(snapshot, ("\"controls\":" + std::to_string(target)).c_str()));
+  WY_TEST_CHECK(Has(snapshot, "\"active_descendant\":0"));
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
   TestDiagnosticsIdentity();
   TestCoreSnapshotsAndNonMutation();
   TestMotionSnapshotAndReplay();
+  TestA11yRelationSnapshotFields();
   TestRedactionAndAutomation();
   TestRuntimeSnapshotsAndWaits();
   TestW5DRedactionAndCheckpoint();

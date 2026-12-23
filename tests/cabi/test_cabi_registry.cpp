@@ -715,6 +715,226 @@ int32_t WY_CALL AbortSlots(void* user, const wy_query_item* item) {
   return WY_ERR_QUERY;
 }
 
+struct SlotListCapture {
+  struct Entry {
+    uint32_t id = 0;
+    wy_component child = 0;
+    std::string name;
+  };
+  Entry entries[8] = {};
+  uint32_t calls = 0;
+  uint32_t count = 0;
+};
+
+int32_t WY_CALL CaptureSlotList(void* user, const wy_query_item* item) {
+  auto* capture = static_cast<SlotListCapture*>(user);
+  if (capture == nullptr || item == nullptr || item->data == nullptr ||
+      item->data_size < sizeof(wy_slot)) {
+    return WY_ERR_QUERY;
+  }
+  const auto* slot = static_cast<const wy_slot*>(item->data);
+  if (capture->calls < 8) {
+    capture->entries[capture->calls].id = slot->slot_id;
+    capture->entries[capture->calls].child = slot->child;
+    capture->entries[capture->calls].name =
+        slot->name.data == nullptr ? std::string() : std::string(slot->name.data, slot->name.len);
+  }
+  capture->count = item->count;
+  ++capture->calls;
+  return WY_OK;
+}
+
+bool ReadSlots(wy_context* ctx, wy_component host, SlotListCapture* out) {
+  *out = SlotListCapture{};
+  return wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlotList, out) == WY_OK;
+}
+
+struct SlotEventLog {
+  int count = 0;
+  uint32_t event_ids[8] = {};
+  int64_t payloads[8] = {};
+  int32_t indices[8] = {};
+};
+
+int32_t WY_CALL CaptureSlotEvents(void* user, const wy_component_event* event) {
+  auto* log = static_cast<SlotEventLog*>(user);
+  if (log == nullptr || event == nullptr || event->event_id != WY_EVENT_SLOT_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  if (log->count < 8) {
+    log->event_ids[log->count] = event->event_id;
+    log->payloads[log->count] = event->payload.i64;
+    log->indices[log->count] = event->index;
+  }
+  ++log->count;
+  return WY_EVENT_CONTINUE;
+}
+
+wy_value SlotIdValue(int64_t slot_id) { return wy_value_i64(slot_id); }
+
+void TestDynamicSlotLifecycle() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto create = [&](uint32_t type_id, wy_component parent) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type_id;
+    desc.parent = parent;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  const wy_component host = create(WY_TYPE_CONTAINER, root);
+  const wy_component other_host = create(WY_TYPE_CONTAINER, root);
+  const wy_component child1 = create(WY_TYPE_TEXT, root);
+  const wy_component child2 = create(WY_TYPE_TEXT, root);
+  const wy_component child3 = create(WY_TYPE_TEXT, root);
+  const wy_component child4 = create(WY_TYPE_TEXT, root);
+  SlotEventLog events;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, host, WY_EVENT_SLOT_CHANGED, CaptureSlotEvents,
+                                                &events, &subscription),
+                   WY_OK);
+  auto attach = [&](wy_component target_host, int64_t slot_id, wy_component child, const char* name,
+                    bool with_name) {
+    wy_value args[3] = {SlotIdValue(slot_id), wy_value_handle(child),
+                        wy_value_str(name, static_cast<uint32_t>(std::strlen(name)))};
+    return wy_component_invoke(ctx, target_host, WY_ACTION_SLOT_ATTACH, args, with_name ? 3u : 2u,
+                               nullptr);
+  };
+  auto detach = [&](wy_component target_host, int64_t slot_id) {
+    wy_value arg = SlotIdValue(slot_id);
+    return wy_component_invoke(ctx, target_host, WY_ACTION_SLOT_DETACH, &arg, 1, nullptr);
+  };
+  auto parent_of = [&](wy_component component) {
+    wy_component parent = 0;
+    (void)wy_component_query(
+        ctx, component, WY_QUERY_PARENT, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          *static_cast<wy_component*>(user) = item->value.handle;
+          return WY_QUERY_STOP;
+        },
+        &parent);
+    return parent;
+  };
+
+  WY_TEST_CHECK_EQ(attach(host, 0, child1, "head", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, -1, child1, "head", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, static_cast<int64_t>(UINT32_MAX) + 1, child1, "head", true),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value wrong_kind[2] = {SlotIdValue(1), wy_value_i64(1)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, wrong_kind, 2, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value wrong_name[3] = {SlotIdValue(1), wy_value_handle(child1), wy_value_i64(3)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, wrong_name, 3, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value clear_arg = SlotIdValue(1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, &clear_arg, 1, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, 1, host, "self", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, 1, root, "ancestor", true), WY_ERR_INVALID_ARGUMENT);
+  const wy_component stale = create(WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, stale), WY_OK);
+  WY_TEST_CHECK_EQ(attach(host, 1, stale, "stale", true), WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(detach(host, 9), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(attach(host, 1, child1, "head", true), WY_OK);
+  events.count = 0;
+
+  // Empty slot, replace, idempotent re-attach and deterministic order.
+  WY_TEST_CHECK_EQ(attach(host, 10, 0, "empty", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 10);
+  WY_TEST_CHECK_EQ(events.indices[0], 1);
+  SlotListCapture slots;
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 2u);
+  WY_TEST_CHECK_EQ(slots.entries[0].id, 1u);
+  WY_TEST_CHECK_EQ(slots.entries[0].child, child1);
+  WY_TEST_CHECK_EQ(slots.entries[1].id, 10u);
+  WY_TEST_CHECK_EQ(slots.entries[1].child, 0u);
+  WY_TEST_CHECK(slots.entries[1].name == "empty");
+
+  events.count = 0;
+  WY_TEST_CHECK_EQ(attach(host, 1, child1, "head", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 0);
+  WY_TEST_CHECK_EQ(attach(host, 1, child3, "replaced", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 1);
+  WY_TEST_CHECK_EQ(events.indices[0], 0);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.entries[0].child, child3);
+  WY_TEST_CHECK(slots.entries[0].name == "replaced");
+  WY_TEST_CHECK_EQ(parent_of(child1), host);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child1) == 1);
+
+  // Same child moves from another host slot to this host and cannot occupy two
+  // slots on one host.
+  WY_TEST_CHECK_EQ(attach(other_host, 5, child4, "remote", true), WY_OK);
+  SlotListCapture other_slots;
+  WY_TEST_CHECK(ReadSlots(ctx, other_host, &other_slots));
+  WY_TEST_CHECK_EQ(other_slots.calls, 1u);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(attach(host, 20, child4, "moved", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 20);
+  WY_TEST_CHECK_EQ(parent_of(child4), host);
+  WY_TEST_CHECK(ReadSlots(ctx, other_host, &other_slots));
+  WY_TEST_CHECK_EQ(other_slots.calls, 0u);
+  WY_TEST_CHECK_EQ(attach(host, 21, child4, "second", true), WY_OK);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  int child4_slots = 0;
+  for (uint32_t index = 0; index < slots.calls; ++index) {
+    if (slots.entries[index].child == child4) {
+      ++child4_slots;
+    }
+  }
+  WY_TEST_CHECK_EQ(child4_slots, 1);
+  WY_TEST_CHECK_EQ(events.count, 2);
+  WY_TEST_CHECK_EQ(events.payloads[1], 21);
+
+  // Detach/clear never destroy children; child destroy removes its slot record.
+  events.count = 0;
+  WY_TEST_CHECK_EQ(detach(host, 21), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 21);
+  WY_TEST_CHECK_EQ(events.indices[0], -1);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child4) == 1);
+  WY_TEST_CHECK_EQ(parent_of(child4), host);
+  WY_TEST_CHECK_EQ(detach(host, 21), WY_ERR_NOT_FOUND);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 0);
+  WY_TEST_CHECK_EQ(events.indices[0], -1);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 0u);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child3) == 1);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 0);
+
+  WY_TEST_CHECK_EQ(attach(host, 30, child2, "destroyed-child", true), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child2), WY_OK);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 0u);
+
+  // Host destroy destroys its children and records vanish with the host.
+  const wy_component temp_host = create(WY_TYPE_CONTAINER, root);
+  const wy_component temp_child = create(WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(attach(temp_host, 40, temp_child, "temp", true), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, temp_host), WY_OK);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, temp_host) == 0);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, temp_child) == 0);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestSlotsAndQueries() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -806,6 +1026,7 @@ int main() {
   TestTypesAndReservedMetadata();
   TestPropertyEventActionQueryCatalogs();
   TestStyleA11yCapabilitiesAndDomains();
+  TestDynamicSlotLifecycle();
   TestSlotsAndQueries();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi registry failures: %d\n", wenyi_test::Failures());

@@ -360,6 +360,7 @@ add_library(wenyi_core OBJECT
   src/core/text_metrics.cpp
   src/core/component_runtime.cpp
   src/core/presence.cpp
+  src/core/a11y_relations.cpp
   src/core/composite.cpp
   src/core/component_menu.cpp
   src/core/component_registry.cpp
@@ -2010,6 +2011,23 @@ if(WY_BUILD_BENCH)
     add_test(NAME wenyi_bench_presence
       COMMAND wenyi_bench_presence --out "${CMAKE_BINARY_DIR}/perf/presence.json")
     set_tests_properties(wenyi_bench_presence PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_slot_a11y tests/bench/slot_a11y_bench.cpp)
+  target_link_libraries(wenyi_bench_slot_a11y PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_slot_a11y PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_slot_a11y PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_slot_a11y PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_slot_a11y PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_slot_a11y
+      COMMAND wenyi_bench_slot_a11y --out "${CMAKE_BINARY_DIR}/perf/slot_a11y.json")
+    set_tests_properties(wenyi_bench_slot_a11y PROPERTIES RUN_SERIAL TRUE)
   endif()
 
   add_executable(wenyi_term_bench term/tests/term_bench.cpp)

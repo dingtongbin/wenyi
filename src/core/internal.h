@@ -479,6 +479,9 @@ struct ComponentData {
   bool presence_started = false;
   bool presence_hide_on_exit = true;
   uint64_t presence_generation = 0;
+  /* Generic component validation state (no core validation rules). */
+  bool invalid = false;
+  bool required = false;
   uint32_t presence_enter_ms = 0;
   uint32_t presence_exit_ms = 0;
   double presence_elapsed_ms = 0.0;
@@ -538,6 +541,16 @@ struct NodeTextMetricsCache {
 // Cold node payloads are allocated only for nodes that use them. A 100k-node
 // empty tree must stay under the 64 MB acceptance budget, so View3D, canvas,
 // instance, component and event-hook state does not live in every Node.
+struct NodeA11yRelations {
+  wy_node labelled_by = 0;
+  wy_node described_by = 0;
+  wy_node controls = 0;
+  wy_node owns = 0;
+  wy_node active_descendant = 0;
+  bool controls_explicit = false;
+  bool controls_auto = false;
+};
+
 struct NodeExtras {
   wy_view3d_desc view3d = {};
   std::vector<wy_instance> view3d_instances;
@@ -545,6 +558,7 @@ struct NodeExtras {
   std::vector<EventHook> event_hooks;
   std::unique_ptr<ComponentData> component;
   NodeTextMetricsCache text_metrics;
+  NodeA11yRelations a11y_relations;
   std::string debug_name;
   std::string a11y_name;
   std::string a11y_description;
@@ -638,6 +652,8 @@ struct Node {
   std::string& MutableA11yName() { return Extras().a11y_name; }
   const std::string& A11yDescription() const { return Extras().a11y_description; }
   std::string& MutableA11yDescription() { return Extras().a11y_description; }
+  const NodeA11yRelations& A11yRelations() const { return Extras().a11y_relations; }
+  NodeA11yRelations& MutableA11yRelations() { return Extras().a11y_relations; }
   void ClearA11yStrings() {
     if (extras != nullptr) {
       extras->a11y_name.clear();

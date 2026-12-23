@@ -287,7 +287,18 @@ Component communication uses four operations:
   `EXIT_COMPLETED` (`0x0120..0x0122`), `WY_QUERY_PRESENCE` (`0x0A05`) and the
   frozen `wy_presence_state` record (`WY_PRESENCE_STATE_MIN_SIZE`); exported C
   functions remain unchanged and the matching lock/layout-probe update records
-  the added struct and constants.
+  the added struct and constants. Dynamic slots and a11y relations add
+  `WY_ACTION_SLOT_ATTACH`/`DETACH`/`CLEAR` (`0x0046..0x0048`),
+  `WY_EVENT_SLOT_CHANGED` (`0x0123`, LIFECYCLE) and `WY_EVENT_INVALID_CHANGED`
+  (`0x0124`, VALUE), `WY_PROP_A11Y_LABELLED_BY`/`DESCRIBED_BY`/`CONTROLS`/`OWNS`/
+  `ACTIVE_DESCENDANT`/`INVALID`/`REQUIRED` (`0x0B06..0x0B0C`), `WY_QUERY_A11Y_RELATIONS`
+  (`0x0A06`) with `wy_a11y_relations` (`WY_A11Y_RELATIONS_MIN_SIZE`), and the
+  appended `wy_a11y_flags` bits `WY_A11Y_HAS_POPUP`/`MODAL`/`REQUIRED`/`INVALID`
+  (`1u<<7..1u<<10`). `wy_a11y_info` and `wy_slot` layouts are unchanged; the
+  exported C function count remains 201 and the lock/layout probe record the
+  additive struct/header updates. `WY_PROP_DESCRIPTION` is now common to all
+  component types and mirrors to the a11y description until an explicit
+  `WY_PROP_A11Y_DESCRIPTION` is set.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
 `SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
 state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The

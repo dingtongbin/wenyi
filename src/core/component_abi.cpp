@@ -703,7 +703,10 @@ wy_status SetProperty(Lookup& lookup, uint32_t prop, const wy_value& value,
   if (prop >= 0x0001 && prop <= 0x0012) {
     return SetCommonProperty(lookup, prop, value, operation);
   }
-  if (prop >= 0x0B01 && prop <= 0x0B05) {
+  if (prop >= 0x0B01 && prop <= WY_PROP_REQUIRED) {
+    return SetCommonProperty(lookup, prop, value, operation);
+  }
+  if (prop == WY_PROP_DESCRIPTION) {
     return SetCommonProperty(lookup, prop, value, operation);
   }
   if (prop >= WY_PROP_PRESENCE_PHASE && prop <= WY_PROP_PRESENCE_HIDE_ON_EXIT) {
@@ -1097,9 +1100,47 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         }
       } else {
         node->MutableA11yDescription() = std::move(text);
+        if (data != nullptr) {
+          data->flags |= 2u; /* a11y description is explicit */
+        }
       }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
+    }
+    case WY_PROP_DESCRIPTION: {
+      if (value.kind != WY_VALUE_STR) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "description expects a string", 11,
+                    operation);
+      }
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      std::string text;
+      const wy_status status = wenyi::CopyInputString(value.str, &text, operation, lookup.ctx);
+      if (status != WY_OK) {
+        return status;
+      }
+      data->description = std::move(text);
+      if ((data->flags & 2u) == 0) {
+        node->MutableA11yDescription() = data->description;
+      }
+      wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
+      return WY_OK;
+    }
+    case WY_PROP_A11Y_LABELLED_BY:
+    case WY_PROP_A11Y_DESCRIBED_BY:
+    case WY_PROP_A11Y_CONTROLS:
+    case WY_PROP_A11Y_OWNS:
+    case WY_PROP_A11Y_ACTIVE_DESCENDANT:
+      return wenyi::SetA11yRelationProperty(lookup.ctx, lookup.id, prop, value, operation);
+    case WY_PROP_INVALID:
+    case WY_PROP_REQUIRED: {
+      if (data == nullptr) {
+        return Fail(lookup.ctx, WY_ERR_INVALID_STATE, "component has no state", 24, operation);
+      }
+      return prop == WY_PROP_INVALID
+                 ? wenyi::SetInvalidProperty(lookup.ctx, lookup.id, *data, value, operation)
+                 : wenyi::SetRequiredProperty(lookup.ctx, lookup.id, *data, value, operation);
     }
     case WY_PROP_A11Y_FLAGS: {
       int64_t flags = 0;
@@ -1108,6 +1149,14 @@ wy_status SetCommonProperty(Lookup& lookup, uint32_t prop, const wy_value& value
         return Fail(lookup.ctx, WY_ERR_INVALID_ARGUMENT, "a11y flags are invalid", 28, operation);
       }
       node->a11y_flags = static_cast<uint32_t>(flags);
+      if (data != nullptr) {
+        const bool old_invalid = data->invalid;
+        data->invalid = (node->a11y_flags & static_cast<uint32_t>(WY_A11Y_INVALID)) != 0;
+        data->required = (node->a11y_flags & static_cast<uint32_t>(WY_A11Y_REQUIRED)) != 0;
+        if (data->invalid != old_invalid) {
+          wenyi::ApplyStateStyle(lookup.ctx, lookup.id, *data);
+        }
+      }
       wenyi::A11yNotifyStructure(lookup.ctx, lookup.id);
       return WY_OK;
     }
@@ -4427,6 +4476,7 @@ wy_status SetOverlayProperty(Lookup& lookup, uint32_t prop, const wy_value& valu
       const bool was_trapping = wenyi::OverlayLayerIsTrapping(lookup.ctx, lookup.id);
       if (prop == WY_PROP_MODAL) {
         data->modal = parsed;
+        wenyi::SyncOverlayModalA11y(lookup.ctx, lookup.id, *data);
       } else if (prop == WY_PROP_CLOSE_ON_ESCAPE) {
         data->close_on_escape = parsed;
       } else if (prop == WY_PROP_CLOSE_ON_BACKDROP) {
@@ -4762,6 +4812,27 @@ wy_status GetProperty(Lookup& lookup, uint32_t prop, wy_value* out, std::string_
       break;
     case WY_PROP_A11Y_VALUE_NOW:
       result = MakeF64(node->a11y_value_now);
+      break;
+    case WY_PROP_A11Y_LABELLED_BY:
+      result = MakeHandle(node->A11yRelations().labelled_by);
+      break;
+    case WY_PROP_A11Y_DESCRIBED_BY:
+      result = MakeHandle(node->A11yRelations().described_by);
+      break;
+    case WY_PROP_A11Y_CONTROLS:
+      result = MakeHandle(node->A11yRelations().controls);
+      break;
+    case WY_PROP_A11Y_OWNS:
+      result = MakeHandle(node->A11yRelations().owns);
+      break;
+    case WY_PROP_A11Y_ACTIVE_DESCENDANT:
+      result = MakeHandle(node->A11yRelations().active_descendant);
+      break;
+    case WY_PROP_INVALID:
+      result = MakeBool(data != nullptr && data->invalid);
+      break;
+    case WY_PROP_REQUIRED:
+      result = MakeBool(data != nullptr && data->required);
       break;
     case WY_PROP_TEXT:
     case WY_PROP_LABEL:
@@ -6314,6 +6385,7 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         break;
       case WY_TYPE_MODAL:
         lookup.node->a11y_role = WY_A11Y_ROLE_DIALOG;
+        lookup.node->a11y_flags |= WY_A11Y_MODAL;
         break;
       case WY_TYPE_NOTIFICATION:
         AssignA11yRole(lookup.node, WY_A11Y_ROLE_ALERT);
@@ -6937,6 +7009,186 @@ wy_status WY_CALL wy_component_unsubscribe(wy_context* ctx, wy_subscription subs
     }
   }
   return Fail(ctx, WY_ERR_NOT_FOUND, "subscription does not exist", 59, "component.unsubscribe");
+}
+
+wy_status SlotInvokeAction(Lookup& lookup, uint32_t action, const wy_value* args, uint32_t argc) {
+  constexpr int32_t kInvokeOperation = 52;
+  wy_context* ctx = lookup.ctx;
+  if (ctx == nullptr || lookup.id == 0 || lookup.node == nullptr || lookup.data == nullptr) {
+    return Fail(ctx, WY_ERR_INVALID_STATE, "slot host has no component state", 24,
+                "component.invoke");
+  }
+  auto read_slot_id = [&](const wy_value& value, uint32_t* out) -> wy_status {
+    int64_t slot_id = 0;
+    if (!IntegerValue(value, &slot_id) || slot_id <= 0 ||
+        slot_id > static_cast<int64_t>(UINT32_MAX)) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot_id must be a positive 32-bit integer",
+                  kInvokeOperation, "component.invoke");
+    }
+    *out = static_cast<uint32_t>(slot_id);
+    return WY_OK;
+  };
+  auto find_slot_index = [&](ComponentData& data, uint32_t slot_id) -> int64_t {
+    for (size_t index = 0; index < data.slots.size(); ++index) {
+      if (data.slots[index].slot_id == slot_id) {
+        return static_cast<int64_t>(index);
+      }
+    }
+    return -1;
+  };
+  auto dispatch_slot_changed = [&](uint32_t slot_id, int32_t resulting_index) {
+    wy_value payload = wy_value_i64(static_cast<int64_t>(slot_id));
+    wenyi::DispatchComponentEvent(ctx, lookup.id, WY_EVENT_SLOT_CHANGED, &payload, nullptr, nullptr,
+                                  resulting_index, 0);
+  };
+
+  if (action == WY_ACTION_SLOT_CLEAR) {
+    if (argc != 0) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot_clear takes no arguments", kInvokeOperation,
+                  "component.invoke");
+    }
+    ComponentData& data = *lookup.data;
+    if (data.slots.empty()) {
+      return WY_OK;
+    }
+    const wy_status prepared = wenyi::PrepareComponentEventDispatch(ctx);
+    if (prepared != WY_OK) {
+      return prepared;
+    }
+    data.slots.clear();
+    wenyi::A11yNotifyStructure(ctx, lookup.id);
+    dispatch_slot_changed(0, -1);
+    return WY_OK;
+  }
+
+  if (action == WY_ACTION_SLOT_DETACH) {
+    if (argc != 1) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot_detach expects slot_id", kInvokeOperation,
+                  "component.invoke");
+    }
+    uint32_t slot_id = 0;
+    const wy_status id_status = read_slot_id(args[0], &slot_id);
+    if (id_status != WY_OK) {
+      return id_status;
+    }
+    ComponentData& data = *lookup.data;
+    const int64_t index = find_slot_index(data, slot_id);
+    if (index < 0) {
+      return Fail(ctx, WY_ERR_NOT_FOUND, "slot was not found", 55, "component.invoke");
+    }
+    const wy_status prepared = wenyi::PrepareComponentEventDispatch(ctx);
+    if (prepared != WY_OK) {
+      return prepared;
+    }
+    data.slots.erase(data.slots.begin() + static_cast<ptrdiff_t>(index));
+    wenyi::A11yNotifyStructure(ctx, lookup.id);
+    dispatch_slot_changed(slot_id, -1);
+    return WY_OK;
+  }
+
+  // WY_ACTION_SLOT_ATTACH
+  if (argc < 2 || argc > 3) {
+    return Fail(ctx, WY_ERR_INVALID_ARGUMENT,
+                "slot_attach expects slot_id, child and optional name", kInvokeOperation,
+                "component.invoke");
+  }
+  uint32_t slot_id = 0;
+  const wy_status id_status = read_slot_id(args[0], &slot_id);
+  if (id_status != WY_OK) {
+    return id_status;
+  }
+  if (args[1].kind != WY_VALUE_HANDLE) {
+    return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot child must be a handle", 18,
+                "component.invoke");
+  }
+  const wy_node child = args[1].handle;
+  std::string name;
+  if (argc == 3) {
+    if (args[2].kind != WY_VALUE_STR) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot name must be a string", 11,
+                  "component.invoke");
+    }
+    const wy_status name_status =
+        wenyi::CopyInputString(args[2].str, &name, "component.invoke", ctx);
+    if (name_status != WY_OK) {
+      return name_status;
+    }
+  }
+  wy_node child_parent = 0;
+  if (child != 0) {
+    Node* child_node = wenyi::FindNode(ctx, child);
+    if (child_node == nullptr) {
+      return Fail(ctx, WY_ERR_INVALID_HANDLE, "slot child is invalid", 50, "component.invoke");
+    }
+    if (child == lookup.id || wenyi::IsDescendant(ctx, child, lookup.id)) {
+      return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot child would create a tree cycle", 79,
+                  "component.invoke");
+    }
+    child_parent = child_node->parent;
+  }
+  ComponentData& data = *lookup.data;
+  int64_t existing_index = find_slot_index(data, slot_id);
+  if (existing_index >= 0) {
+    const wenyi::ComponentSlotRecord& existing = data.slots[static_cast<size_t>(existing_index)];
+    if (existing.child == child && (child == 0 || child_parent == lookup.id)) {
+      if (existing.name == name) {
+        return WY_OK;  // Idempotent re-attach: no state change, event or allocation.
+      }
+      const wy_status prepared = wenyi::PrepareComponentEventDispatch(ctx);
+      if (prepared != WY_OK) {
+        return prepared;
+      }
+      data.slots[static_cast<size_t>(existing_index)].name = std::move(name);
+      wenyi::A11yNotifyStructure(ctx, lookup.id);
+      dispatch_slot_changed(slot_id, static_cast<int32_t>(existing_index));
+      return WY_OK;
+    }
+  }
+  const wy_status prepared = wenyi::PrepareComponentEventDispatch(ctx);
+  if (prepared != WY_OK) {
+    return prepared;
+  }
+  if (existing_index < 0) {
+    try {
+      data.slots.reserve(data.slots.size() + 1);
+    } catch (...) {
+      return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "slot record allocation failed", 1,
+                  "component.invoke");
+    }
+  }
+  if (child != 0) {
+    const wy_status parent_status =
+        wy_component_set_parent(ctx, child, lookup.id, static_cast<uint32_t>(-1));
+    if (parent_status != WY_OK) {
+      return parent_status;
+    }
+    if (wenyi::DataFor(ctx, lookup.id) == nullptr) {
+      return Fail(ctx, WY_ERR_INVALID_STATE, "slot host disappeared", 24, "component.invoke");
+    }
+    lookup.data = wenyi::DataFor(ctx, lookup.id);
+    lookup.node = wenyi::FindNode(ctx, lookup.id);
+    if (lookup.data == nullptr || lookup.node == nullptr) {
+      return Fail(ctx, WY_ERR_INVALID_HANDLE, "slot host is invalid", 2, "component.invoke");
+    }
+  }
+  existing_index = find_slot_index(*lookup.data, slot_id);
+  int32_t resulting_index = -1;
+  if (existing_index >= 0) {
+    wenyi::ComponentSlotRecord& record = lookup.data->slots[static_cast<size_t>(existing_index)];
+    record.name = std::move(name);
+    record.child = child;
+    resulting_index = static_cast<int32_t>(existing_index);
+  } else {
+    wenyi::ComponentSlotRecord record;
+    record.slot_id = slot_id;
+    record.name = std::move(name);
+    record.child = child;
+    lookup.data->slots.push_back(std::move(record));
+    resulting_index = static_cast<int32_t>(lookup.data->slots.size() - 1);
+  }
+  wenyi::A11yNotifyStructure(ctx, lookup.id);
+  dispatch_slot_changed(slot_id, resulting_index);
+  return WY_OK;
 }
 
 wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, uint32_t action,
@@ -7844,6 +8096,11 @@ wy_status WY_CALL wy_component_invoke(wy_context* ctx, wy_component component, u
       }
       return WY_OK;
     }
+    case WY_ACTION_SLOT_ATTACH:
+    case WY_ACTION_SLOT_DETACH:
+    case WY_ACTION_SLOT_CLEAR: {
+      return SlotInvokeAction(lookup, action, args, argc);
+    }
     case WY_ACTION_FOCUS_FIRST:
     case WY_ACTION_FOCUS_LAST:
     case WY_ACTION_FOCUS_NEXT:
@@ -8198,6 +8455,14 @@ wy_status WY_CALL wy_component_query(wy_context* ctx, wy_component component, ui
       wy_query_item item = make_item(query);
       item.data = &info;
       item.data_size = sizeof(info);
+      return invoke(&item);
+    }
+    case WY_QUERY_A11Y_RELATIONS: {
+      wy_a11y_relations relations = {};
+      wenyi::FillA11yRelations(ctx, lookup.id, lookup.data, &relations);
+      wy_query_item item = make_item(query);
+      item.data = &relations;
+      item.data_size = sizeof(relations);
       return invoke(&item);
     }
     case WY_QUERY_COMPUTED_STYLE:
@@ -8935,6 +9200,7 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
                 "component.set_a11y");
   }
   Node* node = lookup.node;
+  const bool old_invalid = lookup.data != nullptr && lookup.data->invalid;
   if (info == nullptr) {
     node->a11y_role = WY_A11Y_ROLE_NONE;
     node->a11y_flags = 0;
@@ -8958,6 +9224,9 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
       if (info->description != nullptr) {
         node->MutableA11yDescription().assign(info->description,
                                               wenyi::BoundedCStringLength(info->description));
+        if (lookup.data != nullptr) {
+          lookup.data->flags |= 2u;
+        }
       }
     } catch (...) {
       return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "a11y string allocation failed", 1,
@@ -8967,6 +9236,13 @@ wy_status WY_CALL wy_component_set_a11y(wy_context* ctx, wy_component component,
     node->a11y_value_max = info->value_max;
     node->a11y_value_now = info->value_now;
     node->a11y_input_scope = info->input_scope;
+  }
+  if (lookup.data != nullptr) {
+    lookup.data->invalid = (node->a11y_flags & static_cast<uint32_t>(WY_A11Y_INVALID)) != 0;
+    lookup.data->required = (node->a11y_flags & static_cast<uint32_t>(WY_A11Y_REQUIRED)) != 0;
+    if (lookup.data->invalid != old_invalid) {
+      wenyi::ApplyStateStyle(ctx, component, *lookup.data);
+    }
   }
   wenyi::A11yNotifyStructure(ctx, component);
   return WY_OK;

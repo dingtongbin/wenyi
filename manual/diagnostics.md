@@ -38,6 +38,14 @@ debug names and Popup placement records. Debug control accepts `"category":
 "overlay"` through the same snapshot command path; there is no second debug
 store.
 
+The `a11y` core snapshot (`WY_DIAG_CORE_A11Y`) includes each node's relation
+handles (`labelled_by`, `described_by`, `controls`, `owns`,
+`active_descendant`) in addition to numeric `flags` (including the new
+`HAS_POPUP`/`MODAL`/`REQUIRED`/`INVALID` bits), role, name, description,
+value, bounds and focus state; `wy_context_dump_a11y` emits the same relation
+fields. Relation handles are numeric component handles only (no pointers or
+platform objects).
+
 The `motion` core category (`WY_DIAG_CORE_MOTION = 19`) exposes frame-need and
 active motion state: `needs_frame`, `frame_reasons` (`dirty`, `frame_requested`,
 `animations`, `style_transitions`, `presence`, `caret`, `scroll_fling`,

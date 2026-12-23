@@ -85,6 +85,9 @@ uint32_t ActiveStyleState(const Node& node, const ComponentData& data) {
   if (!node.enabled) {
     return WY_STYLE_STATE_DISABLED;
   }
+  if (data.invalid) {
+    return WY_STYLE_STATE_ERROR;
+  }
   if (data.selected_candidate >= 0) {
     return WY_STYLE_STATE_SELECTED;
   }
@@ -114,7 +117,10 @@ const wy_style* SelectStateStyle(const Node& node, const ComponentData& data) {
   if (!node.enabled) {
     chosen = StateStyle(data, WY_STYLE_STATE_DISABLED);
   } else {
-    if (data.selected_candidate >= 0) {
+    if (data.invalid) {
+      chosen = StateStyle(data, WY_STYLE_STATE_ERROR);
+    }
+    if (chosen == nullptr && data.selected_candidate >= 0) {
       chosen = StateStyle(data, WY_STYLE_STATE_SELECTED);
     }
     if (chosen == nullptr && data.pressed) {
@@ -581,6 +587,7 @@ void InvalidateComponentSubtree(wy_context* ctx, wy_node id) {
   InvalidateSubtreeAnimations(ctx, id);
   OverlayHandleSubtreeDestroyed(ctx, id);
   CompositeHandleSubtreeDestroyed(ctx, id);
+  A11yHandleSubtreeDestroyed(ctx, id);
 }
 
 namespace {
@@ -3421,6 +3428,63 @@ void SetTriggerExpandedState(wy_context* ctx, wy_node trigger, bool expanded) {
   }
 }
 
+void SyncTriggerPopupA11y(wy_context* ctx, wy_node trigger, wy_node overlay, bool attached) {
+  if (ctx == nullptr || trigger == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, trigger);
+  if (node == nullptr) {
+    return;
+  }
+  const uint32_t previous = node->a11y_flags;
+  bool relation_changed = false;
+  NodeA11yRelations* relations = node->extras != nullptr ? &node->extras->a11y_relations : nullptr;
+  if (attached) {
+    node->a11y_flags |= static_cast<uint32_t>(WY_A11Y_HAS_POPUP);
+    if (relations != nullptr && !relations->controls_explicit) {
+      if (relations->controls != overlay || !relations->controls_auto) {
+        relations->controls = overlay;
+        relations->controls_auto = true;
+        relation_changed = true;
+      }
+    }
+    if (relation_changed && ctx->app.components != nullptr) {
+      ctx->app.components->has_a11y_relations = true;
+    }
+  } else {
+    node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_HAS_POPUP);
+    if (relations != nullptr && relations->controls_auto) {
+      relations->controls = 0;
+      relations->controls_auto = false;
+      relation_changed = true;
+    }
+  }
+  if (node->a11y_flags != previous || relation_changed) {
+    A11yNotifyStructure(ctx, trigger);
+  }
+}
+
+void ClearTriggerA11y(wy_context* ctx, wy_node trigger) {
+  if (ctx == nullptr || trigger == 0) {
+    return;
+  }
+  Node* node = FindNode(ctx, trigger);
+  if (node == nullptr) {
+    return;
+  }
+  const uint32_t previous = node->a11y_flags;
+  bool relation_changed = false;
+  node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED | WY_A11Y_HAS_POPUP);
+  if (node->extras != nullptr && node->extras->a11y_relations.controls_auto) {
+    node->extras->a11y_relations.controls = 0;
+    node->extras->a11y_relations.controls_auto = false;
+    relation_changed = true;
+  }
+  if (node->a11y_flags != previous || relation_changed) {
+    A11yNotifyStructure(ctx, trigger);
+  }
+}
+
 void DispatchTriggerChangedEvent(wy_context* ctx, wy_node overlay, wy_node trigger) {
   if (ctx == nullptr || overlay == 0 || FindNode(ctx, overlay) == nullptr) {
     return;
@@ -3453,7 +3517,7 @@ void UnbindOverlayTrigger(wy_context* ctx, wy_node overlay, ComponentData& data,
       trigger_data != nullptr && trigger_data->trigger_overlay == overlay) {
     trigger_data->trigger_overlay = 0;
   }
-  SetTriggerExpandedState(ctx, trigger, false);
+  SyncTriggerA11y(ctx, overlay, trigger);
   MarkOverlayAnchorChanged(ctx, overlay, data);
   if (emit_event) {
     DispatchTriggerChangedEvent(ctx, overlay, 0);
@@ -3467,8 +3531,10 @@ void SyncTriggerA11y(wy_context* ctx, wy_node overlay, wy_node trigger) {
     return;
   }
   const ComponentData* data = DataFor(ctx, overlay);
-  const bool expanded = data != nullptr && data->open && data->trigger == trigger;
-  SetTriggerExpandedState(ctx, trigger, expanded);
+  const bool attached =
+      data != nullptr && data->trigger == trigger && IsTriggerOverlayType(data->type_id);
+  SetTriggerExpandedState(ctx, trigger, attached && data->open);
+  SyncTriggerPopupA11y(ctx, trigger, overlay, attached);
 }
 
 void ClearOverlayTrigger(wy_context* ctx, wy_node overlay, bool emit_event) {
@@ -3539,7 +3605,7 @@ wy_status SetOverlayTrigger(wy_context* ctx, wy_node overlay, wy_node trigger) {
     // closing it, clear expanded, and notify the previous overlay first.
     previous_data->trigger = 0;
     trigger_data->trigger_overlay = 0;
-    SetTriggerExpandedState(ctx, trigger, false);
+    SyncTriggerA11y(ctx, previous_overlay, trigger);
     MarkOverlayAnchorChanged(ctx, previous_overlay, *previous_data);
     DispatchTriggerChangedEvent(ctx, previous_overlay, 0);
   }
@@ -3950,6 +4016,7 @@ void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id) {
     return;
   }
   data->type_id = type_id;
+  SyncOverlayModalA11y(ctx, id, *data);
   const bool modal_type = type_id == WY_TYPE_MODAL;
   const bool popup_trap = type_id == WY_TYPE_POPUP && (data->focus_trap || data->modal);
   bool captured_new_focus = false;
@@ -4404,16 +4471,14 @@ void OverlayHandleSubtreeDestroyed(wy_context* ctx, wy_node root) {
             trigger_node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
           }
         } else {
-          SetTriggerExpandedState(ctx, trigger_id, false);
+          SyncTriggerA11y(ctx, id, trigger_id);
         }
       }
     }
     if (data->trigger_overlay != 0) {
       const wy_node overlay_id = data->trigger_overlay;
       data->trigger_overlay = 0;
-      if (Node* trigger_node = FindNode(ctx, id); trigger_node != nullptr) {
-        trigger_node->a11y_flags &= ~static_cast<uint32_t>(WY_A11Y_EXPANDED);
-      }
+      ClearTriggerA11y(ctx, id);
       if (overlay_id == 0 || contains(overlay_id)) {
         return;
       }

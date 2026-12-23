@@ -207,7 +207,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
   const int ops = 1 + static_cast<int>(reader.U8() % kMaxOps);
   for (int step = 0; step < ops && reader.Remaining(); ++step) {
-    switch (reader.U8() % 30) {
+    switch (reader.U8() % 31) {
       case 0: {  // Style the root or a live box.
         wy_style style = ReadStyle(&reader);
         wy_node target = wy_context_root(ctx);
@@ -719,6 +719,60 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                                  &value);
               }
             }
+          }
+        }
+        break;
+      }
+      case 30: {  // Dynamic slots, a11y relations/flags, and destroyed targets.
+        wy_component host = trigger_buttons[reader.U8() % 2];
+        if (host == 0 && composite_scope != 0) {
+          host = composite_scope;
+        }
+        if (host != 0) {
+          const int slot_pick = reader.U8() % 3;
+          const int64_t slot_ids[] = {-1, 0, 1, 2, 99};
+          wy_value args[3] = {wy_value_i64(slot_ids[reader.U8() % 5]), wy_value_handle(0),
+                              wy_value_i64(0)};
+          if (slot_pick == 0) {
+            const wy_component candidates[4] = {0, host, trigger_buttons[reader.U8() % 2],
+                                                composite_items[reader.U8() % 3]};
+            args[1] = wy_value_handle(candidates[reader.U8() % 4]);
+            size_t length = 0;
+            const uint8_t* bytes = reader.Bytes(&length, 24);
+            args[2] =
+                wy_value_str(reinterpret_cast<const char*>(bytes), static_cast<uint32_t>(length));
+            wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, args,
+                                2 + static_cast<uint32_t>(reader.U8() % 2), nullptr);
+          } else if (slot_pick == 1) {
+            wy_component_invoke(ctx, host, WY_ACTION_SLOT_DETACH, args, 1, nullptr);
+          } else {
+            wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr);
+          }
+          const uint32_t relation_props[] = {WY_PROP_A11Y_LABELLED_BY, WY_PROP_A11Y_DESCRIBED_BY,
+                                             WY_PROP_A11Y_CONTROLS, WY_PROP_A11Y_OWNS,
+                                             WY_PROP_A11Y_ACTIVE_DESCENDANT};
+          const uint32_t relation_prop = relation_props[reader.U8() % 5];
+          const wy_component targets[5] = {0, host, trigger_buttons[0], trigger_buttons[1],
+                                           composite_items[reader.U8() % 3]};
+          const wy_component target = targets[reader.U8() % 5];
+          wy_component_set_handle(ctx, host, relation_prop, target);
+          wy_component_set_bool(ctx, host,
+                                reader.U8() % 2 == 0 ? WY_PROP_INVALID : WY_PROP_REQUIRED,
+                                reader.U8() % 2);
+          wy_a11y_relations relations = {};
+          wy_component_query(ctx, host, WY_QUERY_A11Y_RELATIONS, nullptr, 0,
+                             FuzzPresenceQueryCallback, &relations);
+          if (reader.U8() % 2 == 0) {
+            const int index = reader.U8() % 3;
+            if (composite_items[index] != 0) {
+              wy_component_destroy(ctx, composite_items[index]);
+              composite_items[index] = 0;
+            }
+          }
+          wy_buffer* a11y_buffer = nullptr;
+          if (wy_context_snapshot_json(ctx, WY_DIAG_CORE_A11Y, 0, &a11y_buffer) == WY_OK &&
+              a11y_buffer != nullptr) {
+            wy_buffer_release(a11y_buffer);
           }
         }
         break;

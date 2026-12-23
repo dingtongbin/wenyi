@@ -1489,6 +1489,101 @@ void TestWindowOwnedTeardown() {
   wy_context_destroy(ctx);
 }
 
+struct ControlledCheckboxProbe {
+  wy_store* store = nullptr;
+  wy_store_slice slice = 0;
+  uint64_t key = 1;
+  int checked_events = 0;
+};
+
+int32_t WY_CALL OnControlledChecked(void* user, const wy_component_event* event) {
+  auto* probe = static_cast<ControlledCheckboxProbe*>(user);
+  if (probe == nullptr || event == nullptr || event->event_id != WY_EVENT_CHECKED_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  ++probe->checked_events;
+  wy_value value = wy_value_bool(event->payload.u64 != 0 ? 1 : 0);
+  (void)wy_store_set(probe->store, probe->slice, probe->key, &value);
+  return WY_EVENT_CONTINUE;
+}
+
+void TestControlledCheckboxBinding() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_app* app = MakeApp(ctx);
+  WY_TEST_CHECK(app != nullptr);
+  if (app == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  wy_store* store = wy_app_store(app);
+  wy_store_field_desc field = MakeField(1, WY_VALUE_BOOL, "checked");
+  wy_store_slice_desc slice_desc = {};
+  slice_desc.struct_size = WY_STORE_SLICE_DESC_MIN_SIZE;
+  slice_desc.id = 9101;
+  slice_desc.scope = WY_STORE_SCOPE_APP;
+  slice_desc.name = wy_str{19, WY_STR_STATIC, "controlled.checkbox"};
+  slice_desc.fields = &field;
+  slice_desc.field_count = 1;
+  wy_store_slice slice = 0;
+  WY_TEST_CHECK_EQ(wy_store_slice_create(store, &slice_desc, &slice), WY_OK);
+  const wy_value initial = wy_value_bool(0);
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &initial), WY_OK);
+
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_CHECKBOX;
+  desc.parent = wy_context_root(ctx);
+  wy_component checkbox = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &checkbox), WY_OK);
+  ControlledCheckboxProbe probe;
+  probe.store = store;
+  probe.slice = slice;
+  probe.key = 1;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, checkbox, WY_EVENT_CHECKED_CHANGED,
+                                                OnControlledChecked, &probe, &subscription),
+                   WY_OK);
+  wy_store_binding_desc binding_desc = {};
+  binding_desc.struct_size = WY_STORE_BINDING_DESC_MIN_SIZE;
+  binding_desc.source_kind = WY_BINDING_SOURCE_SLICE;
+  binding_desc.slice = slice;
+  binding_desc.key = 1;
+  binding_desc.component = checkbox;
+  binding_desc.property = WY_PROP_CHECKED;
+  wy_binding binding = 0;
+  WY_TEST_CHECK_EQ(wy_store_bind(store, &binding_desc, &binding), WY_OK);
+
+  wy_value checked = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK(checked.u64 == 0);
+
+  // Store binding -> component property.
+  const wy_value on = wy_value_bool(1);
+  WY_TEST_CHECK_EQ(wy_store_set(store, slice, 1, &on), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK(checked.u64 != 0);
+  const int events_after_store = probe.checked_events;
+  WY_TEST_CHECK(events_after_store >= 1);
+
+  // Component interaction event -> application store update (controlled loop).
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, checkbox, WY_ACTION_TOGGLE, nullptr, 0, nullptr),
+                   WY_OK);
+  wy_value stored = wy_value_zero();
+  WY_TEST_CHECK_EQ(wy_store_get(store, slice, 1, &stored), WY_OK);
+  WY_TEST_CHECK(stored.kind == WY_VALUE_BOOL && stored.u64 == 0);
+  WY_TEST_CHECK_EQ(wy_component_get(ctx, checkbox, WY_PROP_CHECKED, &checked), WY_OK);
+  WY_TEST_CHECK(checked.u64 == 0);
+  WY_TEST_CHECK_EQ(probe.checked_events, events_after_store + 1);
+
+  WY_TEST_CHECK_EQ(wy_store_unbind(store, binding), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+  wy_app_destroy(app);
+  wy_context_destroy(ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -1497,6 +1592,7 @@ int main() {
   TestKeyedChildren();
   TestPageCacheDeepLinkAndRestore();
   TestMessageRequests();
+  TestControlledCheckboxBinding();
   TestWindowOwnedTeardown();
   return wenyi_test::Failures() == 0 ? 0 : 1;
 }

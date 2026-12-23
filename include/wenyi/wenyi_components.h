@@ -375,7 +375,14 @@ enum {
    * exit completion. Uses the LIFECYCLE event class. */
   WY_EVENT_PRESENCE_PHASE_CHANGED = 0x0120,
   WY_EVENT_PRESENCE_ENTER_COMPLETED = 0x0121,
-  WY_EVENT_PRESENCE_EXIT_COMPLETED = 0x0122
+  WY_EVENT_PRESENCE_EXIT_COMPLETED = 0x0122,
+  /* Emitted on the slot host after a dynamic slot change. payload.i64 is the
+   * slot_id (0 for clear-all); event.index is the resulting slot index or -1
+   * if the record was removed. Uses the LIFECYCLE event class. */
+  WY_EVENT_SLOT_CHANGED = 0x0123,
+  /* Emitted when WY_PROP_INVALID changes. payload is bool new state. Uses the
+   * VALUE event class. */
+  WY_EVENT_INVALID_CHANGED = 0x0124
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -623,6 +630,25 @@ typedef struct wy_presence_state {
 
 #define WY_PRESENCE_STATE_MIN_SIZE ((uint32_t)sizeof(wy_presence_state))
 
+/* Live a11y relation and validation state (WY_QUERY_A11Y_RELATIONS). `flags`
+ * carries the owner's WY_A11Y_* bits; `required`/`invalid` mirror the
+ * WY_A11Y_REQUIRED / WY_A11Y_INVALID convenience bits. Reserved fields are
+ * zero. */
+typedef struct wy_a11y_relations {
+  uint32_t struct_size;
+  uint32_t flags;
+  wy_component labelled_by;
+  wy_component described_by;
+  wy_component controls;
+  wy_component owns;
+  wy_component active_descendant;
+  uint32_t required;
+  uint32_t invalid;
+  uint64_t reserved[4];
+} wy_a11y_relations;
+
+#define WY_A11Y_RELATIONS_MIN_SIZE ((uint32_t)sizeof(wy_a11y_relations))
+
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
  * WY_QUERY_MEDIA_STATE. */
 enum {
@@ -848,6 +874,16 @@ enum {
   WY_PROP_A11Y_DESCRIPTION = 0x0B03,
   WY_PROP_A11Y_FLAGS = 0x0B04,
   WY_PROP_A11Y_VALUE_NOW = 0x0B05,
+  /* Generic a11y relation handles (WY_VALUE_HANDLE; 0 clears; self is invalid;
+   * active_descendant must be a live descendant of the owner). */
+  WY_PROP_A11Y_LABELLED_BY = 0x0B06,
+  WY_PROP_A11Y_DESCRIBED_BY = 0x0B07,
+  WY_PROP_A11Y_CONTROLS = 0x0B08,
+  WY_PROP_A11Y_OWNS = 0x0B09,
+  WY_PROP_A11Y_ACTIVE_DESCENDANT = 0x0B0A,
+  /* Generic invalid/required component state; no core validation rules. */
+  WY_PROP_INVALID = 0x0B0B,
+  WY_PROP_REQUIRED = 0x0B0C,
   WY_PROP_CAMERA = 0x0C01,
   WY_PROP_INSTANCE = 0x0C05,
   WY_PROP_PICKING = 0x0C08,
@@ -1022,6 +1058,11 @@ enum {
   /* Generic component presence actions: idempotent show/hide transitions. */
   WY_ACTION_PRESENCE_SHOW = 0x0044,
   WY_ACTION_PRESENCE_HIDE = 0x0045,
+  /* Dynamic slot composition actions; args: slot_id i64 > 0, child handle
+   * (0 empty), optional name str; detach takes slot_id; clear takes no args. */
+  WY_ACTION_SLOT_ATTACH = 0x0046,
+  WY_ACTION_SLOT_DETACH = 0x0047,
+  WY_ACTION_SLOT_CLEAR = 0x0048,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -1132,7 +1173,9 @@ enum {
   WY_QUERY_COMPOSITE_STATE = 0x0A03,
   WY_QUERY_COMPOSITE_ITEM = 0x0A04,
   /* Generic component presence record (wy_presence_state in item.data). */
-  WY_QUERY_PRESENCE = 0x0A05
+  WY_QUERY_PRESENCE = 0x0A05,
+  /* Generic a11y relations/validation record (wy_a11y_relations in item.data). */
+  WY_QUERY_A11Y_RELATIONS = 0x0A06
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK

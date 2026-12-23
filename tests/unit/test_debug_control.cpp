@@ -353,6 +353,26 @@ void TestIdentityAndProtocol() {
       runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
   WY_TEST_CHECK(Has(scene, "\"schema\":\"wenyi.core.snapshot\""));
   WY_TEST_CHECK(Has(scene, "\"debug_name\":\"greeting.text\""));
+  {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_CONTAINER;
+    desc.parent = wy_context_root(runtime.ctx);
+    wy_component a11y_owner = 0;
+    wy_component a11y_target = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &a11y_owner), WY_OK);
+    desc.type_id = WY_TYPE_BUTTON;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &a11y_target), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_handle(runtime.ctx, a11y_owner, WY_PROP_A11Y_LABELLED_BY, a11y_target),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(runtime.ctx, a11y_owner, WY_PROP_INVALID, 1), WY_OK);
+    const std::string a11y = Command(
+        runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"a11y\"}");
+    WY_TEST_CHECK(Has(a11y, "\"schema\":\"wenyi.core.snapshot\""));
+    WY_TEST_CHECK(Has(a11y, "\"category\":\"a11y\""));
+    WY_TEST_CHECK(Has(a11y, ("\"labelled_by\":" + std::to_string(a11y_target)).c_str()));
+    WY_TEST_CHECK(Has(a11y, "\"active_descendant\":0"));
+  }
   const std::string motion = Command(
       runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"motion\"}");
   WY_TEST_CHECK(Has(motion, "\"schema\":\"wenyi.core.snapshot\""));

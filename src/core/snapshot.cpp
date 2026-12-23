@@ -1639,6 +1639,17 @@ std::string SnapshotA11y(const wy_context* ctx) {
     out.String(A11yRoleName(node->a11y_role));
     out.Key("flags");
     out.UInt(node->a11y_flags);
+    const NodeA11yRelations& relations = node->A11yRelations();
+    out.Key("labelled_by");
+    out.UInt(relations.labelled_by);
+    out.Key("described_by");
+    out.UInt(relations.described_by);
+    out.Key("controls");
+    out.UInt(relations.controls);
+    out.Key("owns");
+    out.UInt(relations.owns);
+    out.Key("active_descendant");
+    out.UInt(relations.active_descendant);
     out.Key("input_scope");
     out.Int(node->a11y_input_scope);
     out.Key("name");

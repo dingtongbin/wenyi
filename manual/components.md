@@ -301,6 +301,99 @@ activation actions (`ACTIVATE`, `TOGGLE`, `ACTIVATE_SCOPE`) and report a
 blocked action with a normalized `VALUE_NONE` result when a result pointer is
 provided.
 
+## Dynamic slots and a11y relations / validation state
+
+Every public component supports dynamic slot records in addition to
+creation-time `wy_component_desc.slots`:
+`WY_ACTION_SLOT_ATTACH(slot_id, child[, name])`,
+`WY_ACTION_SLOT_DETACH(slot_id)` and `WY_ACTION_SLOT_CLEAR`. `slot_id` must be a
+positive 32-bit integer; `child` may be 0 for an empty slot or a live handle.
+Attaching reparents the child under the host as its last child, removes any
+mapping of that child from a previous parent/slot, replaces an existing record
+for the same `slot_id` in place (old child remains a normal host child, not
+destroyed), and prevents a child from occupying two slots of the host by
+removing its old mapping. Invalid child kinds/cycles/self/ancestor return
+`WY_ERR_INVALID_ARGUMENT`; stale handles return `WY_ERR_INVALID_HANDLE`;
+missing detach slots return `WY_ERR_NOT_FOUND`. Re-attaching the same
+slot/child/name is a no-op with no event. Each real change emits
+`WY_EVENT_SLOT_CHANGED` (LIFECYCLE class) on the host with `payload.i64 =
+slot_id` (0 for clear-all) and `event.index` = resulting slot index or `-1`
+when removed; clear on an empty host is a no-op. Detach/clear never destroy
+children; child/host destruction removes dangling records, and reentrant
+destroy follows the existing dispatch rule (destroying the dispatching host
+returns `WY_ERR_REENTRANT`, while descendant destruction is applied with slot
+cleanup). `WY_QUERY_SLOTS` returns records in host vector order.
+
+Generic component a11y relations are six common properties:
+`WY_PROP_A11Y_LABELLED_BY`, `DESCRIBED_BY`, `CONTROLS`, `OWNS` and
+`ACTIVE_DESCENDANT` take `WY_VALUE_HANDLE` (`0` clears; self is
+`WY_ERR_INVALID_ARGUMENT`; stale targets are `WY_ERR_INVALID_HANDLE`;
+`active_descendant` must be a live descendant). `WY_QUERY_A11Y_RELATIONS`
+returns a `wy_a11y_relations` record with `flags` and mirrored
+`required`/`invalid` fields, and `wy_context_dump_a11y` / `WY_DIAG_CORE_A11Y`
+include the relation handles. Setting relations notifies structure. Destroying
+a relation target automatically clears all surviving relations pointing to it
+and notifies the surviving owners, without emitting relation events.
+
+Auto-sync hooks: attaching a Popup/Modal/Notification trigger sets the trigger's
+`WY_A11Y_HAS_POPUP` flag and an auto `controls` relation to the overlay unless
+the application explicitly set `controls`; opening/closing syncs
+`WY_A11Y_EXPANDED`; detach/destroy clears the auto relation and flags without
+clobbering explicit `controls`. Modal overlays (`Modal` type or Popup with
+`WY_PROP_MODAL=true`) set `WY_A11Y_MODAL`. A FocusScope writes its live active
+item handle to `WY_PROP_A11Y_ACTIVE_DESCENDANT` on active changes and clears it
+when no active item exists; explicit `active_descendant` writes from the
+application may be overwritten on the next composite active change.
+
+`WY_PROP_INVALID` and `WY_PROP_REQUIRED` are generic boolean component state
+(default `false`), not core form validation: they toggle `WY_A11Y_INVALID` /
+`WY_A11Y_REQUIRED`, `WY_PROP_INVALID` applies/clears the
+`WY_STYLE_STATE_ERROR` state style via the ordinary state-style pipeline and
+emits `WY_EVENT_INVALID_CHANGED` (VALUE class, payload bool new state) only on
+an actual change; `WY_PROP_REQUIRED` emits no event. No validation rules or
+submit blocking exist in core. `WY_PROP_DESCRIPTION` is also a common string
+property mirrored into the a11y description until the application explicitly
+sets `WY_PROP_A11Y_DESCRIPTION`; kits may use `WY_PROP_DESCRIPTION` for
+validation help text while explicit `WY_PROP_A11Y_DESCRIPTION` remains
+authoritative. Controlled/uncontrolled conventions: transient interaction state
+may live in components, while application state lives in `wenyi_app.h`
+slices/selectors/bindings; component events notify and the application updates
+the store/property.
+
+## Controlled and uncontrolled state conventions
+
+Application state belongs in the `wenyi_app.h` runtime: store slices,
+selectors, bindings, pages, effects and tasks. Core components own only
+transient interaction state when used uncontrolled (`open`, `checked`,
+`expanded`, composite active index, selection, presence phase). Events are
+notifications about those transitions, not a second state store.
+
+A controlled component observes an event or query and writes the authoritative
+value back to the application store or component property. A binding may then
+project the store value into the component property. Example shape:
+
+```c
+/* Controlled checked: application store is authoritative. */
+wy_store_bind(store, &slice_to_checked_binding, &binding);
+/* on WY_EVENT_CHECKED_CHANGED: wy_store_set(store, slice, key, &new_bool); */
+
+/* Controlled open: observe OPENED/CLOSED (or query WY_PROP_OPEN), update the
+ * store key, and bind that key to WY_PROP_OPEN. */
+
+/* Controlled composite active index: observe COMPOSITE_ACTIVE_CHANGED, map
+ * payload.i64 to a store key/target, and bind/apply WY_PROP_COMPOSITE_ACTIVE_INDEX. */
+```
+
+Uncontrolled examples simply call the documented action (`WY_ACTION_TOGGLE`,
+`WY_ACTION_SHOW`/`HIDE`, composite actions) and query the component state. Kits
+may wrap these patterns with helpers but must not introduce a second runtime or
+hidden state store; keep formal validation and application workflows in
+application code/`wenyi_app.h`. The controlled/uncontrolled conventions in brief:
+application state lives in `wenyi_app.h` slices/selectors/bindings, core
+components own transient interaction state when uncontrolled, and events are
+notifications rather than a second store. See `manual/cpp-client.md` for typed
+wrappers.
+
 ## Generic component contract
 
 Applications and language bindings use the generic component surface:

@@ -489,6 +489,49 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
+  Result<wy_a11y_relations> a11y_relations() {
+    wy_a11y_relations relations{};
+    bool captured = false;
+    std::pair<wy_a11y_relations*, bool*> capture{&relations, &captured};
+    const Result<void> result = query(
+        WY_QUERY_A11Y_RELATIONS, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_a11y_relations)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_a11y_relations*, bool*>*>(user);
+          *output->first = *static_cast<const wy_a11y_relations*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_a11y_relations>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_a11y_relations>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_a11y_relations>(relations);
+  }
+
+  Result<void> set_a11y_labelled_by(wy_component target) {
+    return set_handle(WY_PROP_A11Y_LABELLED_BY, target);
+  }
+  Result<void> set_a11y_described_by(wy_component target) {
+    return set_handle(WY_PROP_A11Y_DESCRIBED_BY, target);
+  }
+  Result<void> set_a11y_controls(wy_component target) {
+    return set_handle(WY_PROP_A11Y_CONTROLS, target);
+  }
+  Result<void> set_a11y_owns(wy_component target) { return set_handle(WY_PROP_A11Y_OWNS, target); }
+  Result<void> set_a11y_active_descendant(wy_component target) {
+    return set_handle(WY_PROP_A11Y_ACTIVE_DESCENDANT, target);
+  }
+  Result<void> set_description(std::string_view text) { return set_str(WY_PROP_DESCRIPTION, text); }
+  Result<void> set_invalid(bool value) { return set_bool(WY_PROP_INVALID, value); }
+  Result<void> set_required(bool value) { return set_bool(WY_PROP_REQUIRED, value); }
+
   Result<void> set_visible(bool value) { return set_bool(WY_PROP_VISIBLE, value); }
   Result<void> set_enabled(bool value) { return set_bool(WY_PROP_ENABLED, value); }
   // FocusNode dispatches focus-in/out to public node hooks. WY_PROP_FOCUSED is
@@ -686,6 +729,37 @@ class Component {
     }
     const wy_status status =
         wy_component_set_parent(context_->native_handle(), handle_, parent, index);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
+  Result<void> slot_attach(int64_t slot_id, wy_component child = 0, std::string_view name = {}) {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    const char* name_data = name.empty() ? "" : name.data();
+    wy_value args[3] = {wy_value_i64(slot_id), wy_value_handle(child),
+                        wy_value_str(name_data, static_cast<uint32_t>(name.size()))};
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_ATTACH, args, 3, nullptr);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
+  Result<void> slot_detach(int64_t slot_id) {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    wy_value arg = wy_value_i64(slot_id);
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_DETACH, &arg, 1, nullptr);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
+  Result<void> slot_clear() {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
@@ -969,6 +1043,18 @@ class Component {
     return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
                                            WY_EVENT_PRESENCE_EXIT_COMPLETED,
                                            std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_slot_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_SLOT_CHANGED, std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_invalid_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_VALUE),
+                                           WY_EVENT_INVALID_CHANGED, std::forward<F>(callback));
   }
 
   // Compatibility alias for the committed text-input event. The callback now

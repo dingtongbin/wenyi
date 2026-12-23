@@ -2189,6 +2189,141 @@ bool TestOpaqueRoundedBorderSharedGeometry() {
   return ok;
 }
 
+wy_canvas* BeginEffectCanvas(wy_context* ctx, float width, float height) {
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc, sizeof(desc));
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = width;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = height;
+  return wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+}
+
+void DrawCanvasEffectShape(wy_canvas* canvas, int kind, wy_color color, wy_color gradient_end) {
+  if (kind == 2) {
+    wy_stroke stroke = {};
+    stroke.struct_size = sizeof(stroke);
+    stroke.width = 10.0f;
+    stroke.color = color;
+    stroke.cap = WY_CAP_BUTT;
+    stroke.join = WY_JOIN_MITER;
+    stroke.miter_limit = 4.0f;
+    wy_canvas_begin_path(canvas);
+    wy_canvas_move_to(canvas, 10.0f, 20.0f);
+    wy_canvas_line_to(canvas, 30.0f, 20.0f);
+    wy_canvas_stroke(canvas, &stroke);
+    return;
+  }
+  if (kind == 1) {
+    const wy_gradient_stop stops[2] = {{0.0f, color}, {1.0f, gradient_end}};
+    wy_gradient gradient = {};
+    gradient.struct_size = sizeof(gradient);
+    gradient.type = WY_GRADIENT_LINEAR;
+    gradient.spread = WY_GRADIENT_PAD;
+    gradient.start = wy_point{10.0f, 10.0f};
+    gradient.end = wy_point{30.0f, 10.0f};
+    gradient.stops = stops;
+    gradient.stop_count = 2;
+    wy_canvas_begin_path(canvas);
+    wy_canvas_rect(canvas, wy_rect{10.0f, 10.0f, 20.0f, 20.0f}, 0.0f, 0.0f);
+    wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+    return;
+  }
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{10.0f, 10.0f, 20.0f, 20.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, color, WY_FILL_NONZERO);
+}
+
+const char* CanvasEffectLabel(int kind, const char* effect) {
+  if (kind == 1) {
+    return effect[0] == 's' ? "scaled canvas gradient shadow edge"
+                            : "scaled canvas gradient blur edge";
+  }
+  if (kind == 2) {
+    return effect[0] == 's' ? "scaled canvas stroke shadow edge" : "scaled canvas stroke blur edge";
+  }
+  return effect[0] == 's' ? "scaled canvas fill shadow edge" : "scaled canvas fill blur edge";
+}
+
+bool CheckScaledCanvasShadow(float scale, int kind) {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  constexpr wy_color kGradientEnd = {239, 68, 68, 255};
+  constexpr wy_color kShadow = {0, 0, 0, 255};
+  constexpr float kCanvasScale = 1.5f;
+  constexpr float kOffset = 8.0f;
+  wy_context* ctx = CreateScaledContext(200, 100, scale, kBackground);
+  bool ok = Check(ctx != nullptr, "scaled canvas shadow context creates");
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas* canvas = BeginEffectCanvas(ctx, 200.0f, 100.0f);
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_scale(canvas, kCanvasScale, kCanvasScale);
+  wy_canvas_set_shadow(canvas, kOffset, 0.0f, 0.0f, kShadow);
+  DrawCanvasEffectShape(canvas, kind, kFill, kGradientEnd);
+  wy_canvas_set_shadow(canvas, 0.0f, 0.0f, 0.0f, wy_color{0, 0, 0, 0});
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  ok = Check(captured, "scaled canvas shadow capture succeeds") && ok;
+  if (!captured) {
+    return false;
+  }
+  const int x1 = RoundDevice(45.0f * scale);
+  const int y_mid = RoundDevice(30.0f * scale);
+  const int offset = RoundDevice(kOffset * kCanvasScale * scale);
+  ok = CheckPixel(raster, x1 + offset - 2, y_mid, kShadow, CanvasEffectLabel(kind, "shadow"), scale,
+                  2) &&
+       ok;
+  ok = CheckPixel(raster, x1 + offset + 2, y_mid, kBackground, CanvasEffectLabel(kind, "shadow"),
+                  scale, 2) &&
+       ok;
+  return ok;
+}
+
+bool CheckScaledCanvasBlur(float scale, int kind) {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {230, 50, 45, 255};
+  constexpr wy_color kGradientEnd = {30, 80, 230, 255};
+  constexpr float kCanvasScale = 1.5f;
+  constexpr float kBlur = 3.0f;
+  wy_context* ctx = CreateScaledContext(200, 100, scale, kBackground);
+  bool ok = Check(ctx != nullptr, "scaled canvas blur context creates");
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas* canvas = BeginEffectCanvas(ctx, 200.0f, 100.0f);
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_scale(canvas, kCanvasScale, kCanvasScale);
+  wy_canvas_set_blur(canvas, kBlur);
+  DrawCanvasEffectShape(canvas, kind, kFill, kGradientEnd);
+  wy_canvas_set_blur(canvas, 0.0f);
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  ok = Check(captured, "scaled canvas blur capture succeeds") && ok;
+  if (!captured) {
+    return false;
+  }
+  const int radius = static_cast<int>(std::ceil(kBlur * kCanvasScale * scale));
+  const int x1 = RoundDevice(45.0f * scale);
+  const int y_mid = RoundDevice(30.0f * scale);
+  const uint8_t* halo = Pixel(raster, x1 + radius - 1, y_mid);
+  ok = Check(!NearColor(halo, kBackground), CanvasEffectLabel(kind, "blur")) && ok;
+  const uint8_t* outside = Pixel(raster, x1 + radius + 2, y_mid);
+  ok = Check(NearColor(outside, kBackground), CanvasEffectLabel(kind, "blur")) && ok;
+  return ok;
+}
+
 bool TestScaledLayerEffects() {
   constexpr wy_color kBackground = {255, 255, 255, 255};
   constexpr wy_color kFill = {15, 108, 189, 255};
@@ -2256,6 +2391,10 @@ bool TestScaledLayerEffects() {
               Check(NearColor(outside, kBackground), "scaled blur ends beyond scaled kernel") && ok;
         }
       }
+    }
+    for (int kind = 0; kind < 3; ++kind) {
+      ok = CheckScaledCanvasShadow(scale, kind) && ok;
+      ok = CheckScaledCanvasBlur(scale, kind) && ok;
     }
   }
   return ok;
@@ -2365,21 +2504,89 @@ bool TestMultiScaleGradientTextAndCurves() {
   return ok;
 }
 
+bool ContainsNonAsciiByte(const char* text) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != 0; ++p) {
+    if (*p >= 0x80) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ContainsCodepoint(const char* text, uint32_t codepoint) {
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
+  while (*p != 0) {
+    uint32_t decoded = 0;
+    size_t extra = 0;
+    if (*p < 0x80) {
+      decoded = *p;
+    } else if ((*p & 0xE0) == 0xC0) {
+      decoded = *p & 0x1F;
+      extra = 1;
+    } else if ((*p & 0xF0) == 0xE0) {
+      decoded = *p & 0x0F;
+      extra = 2;
+    } else if ((*p & 0xF8) == 0xF0) {
+      decoded = *p & 0x07;
+      extra = 3;
+    } else {
+      ++p;
+      continue;
+    }
+    ++p;
+    bool valid = true;
+    for (size_t index = 0; index < extra; ++index) {
+      if ((*p & 0xC0) != 0x80) {
+        valid = false;
+        break;
+      }
+      decoded = (decoded << 6) | (*p & 0x3F);
+      ++p;
+    }
+    if (valid && decoded == codepoint) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool TestMultiScaleMixedScriptText() {
   constexpr wy_color kBackground = {8, 12, 24, 255};
   const char* const lines[] = {
-      "\167\145\156\171\151\040\155\165\154\164\151\055\104\120\111",
-      "\077\077\040\077\077\077\077\077\077\077\040\077\077\077\077\077\040\143\141\146\077",
-      "\077\077\077\077\077\077\077\040\077\077\077\077\077\040\077\077\040\114\141\164\151\156",
-      "\145\155\157\152\151\040\077\077\040\077\077\040\077\077",
+      "wenyi multi-DPI", "中文 العربية עברית café", "العربية עברית 中文 Latin",
+      "☺ ✓ ♥ 😀 🚀",     "中文 日本語 한국어",      "العربية עברית",
   };
-  const float sizes[] = {20.0f, 18.0f, 18.0f, 22.0f};
-  const float baselines[] = {32.0f, 74.0f, 116.0f, 158.0f};
-  const int bands[4][2] = {{0, 48}, {48, 90}, {90, 132}, {132, 180}};
+  const float sizes[] = {20.0f, 18.0f, 18.0f, 22.0f, 20.0f, 20.0f};
+  const float baselines[] = {28.0f, 68.0f, 108.0f, 152.0f, 192.0f, 232.0f};
+  const int bands[6][2] = {{0, 44}, {44, 84}, {84, 124}, {124, 172}, {172, 212}, {212, 260}};
   const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
   bool ok = true;
+  ok = Check(ContainsNonAsciiByte(lines[1]) && ContainsNonAsciiByte(lines[2]) &&
+                 ContainsNonAsciiByte(lines[3]) && ContainsNonAsciiByte(lines[4]) &&
+                 ContainsNonAsciiByte(lines[5]),
+             "mixed-script lines contain real UTF-8") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[1], 0x4E2D) && ContainsCodepoint(lines[1], 0x0627) &&
+                 ContainsCodepoint(lines[1], 0x05E2) && ContainsCodepoint(lines[1], 0x00E9),
+             "mixed LTR line has CJK/Arabic/Hebrew/Latin codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[2], 0x0627) && ContainsCodepoint(lines[2], 0x05E2) &&
+                 ContainsCodepoint(lines[2], 0x4E2D) && ContainsCodepoint(lines[2], 'L'),
+             "mixed RTL line has Arabic/Hebrew/CJK/Latin codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[3], 0x263A) && ContainsCodepoint(lines[3], 0x1F600) &&
+                 ContainsCodepoint(lines[3], 0x1F680),
+             "emoji-only line has symbol/emoji codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[4], 0x4E2D) && ContainsCodepoint(lines[4], 0x65E5) &&
+                 ContainsCodepoint(lines[4], 0xD55C),
+             "CJK-only line has Chinese/Japanese/Korean codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[5], 0x0627) && ContainsCodepoint(lines[5], 0x05E2),
+             "RTL-only line has Arabic/Hebrew codepoints") &&
+       ok;
   for (float scale : scales) {
-    wy_context* ctx = CreateScaledContext(360, 180, scale, kBackground);
+    wy_context* ctx = CreateScaledContext(360, 260, scale, kBackground);
     ok = Check(ctx != nullptr, "mixed-script context creates") && ok;
     if (ctx == nullptr) {
       continue;
@@ -2389,11 +2596,11 @@ bool TestMultiScaleMixedScriptText() {
     desc.style.width.kind = WY_LENGTH_PX;
     desc.style.width.value = 360.0f;
     desc.style.height.kind = WY_LENGTH_PX;
-    desc.style.height.value = 180.0f;
+    desc.style.height.value = 260.0f;
     wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
     ok = Check(canvas != nullptr, "mixed-script canvas begins") && ok;
     if (canvas != nullptr) {
-      for (int index = 0; index < 4; ++index) {
+      for (int index = 0; index < 6; ++index) {
         wy_text_style style = {};
         wy_text_style_init(&style);
         style.size = sizes[index];
@@ -2410,7 +2617,7 @@ bool TestMultiScaleMixedScriptText() {
     if (!captured) {
       continue;
     }
-    for (int index = 0; index < 4; ++index) {
+    for (int index = 0; index < 6; ++index) {
       const int y0 = static_cast<int>(std::floor(bands[index][0] * scale));
       const int y1 = std::min(static_cast<int>(raster.height),
                               static_cast<int>(std::ceil(bands[index][1] * scale)));

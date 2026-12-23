@@ -303,31 +303,31 @@ bool BuildVariantScene(wy_context* ctx, const std::string& variant) {
     wy_canvas_line_to(canvas, 86.0f, 108.0f);
     wy_canvas_stroke(canvas, &curve);
 
+    const char title_text[] = "wenyi multi-DPI";
+    const char latin_text[] = "Latin café 0123456789";
+    const char mixed_ltr_text[] = "中文 العربية עברית café";
+    const char mixed_rtl_text[] = "العربية עברית 中文 Latin";
+    const char emoji_text[] = "emoji ☺ ✓ ♥ 😀 🚀";
+    const char cjk_text[] = "中文 日本語 한국어";
     wy_text_style text_style = {};
     wy_text_style_init(&text_style);
     text_style.size = 24.0f;
     text_style.color = wy_color{255, 255, 255, 255};
-    wy_canvas_draw_text(canvas, "\167\145\156\171\151\040\155\165\154\164\151\055\104\120\111", 15,
+    wy_canvas_draw_text(canvas, title_text, static_cast<uint32_t>(sizeof(title_text) - 1),
                         wy_point{48.0f, 56.0f}, &text_style);
     text_style.size = 22.0f;
     text_style.color = wy_color{241, 245, 249, 255};
-    wy_canvas_draw_text(
-        canvas,
-        "\114\141\164\151\156\040\143\141\146\077\040\060\061\062\063\064\065\066\067\070\071", 21,
-        wy_point{120.0f, 140.0f}, &text_style);
-    wy_canvas_draw_text(
-        canvas,
-        "\077\077\040\077\077\077\077\077\077\077\040\077\077\077\077\077\040\143\141\146\077", 27,
-        wy_point{48.0f, 196.0f}, &text_style);
-    wy_canvas_draw_text(
-        canvas,
-        "\077\077\077\077\077\077\077\040\077\077\077\077\077\040\077\077\040\114\141\164\151\156",
-        27, wy_point{48.0f, 244.0f}, &text_style);
+    wy_canvas_draw_text(canvas, latin_text, static_cast<uint32_t>(sizeof(latin_text) - 1),
+                        wy_point{120.0f, 140.0f}, &text_style);
+    wy_canvas_draw_text(canvas, mixed_ltr_text, static_cast<uint32_t>(sizeof(mixed_ltr_text) - 1),
+                        wy_point{48.0f, 196.0f}, &text_style);
+    wy_canvas_draw_text(canvas, mixed_rtl_text, static_cast<uint32_t>(sizeof(mixed_rtl_text) - 1),
+                        wy_point{48.0f, 244.0f}, &text_style);
     text_style.size = 24.0f;
-    wy_canvas_draw_text(canvas, "\145\155\157\152\151\040\077\077\040\077\077\040\077\077", 19,
+    wy_canvas_draw_text(canvas, emoji_text, static_cast<uint32_t>(sizeof(emoji_text) - 1),
                         wy_point{48.0f, 300.0f}, &text_style);
     text_style.size = 22.0f;
-    wy_canvas_draw_text(canvas, "\077\077\040\077\077\077\040\077\077\077", 16,
+    wy_canvas_draw_text(canvas, cjk_text, static_cast<uint32_t>(sizeof(cjk_text) - 1),
                         wy_point{48.0f, 352.0f}, &text_style);
 
     wy_canvas_begin_path(canvas);

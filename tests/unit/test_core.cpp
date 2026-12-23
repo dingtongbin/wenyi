@@ -785,6 +785,167 @@ void TestSoftwareCaptureReuse() {
   wy_context_destroy(ctx);
 }
 
+void TestSoftwareCaptureTileBufferReuse() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 128;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style, sizeof(root_style));
+  root_style.background = wy_color{200, 30, 40, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  wy_style left_style = {};
+  wy_style_init(&left_style, sizeof(left_style));
+  left_style.position = WY_POSITION_ABSOLUTE;
+  left_style.left.kind = WY_LENGTH_PX;
+  left_style.left.value = 10.0f;
+  left_style.top.kind = WY_LENGTH_PX;
+  left_style.top.value = 10.0f;
+  left_style.width.kind = WY_LENGTH_PX;
+  left_style.width.value = 60.0f;
+  left_style.height.kind = WY_LENGTH_PX;
+  left_style.height.value = 60.0f;
+  left_style.background = wy_color{20, 180, 60, 255};
+  const wy_node left_box = wy_box_create(ctx, wy_context_root(ctx), &left_style);
+  wy_style right_style = left_style;
+  right_style.left.value = 280.0f;
+  right_style.width.value = 30.0f;
+  right_style.background = wy_color{30, 60, 200, 255};
+  const wy_node right_box = wy_box_create(ctx, wy_context_root(ctx), &right_style);
+  WY_TEST_CHECK(left_box != 0 && right_box != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  auto check_pixel = [](wy_image* image, uint32_t x, uint32_t y, uint8_t r, uint8_t g, uint8_t b) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(pixels != nullptr && x < width && y < height);
+    if (pixels == nullptr || x >= width || y >= height) {
+      return;
+    }
+    const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+    WY_TEST_CHECK_EQ(pixel[0], r);
+    WY_TEST_CHECK_EQ(pixel[1], g);
+    WY_TEST_CHECK_EQ(pixel[2], b);
+    WY_TEST_CHECK_EQ(pixel[3], 255);
+  };
+  wy_image* first = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &first), WY_OK);
+  WY_TEST_CHECK(first != nullptr);
+  if (first == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  check_pixel(first, 40, 40, 20, 180, 60);
+  check_pixel(first, 290, 40, 30, 60, 200);
+  check_pixel(first, 150, 4, 200, 30, 40);
+  wy_image_release(first);
+
+  // Only the right tile changes. The recycled capture buffer already holds the
+  // unchanged left tile, so its cached pixels must stay exact without a copy.
+  right_style.background = wy_color{220, 180, 20, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, right_box, &right_style) == WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wy_image* second = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &second), WY_OK);
+  WY_TEST_CHECK(second != nullptr);
+  if (second != nullptr) {
+    check_pixel(second, 40, 40, 20, 180, 60);
+    check_pixel(second, 290, 40, 220, 180, 20);
+    check_pixel(second, 150, 4, 200, 30, 40);
+    WY_TEST_CHECK(ctx->stats.tile_cache_hits >= 1u);
+    WY_TEST_CHECK(ctx->stats.tile_cache_misses >= 1u);
+    wy_image_release(second);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestSoftwareRoundedClipCapture() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 180;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style, sizeof(root_style));
+  root_style.background = wy_color{200, 30, 40, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  wy_style card_style = {};
+  wy_style_init(&card_style, sizeof(card_style));
+  card_style.position = WY_POSITION_ABSOLUTE;
+  card_style.left.kind = WY_LENGTH_PX;
+  card_style.left.value = 20.0f;
+  card_style.top.kind = WY_LENGTH_PX;
+  card_style.top.value = 20.0f;
+  card_style.width.kind = WY_LENGTH_PX;
+  card_style.width.value = 120.0f;
+  card_style.height.kind = WY_LENGTH_PX;
+  card_style.height.value = 100.0f;
+  card_style.background = wy_color{30, 60, 200, 255};
+  card_style.overflow_x = WY_OVERFLOW_HIDDEN;
+  card_style.overflow_y = WY_OVERFLOW_HIDDEN;
+  for (float& radius : card_style.border_radius) {
+    radius = 20.0f;
+  }
+  const wy_node card = wy_box_create(ctx, wy_context_root(ctx), &card_style);
+  WY_TEST_CHECK(card != 0);
+  wy_style child_style = {};
+  wy_style_init(&child_style, sizeof(child_style));
+  child_style.position = WY_POSITION_ABSOLUTE;
+  child_style.left.kind = WY_LENGTH_PX;
+  child_style.left.value = 0.0f;
+  child_style.top.kind = WY_LENGTH_PX;
+  child_style.top.value = 0.0f;
+  child_style.width.kind = WY_LENGTH_PX;
+  child_style.width.value = 120.0f;
+  child_style.height.kind = WY_LENGTH_PX;
+  child_style.height.value = 100.0f;
+  child_style.background = wy_color{20, 180, 60, 255};
+  WY_TEST_CHECK(wy_box_create(ctx, card, &child_style) != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wy_image* image = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &image), WY_OK);
+  WY_TEST_CHECK(image != nullptr);
+  if (image != nullptr) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t stride = 0;
+    const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+    WY_TEST_CHECK(pixels != nullptr);
+    auto check = [&](uint32_t x, uint32_t y, uint8_t r, uint8_t g, uint8_t b) {
+      WY_TEST_CHECK(pixels != nullptr && x < width && y < height);
+      if (pixels == nullptr || x >= width || y >= height) {
+        return;
+      }
+      const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+      WY_TEST_CHECK_EQ(pixel[0], r);
+      WY_TEST_CHECK_EQ(pixel[1], g);
+      WY_TEST_CHECK_EQ(pixel[2], b);
+      WY_TEST_CHECK_EQ(pixel[3], 255);
+    };
+    check(80, 80, 20, 180, 60);
+    check(28, 80, 20, 180, 60);
+    check(21, 21, 200, 30, 40);
+    wy_image_release(image);
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestSoftwareCanvasCapture() {
   wy_config config = {};
   wy_config_init(&config);
@@ -9766,6 +9927,8 @@ int main() {
   TestRelativeOffset();
   TestSoftwareCapture();
   TestSoftwareCaptureReuse();
+  TestSoftwareCaptureTileBufferReuse();
+  TestSoftwareRoundedClipCapture();
   TestSnapshotZOrderAndReuse();
   TestSoftwareCanvasCapture();
   TestCanvasRecording();

@@ -106,7 +106,10 @@ class ClipRowEvaluator {
     Initialize(clips, surface);
   }
 
-  bool Initialize(const std::vector<Clip>& clips, const Surface& surface);
+  // Optional cover_bounds = {x0, y0, x1, y1} omits shape clips that provably
+  // cover the whole primitive and therefore cannot change its coverage.
+  bool Initialize(const std::vector<Clip>& clips, const Surface& surface,
+                  const float* cover_bounds = nullptr);
   bool valid() const { return valid_; }
   bool has_shape_clips() const { return has_shape_clips_; }
   int scissor_x0() const { return scissor_x0_; }
@@ -130,6 +133,10 @@ class ClipRowEvaluator {
 
   const std::vector<Clip>* clips_ = nullptr;
   std::vector<const Clip*> shape_clips_;
+  // Fast interior-row path when the only shape clip is one rounded rect.
+  const Clip* rounded_only_clip_ = nullptr;
+  float rounded_top_limit_ = 0.0f;
+  float rounded_bottom_limit_ = 0.0f;
   bool valid_ = true;
   bool has_shape_clips_ = false;
   int scissor_x0_ = 0;
@@ -336,6 +343,10 @@ Clip BuildClip(const PaintClip& source, const Affine2D& transform);
 bool ClipContainsPoint(const Clip& clip, float x, float y);
 bool InsideClips(const std::vector<Clip>& clips, float x, float y);
 bool HasShapeClips(const std::vector<Clip>& clips);
+// True when every clip provably covers the whole world/device-space rectangle,
+// letting a primitive skip per-row shape-clip evaluation without changing
+// coverage. Rect clips and interior bands of rounded clips are supported.
+bool ClipSetCoversBounds(const std::vector<Clip>& clips, float x0, float y0, float x1, float y1);
 bool ComputeClipPixelScissor(const std::vector<Clip>& clips, const Surface& surface, int* x0,
                              int* y0, int* x1, int* y1);
 void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& state,

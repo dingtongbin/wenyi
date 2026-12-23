@@ -381,7 +381,8 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   if (buffer_missing) {
     out->rgba.assign(required_bytes, 0);
   }
-  const bool reusable = size_known && !dimensions_changed && !buffer_missing;
+  const bool reusable = size_known && !dimensions_changed && !buffer_missing &&
+                        (out == &ctx->software_image || out->tiles_reusable);
   Surface surface{out->rgba.data(), static_cast<int>(out->width), static_cast<int>(out->height),
                   static_cast<int>(out->stride)};
   const uint32_t tiles_x = (out->width + kSoftwareTileSize - 1u) / kSoftwareTileSize;
@@ -467,7 +468,6 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
         current_analysis = &previous.analysis;
         infos = BuildCommandInfos(frame, *current_analysis);
       } else {
-        // Snapshot cache is merged in place, then adopted by retained state.
         std::vector<CommandAnalysis>& analyzed = AnalyzeFrameMutable(frame);
         infos = BuildCommandInfos(frame, analyzed);
         MergeAnalysisBounds(infos, &analyzed);

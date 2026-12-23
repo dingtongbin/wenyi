@@ -903,6 +903,10 @@ struct Image {
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t stride = 0;
+  // Internal software-renderer hint: the recycled capture buffer already
+  // contains the last frame represented by the retained tile cache, so
+  // unchanged tile hits need not be copied back into it.
+  bool tiles_reusable = false;
 };
 
 // Per-tile software raster cache. Entries are immutable once published and are

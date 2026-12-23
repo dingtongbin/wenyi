@@ -1404,17 +1404,39 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
         image->impl.rgba = std::move(pool->buffer);
         image->capture_meta = pool->meta;
         pool->meta = wenyi::CaptureBufferMeta{};
-        if (SameCaptureMeta(image->capture_meta, desired)) {
-          // The buffer already holds exactly this frame. Keeping the geometry
-          // lets the software tile renderer treat cache hits as reusable
-          // in-place instead of copying every cached tile back into it.
+        bool buffer_matches_cache = false;
+        if (software_primary && image->capture_meta.valid &&
+            image->impl.rgba.size() == static_cast<size_t>(frame->width) * frame->height * 4) {
+          const wenyi::SoftwareFrameState& cached = ctx->software_frame;
+          buffer_matches_cache =
+              image->capture_meta.frame_id == cached.frame_id &&
+              image->capture_meta.width == cached.width &&
+              image->capture_meta.height == cached.height &&
+              image->capture_meta.clear_color.r == cached.clear_color.r &&
+              image->capture_meta.clear_color.g == cached.clear_color.g &&
+              image->capture_meta.clear_color.b == cached.clear_color.b &&
+              image->capture_meta.clear_color.a == cached.clear_color.a &&
+              image->capture_meta.scale_epoch == cached.scale_epoch &&
+              image->capture_meta.content_generation == cached.content_generation &&
+              image->capture_meta.content_offset_x == cached.content_offset_x &&
+              image->capture_meta.content_offset_y == cached.content_offset_y &&
+              image->capture_meta.debug_flags == cached.debug_flags;
+        }
+        const bool same_frame = SameCaptureMeta(image->capture_meta, desired);
+        if (same_frame || buffer_matches_cache) {
+          // The buffer already holds exactly this frame, or the previous frame
+          // represented by the retained tile cache. Keeping the geometry lets
+          // the software tile renderer treat unchanged tile hits as already
+          // present instead of copying every cached tile back into it.
           image->impl.width = frame->width;
           image->impl.height = frame->height;
           image->impl.stride = frame->width * 4;
+          image->impl.tiles_reusable = software_primary;
         } else {
           image->impl.width = 0;
           image->impl.height = 0;
           image->impl.stride = 0;
+          image->impl.tiles_reusable = false;
         }
       }
     }

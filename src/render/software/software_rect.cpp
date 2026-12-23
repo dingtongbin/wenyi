@@ -32,10 +32,17 @@ void DrawRectDirect(Surface& surface, const PaintRect& rect, const std::vector<C
       !ComputeClipPixelScissor(clips, surface, &clip_x0, &clip_y0, &clip_x1, &clip_y1)) {
     return;
   }
-  const bool shape_clips = HasShapeClips(clips);
+  const bool clips_cover_bounds =
+      clips.empty() ||
+      ClipSetCoversBounds(clips, world.min_x, world.min_y, world.max_x, world.max_y);
   ClipRowEvaluator clip_eval;
-  if (shape_clips && !clip_eval.Initialize(clips, surface)) {
-    return;
+  bool shape_clips = false;
+  if (!clips_cover_bounds && HasShapeClips(clips)) {
+    const float cover_bounds[4] = {world.min_x, world.min_y, world.max_x, world.max_y};
+    if (!clip_eval.Initialize(clips, surface, cover_bounds)) {
+      return;
+    }
+    shape_clips = clip_eval.has_shape_clips();
   }
   const auto split_clip_columns = [&](int begin, int end, const auto& full_fn,
                                       const auto& edge_fn) {

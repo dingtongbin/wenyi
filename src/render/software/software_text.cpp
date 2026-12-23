@@ -123,13 +123,18 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
       }
       const bool src_over = state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
       const float opacity = state.opacity;
+      const bool glyph_shape_clipped =
+          shape_clips && !ClipSetCoversBounds(clips, static_cast<float>(device_left),
+                                              static_cast<float>(device_top),
+                                              static_cast<float>(device_left + glyph.width),
+                                              static_cast<float>(device_top + glyph.height));
       const uint32_t packed =
           static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.r) * 255.0f)) |
           (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.g) * 255.0f)) << 8) |
           (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(color.b) * 255.0f)) << 16) |
           (255u << 24);
       for (int y = y0; y < y1; ++y) {
-        if (shape_clips) {
+        if (glyph_shape_clipped) {
           clip_eval.SpansAt(static_cast<float>(y) + 0.5f, &clip_spans);
           if (clip_spans.empty()) {
             continue;
@@ -144,7 +149,7 @@ void DrawTextDirect(wy_context* ctx, Surface& surface, const PaintText& text,
           if (coverage == 0) {
             continue;
           }
-          if (shape_clips) {
+          if (glyph_shape_clipped) {
             const float center_x = static_cast<float>(x) + 0.5f;
             while (span_index < clip_spans.size() && center_x >= clip_spans[span_index].end) {
               ++span_index;

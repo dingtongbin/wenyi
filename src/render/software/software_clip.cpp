@@ -44,6 +44,45 @@ void ClampRoundedRadii(const Clip& clip, float rx[4], float ry[4]) {
   }
 }
 
+void RoundedInteriorInfluence(const Clip& clip, float* top, float* bottom) {
+  float rx[4];
+  float ry[4];
+  ClampRoundedRadii(clip, rx, ry);
+  *top = 0.0f;
+  *bottom = 0.0f;
+  for (int corner = 0; corner < 4; ++corner) {
+    if (rx[corner] <= 0.0f || ry[corner] <= 0.0f) {
+      continue;
+    }
+    if (corner < 2) {
+      *top = std::max(*top, ry[corner]);
+    } else {
+      *bottom = std::max(*bottom, ry[corner]);
+    }
+  }
+}
+
+bool ClipCoversRect(const Clip& clip, float x0, float y0, float x1, float y1) {
+  if (clip.empty) {
+    return false;
+  }
+  if (clip.kind == ClipKind::kRect) {
+    return x0 >= clip.rect.x && x1 <= clip.rect.x + clip.rect.w && y0 >= clip.rect.y &&
+           y1 <= clip.rect.y + clip.rect.h;
+  }
+  if (clip.kind != ClipKind::kRoundedRect) {
+    return false;
+  }
+  const wy_rect& rect = clip.rect;
+  if (x0 < std::ceil(rect.x) || x1 > std::floor(rect.x + rect.w)) {
+    return false;
+  }
+  float top = 0.0f;
+  float bottom = 0.0f;
+  RoundedInteriorInfluence(clip, &top, &bottom);
+  return y0 >= rect.y + top && y1 <= rect.y + rect.h - bottom;
+}
+
 void AppendRectSegments(std::vector<Segment>* segments, const wy_rect& rect) {
   const float x0 = rect.x;
   const float y0 = rect.y;
@@ -342,6 +381,18 @@ bool HasShapeClips(const std::vector<Clip>& clips) {
   return false;
 }
 
+bool ClipSetCoversBounds(const std::vector<Clip>& clips, float x0, float y0, float x1, float y1) {
+  if (x1 <= x0 || y1 <= y0) {
+    return false;
+  }
+  for (const Clip& clip : clips) {
+    if (!ClipCoversRect(clip, x0, y0, x1, y1)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool ComputeClipPixelScissor(const std::vector<Clip>& clips, const Surface& surface, int* x0,
                              int* y0, int* x1, int* y1) {
   if (surface.width <= 0 || surface.height <= 0) {
@@ -377,9 +428,11 @@ bool ComputeClipPixelScissor(const std::vector<Clip>& clips, const Surface& surf
   return true;
 }
 
-bool ClipRowEvaluator::Initialize(const std::vector<Clip>& clips, const Surface& surface) {
+bool ClipRowEvaluator::Initialize(const std::vector<Clip>& clips, const Surface& surface,
+                                  const float* cover_bounds) {
   clips_ = &clips;
   shape_clips_.clear();
+  rounded_only_clip_ = nullptr;
   has_shape_clips_ = false;
   valid_ = false;
   int px0 = 0;
@@ -398,10 +451,24 @@ bool ClipRowEvaluator::Initialize(const std::vector<Clip>& clips, const Surface&
   rect_y0_ = static_cast<float>(py0);
   rect_y1_ = static_cast<float>(py1);
   for (const Clip& clip : clips) {
-    if (clip.kind != ClipKind::kRect) {
-      shape_clips_.push_back(&clip);
-      has_shape_clips_ = true;
+    if (clip.kind == ClipKind::kRect) {
+      continue;
     }
+    if (cover_bounds != nullptr &&
+        ClipCoversRect(clip, cover_bounds[0], cover_bounds[1], cover_bounds[2], cover_bounds[3])) {
+      continue;
+    }
+    shape_clips_.push_back(&clip);
+    has_shape_clips_ = true;
+  }
+  if (shape_clips_.size() == 1 && shape_clips_[0]->kind == ClipKind::kRoundedRect) {
+    const Clip& clip = *shape_clips_[0];
+    float top_influence = 0.0f;
+    float bottom_influence = 0.0f;
+    RoundedInteriorInfluence(clip, &top_influence, &bottom_influence);
+    rounded_only_clip_ = &clip;
+    rounded_top_limit_ = clip.rect.y + top_influence;
+    rounded_bottom_limit_ = clip.rect.y + clip.rect.h - bottom_influence;
   }
   valid_ = true;
   return true;
@@ -445,6 +512,15 @@ void ClipRowEvaluator::SpansAt(float y, std::vector<Span>* out) {
   if (!valid_ || y < rect_y0_ || y >= rect_y1_) {
     return;
   }
+  if (rounded_only_clip_ != nullptr && y >= rounded_top_limit_ && y <= rounded_bottom_limit_) {
+    const wy_rect& rect = rounded_only_clip_->rect;
+    const float start = std::max(rect.x, rect_x0_);
+    const float end = std::min(rect.x + rect.w, rect_x1_);
+    if (end > start) {
+      out->push_back(Span{start, end});
+    }
+    return;
+  }
   current_spans_.clear();
   current_spans_.push_back(Span{rect_x0_, rect_x1_});
   for (const Clip* clip : shape_clips_) {
@@ -468,6 +544,30 @@ bool ClipRowEvaluator::BuildRowBands(int y) {
   edge_columns_.clear();
   if (!valid_ || y < scissor_y0_ || y >= scissor_y1_) {
     return false;
+  }
+  if (rounded_only_clip_ != nullptr) {
+    const float sample_min = static_cast<float>(y) + 0.5f / static_cast<float>(kClipSubSamples);
+    const float sample_max =
+        static_cast<float>(y) + 1.0f - 0.5f / static_cast<float>(kClipSubSamples);
+    if (sample_min >= rounded_top_limit_ && sample_max <= rounded_bottom_limit_) {
+      const wy_rect& rect = rounded_only_clip_->rect;
+      const float start = std::max(rect.x, rect_x0_);
+      const float end = std::min(rect.x + rect.w, rect_x1_);
+      if (end <= start) {
+        return false;
+      }
+      if (start == std::floor(start) && end == std::floor(end)) {
+        const int x0 = std::clamp(static_cast<int>(start), scissor_x0_, scissor_x1_);
+        const int x1 = std::clamp(static_cast<int>(end), scissor_x0_, scissor_x1_);
+        if (x1 <= x0) {
+          return false;
+        }
+        union_columns_.emplace_back(x0, x1);
+        full_columns_.emplace_back(x0, x1);
+        current_spans_.push_back(Span{start, end});
+        return true;
+      }
+    }
   }
   const float base = static_cast<float>(y);
   intersection_a_.clear();

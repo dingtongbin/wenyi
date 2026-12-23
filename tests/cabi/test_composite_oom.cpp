@@ -1138,7 +1138,7 @@ int main() {
     }
   }
 
-  // Slot attach OOM while copying a non-empty slot name.
+  // Slot attach OOM while copying a long (heap-allocating) slot name.
   {
     wy_context* ctx = MakeContext();
     Check(ctx != nullptr, "slot attach name OOM context");
@@ -1147,15 +1147,32 @@ int main() {
       const wy_component host = MakeGenericComponent(ctx, root);
       const wy_component moving = MakeGenericComponent(ctx, root);
       Check(host != 0 && moving != 0, "slot attach name OOM setup");
+      const char* long_name = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+      SlotEventCounts events;
+      wy_subscription subscription = 0;
+      Check(wy_component_subscribe_event(ctx, host, WY_EVENT_SLOT_CHANGED, CountSlotEvent, &events,
+                                         &subscription) == WY_OK,
+            "slot attach name OOM subscribe");
       FailNextAllocation();
-      const wy_status status = attach_slot(ctx, host, 60, moving, "named", true);
+      const wy_status status = attach_slot(ctx, host, 60, moving, long_name, true);
       Check(status == WY_ERR_OUT_OF_MEMORY, "slot attach name OOM status");
       CheckOomError(ctx, "slot attach name OOM error domain");
-      Check(QueryParent(ctx, moving) == root && !HasSlot(ctx, host, 60, moving),
-            "slot attach name OOM preserves tree and slots");
-      Check(attach_slot(ctx, host, 60, moving, "named", true) == WY_OK &&
-                QueryParent(ctx, moving) == host && HasSlot(ctx, host, 60, moving),
+      wy_error error = {};
+      error.struct_size = sizeof(error);
+      const char* expected_message = "string copy failed";
+      const size_t expected_len = std::strlen(expected_message);
+      Check(wy_context_get_error(ctx, &error) == WY_OK && error.message.data != nullptr &&
+                error.message.len == expected_len &&
+                std::memcmp(error.message.data, expected_message, expected_len) == 0,
+            "slot attach name OOM hits name copy path");
+      Check(
+          QueryParent(ctx, moving) == root && !HasSlot(ctx, host, 60, moving) && events.count == 0,
+          "slot attach name OOM preserves tree, slots and events");
+      Check(attach_slot(ctx, host, 60, moving, long_name, true) == WY_OK &&
+                QueryParent(ctx, moving) == host && HasSlot(ctx, host, 60, moving) &&
+                events.count == 1 && events.payload == 60 && events.index == 0,
             "slot attach name OOM retry succeeds");
+      wy_component_unsubscribe(ctx, subscription);
       wy_context_destroy(ctx);
     }
   }

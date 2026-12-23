@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "core/component_runtime.h"
 #include "core/internal.h"
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
@@ -4126,6 +4127,9 @@ void TestA11yRelationsValidationAndAutoSync() {
   const wy_node raw_target = wy_box_create(ctx, owner, nullptr);
   WY_TEST_CHECK(raw_target != 0);
   const wy_component raw_handle = static_cast<wy_component>(raw_target);
+  WY_TEST_CHECK_EQ(wy_component_set_style(ctx, raw_handle, nullptr), WY_OK);
+  WY_TEST_CHECK(wenyi::DataFor(ctx, raw_handle) != nullptr);
+  WY_TEST_CHECK_EQ(wenyi::TypeFor(ctx, raw_handle), 0u);
   const uint32_t relation_props[] = {WY_PROP_A11Y_LABELLED_BY, WY_PROP_A11Y_DESCRIBED_BY,
                                      WY_PROP_A11Y_CONTROLS, WY_PROP_A11Y_OWNS,
                                      WY_PROP_A11Y_ACTIVE_DESCENDANT};
@@ -4138,6 +4142,50 @@ void TestA11yRelationsValidationAndAutoSync() {
   WY_TEST_CHECK_EQ(relations.controls, 0u);
   WY_TEST_CHECK_EQ(relations.owns, 0u);
   WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+
+  // Scene root is a valid component target even while its ComponentData is
+  // still lazy, both on a fresh context and after root data is ensured.
+  {
+    wy_context* fresh = MakeContext();
+    WY_TEST_CHECK(fresh != nullptr);
+    if (fresh != nullptr) {
+      const wy_component fresh_root = wy_context_root(fresh);
+      const wy_component fresh_owner = Create(fresh, WY_TYPE_CONTAINER, fresh_root);
+      WY_TEST_CHECK(wenyi::DataFor(fresh, fresh_root) == nullptr);
+      const uint32_t root_relation_props[] = {WY_PROP_A11Y_LABELLED_BY, WY_PROP_A11Y_DESCRIBED_BY,
+                                              WY_PROP_A11Y_CONTROLS, WY_PROP_A11Y_OWNS};
+      for (uint32_t prop : root_relation_props) {
+        WY_TEST_CHECK_EQ(wy_component_set_handle(fresh, fresh_owner, prop, fresh_root), WY_OK);
+      }
+      wy_a11y_relations fresh_relations = {};
+      WY_TEST_CHECK(QueryRelations(fresh, fresh_owner, &fresh_relations));
+      WY_TEST_CHECK_EQ(fresh_relations.labelled_by, fresh_root);
+      WY_TEST_CHECK_EQ(fresh_relations.described_by, fresh_root);
+      WY_TEST_CHECK_EQ(fresh_relations.controls, fresh_root);
+      WY_TEST_CHECK_EQ(fresh_relations.owns, fresh_root);
+      WY_TEST_CHECK_EQ(
+          wy_component_set_handle(fresh, fresh_owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, fresh_root),
+          WY_ERR_INVALID_ARGUMENT);
+      WY_TEST_CHECK(wenyi::DataFor(fresh, fresh_root) == nullptr);
+      wy_component_info fresh_info = {};
+      fresh_info.struct_size = WY_COMPONENT_INFO_MIN_SIZE;
+      WY_TEST_CHECK_EQ(wy_component_get_info(fresh, fresh_root, &fresh_info), WY_OK);
+      WY_TEST_CHECK(wenyi::DataFor(fresh, fresh_root) != nullptr);
+      WY_TEST_CHECK_EQ(wy_component_set_handle(fresh, fresh_owner, WY_PROP_A11Y_LABELLED_BY, 0),
+                       WY_OK);
+      WY_TEST_CHECK_EQ(
+          wy_component_set_handle(fresh, fresh_owner, WY_PROP_A11Y_LABELLED_BY, fresh_root), WY_OK);
+      WY_TEST_CHECK(QueryRelations(fresh, fresh_owner, &fresh_relations));
+      WY_TEST_CHECK_EQ(fresh_relations.labelled_by, fresh_root);
+      const wy_node fresh_raw = wy_box_create(fresh, fresh_owner, nullptr);
+      WY_TEST_CHECK(fresh_raw != 0);
+      WY_TEST_CHECK_EQ(wy_component_set_handle(fresh, fresh_owner, WY_PROP_A11Y_LABELLED_BY,
+                                               static_cast<wy_component>(fresh_raw)),
+                       WY_ERR_INVALID_HANDLE);
+      wy_context_destroy(fresh);
+    }
+  }
+
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, target),
                    WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, child),

@@ -328,7 +328,8 @@ Generic component a11y relations are six common properties:
 `WY_PROP_A11Y_LABELLED_BY`, `DESCRIBED_BY`, `CONTROLS`, `OWNS` and
 `ACTIVE_DESCENDANT` take `WY_VALUE_HANDLE` (`0` clears; self is
 `WY_ERR_INVALID_ARGUMENT`; stale or raw-scene-node targets are
-`WY_ERR_INVALID_HANDLE`; `active_descendant` must be a live component
+`WY_ERR_INVALID_HANDLE`; live component targets include the scene root even
+while its component state is lazy; `active_descendant` must be a live component
 descendant). `WY_QUERY_A11Y_RELATIONS` returns a `wy_a11y_relations` record
 with `flags` and mirrored `required`/`invalid` fields, and
 `wy_context_dump_a11y` / `WY_DIAG_CORE_A11Y` include the relation handles.

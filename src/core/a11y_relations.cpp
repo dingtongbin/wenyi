@@ -73,8 +73,7 @@ wy_status SetA11yRelationProperty(wy_context* ctx, wy_node id, uint32_t prop, co
                          operation);
   }
   if (target != 0) {
-    if (FindNode(ctx, target) == nullptr || TypeFor(ctx, target) == 0 ||
-        DataFor(ctx, target) == nullptr) {
+    if (FindNode(ctx, target) == nullptr || TypeFor(ctx, target) == 0) {
       return RelationError(ctx, WY_ERR_INVALID_HANDLE, "a11y relation target is invalid", 23,
                            operation);
     }

@@ -77,7 +77,6 @@ class Application {
     application.headless_ = options.headless;
     application.width_ = options.width;
     application.height_ = options.height;
-    application.max_fps_ = options.max_fps;
     return client::Result<Application>(std::move(application));
   }
 
@@ -88,12 +87,10 @@ class Application {
         runtime_(std::move(other.runtime_)),
         headless_(other.headless_),
         width_(other.width_),
-        height_(other.height_),
-        max_fps_(other.max_fps_) {
+        height_(other.height_) {
     other.headless_ = false;
     other.width_ = 0;
     other.height_ = 0;
-    other.max_fps_ = 0;
   }
   Application& operator=(Application&& other) noexcept {
     if (this != &other) {
@@ -104,11 +101,9 @@ class Application {
       headless_ = other.headless_;
       width_ = other.width_;
       height_ = other.height_;
-      max_fps_ = other.max_fps_;
       other.headless_ = false;
       other.width_ = 0;
       other.height_ = 0;
-      other.max_fps_ = 0;
     }
     return *this;
   }
@@ -131,7 +126,6 @@ class Application {
   bool headless_ = false;
   int width_ = 0;
   int height_ = 0;
-  uint32_t max_fps_ = 0;
 };
 
 struct RunOptions {
@@ -170,7 +164,6 @@ class Window {
     }
 
     window.runtime_ = &application.runtime();
-    window.max_fps_ = application.max_fps_;
     client::Component root = client::Component::view(*window.context_, root_handle);
     window.ui_ =
         std::make_unique<UiContext>(*window.context_, std::move(root), &application.runtime());
@@ -371,6 +364,12 @@ class Window {
         window_.present();
       }
 
+      // Re-sample owner-thread posts queued during on_frame/frame callbacks
+      // before deciding to block. Foreign posts already issue the native wake
+      // hint; application-runtime queued tasks/messages are independently
+      // surfaced by wy_context_wait_idle's runtime wake check.
+      pending_work = pending_work || context_->has_pending_posts();
+
       ++frames;
       if (options.max_frames > 0 && frames >= options.max_frames) {
         break;
@@ -433,7 +432,6 @@ class Window {
   std::unique_ptr<client::Context> context_;
   wy_context* headless_scene_ = nullptr;
   client::App* runtime_ = nullptr;
-  uint32_t max_fps_ = 0;
   std::unique_ptr<UiContext> ui_;
 };
 

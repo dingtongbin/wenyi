@@ -17,6 +17,12 @@ namespace wenyi {
 // result is cached inside the immutable snapshot, so callers borrow it without
 // copying the analysis vector on every render.
 const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame);
+// Mutable handle for renderer-owned per-frame annotations (cacheable flags or
+// conservative merged bounds). Callers that hand ownership of the vector to a
+// retained state must invalidate the snapshot cache afterward so the swapped
+// stale storage is repopulated on a future render.
+std::vector<CommandAnalysis>& AnalyzeFrameMutable(const FrameSnapshot& frame);
+void InvalidateFrameAnalysisCache(const FrameSnapshot& frame);
 // Content hash with an explicit whole-device-pixel translation shift applied to
 // command geometry (rectangles, path verbs, text/image/view3d placement, clip
 // geometry). The retained layer cache uses this to build a translation-

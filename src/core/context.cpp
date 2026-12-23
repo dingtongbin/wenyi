@@ -119,6 +119,40 @@ void RefreshScaleState(wy_context* ctx) {
   }
 }
 
+uint32_t SnapshotWidth(const wy_context* ctx) {
+  return static_cast<uint32_t>(
+      ctx->pixel_width > 0
+          ? ctx->pixel_width
+          : std::lround(static_cast<float>(ctx->config.width) * ctx->device_scale));
+}
+
+uint32_t SnapshotHeight(const wy_context* ctx) {
+  return static_cast<uint32_t>(
+      ctx->pixel_height > 0
+          ? ctx->pixel_height
+          : std::lround(static_cast<float>(ctx->config.height) * ctx->device_scale));
+}
+
+wy_color SnapshotClearColor(const wy_context* ctx) {
+  return ctx->window_backdrop_fallback_active ? ctx->window_backdrop_fallback_color
+                                              : wy_color{0, 0, 0, 255};
+}
+
+bool SnapshotMatchesContext(const wy_context* ctx, const wenyi::FrameSnapshot& snapshot) {
+  if (ctx == nullptr) {
+    return false;
+  }
+  const wy_color clear = SnapshotClearColor(ctx);
+  return snapshot.width == SnapshotWidth(ctx) && snapshot.height == SnapshotHeight(ctx) &&
+         snapshot.content_offset_x == ctx->content_offset_x &&
+         snapshot.content_offset_y == ctx->content_offset_y &&
+         snapshot.device_scale == ctx->device_scale && snapshot.page_zoom == ctx->page_zoom &&
+         snapshot.pinch_zoom == ctx->pinch_zoom && snapshot.render_scale == ctx->render_scale &&
+         snapshot.scale_epoch == ctx->scale_epoch && snapshot.clear_color.r == clear.r &&
+         snapshot.clear_color.g == clear.g && snapshot.clear_color.b == clear.b &&
+         snapshot.clear_color.a == clear.a;
+}
+
 bool ValidZoom(float zoom) { return std::isfinite(zoom) && zoom >= kMinZoom && zoom <= kMaxZoom; }
 
 // Runs one retained layout pass, including the follow-up pass a List needs
@@ -857,6 +891,11 @@ wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logi
     wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "context layout viewport is too large");
     return WY_ERR_INVALID_ARGUMENT;
   }
+  const int32_t previous_width = ctx->config.width;
+  const int32_t previous_height = ctx->config.height;
+  const int32_t previous_pixel_width = ctx->pixel_width;
+  const int32_t previous_pixel_height = ctx->pixel_height;
+  const float previous_scale = ctx->device_scale;
   ctx->config.width = logical_width;
   ctx->config.height = logical_height;
   ctx->config.content_scale = scale;
@@ -867,6 +906,15 @@ wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logi
   // size changes. A DPI-only change (same logical layout) keeps the retained
   // layout and only advances the raster cache key.
   RefreshScaleState(ctx);
+  if (logical_width != previous_width || logical_height != previous_height ||
+      pixel_width != previous_pixel_width || pixel_height != previous_pixel_height ||
+      scale != previous_scale) {
+    // Any frame-metric change, including a pure physical-pixel resize whose
+    // rounded letterbox offset and scale epoch stay identical, must rebuild the
+    // snapshot before presentation.
+    ctx->dirty = true;
+    ctx->frame_requested = true;
+  }
   // The cached IME geometry is in layout coordinates; reapply it through the
   // new transform immediately so candidate windows follow resize/DPI changes.
   wenyi::ApplyPlatformImeArea(ctx);
@@ -976,7 +1024,8 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     }
 
     const uint64_t next_frame = ctx->frame_index + 1;
-    const bool reuse_clean_frame = ctx->frame != nullptr && ctx->layout_valid && !ctx->dirty;
+    const bool reuse_clean_frame = ctx->frame != nullptr && ctx->layout_valid && !ctx->dirty &&
+                                   SnapshotMatchesContext(ctx, *ctx->frame);
     const wy_frame_stats previous_stats = ctx->stats;
     const auto paint_begin = std::chrono::steady_clock::now();
     std::unique_ptr<wenyi::FrameSnapshot> snapshot;
@@ -1083,10 +1132,11 @@ wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms) {
         wait_ms > kInspectorIdlePollMs) {
       wait_ms = kInspectorIdlePollMs;
     }
-    if (ctx->app.application_handle != nullptr && wait_ms > 0) {
+    const bool paused = wenyi::DebugIsPaused(ctx);
+    if (ctx->app.application_handle != nullptr && wait_ms > 0 && !paused) {
       uint64_t remaining_ns = 0;
-      if (wenyi::app::NextTaskWakeRemainingNs(static_cast<wy_app*>(ctx->app.application_handle),
-                                              &remaining_ns)) {
+      if (wenyi::app::NextRuntimeWakeRemainingNs(static_cast<wy_app*>(ctx->app.application_handle),
+                                                 &remaining_ns)) {
         if (remaining_ns == 0) {
           wait_ms = 0;
         } else {

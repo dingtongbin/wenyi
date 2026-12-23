@@ -401,13 +401,13 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   const bool persistent_target = out == &ctx->software_image;
   std::vector<Tile> tiles;
   std::vector<CommandInfo> infos;
-  std::vector<CommandAnalysis> current;
+  std::vector<CommandAnalysis>* current_analysis = nullptr;
   SoftwareTextCachePtr text_cache;
   TileCache* cache = nullptr;
   bool cache_was_configured = false;
   bool analysis_ready = false;
   bool fast_identical_hit = false;
-  const SoftwareFrameState& previous = ctx->software_frame;
+  SoftwareFrameState& previous = ctx->software_frame;
   // A committed frame snapshot is immutable and carries a unique frame id, so
   // matching retained metadata proves the command list is unchanged and its
   // analysis can be reused across present/capture calls.
@@ -464,12 +464,15 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       analysis_ready = true;
     } else {
       if (state_frame_matches) {
-        current = previous.analysis;
+        current_analysis = &previous.analysis;
+        infos = BuildCommandInfos(frame, *current_analysis);
       } else {
-        current = AnalyzeFrame(frame);
+        // Snapshot cache is merged in place, then adopted by retained state.
+        std::vector<CommandAnalysis>& analyzed = AnalyzeFrameMutable(frame);
+        infos = BuildCommandInfos(frame, analyzed);
+        MergeAnalysisBounds(infos, &analyzed);
+        current_analysis = &analyzed;
       }
-      infos = BuildCommandInfos(frame, current);
-      MergeAnalysisBounds(infos, &current);
       analysis_ready = true;
     }
   }
@@ -485,7 +488,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
       previous.clear_color.a == frame.clear_color.a;
   FrameDamage frame_damage;
   if (previous_valid && !fast_identical_hit) {
-    frame_damage = ComputeFrameDamage(previous.analysis, current, true, previous.width,
+    frame_damage = ComputeFrameDamage(previous.analysis, *current_analysis, true, previous.width,
                                       previous.height, previous.clear_color, frame, margin);
   }
   std::vector<wy_rect> damage;
@@ -568,7 +571,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
     std::vector<PixelRect> damage_pixels;
     if (previous_valid && reusable && cache_was_configured && ctx->debug_flags == 0 &&
         !frame_damage.full && frame_damage.has_damage &&
-        ExactDamageSafe(previous.analysis, current, frame)) {
+        ExactDamageSafe(previous.analysis, *current_analysis, frame)) {
       damage_pixels.reserve(frame_damage.rects.size());
       for (const wy_rect& rect : frame_damage.rects) {
         const PixelRect pixel = ToPixelRect(rect, out->width, out->height);
@@ -722,7 +725,10 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   SoftwareFrameState& state = ctx->software_frame;
   if (analysis_ready) {
     if (!fast_identical_hit) {
-      state.analysis = std::move(current);
+      if (!state_frame_matches) {
+        state.analysis.swap(*current_analysis);
+        wenyi::InvalidateFrameAnalysisCache(frame);
+      }
       state.frame_id = frame.frame_id;
       state.width = frame.width;
       state.height = frame.height;

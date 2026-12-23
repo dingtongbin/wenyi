@@ -6453,6 +6453,23 @@ void TestCoreCleanForceCommitReuse() {
   const size_t retained_commands = retained->commands.size();
   const uint64_t first_frame = ctx->frame_index;
   WY_TEST_CHECK_EQ(retained->frame_id, first_frame);
+  ctx->stats.draw_calls = 7;
+  ctx->stats.instances = 3;
+  ctx->stats.triangles = 5;
+  ctx->stats.tile_count = 4;
+  ctx->stats.tile_rasterized = 2;
+  ctx->stats.tile_cache_hits = 3;
+  ctx->stats.tile_cache_misses = 1;
+  ctx->stats.tile_draw_calls = 9;
+  ctx->stats.gpu_draw_calls = 6;
+  ctx->stats.glyph_atlas_draws = 2;
+  ctx->stats.glyph_atlas_glyphs = 8;
+  ctx->stats.glyph_path_draws = 1;
+  ctx->stats.layer_cache_hits = 2;
+  ctx->stats.layer_cache_misses = 1;
+  ctx->stats.layer_cache_entries = 4;
+  ctx->stats.layer_cache_bytes = 128;
+  ctx->stats.dirty_rects = 3;
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 1);
   WY_TEST_CHECK(ctx->frame.get() == retained);
   WY_TEST_CHECK_EQ(retained->frame_id, first_frame + 1);
@@ -6463,12 +6480,78 @@ void TestCoreCleanForceCommitReuse() {
   WY_TEST_CHECK_EQ(stats.frame_index, first_frame + 1);
   WY_TEST_CHECK_EQ(stats.layout_us, 0u);
   WY_TEST_CHECK_EQ(stats.paint_us, 0u);
+  WY_TEST_CHECK_EQ(stats.dirty_rects, 0u);
+  WY_TEST_CHECK_EQ(stats.draw_calls, 7u);
+  WY_TEST_CHECK_EQ(stats.instances, 3u);
+  WY_TEST_CHECK_EQ(stats.triangles, 5u);
+  WY_TEST_CHECK_EQ(stats.tile_count, 4u);
+  WY_TEST_CHECK_EQ(stats.tile_rasterized, 2u);
+  WY_TEST_CHECK_EQ(stats.tile_cache_hits, 3u);
+  WY_TEST_CHECK_EQ(stats.tile_cache_misses, 1u);
+  WY_TEST_CHECK_EQ(stats.tile_draw_calls, 9u);
+  WY_TEST_CHECK_EQ(stats.gpu_draw_calls, 6u);
+  WY_TEST_CHECK_EQ(stats.glyph_atlas_draws, 2u);
+  WY_TEST_CHECK_EQ(stats.glyph_atlas_glyphs, 8u);
+  WY_TEST_CHECK_EQ(stats.glyph_path_draws, 1u);
+  WY_TEST_CHECK_EQ(stats.layer_cache_hits, 2u);
+  WY_TEST_CHECK_EQ(stats.layer_cache_misses, 1u);
+  WY_TEST_CHECK_EQ(stats.layer_cache_entries, 4u);
+  WY_TEST_CHECK_EQ(stats.layer_cache_bytes, 128u);
 
   box_style.background = wy_color{40, 200, 40, 255};
   WY_TEST_CHECK_EQ(wy_node_set_style(ctx, box, &box_style), WY_OK);
   WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 2);
   WY_TEST_CHECK(ctx->frame != nullptr && ctx->frame.get() != retained);
   WY_TEST_CHECK(ctx->frame->frame_id == first_frame + 2);
+  wy_context_destroy(ctx);
+}
+
+void TestCorePurePixelResizeRebuildsSnapshot() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 100;
+  config.height = 100;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 100, 100, 151, 150, 1.5f), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(ctx->frame != nullptr);
+  const wenyi::FrameSnapshot* first = ctx->frame.get();
+  const uint64_t first_frame = ctx->frame_index;
+  const uint64_t epoch = ctx->scale_epoch;
+  const float offset_x = ctx->content_offset_x;
+  WY_TEST_CHECK_EQ(ctx->frame->width, 151u);
+  WY_TEST_CHECK_EQ(ctx->frame->height, 150u);
+  WY_TEST_CHECK_EQ(offset_x, 1.0f);
+
+  // 151 -> 152 keeps the same rounded letterbox offset and scale epoch while
+  // changing the physical snapshot width; it must still rebuild the snapshot.
+  WY_TEST_CHECK_EQ(wy_context_resize(ctx, 100, 100, 152, 150, 1.5f), WY_OK);
+  WY_TEST_CHECK(ctx->dirty);
+  WY_TEST_CHECK(ctx->frame_requested);
+  WY_TEST_CHECK_EQ(ctx->scale_epoch, epoch);
+  WY_TEST_CHECK_EQ(ctx->content_offset_x, offset_x);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 1);
+  WY_TEST_CHECK(ctx->frame != nullptr && ctx->frame.get() != first);
+  WY_TEST_CHECK_EQ(ctx->frame->width, 152u);
+  WY_TEST_CHECK_EQ(ctx->frame->height, 150u);
+  WY_TEST_CHECK_EQ(ctx->frame->content_offset_x, 1.0f);
+  WY_TEST_CHECK_EQ(ctx->frame->scale_epoch, epoch);
+
+  const wenyi::FrameSnapshot* second = ctx->frame.get();
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 2);
+  WY_TEST_CHECK(ctx->frame.get() == second);
+  WY_TEST_CHECK_EQ(ctx->frame->width, 152u);
+  wy_frame_stats stats = {};
+  stats.struct_size = sizeof(stats);
+  WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats), WY_OK);
+  WY_TEST_CHECK_EQ(stats.paint_us, 0u);
+  WY_TEST_CHECK_EQ(stats.layout_us, 0u);
   wy_context_destroy(ctx);
 }
 
@@ -9730,6 +9813,7 @@ int main() {
   TestCoreProgressBarAxisGeometry();
   TestCorePaintOnlyProgressLayout();
   TestCoreCleanForceCommitReuse();
+  TestCorePurePixelResizeRebuildsSnapshot();
   TestCoreDirtyFallbackAndDamageCoalescing();
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();

@@ -164,20 +164,25 @@ wy_app_now_ns
 wy_app_set_clock
 ```
 
-Tasks execute on the owner thread when pumped. Thread-safe immediate posting
-(`wy_app_post_task`, `wy_app_post_task_for_window`) also wakes an owner blocked
-in `wy_context_wait_idle`; callbacks still run only from the owner-thread pump.
-Window- and page-owned tasks are cancelled when the owner is
+Tasks execute on the owner thread when pumped. Any permitted foreign-thread
+posting path issues a wake-only hint so an owner blocked in
+`wy_context_wait_idle` wakes; callbacks still run only from the owner-thread
+pump. Window- and page-owned tasks are cancelled when the owner is
 unregistered/disposed. Delayed tasks use the runtime monotonic clock;
 applications and deterministic tests can install a clock callback to control
 time without sleeps.
 
 An owner blocked in `wy_context_wait_idle` sleeps only until native events, a
-wake hint, or the earliest pending timed-task deadline; queued immediate work
-returns immediately. A configured inspector pipe bounds idle polls to 50 ms
-while attached. Outside diagnostics polling there is no periodic frame timer:
-use `wy_context_request_frame`/`wy_window_request_frame` from event or worker
-paths when a new frame is needed, and call `wy_context_frame` or
+wake hint, or the earliest runnable timed-task deadline; queued immediate tasks
+and queued messages/requests return immediately (including when an injected
+test clock is active). With an injected clock, timed deadlines are not mapped
+to wall-clock sleeps and run only through an explicit pump. A configured
+inspector pipe bounds idle polls to 50 ms while attached. While a debug control
+session is paused, queued task/message work is not reported as immediately due
+and the wait blocks on native events or the inspector poll bound until resume,
+avoiding a busy loop. Outside diagnostics polling there is no periodic frame
+timer: use `wy_context_request_frame`/`wy_window_request_frame` from event or
+worker paths when a new frame is needed, and call `wy_context_frame` or
 `wy_window_frame` to advance active motion and commit.
 
 Cancellation is best effort for queued work. A currently running callback is

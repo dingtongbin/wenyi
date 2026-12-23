@@ -5,11 +5,15 @@
 // fake render/platform adapters exercise the real wy_surface/wy_present and
 // wy_window/wy_window_present paths without a display, GPU, sleeps, or
 // wall-clock-dependent stage scripts.
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +22,7 @@
 #include "core/internal.h"
 #include "render/render_backend.h"
 #include "test_harness.h"
+#include "wenyi/ui/app.hpp"
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_diagnostics.h"
@@ -50,6 +55,9 @@ class FakePlatform final : public wenyi::PlatformAdapter {
   int32_t last_present_mode = WY_PRESENT_MODE_VSYNC;
   uint32_t wait_calls = 0;
   uint32_t last_wait_ms = 0;
+  uint32_t wait_timeouts = 0;
+  bool default_wait = false;
+  bool block_wait = false;
   std::atomic<uint32_t> wake_calls{0};
 
   const char* id() const override { return "fake-present-platform"; }
@@ -103,11 +111,41 @@ class FakePlatform final : public wenyi::PlatformAdapter {
   bool window_display(void*, wenyi::PlatformDisplayInfo*) const override { return false; }
   bool poll_event(void*, wenyi::PlatformEvent*) override { return false; }
   bool wait_events(void*, uint32_t timeout_ms) override {
+    if (default_wait) {
+      last_wait_ms = timeout_ms;
+      return wenyi::PlatformAdapter::wait_events(nullptr, timeout_ms);
+    }
+    std::unique_lock<std::mutex> lock(wait_mutex);
     ++wait_calls;
     last_wait_ms = timeout_ms;
-    return true;
+    if (!block_wait || timeout_ms == 0) {
+      const bool had_wake = woke;
+      woke = false;
+      if (!had_wake) {
+        ++wait_timeouts;
+      }
+      return had_wake;
+    }
+    // Keep a bounded safety slice so a regression that forgets to wake fails
+    // quickly instead of hanging the test process.
+    const uint32_t slice_ms = std::min<uint32_t>(timeout_ms, 250u);
+    const bool signaled =
+        wait_cv.wait_for(lock, std::chrono::milliseconds(slice_ms), [&]() { return woke; });
+    if (signaled) {
+      woke = false;
+      return true;
+    }
+    ++wait_timeouts;
+    return false;
   }
-  void wake_events() override { wake_calls.fetch_add(1, std::memory_order_relaxed); }
+  void wake_events() override {
+    {
+      std::lock_guard<std::mutex> lock(wait_mutex);
+      woke = true;
+    }
+    wait_cv.notify_all();
+    wake_calls.fetch_add(1, std::memory_order_relaxed);
+  }
   bool start_text_input(void*, int32_t, bool) override { return false; }
   void stop_text_input(void*) override {}
   bool text_input_active(void*) override { return false; }
@@ -125,6 +163,9 @@ class FakePlatform final : public wenyi::PlatformAdapter {
 
  private:
   uintptr_t next_window_ = 0;
+  std::mutex wait_mutex;
+  std::condition_variable wait_cv;
+  bool woke = false;
 };
 
 class FakeBackend final : public wenyi::RenderBackend {
@@ -476,6 +517,39 @@ void TestWindowPresentHistory() {
 
 void DummyTask(void*) {}
 
+void CountTask(void* user) {
+  if (user != nullptr) {
+    ++*static_cast<int*>(user);
+  }
+}
+
+void CountMessage(void* user, wy_app_window, wy_app_window, wy_app_message, const wy_value*) {
+  if (user != nullptr) {
+    ++*static_cast<int*>(user);
+  }
+}
+
+std::string ReadBuffer(wy_buffer* buffer) {
+  if (buffer == nullptr) {
+    return {};
+  }
+  uint32_t size = 0;
+  const char* data = wy_buffer_data(buffer, &size);
+  std::string text(data == nullptr ? "" : data, size);
+  wy_buffer_release(buffer);
+  return text;
+}
+
+std::string DebugCommand(wy_context* ctx, const char* json) {
+  wy_buffer* buffer = nullptr;
+  const wy_status status =
+      wy_context_debug_command_json(ctx, json, static_cast<uint32_t>(std::strlen(json)), &buffer);
+  WY_TEST_CHECK_EQ(status, WY_OK);
+  return ReadBuffer(buffer);
+}
+
+uint64_t FakeClock(void* user) { return *static_cast<uint64_t*>(user); }
+
 void TestIdleWaitDeadlines() {
   Fixture fixture = MakeFixture(wenyi::RenderBackendKind::kGpu);
   WY_TEST_CHECK(fixture.ctx != nullptr);
@@ -524,6 +598,295 @@ void TestIdleWaitDeadlines() {
   wy_context_destroy(fixture.ctx);
 }
 
+void TestIdleWaitClockMessagesAndPause() {
+  Fixture fixture = MakeFixture(wenyi::RenderBackendKind::kGpu);
+  WY_TEST_CHECK(fixture.ctx != nullptr);
+  if (fixture.ctx == nullptr) {
+    return;
+  }
+  fixture.ctx->native_window = reinterpret_cast<void*>(static_cast<uintptr_t>(0x6002));
+  wy_app_config app_config = {};
+  app_config.struct_size = sizeof(app_config);
+  app_config.context = fixture.ctx;
+  wy_app* app = nullptr;
+  WY_TEST_CHECK_EQ(wy_app_create(&app_config, &app), WY_OK);
+  if (app == nullptr) {
+    wy_context_destroy(fixture.ctx);
+    return;
+  }
+
+  // Injected clocks must still surface queued immediate tasks as due now.
+  uint64_t fake_now = 1000;
+  WY_TEST_CHECK_EQ(wy_app_set_clock(app, FakeClock, &fake_now), WY_OK);
+  int task_runs = 0;
+  wy_app_task immediate = 0;
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &task_runs, &immediate), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 0u);
+  uint32_t pumped = 0;
+  WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &pumped), WY_OK);
+  WY_TEST_CHECK_EQ(pumped, 1u);
+  WY_TEST_CHECK_EQ(task_runs, 1);
+
+  wy_app_task fake_timed = 0;
+  WY_TEST_CHECK_EQ(
+      wy_app_post_task_after(app, 0, UINT64_C(1000000000), DummyTask, nullptr, &fake_timed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 1000u);
+  WY_TEST_CHECK_EQ(wy_app_cancel_task(app, fake_timed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_set_clock(app, nullptr, nullptr), WY_OK);
+
+  // Queued runtime messages count as immediate owner-loop work.
+  wy_app_window_desc window_desc = {};
+  window_desc.struct_size = sizeof(window_desc);
+  window_desc.id = 77;
+  wy_app_window window = 0;
+  WY_TEST_CHECK_EQ(wy_app_window_register(app, &window_desc, &window), WY_OK);
+  int message_count = 0;
+  wy_app_message_subscription_desc sub_desc = {};
+  sub_desc.struct_size = WY_APP_MESSAGE_SUBSCRIPTION_DESC_MIN_SIZE;
+  sub_desc.window = window;
+  sub_desc.message = 4242;
+  sub_desc.callback = CountMessage;
+  sub_desc.user = &message_count;
+  wy_app_message_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_app_message_subscribe(app, &sub_desc, &subscription), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_send(app, window, window, 4242, nullptr), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 0u);
+  uint32_t delivered = 0;
+  WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 4, &delivered), WY_OK);
+  WY_TEST_CHECK_EQ(delivered, 1u);
+  WY_TEST_CHECK_EQ(message_count, 1);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 1000u);
+
+  // Paused debug sessions must not treat queued tasks/messages as immediately
+  // runnable; the owner waits instead of spinning, then runs work on resume.
+  WY_TEST_CHECK(Has(DebugCommand(fixture.ctx, "{\"command\":\"debug.pause\"}"), "\"paused\":true"));
+  int paused_task_runs = 0;
+  int paused_message_count = 0;
+  sub_desc.user = &paused_message_count;
+  wy_app_message_subscription paused_subscription = 0;
+  WY_TEST_CHECK_EQ(wy_app_message_subscribe(app, &sub_desc, &paused_subscription), WY_OK);
+  wy_app_task paused_task = 0;
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, CountTask, &paused_task_runs, &paused_task), WY_OK);
+  WY_TEST_CHECK_EQ(wy_app_message_send(app, window, window, 4242, nullptr), WY_OK);
+  fixture.platform->block_wait = true;
+  const uint32_t wait_calls_before = fixture.platform->wait_calls;
+  const auto wait_begin = std::chrono::steady_clock::now();
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 30), WY_OK);
+  const auto wait_end = std::chrono::steady_clock::now();
+  const double waited_ms = std::chrono::duration<double, std::milli>(wait_end - wait_begin).count();
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, wait_calls_before + 1);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 30u);
+  WY_TEST_CHECK(waited_ms >= 20.0 && waited_ms < 250.0);
+  WY_TEST_CHECK_EQ(paused_task_runs, 0);
+  WY_TEST_CHECK_EQ(paused_message_count, 0);
+  WY_TEST_CHECK(
+      Has(DebugCommand(fixture.ctx, "{\"command\":\"debug.resume\"}"), "\"paused\":false"));
+  WY_TEST_CHECK_EQ(wy_app_pump_tasks(app, 4, &pumped), WY_OK);
+  WY_TEST_CHECK_EQ(pumped, 1u);
+  WY_TEST_CHECK_EQ(paused_task_runs, 1);
+  WY_TEST_CHECK_EQ(wy_app_pump_messages(app, 4, &delivered), WY_OK);
+  WY_TEST_CHECK_EQ(delivered, 1u);
+  WY_TEST_CHECK_EQ(paused_message_count, 1);
+  fixture.platform->block_wait = false;
+
+  wy_app_destroy(app);
+  wy_context_destroy(fixture.ctx);
+}
+
+void TestIdleWaitBlockingPaths() {
+  Fixture fixture = MakeFixture(wenyi::RenderBackendKind::kGpu);
+  WY_TEST_CHECK(fixture.ctx != nullptr);
+  if (fixture.ctx == nullptr) {
+    return;
+  }
+  fixture.ctx->native_window = reinterpret_cast<void*>(static_cast<uintptr_t>(0x6003));
+  wy_app_config app_config = {};
+  app_config.struct_size = sizeof(app_config);
+  app_config.context = fixture.ctx;
+  wy_app* app = nullptr;
+  WY_TEST_CHECK_EQ(wy_app_create(&app_config, &app), WY_OK);
+  if (app == nullptr) {
+    wy_context_destroy(fixture.ctx);
+    return;
+  }
+  fixture.platform->block_wait = true;
+  const uint64_t frame_before = fixture.ctx->frame_index;
+
+  // Requested wait timeout is honored when no work is runnable.
+  auto begin = std::chrono::steady_clock::now();
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 30), WY_OK);
+  double elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, 1u);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 30u);
+  WY_TEST_CHECK_EQ(fixture.platform->wait_timeouts, 1u);
+  WY_TEST_CHECK(elapsed_ms >= 20.0 && elapsed_ms < 250.0);
+  WY_TEST_CHECK_EQ(fixture.ctx->frame_index, frame_before);
+
+  // Timed task deadline caps the real wait instead of waiting the full timeout.
+  wy_app_task timed = 0;
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, UINT64_C(15000000), DummyTask, nullptr, &timed),
+                   WY_OK);
+  begin = std::chrono::steady_clock::now();
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 200), WY_OK);
+  elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, 2u);
+  WY_TEST_CHECK(fixture.platform->last_wait_ms > 0u && fixture.platform->last_wait_ms <= 15u);
+  WY_TEST_CHECK(elapsed_ms >= 8.0 && elapsed_ms < 180.0);
+  WY_TEST_CHECK_EQ(fixture.ctx->frame_index, frame_before);
+  WY_TEST_CHECK_EQ(wy_app_cancel_task(app, timed), WY_OK);
+
+  // Foreign-thread request wakes the native wait without committing a frame.
+  fixture.platform->wake_calls.store(0, std::memory_order_relaxed);
+  std::thread waker([&]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(12));
+    wy_context_request_frame(fixture.ctx);
+  });
+  begin = std::chrono::steady_clock::now();
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 500), WY_OK);
+  elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  waker.join();
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, 3u);
+  WY_TEST_CHECK(fixture.platform->last_wait_ms == 500u);
+  WY_TEST_CHECK(elapsed_ms >= 8.0 && elapsed_ms < 250.0);
+  WY_TEST_CHECK(fixture.platform->wake_calls.load(std::memory_order_relaxed) >= 1u);
+  WY_TEST_CHECK_EQ(fixture.ctx->frame_index, frame_before);
+
+  // Requested clean frame commits once, then the next idle wait blocks.
+  wy_context_request_frame(fixture.ctx);
+  WY_TEST_CHECK_EQ(wy_context_frame(fixture.ctx, 0.0), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.ctx->frame_index, frame_before + 1);
+  WY_TEST_CHECK(!fixture.ctx->frame_requested);
+  begin = std::chrono::steady_clock::now();
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 20), WY_OK);
+  elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, 4u);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 20u);
+  WY_TEST_CHECK(elapsed_ms >= 12.0 && elapsed_ms < 180.0);
+  WY_TEST_CHECK_EQ(fixture.ctx->frame_index, frame_before + 1);
+
+  // The default non-native adapter uses a bounded wait slice, never sleeps for
+  // an unbounded caller timeout.
+  fixture.platform->default_wait = true;
+  begin = std::chrono::steady_clock::now();
+  const bool woke = fixture.platform->wait_events(nullptr, UINT32_MAX);
+  elapsed_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+  fixture.platform->default_wait = false;
+  WY_TEST_CHECK(!woke);
+  WY_TEST_CHECK(fixture.platform->last_wait_ms == UINT32_MAX);
+  WY_TEST_CHECK(elapsed_ms >= 30.0 && elapsed_ms < 500.0);
+
+  wy_app_destroy(app);
+  wy_context_destroy(fixture.ctx);
+}
+
+void TestClientLoopOwnerPostAndRuntimeWork() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 160;
+  app_options.height = 120;
+  app_options.headless = false;
+  app_options.renderer = WY_RENDERER_SOFTWARE;
+  auto application = wenyi::ui::Application::create(app_options);
+  WY_TEST_CHECK(application.ok());
+  if (!application.ok()) {
+    return;
+  }
+  wy_context* app_context = application.value().context().native_handle();
+  auto fake_platform = std::make_unique<FakePlatform>();
+  FakePlatform* platform = fake_platform.get();
+  platform->block_wait = true;
+  platform->software_available = true;
+  app_context->platform = std::move(fake_platform);
+  app_context->platform_id = "fake-present-platform";
+
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.width = 160;
+  window_options.native.height = 120;
+  window_options.native.hidden = 1;
+  window_options.show = false;
+  window_options.focus_root = false;
+  auto window = application.value().create_window(window_options);
+  WY_TEST_CHECK(window.ok());
+  if (!window.ok()) {
+    return;
+  }
+  WY_TEST_CHECK(window->commit(WY_COMMIT_FORCE).ok());
+
+  wenyi::client::AppWindowDesc window_desc;
+  window_desc.id = 9901;
+  auto app_window = application.value().runtime().windows().register_window(window_desc);
+  WY_TEST_CHECK(app_window.ok());
+  if (!app_window.ok()) {
+    return;
+  }
+  std::vector<std::string> order;
+  auto bus = application.value().runtime().messages();
+  auto tasks = application.value().runtime().tasks();
+  uint64_t fake_now = 1000;
+  WY_TEST_CHECK(tasks.set_clock([&fake_now]() { return fake_now; }).ok());
+  auto subscription = bus.subscribe(
+      9901, 4242,
+      [&order](wenyi::client::AppWindowId, wenyi::client::AppWindowId, wenyi::client::MessageId,
+               const wenyi::client::Value*) { order.push_back("message"); });
+  WY_TEST_CHECK(subscription.ok());
+  if (!subscription.ok()) {
+    return;
+  }
+
+  int frames = 0;
+  wenyi::ui::RunOptions run;
+  run.max_frames = 2;
+  run.present = false;
+  run.on_frame = [&](double) {
+    if (frames == 0) {
+      order.push_back("frame0");
+      WY_TEST_CHECK(window->context().post([&order]() { order.push_back("post"); }));
+      WY_TEST_CHECK(tasks.post([&order]() { order.push_back("task"); }).ok());
+      wenyi::client::Value payload = wenyi::client::Value::from_i64(5);
+      WY_TEST_CHECK(bus.send(9901, 9901, 4242, &payload).ok());
+    } else {
+      order.push_back("frame1");
+    }
+    ++frames;
+  };
+  WY_TEST_CHECK(window->run(run) == 0);
+  WY_TEST_CHECK_EQ(frames, 2);
+  WY_TEST_CHECK_EQ(platform->wait_calls, 0u);
+  const std::vector<std::string> expected = {"frame0", "post", "task", "message", "frame1"};
+  WY_TEST_CHECK(order == expected);
+
+  // A runtime message queued from on_frame alone must surface as immediate work
+  // through the core idle wait (timeout 0), not block until a native event.
+  order.clear();
+  frames = 0;
+  run.on_frame = [&](double) {
+    if (frames == 0) {
+      order.push_back("frame0");
+      wenyi::client::Value payload = wenyi::client::Value::from_i64(5);
+      WY_TEST_CHECK(bus.send(9901, 9901, 4242, &payload).ok());
+    } else {
+      order.push_back("frame1");
+    }
+    ++frames;
+  };
+  WY_TEST_CHECK(window->run(run) == 0);
+  WY_TEST_CHECK_EQ(frames, 2);
+  WY_TEST_CHECK_EQ(platform->wait_calls, 1u);
+  WY_TEST_CHECK_EQ(platform->last_wait_ms, 0u);
+  const std::vector<std::string> message_only_expected = {"frame0", "message", "frame1"};
+  WY_TEST_CHECK(order == message_only_expected);
+  WY_TEST_CHECK(tasks.clear_clock().ok());
+  WY_TEST_CHECK(app_window->unregister().ok());
+}
+
 }  // namespace
 
 int main() {
@@ -532,6 +895,9 @@ int main() {
   TestSoftwarePresentHistory();
   TestWindowPresentHistory();
   TestIdleWaitDeadlines();
+  TestIdleWaitClockMessagesAndPause();
+  TestIdleWaitBlockingPaths();
+  TestClientLoopOwnerPostAndRuntimeWork();
   if (wenyi_test::Failures() != 0) {
     return 1;
   }

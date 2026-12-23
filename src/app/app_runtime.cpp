@@ -3512,16 +3512,19 @@ void DestroyAllComponents(wy_app* app) {
 
 namespace wenyi::app {
 
-bool NextTaskWakeRemainingNs(wy_app* app, uint64_t* remaining_ns) {
+bool NextRuntimeWakeRemainingNs(wy_app* app, uint64_t* remaining_ns) {
   if (app == nullptr || remaining_ns == nullptr) {
     return false;
   }
   Runtime& runtime = app->runtime;
-  if (runtime.clock_injected) {
-    return false;
-  }
   std::lock_guard<std::mutex> lock(runtime.task_mutex);
-  const uint64_t now = SteadyNowNs();
+  // Queued messages/requests are runnable immediate work on the owner loop.
+  if (!runtime.message_queue.empty()) {
+    *remaining_ns = 0;
+    return true;
+  }
+  const bool clock_injected = runtime.clock_injected;
+  const uint64_t now = clock_injected ? 0 : SteadyNowNs();
   bool found = false;
   uint64_t earliest = UINT64_MAX;
   for (const auto& entry : runtime.tasks) {
@@ -3530,8 +3533,13 @@ bool NextTaskWakeRemainingNs(wy_app* app, uint64_t* remaining_ns) {
       continue;
     }
     if (!task.timed) {
+      // Immediate tasks are runnable under deterministic clocks too.
       *remaining_ns = 0;
       return true;
+    }
+    if (clock_injected) {
+      // Fake clock deadlines cannot be converted to a real native wait.
+      continue;
     }
     if (!found || task.deadline_ns < earliest) {
       earliest = task.deadline_ns;

@@ -87,12 +87,16 @@ clean idle windows and reports per-window-average call latency
 (`phases.window_avg_call`, `latency_metric: "window-average-call-latency"`:
 each sample is `elapsed_us / calls` for one fixed window, not an individual
 call latency), sample CPU percentiles, allocations, committed-frame delta and
-an explicit wakeup unavailable marker. `wy_context_wait_idle` blocks on native
-events or wake hints and bounds sleeps to pending timed-task deadlines (and a
-50 ms inspector polling bound only while an inspector pipe is attached). A
-clean idle application with no timers or inspector performs no periodic 60 Hz
-frame or wake loop; active motion frames pace through the negotiated present
-mode/max_fps path instead.
+an explicit wakeup unavailable marker for the headless fast-path loop.
+`wy_context_wait_idle` blocks on native events or wake hints and bounds sleeps
+to pending timed-task deadlines (and a 50 ms inspector polling bound only while
+an inspector pipe is attached). A clean idle application with no timers or
+inspector performs no periodic 60 Hz frame or wake loop; active motion frames
+pace through the negotiated present mode/max_fps path instead. The `wait_path`
+object in `idle.json` separately records a deterministic blocking-fake-adapter
+wait (`context_frame_calls`, `wait_calls`, `wait_timeouts`, `wake_hints`,
+`last_wait_timeout_ms`, committed-frame delta and allocations); it does not
+claim an OS-native wakeup counter.
 
 ## 2. Schemas
 

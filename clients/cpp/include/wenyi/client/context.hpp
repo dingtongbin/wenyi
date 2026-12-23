@@ -188,6 +188,8 @@ class Context {
       // mutation; from a foreign thread core treats it as a wake-only hint for
       // the context idle wait. This keeps the header-only client wakeable
       // without adding a public ABI export or forcing an extra committed frame.
+      // Owner-thread posts are re-sampled by the framework loop after callbacks
+      // and before it enters the idle wait.
       wy_context_request_frame(context_);
     }
     return true;

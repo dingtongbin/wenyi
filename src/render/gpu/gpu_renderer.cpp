@@ -121,10 +121,14 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     }
   }
   try {
-    std::vector<CommandAnalysis> current = AnalyzeFrame(frame);
+    std::vector<CommandAnalysis>& current = AnalyzeFrameMutable(frame);
     if (state.frame_valid && state.frame_analysis.size() == current.size()) {
       for (size_t index = 0; index < current.size(); ++index) {
         current[index].cacheable = state.frame_analysis[index].hash == current[index].hash;
+      }
+    } else {
+      for (CommandAnalysis& analysis : current) {
+        analysis.cacheable = false;
       }
     }
     const int margin = FrameEffectMargin(frame);
@@ -435,7 +439,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     }
 
     if (out == nullptr) {
-      state.frame_analysis = std::move(current);
+      state.frame_analysis.swap(current);
+      wenyi::InvalidateFrameAnalysisCache(frame);
       state.frame_valid = true;
       state.frame_clear = frame.clear_color;
       state.cached_image = {};
@@ -457,7 +462,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     std::memcpy(out->rgba.data(), read, out->rgba.size());
     SDL_UnmapGPUTransferBuffer(state.device, download_transfer);
     gpu::NormalizeReadback(state, out->rgba);
-    state.frame_analysis = std::move(current);
+    state.frame_analysis.swap(current);
+    wenyi::InvalidateFrameAnalysisCache(frame);
     state.frame_valid = true;
     state.frame_clear = frame.clear_color;
     if (out != nullptr) {

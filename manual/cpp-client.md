@@ -162,9 +162,15 @@ not a theme or product UI.
 `wenyi::ui::Application::run` advances motion through `wy_context_frame` or
 `wy_window_frame`, presents produced frames, and blocks in
 `wy_context_wait_idle` only when a turn produced no frame and no queued work
-remains. The wait has no fixed 60 Hz timer: input events, foreign-thread wake
-hints, inspector polling bounds and timed tasks wake it, while active frames
-pace through the negotiated present mode and `max_fps` deadline path.
+remains. Owner-thread client posts from `on_frame` or frame callbacks are
+re-sampled before the wait gate; queued runtime tasks and messages are reported
+as immediately runnable by the core idle wait, so they run on the next turn
+without waiting for an external event. The wait has no fixed
+60 Hz timer: input events, foreign-thread wake hints, inspector polling bounds
+and timed tasks wake it, while active frames pace through the negotiated
+present mode and `max_fps` deadline path. While debug control pauses the
+session, queued runtime work does not spin the loop; resume processing remains
+reachable through the inspector/wake paths.
 
 ## Reactive state and runtime backing
 

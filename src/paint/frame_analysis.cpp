@@ -467,13 +467,7 @@ struct AnalysisGroup {
   Bounds bounds;
 };
 
-}  // namespace
-
-uint64_t CommandContentHash(const PaintCommand& command, float translate_dx, float translate_dy) {
-  return HashCommand(command, translate_dx, translate_dy);
-}
-
-const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame) {
+std::vector<CommandAnalysis>& AnalyzeFrameInternal(const FrameSnapshot& frame) {
   if (frame.analysis_cache_valid) {
     return frame.analysis_cache;
   }
@@ -534,6 +528,24 @@ const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame) {
   }
   frame.analysis_cache_valid = true;
   return result;
+}
+
+}  // namespace
+
+uint64_t CommandContentHash(const PaintCommand& command, float translate_dx, float translate_dy) {
+  return HashCommand(command, translate_dx, translate_dy);
+}
+
+const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame) {
+  return AnalyzeFrameInternal(frame);
+}
+
+std::vector<CommandAnalysis>& AnalyzeFrameMutable(const FrameSnapshot& frame) {
+  return AnalyzeFrameInternal(frame);
+}
+
+void InvalidateFrameAnalysisCache(const FrameSnapshot& frame) {
+  frame.analysis_cache_valid = false;
 }
 
 int FrameEffectMargin(const FrameSnapshot& frame) {

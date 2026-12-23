@@ -73,7 +73,8 @@ wy_status SetA11yRelationProperty(wy_context* ctx, wy_node id, uint32_t prop, co
                          operation);
   }
   if (target != 0) {
-    if (FindNode(ctx, target) == nullptr) {
+    if (FindNode(ctx, target) == nullptr || TypeFor(ctx, target) == 0 ||
+        DataFor(ctx, target) == nullptr) {
       return RelationError(ctx, WY_ERR_INVALID_HANDLE, "a11y relation target is invalid", 23,
                            operation);
     }
@@ -205,6 +206,28 @@ void A11yHandleSubtreeDestroyed(wy_context* ctx, wy_node root) {
     clear_if(relations.owns);
     clear_if(relations.active_descendant);
     if (changed) {
+      A11yNotifyStructure(ctx, node.id);
+    }
+  });
+}
+
+void A11yHandleReparent(wy_context* ctx, wy_node moved) {
+  (void)moved;
+  if (ctx == nullptr || ctx->app.components == nullptr ||
+      !ctx->app.components->has_a11y_relations) {
+    return;
+  }
+  ctx->nodes.ForEach([&](const Node& node) {
+    if (node.extras == nullptr) {
+      return;
+    }
+    NodeA11yRelations& relations = node.extras->a11y_relations;
+    if (relations.active_descendant == 0) {
+      return;
+    }
+    if (relations.active_descendant == node.id ||
+        !IsDescendant(ctx, node.id, relations.active_descendant)) {
+      relations.active_descendant = 0;
       A11yNotifyStructure(ctx, node.id);
     }
   });

@@ -163,6 +163,74 @@ wy_status QueryPresence(wy_context* ctx, wy_component component, wy_presence_sta
   return status;
 }
 
+wy_component MakeGenericComponent(wy_context* ctx, wy_component parent) {
+  wy_component_desc desc = wy_component_desc_zero();
+  desc.type_id = WY_TYPE_COMPONENT;
+  desc.parent = parent;
+  wy_component component = 0;
+  if (wy_component_create(ctx, &desc, &component) != WY_OK) {
+    return 0;
+  }
+  return component;
+}
+
+wy_component QueryParent(wy_context* ctx, wy_component component) {
+  wy_component parent = 0;
+  const wy_status status = wy_component_query(
+      ctx, component, WY_QUERY_PARENT, nullptr, 0,
+      [](void* user, const wy_query_item* item) -> wy_status {
+        *static_cast<wy_component*>(user) = item->value.handle;
+        return WY_QUERY_STOP;
+      },
+      &parent);
+  return status == WY_OK ? parent : 0;
+}
+
+struct SlotLookupState {
+  uint32_t slot_id = 0;
+  wy_component expected_child = 0;
+  bool found = false;
+};
+
+bool HasSlot(wy_context* ctx, wy_component host, uint32_t slot_id, wy_component expected_child) {
+  SlotLookupState state;
+  state.slot_id = slot_id;
+  state.expected_child = expected_child;
+  const wy_status status = wy_component_query(
+      ctx, host, WY_QUERY_SLOTS, nullptr, 0,
+      [](void* user, const wy_query_item* item) -> wy_status {
+        auto* lookup = static_cast<SlotLookupState*>(user);
+        if (lookup == nullptr || item == nullptr || item->data == nullptr ||
+            item->data_size < sizeof(wy_slot)) {
+          return WY_OK;
+        }
+        const auto* slot = static_cast<const wy_slot*>(item->data);
+        if (slot->slot_id == lookup->slot_id) {
+          lookup->found = slot->child == lookup->expected_child;
+          return WY_QUERY_STOP;
+        }
+        return WY_OK;
+      },
+      &state);
+  return status == WY_OK && state.found;
+}
+
+struct SlotEventCounts {
+  int count = 0;
+  int64_t payload = 0;
+  int32_t index = -1;
+};
+
+int32_t WY_CALL CountSlotEvent(void* user, const wy_component_event* event) {
+  auto* counts = static_cast<SlotEventCounts*>(user);
+  if (counts != nullptr && event != nullptr && event->event_id == WY_EVENT_SLOT_CHANGED) {
+    ++counts->count;
+    counts->payload = event->payload.i64;
+    counts->index = event->index;
+  }
+  return WY_EVENT_CONTINUE;
+}
+
 bool CheckOomError(wy_context* ctx, const char* label) {
   wy_error error = {};
   error.struct_size = sizeof(error);
@@ -975,6 +1043,152 @@ int main() {
   }
   Check(saw_completion_event_oom && saw_completion_event_success,
         "presence completion event OOM coverage");
+
+  auto attach_slot = [](wy_context* ctx, wy_component host, int64_t slot_id, wy_component child,
+                        const char* name, bool with_name) {
+    wy_value args[3] = {wy_value_i64(slot_id), wy_value_handle(child),
+                        wy_value_str(name, static_cast<uint32_t>(std::strlen(name)))};
+    return wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, args, with_name ? 3u : 2u,
+                               nullptr);
+  };
+
+  // Direct set_parent OOM while growing the target's child list must leave the
+  // old parent's children and slot mappings intact.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "set_parent OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component old_parent = MakeGenericComponent(ctx, root);
+      const wy_component new_host = MakeGenericComponent(ctx, root);
+      const wy_component holder = MakeGenericComponent(ctx, new_host);
+      const wy_component moving = MakeGenericComponent(ctx, root);
+      Check(old_parent != 0 && new_host != 0 && holder != 0 && moving != 0,
+            "set_parent OOM setup components");
+      Check(attach_slot(ctx, old_parent, 5, moving, "", false) == WY_OK &&
+                QueryParent(ctx, moving) == old_parent && HasSlot(ctx, old_parent, 5, moving) &&
+                QueryParent(ctx, holder) == new_host,
+            "set_parent OOM setup state");
+      FailNextAllocation();
+      const wy_status status = wy_component_set_parent(ctx, moving, new_host, UINT32_MAX);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "set_parent OOM status");
+      CheckOomError(ctx, "set_parent OOM error domain");
+      Check(QueryParent(ctx, moving) == old_parent && QueryParent(ctx, holder) == new_host &&
+                HasSlot(ctx, old_parent, 5, moving),
+            "set_parent OOM preserves old parent and slots");
+      Check(wy_component_set_parent(ctx, moving, new_host, UINT32_MAX) == WY_OK,
+            "set_parent OOM retry succeeds");
+      Check(QueryParent(ctx, moving) == new_host && !HasSlot(ctx, old_parent, 5, moving),
+            "set_parent OOM retry moves child and clears old slot");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Slot attach OOM at the target-parent children reservation.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "slot attach child-growth OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component old_parent = MakeGenericComponent(ctx, root);
+      const wy_component host = MakeGenericComponent(ctx, root);
+      const wy_component placeholder = MakeGenericComponent(ctx, host);
+      const wy_component moving = MakeGenericComponent(ctx, root);
+      Check(old_parent != 0 && host != 0 && placeholder != 0 && moving != 0,
+            "slot attach child-growth OOM setup components");
+      Check(attach_slot(ctx, old_parent, 5, moving, "", false) == WY_OK &&
+                attach_slot(ctx, host, 77, 0, "", false) == WY_OK && HasSlot(ctx, host, 77, 0) &&
+                HasSlot(ctx, old_parent, 5, moving),
+            "slot attach child-growth OOM setup state");
+      FailNextAllocation();
+      const wy_status status = attach_slot(ctx, host, 77, moving, "", false);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "slot attach child-growth OOM status");
+      CheckOomError(ctx, "slot attach child-growth OOM error domain");
+      Check(QueryParent(ctx, moving) == old_parent && HasSlot(ctx, old_parent, 5, moving) &&
+                QueryParent(ctx, placeholder) == host && HasSlot(ctx, host, 77, 0),
+            "slot attach child-growth OOM preserves tree and slots");
+      Check(attach_slot(ctx, host, 77, moving, "", false) == WY_OK,
+            "slot attach child-growth OOM retry succeeds");
+      Check(QueryParent(ctx, moving) == host && !HasSlot(ctx, old_parent, 5, moving) &&
+                HasSlot(ctx, host, 77, moving),
+            "slot attach child-growth OOM retry commits slot");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Slot attach OOM while growing the host's slot record vector.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "slot attach slot-vector OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component host = MakeGenericComponent(ctx, root);
+      const wy_component moving = MakeGenericComponent(ctx, root);
+      Check(host != 0 && moving != 0, "slot attach slot-vector OOM setup");
+      FailNextAllocation();
+      const wy_status status = attach_slot(ctx, host, 50, moving, "", false);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "slot attach slot-vector OOM status");
+      CheckOomError(ctx, "slot attach slot-vector OOM error domain");
+      Check(QueryParent(ctx, moving) == root && !HasSlot(ctx, host, 50, moving),
+            "slot attach slot-vector OOM preserves tree and slots");
+      Check(attach_slot(ctx, host, 50, moving, "", false) == WY_OK &&
+                QueryParent(ctx, moving) == host && HasSlot(ctx, host, 50, moving),
+            "slot attach slot-vector OOM retry succeeds");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Slot attach OOM while copying a non-empty slot name.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "slot attach name OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component host = MakeGenericComponent(ctx, root);
+      const wy_component moving = MakeGenericComponent(ctx, root);
+      Check(host != 0 && moving != 0, "slot attach name OOM setup");
+      FailNextAllocation();
+      const wy_status status = attach_slot(ctx, host, 60, moving, "named", true);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "slot attach name OOM status");
+      CheckOomError(ctx, "slot attach name OOM error domain");
+      Check(QueryParent(ctx, moving) == root && !HasSlot(ctx, host, 60, moving),
+            "slot attach name OOM preserves tree and slots");
+      Check(attach_slot(ctx, host, 60, moving, "named", true) == WY_OK &&
+                QueryParent(ctx, moving) == host && HasSlot(ctx, host, 60, moving),
+            "slot attach name OOM retry succeeds");
+      wy_context_destroy(ctx);
+    }
+  }
+
+  // Slot attach event-preflight OOM runs before any tree or slot mutation.
+  {
+    wy_context* ctx = MakeContext();
+    Check(ctx != nullptr, "slot attach event OOM context");
+    if (ctx != nullptr) {
+      const wy_component root = wy_context_root(ctx);
+      const wy_component host = MakeGenericComponent(ctx, root);
+      const wy_component moving = MakeGenericComponent(ctx, root);
+      Check(host != 0 && moving != 0, "slot attach event OOM setup");
+      SlotEventCounts events;
+      wy_subscription subscription = 0;
+      Check(wy_component_subscribe_event(ctx, host, WY_EVENT_SLOT_CHANGED, CountSlotEvent, &events,
+                                         &subscription) == WY_OK,
+            "slot attach event OOM subscribe");
+      FailNextAllocation();
+      const wy_status status = attach_slot(ctx, host, 70, moving, "", false);
+      Check(status == WY_ERR_OUT_OF_MEMORY, "slot attach event OOM status");
+      CheckOomError(ctx, "slot attach event OOM error domain");
+      Check(
+          QueryParent(ctx, moving) == root && !HasSlot(ctx, host, 70, moving) && events.count == 0,
+          "slot attach event OOM preserves tree, slots and events");
+      Check(attach_slot(ctx, host, 70, moving, "", false) == WY_OK &&
+                QueryParent(ctx, moving) == host && HasSlot(ctx, host, 70, moving) &&
+                events.count == 1 && events.payload == 70 && events.index == 0,
+            "slot attach event OOM retry succeeds");
+      wy_component_unsubscribe(ctx, subscription);
+      wy_context_destroy(ctx);
+    }
+  }
 
   // m1: fresh node creation uses geometric free-list growth (bounded
   // allocations), and node destruction remains allocation-free.

@@ -6411,9 +6411,19 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
   node->focused = false;
   data.focus_visible = false;
   node->ClearColdStrings();
+  if (node->extras != nullptr) {
+    node->extras->a11y_relations = NodeA11yRelations{};
+  }
   node->a11y_role = WY_A11Y_ROLE_NONE;
   node->a11y_flags = 0;
+  node->a11y_input_scope = WY_INPUT_SCOPE_TEXT;
+  node->a11y_value_min = 0.0f;
+  node->a11y_value_max = 0.0f;
   node->a11y_value_now = 0.0f;
+  data.invalid = false;
+  data.required = false;
+  data.description.clear();
+  data.flags = 0;
   data.style_scope = 0;
   data.tooltip.clear();
   data.cursor = 0;
@@ -6429,6 +6439,7 @@ void ResetComponentCommon(wy_context* ctx, wy_node id, ComponentData& data) {
   data.style_initialized = false;
   ApplyStateStyle(ctx, id, data);
   MarkDirty(ctx, id);
+  A11yNotifyStructure(ctx, id);
 }
 
 void AdvanceStyleTransitions(wy_context* ctx, double dt) {

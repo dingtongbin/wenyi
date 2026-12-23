@@ -4123,6 +4123,21 @@ void TestA11yRelationsValidationAndAutoSync() {
   WY_TEST_CHECK_EQ(wy_component_destroy(ctx, stale), WY_OK);
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_LABELLED_BY, stale),
                    WY_ERR_INVALID_HANDLE);
+  const wy_node raw_target = wy_box_create(ctx, owner, nullptr);
+  WY_TEST_CHECK(raw_target != 0);
+  const wy_component raw_handle = static_cast<wy_component>(raw_target);
+  const uint32_t relation_props[] = {WY_PROP_A11Y_LABELLED_BY, WY_PROP_A11Y_DESCRIBED_BY,
+                                     WY_PROP_A11Y_CONTROLS, WY_PROP_A11Y_OWNS,
+                                     WY_PROP_A11Y_ACTIVE_DESCENDANT};
+  for (uint32_t prop : relation_props) {
+    WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, prop, raw_handle), WY_ERR_INVALID_HANDLE);
+  }
+  WY_TEST_CHECK(QueryRelations(ctx, owner, &relations));
+  WY_TEST_CHECK_EQ(relations.labelled_by, 0u);
+  WY_TEST_CHECK_EQ(relations.described_by, 0u);
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+  WY_TEST_CHECK_EQ(relations.owns, 0u);
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, target),
                    WY_ERR_INVALID_ARGUMENT);
   WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, child),
@@ -4297,6 +4312,39 @@ void TestA11yRelationsValidationAndAutoSync() {
   info.struct_size = sizeof(info);
   WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, modal, &info), WY_OK);
   WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) != 0);
+  wy_component_desc role_modal_desc = wy_component_desc_zero();
+  role_modal_desc.type_id = WY_TYPE_MODAL;
+  role_modal_desc.parent = root;
+  role_modal_desc.a11y_role = WY_A11Y_ROLE_DIALOG;
+  wy_component role_modal = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &role_modal_desc, &role_modal), WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, role_modal, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.role, static_cast<int32_t>(WY_A11Y_ROLE_DIALOG));
+  WY_TEST_CHECK((info.flags & WY_A11Y_MODAL) != 0);
+  wy_component_desc flagged_desc = wy_component_desc_zero();
+  flagged_desc.type_id = WY_TYPE_BUTTON;
+  flagged_desc.parent = root;
+  flagged_desc.a11y_flags = WY_A11Y_REQUIRED | WY_A11Y_INVALID;
+  wy_component flagged_field = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &flagged_desc, &flagged_field), WY_OK);
+  WY_TEST_CHECK_EQ(GetBool(ctx, flagged_field, WY_PROP_REQUIRED), 1u);
+  WY_TEST_CHECK_EQ(GetBool(ctx, flagged_field, WY_PROP_INVALID), 1u);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, flagged_field, &info), WY_OK);
+  WY_TEST_CHECK((info.flags & (WY_A11Y_REQUIRED | WY_A11Y_INVALID)) ==
+                (WY_A11Y_REQUIRED | WY_A11Y_INVALID));
+  WY_TEST_CHECK(QueryRelations(ctx, flagged_field, &relations));
+  WY_TEST_CHECK_EQ(relations.required, 1u);
+  WY_TEST_CHECK_EQ(relations.invalid, 1u);
+  WY_TEST_CHECK((relations.flags & (WY_A11Y_REQUIRED | WY_A11Y_INVALID)) ==
+                (WY_A11Y_REQUIRED | WY_A11Y_INVALID));
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, flagged_field, WY_STYLE_STATE_ERROR, &error_style), WY_OK);
+  WY_TEST_CHECK_EQ(QueryI64(ctx, flagged_field, WY_QUERY_STYLE_STATE), WY_STYLE_STATE_ERROR);
+  WY_TEST_CHECK_EQ(QueryComputedStyle(ctx, flagged_field).background.r, 200);
   const wy_component popup_modal = Create(ctx, WY_TYPE_POPUP, root);
   info = {};
   info.struct_size = sizeof(info);
@@ -4335,6 +4383,115 @@ void TestA11yRelationsValidationAndAutoSync() {
   WY_TEST_CHECK_EQ(wy_component_destroy(ctx, item0), WY_OK);
   WY_TEST_CHECK(QueryRelations(ctx, scope, &relations));
   WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+
+  // Reparenting a target out of the owner subtree clears active_descendant
+  // for direct set_parent, slot attach and nested subtree moves.
+  const wy_component reparent_owner = Create(ctx, WY_TYPE_CONTAINER, root);
+  const wy_component reparent_child = Create(ctx, WY_TYPE_BUTTON, reparent_owner);
+  const wy_component reparent_dest = Create(ctx, WY_TYPE_CONTAINER, root);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, reparent_owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, reparent_child),
+      WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, reparent_owner, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, reparent_child);
+  WY_TEST_CHECK_EQ(wy_component_set_parent(ctx, reparent_child, reparent_dest, UINT32_MAX), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, reparent_owner, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+  WY_TEST_CHECK(wenyi::FindNode(ctx, reparent_child) != nullptr &&
+                wenyi::FindNode(ctx, reparent_child)->parent == reparent_dest);
+
+  const wy_component slot_owner = Create(ctx, WY_TYPE_CONTAINER, root);
+  const wy_component slot_child = Create(ctx, WY_TYPE_BUTTON, slot_owner);
+  const wy_component slot_dest = Create(ctx, WY_TYPE_CONTAINER, root);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, slot_owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, slot_child), WY_OK);
+  wy_value slot_args[2] = {wy_value_i64(9), wy_value_handle(slot_child)};
+  WY_TEST_CHECK_EQ(
+      wy_component_invoke(ctx, slot_dest, WY_ACTION_SLOT_ATTACH, slot_args, 2, nullptr), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, slot_owner, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+  WY_TEST_CHECK(wenyi::FindNode(ctx, slot_child) != nullptr &&
+                wenyi::FindNode(ctx, slot_child)->parent == slot_dest);
+
+  const wy_component nested_owner = Create(ctx, WY_TYPE_CONTAINER, root);
+  const wy_component nested_wrap = Create(ctx, WY_TYPE_CONTAINER, nested_owner);
+  const wy_component nested_deep = Create(ctx, WY_TYPE_BUTTON, nested_wrap);
+  const wy_component nested_dest = Create(ctx, WY_TYPE_CONTAINER, root);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, nested_owner, WY_PROP_A11Y_ACTIVE_DESCENDANT, nested_deep),
+      WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_parent(ctx, nested_wrap, nested_dest, UINT32_MAX), WY_OK);
+  WY_TEST_CHECK(QueryRelations(ctx, nested_owner, &relations));
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+  WY_TEST_CHECK(wenyi::FindNode(ctx, nested_wrap) != nullptr &&
+                wenyi::FindNode(ctx, nested_wrap)->parent == nested_dest &&
+                wenyi::FindNode(ctx, nested_deep) != nullptr &&
+                wenyi::FindNode(ctx, nested_deep)->parent == nested_wrap);
+
+  // Generic reset clears validation state, description, explicit a11y bits,
+  // relations and error-state styling, and notifies structure listeners.
+  const wy_component reset_host = Create(ctx, WY_TYPE_COMPONENT, root);
+  const wy_component reset_child = Create(ctx, WY_TYPE_TEXT, reset_host);
+  const wy_component reset_target = Create(ctx, WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, reset_host, WY_PROP_DESCRIPTION, "desc", 4), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, reset_host, WY_PROP_A11Y_DESCRIPTION, "explicit", 8),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, reset_host, WY_PROP_A11Y_NAME, "reset-oldname",
+                                        static_cast<uint32_t>(std::strlen("reset-oldname"))),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_handle(ctx, reset_host, WY_PROP_A11Y_LABELLED_BY, reset_target),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_handle(ctx, reset_host, WY_PROP_A11Y_ACTIVE_DESCENDANT, reset_child), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, reset_host, WY_PROP_REQUIRED, 1), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, reset_host, WY_PROP_INVALID, 1), WY_OK);
+  WY_TEST_CHECK_EQ(
+      wy_component_set_state_style(ctx, reset_host, WY_STYLE_STATE_ERROR, &error_style), WY_OK);
+  WY_TEST_CHECK_EQ(QueryI64(ctx, reset_host, WY_QUERY_STYLE_STATE), WY_STYLE_STATE_ERROR);
+  WY_TEST_CHECK_EQ(QueryComputedStyle(ctx, reset_host).background.r, 200);
+  WY_TEST_CHECK_EQ(wy_component_reset(ctx, reset_host, 0), WY_OK);
+  WY_TEST_CHECK_EQ(GetBool(ctx, reset_host, WY_PROP_REQUIRED), 0u);
+  WY_TEST_CHECK_EQ(GetBool(ctx, reset_host, WY_PROP_INVALID), 0u);
+  WY_TEST_CHECK(GetString(ctx, reset_host, WY_PROP_DESCRIPTION).empty());
+  WY_TEST_CHECK(GetString(ctx, reset_host, WY_PROP_A11Y_NAME).empty());
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, reset_host, &info), WY_OK);
+  WY_TEST_CHECK_EQ(info.role, static_cast<int32_t>(WY_A11Y_ROLE_NONE));
+  WY_TEST_CHECK_EQ(info.flags, 0u);
+  WY_TEST_CHECK(std::string(info.name).empty());
+  WY_TEST_CHECK(std::string(info.description).empty());
+  WY_TEST_CHECK(QueryRelations(ctx, reset_host, &relations));
+  WY_TEST_CHECK_EQ(relations.flags, 0u);
+  WY_TEST_CHECK_EQ(relations.labelled_by, 0u);
+  WY_TEST_CHECK_EQ(relations.described_by, 0u);
+  WY_TEST_CHECK_EQ(relations.controls, 0u);
+  WY_TEST_CHECK_EQ(relations.owns, 0u);
+  WY_TEST_CHECK_EQ(relations.active_descendant, 0u);
+  WY_TEST_CHECK_EQ(relations.required, 0u);
+  WY_TEST_CHECK_EQ(relations.invalid, 0u);
+  Commit(ctx);
+  WY_TEST_CHECK(QueryI64(ctx, reset_host, WY_QUERY_STYLE_STATE) != WY_STYLE_STATE_ERROR);
+  WY_TEST_CHECK(QueryComputedStyle(ctx, reset_host).background.r != 200);
+  WY_TEST_CHECK(A11yDump(ctx).find("reset-oldname") == std::string::npos);
+  WY_TEST_CHECK(QueryA11ySnapshot(ctx).find("reset-oldname") == std::string::npos);
+  WY_TEST_CHECK_EQ(wy_component_set_str(ctx, reset_host, WY_PROP_DESCRIPTION, "reset-fresh",
+                                        static_cast<uint32_t>(std::strlen("reset-fresh"))),
+                   WY_OK);
+  info = {};
+  info.struct_size = sizeof(info);
+  WY_TEST_CHECK_EQ(wy_component_get_a11y(ctx, reset_host, &info), WY_OK);
+  WY_TEST_CHECK(std::string(info.description) == "reset-fresh");
+  WY_TEST_CHECK(QueryA11ySnapshot(ctx).find("reset-fresh") != std::string::npos);
+  InvalidEventLog reset_log;
+  wy_subscription reset_sub = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, reset_host, WY_EVENT_INVALID_CHANGED,
+                                                CaptureInvalidChanged, &reset_log, &reset_sub),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_bool(ctx, reset_host, WY_PROP_INVALID, 1), WY_OK);
+  WY_TEST_CHECK_EQ(reset_log.count, 1);
+  WY_TEST_CHECK(reset_log.last_bool);
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, reset_sub), WY_OK);
 
   // A11y dump and diagnostics snapshot include relation handles and flags.
   const wy_component relation_owner = Create(ctx, WY_TYPE_BUTTON, root);

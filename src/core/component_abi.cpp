@@ -6408,6 +6408,11 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         break;
     }
   }
+  lookup.data->invalid = (lookup.node->a11y_flags & static_cast<uint32_t>(WY_A11Y_INVALID)) != 0;
+  lookup.data->required = (lookup.node->a11y_flags & static_cast<uint32_t>(WY_A11Y_REQUIRED)) != 0;
+  if (desc->type_id == WY_TYPE_MODAL || desc->type_id == WY_TYPE_POPUP) {
+    wenyi::SyncOverlayModalA11y(ctx, host, *lookup.data);
+  }
 
   auto create_text_child = [&](wy_node* slot, float size, wy_color color,
                                wy_a11y_role role) -> bool {
@@ -6595,6 +6600,14 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       return status;
     }
   }
+  lookup.data->invalid = (lookup.node->a11y_flags & static_cast<uint32_t>(WY_A11Y_INVALID)) != 0;
+  lookup.data->required = (lookup.node->a11y_flags & static_cast<uint32_t>(WY_A11Y_REQUIRED)) != 0;
+  if (desc->type_id == WY_TYPE_MODAL || desc->type_id == WY_TYPE_POPUP) {
+    wenyi::SyncOverlayModalA11y(ctx, host, *lookup.data);
+  }
+  if (lookup.data->invalid) {
+    wenyi::ApplyStateStyle(ctx, host, *lookup.data);
+  }
 
   for (uint32_t index = 0; index < desc->slot_count; ++index) {
     const wy_slot& slot = desc->slots[index];
@@ -6608,33 +6621,9 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
       return Fail(ctx, WY_ERR_INVALID_ARGUMENT, "slot reserved fields must be zero", 81,
                   "component.create");
     }
-    if (slot.child == 0) {
-      wenyi::ComponentSlotRecord record;
-      record.slot_id = slot.slot_id;
-      if (slot.name.len != 0 &&
-          wenyi::CopyInputString(slot.name, &record.name, "component.create", ctx) != WY_OK) {
-        wenyi::DestroyNode(ctx, host);
-        return ctx->last_error_status;
-      }
-      lookup.data->slots.push_back(std::move(record));
-      continue;
-    }
-    Node* child_node = wenyi::FindNode(ctx, slot.child);
-    if (child_node != nullptr && child_node->parent != 0) {
-      wenyi::ComponentData* previous = wenyi::DataFor(ctx, child_node->parent);
-      if (previous != nullptr) {
-        previous->slots.erase(std::remove_if(previous->slots.begin(), previous->slots.end(),
-                                             [&](const wenyi::ComponentSlotRecord& record) {
-                                               return record.child == slot.child;
-                                             }),
-                              previous->slots.end());
-      }
-    }
-    const wy_status status =
-        wy_component_set_parent(ctx, slot.child, host, static_cast<uint32_t>(-1));
-    if (status != WY_OK) {
+    if (slot.child != 0 && wenyi::FindNode(ctx, slot.child) == nullptr) {
       wenyi::DestroyNode(ctx, host);
-      return status;
+      return Fail(ctx, WY_ERR_INVALID_HANDLE, "slot child is invalid", 52, "component.create");
     }
     wenyi::ComponentSlotRecord record;
     record.slot_id = slot.slot_id;
@@ -6643,6 +6632,24 @@ wy_status WY_CALL wy_component_create(wy_context* ctx, const wy_component_desc* 
         wenyi::CopyInputString(slot.name, &record.name, "component.create", ctx) != WY_OK) {
       wenyi::DestroyNode(ctx, host);
       return ctx->last_error_status;
+    }
+    try {
+      if (lookup.data->slots.capacity() < lookup.data->slots.size() + 1) {
+        lookup.data->slots.reserve(lookup.data->slots.size() + 1);
+      }
+    } catch (...) {
+      wenyi::DestroyNode(ctx, host);
+      wenyi::SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "slot record allocation failed",
+                                WY_DOMAIN_MEMORY, 1, 2, "component.create");
+      return WY_ERR_OUT_OF_MEMORY;
+    }
+    if (slot.child != 0) {
+      const wy_status status =
+          wy_component_set_parent(ctx, slot.child, host, static_cast<uint32_t>(-1));
+      if (status != WY_OK) {
+        wenyi::DestroyNode(ctx, host);
+        return status;
+      }
     }
     lookup.data->slots.push_back(std::move(record));
   }
@@ -7152,8 +7159,9 @@ wy_status SlotInvokeAction(Lookup& lookup, uint32_t action, const wy_value* args
     try {
       data.slots.reserve(data.slots.size() + 1);
     } catch (...) {
-      return Fail(ctx, WY_ERR_OUT_OF_MEMORY, "slot record allocation failed", 1,
-                  "component.invoke");
+      wenyi::SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "slot record allocation failed",
+                                WY_DOMAIN_MEMORY, 1, 2, "component.invoke");
+      return WY_ERR_OUT_OF_MEMORY;
     }
   }
   if (child != 0) {
@@ -9299,6 +9307,24 @@ wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component componen
                 "component.set_parent");
   }
   Node* old_parent = lookup.node->parent == 0 ? nullptr : wenyi::FindNode(ctx, lookup.node->parent);
+  bool removes_from_old = false;
+  if (old_parent != nullptr) {
+    removes_from_old = std::find(old_parent->children.begin(), old_parent->children.end(),
+                                 component) != old_parent->children.end();
+  }
+  // Reserve target-parent capacity before detaching the old parent so an OOM
+  // leaves the scene tree, parent pointer and slot records untouched.
+  if (old_parent != parent_node || !removes_from_old) {
+    try {
+      if (parent_node->children.capacity() < parent_node->children.size() + 1) {
+        parent_node->children.reserve(parent_node->children.size() + 1);
+      }
+    } catch (...) {
+      wenyi::SetStructuredError(ctx, WY_ERR_OUT_OF_MEMORY, "reparent allocation failed",
+                                WY_DOMAIN_MEMORY, 1, 2, "component.set_parent");
+      return WY_ERR_OUT_OF_MEMORY;
+    }
+  }
   if (old_parent != nullptr) {
     const auto it = std::find(old_parent->children.begin(), old_parent->children.end(), component);
     if (it != old_parent->children.end()) {
@@ -9320,6 +9346,7 @@ wy_status WY_CALL wy_component_set_parent(wy_context* ctx, wy_component componen
   }
   lookup.node->parent = new_parent;
   wenyi::InvalidateLayout(ctx);
+  wenyi::A11yHandleReparent(ctx, component);
   wenyi::A11yNotifyStructure(ctx, component);
   return WY_OK;
 }

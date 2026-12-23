@@ -353,6 +353,7 @@ wy_status SetRequiredProperty(wy_context* ctx, wy_node id, ComponentData& data,
 void FillA11yRelations(const wy_context* ctx, wy_node id, const ComponentData* data,
                        wy_a11y_relations* out);
 void A11yHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void A11yHandleReparent(wy_context* ctx, wy_node moved);
 void SyncCompositeActiveDescendantHandle(wy_context* ctx, wy_node scope, wy_node active);
 void SyncOverlayModalA11y(wy_context* ctx, wy_node id, const ComponentData& data);
 

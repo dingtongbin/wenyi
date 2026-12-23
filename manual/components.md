@@ -327,20 +327,26 @@ cleanup). `WY_QUERY_SLOTS` returns records in host vector order.
 Generic component a11y relations are six common properties:
 `WY_PROP_A11Y_LABELLED_BY`, `DESCRIBED_BY`, `CONTROLS`, `OWNS` and
 `ACTIVE_DESCENDANT` take `WY_VALUE_HANDLE` (`0` clears; self is
-`WY_ERR_INVALID_ARGUMENT`; stale targets are `WY_ERR_INVALID_HANDLE`;
-`active_descendant` must be a live descendant). `WY_QUERY_A11Y_RELATIONS`
-returns a `wy_a11y_relations` record with `flags` and mirrored
-`required`/`invalid` fields, and `wy_context_dump_a11y` / `WY_DIAG_CORE_A11Y`
-include the relation handles. Setting relations notifies structure. Destroying
-a relation target automatically clears all surviving relations pointing to it
-and notifies the surviving owners, without emitting relation events.
+`WY_ERR_INVALID_ARGUMENT`; stale or raw-scene-node targets are
+`WY_ERR_INVALID_HANDLE`; `active_descendant` must be a live component
+descendant). `WY_QUERY_A11Y_RELATIONS` returns a `wy_a11y_relations` record
+with `flags` and mirrored `required`/`invalid` fields, and
+`wy_context_dump_a11y` / `WY_DIAG_CORE_A11Y` include the relation handles.
+Setting relations notifies structure. Reparenting a target (including slot
+attach) revalidates `active_descendant` and clears it when the target leaves
+the owner subtree. Destroying a relation target automatically clears all
+surviving relations pointing to it and notifies the surviving owners, without
+emitting relation events.
 
 Auto-sync hooks: attaching a Popup/Modal/Notification trigger sets the trigger's
 `WY_A11Y_HAS_POPUP` flag and an auto `controls` relation to the overlay unless
 the application explicitly set `controls`; opening/closing syncs
 `WY_A11Y_EXPANDED`; detach/destroy clears the auto relation and flags without
 clobbering explicit `controls`. Modal overlays (`Modal` type or Popup with
-`WY_PROP_MODAL=true`) set `WY_A11Y_MODAL`. A FocusScope writes its live active
+`WY_PROP_MODAL=true`) set `WY_A11Y_MODAL`, including a `Modal` created with an
+explicit a11y role; creating a component with `WY_A11Y_INVALID` /
+`WY_A11Y_REQUIRED` in `wy_component_desc.a11y_flags` initializes the matching
+validation state and error style selection. A FocusScope writes its live active
 item handle to `WY_PROP_A11Y_ACTIVE_DESCENDANT` on active changes and clears it
 when no active item exists; explicit `active_descendant` writes from the
 application may be overwritten on the next composite active change.
@@ -351,7 +357,9 @@ application may be overwritten on the next composite active change.
 `WY_STYLE_STATE_ERROR` state style via the ordinary state-style pipeline and
 emits `WY_EVENT_INVALID_CHANGED` (VALUE class, payload bool new state) only on
 an actual change; `WY_PROP_REQUIRED` emits no event. No validation rules or
-submit blocking exist in core. `WY_PROP_DESCRIPTION` is also a common string
+submit blocking exist in core. Generic component reset-all also clears
+validation state, description, explicit a11y name/description ownership and
+saved relation handles. `WY_PROP_DESCRIPTION` is also a common string
 property mirrored into the a11y description until the application explicitly
 sets `WY_PROP_A11Y_DESCRIPTION`; kits may use `WY_PROP_DESCRIPTION` for
 validation help text while explicit `WY_PROP_A11Y_DESCRIPTION` remains

@@ -136,7 +136,7 @@ inline constexpr ApiCategory kApiCategories[] = {
 inline constexpr unsigned kApiCategoryCount = 33;
 
 inline constexpr ApiEntry kApiEntries[] = {
-    // 545 entries
+    // 546 entries
     {"overview", "Overview", "wenyi API browser",
      "This demo is built only from wenyi::client values and wenyi::ui components. The left sidebar "
      "is a native ScrollView of categorized Button entries; the right pane is a native ScrollView. "
@@ -255,7 +255,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      "返回上下文场景根节点。", "WY_API wy_node wy_context_root(wy_context* ctx);", false},
     {"wy_context_get_info", "C ABI · Core Runtime", "wy_context_get_info",
      "Fills wy_info, including the selected platform_id/backend_id. The returned string pointers "
-     "are owned by the context and remain valid until destroy.",
+     "are owned by the context and remain valid until destroy. Source calls use the explicit-size "
+     "macro wy_context_get_info(ctx, out, bytes), wy_context_get_info_for_size, or declare "
+     "out->struct_size.",
      "获取信息。", "WY_API wy_status wy_context_get_info(wy_context* ctx, wy_info* out);", false},
     {"wy_context_get_system_theme", "C ABI · Core Runtime", "wy_context_get_system_theme",
      "Queries the selected adapter for light/dark/high-contrast/reduced-motion. Explicitly "
@@ -326,7 +328,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      false},
     {"wy_window_desc_init", "C ABI · Window", "wy_window_desc_init",
      "Initializes a window descriptor with a 800x600 resizable window, the backend default present "
-     "mode, centered on the primary monitor.",
+     "mode, centered on the primary monitor. The exported symbol writes the legacy 72-byte layout; "
+     "source calls use the explicit-size macro wy_window_desc_init(desc, bytes) or "
+     "wy_window_desc_init_for_size.",
      "初始化窗口描述符。", "WY_API void wy_window_desc_init(wy_window_desc* desc);", false},
     {"wy_window_create", "C ABI · Window", "wy_window_create",
      "Creates the framework-owned top-level window and its presentation surface. A context can own "
@@ -393,7 +397,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "启用或禁用窗口无障碍桥。",
      "WY_API wy_status wy_window_set_a11y_enabled(wy_window* window, uint8_t enabled);", false},
     {"wy_window_get_metrics", "C ABI · Window", "wy_window_get_metrics",
-     "Fills logical/pixel size, fit scale, visibility and maximized state.", "获取窗口度量。",
+     "Fills logical/pixel size, fit scale, visibility and maximized state. Source calls use the "
+     "explicit-size macro wy_window_get_metrics(window, out, bytes), "
+     "wy_window_get_metrics_for_size, or declare out->struct_size.",
+     "获取窗口度量。",
      "WY_API wy_status wy_window_get_metrics(wy_window* window, wy_window_metrics* out);", false},
     {"wy_window_query_present_mode", "C ABI · Window", "wy_window_query_present_mode",
      "Queries present-mode support for the framework window's surface without changing the active "
@@ -596,8 +603,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "WY_API wy_status wy_context_get_present_stats(wy_context* ctx, wy_present_stats* out);",
      false},
     {"wy_style_init", "C ABI · Scene & Nodes", "wy_style_init",
-     "Initializes a default border-box style.", "初始化样式。",
-     "WY_API void wy_style_init(wy_style* style);", false},
+     "Initializes a default border-box style. The exported symbol writes only the minimum legacy "
+     "268-byte layout so old binaries never overrun old objects; source calls must use "
+     "wy_style_init(pointer, bytes) or the explicit-size helpers below.",
+     "初始化样式。", "WY_API void wy_style_init(wy_style* style);", false},
     {"wy_text_style_init", "C ABI · Scene & Nodes", "wy_text_style_init",
      "Initializes a default 16px text style.", "初始化样式。",
      "WY_API void wy_text_style_init(wy_text_style* style);", false},
@@ -742,8 +751,10 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Releases a texture handle.", "释放纹理。",
      "WY_API void wy_texture_release(wy_context* ctx, wy_texture texture);", false},
     {"wy_canvas_desc_init", "C ABI · Canvas", "wy_canvas_desc_init",
-     "Initializes a canvas descriptor with a default style.", "初始化描述符。",
-     "WY_API void wy_canvas_desc_init(wy_canvas_desc* desc);", false},
+     "Initializes a canvas descriptor with a default style. The exported symbol writes the legacy "
+     "276-byte layout; source calls use wy_canvas_desc_init(desc, bytes) or "
+     "wy_canvas_desc_init_for_size.",
+     "初始化描述符。", "WY_API void wy_canvas_desc_init(wy_canvas_desc* desc);", false},
     {"wy_canvas_begin", "C ABI · Canvas", "wy_canvas_begin",
      "Starts recording a Canvas; resets previous commands and returns NULL on failure.",
      "开始画布。", "WY_API wy_canvas* wy_canvas_begin(wy_context* ctx, wy_node node);", false},
@@ -2146,20 +2157,31 @@ inline constexpr ApiEntry kApiEntries[] = {
      "create_generic(Context&, parent, Style)\nstatic "
      "create_canvas(...)\nvalid()\nhandle()\ninfo()\nlayout()\nslots()\nset_parent(handle)\nset_"
      "style(Style)\nstyle()\nset_state_style(state, "
-     "Style)\nset_text_style(TextStyle)\nset_a11y(...)\nset_bool/str/i64/f64/handle/"
-     "color()\nget_bool/str/i64/f64/handle/"
+     "Style)\nset_text_style(TextStyle)\nset_a11y(...)\na11y_relations()\nset_a11y_labelled_by("
+     "target), set_a11y_described_by(target)\nset_a11y_controls(target), set_a11y_owns(target), "
+     "set_a11y_active_descendant(target)\nset_description(text), set_invalid(bool), "
+     "set_required(bool)\nset_bool/str/i64/u64/f64/handle/color()\nget_bool/str/i64/u64/f64/handle/"
      "color()\nset_many(props)\nget_many(props)\nreset(prop)\nsubscribe(class_mask, event_id, "
      "cb)\non_pointer/on_key/on_wheel()\non_text/on_ime/"
      "on_focus()\non_activated()\non_a11y_action()\ninvoke(action, "
-     "args)\ninvoke_str/i64/f64/"
-     "handle()\nquery(...)\nset_data_provider(provider)\nnotify_data(start, "
+     "args)\ninvoke_str/i64/f64/handle()\nquery(...)\nslot_attach(slot_id, child, name), "
+     "slot_detach(slot_id), slot_clear()\nattach_trigger(trigger), detach_trigger(), "
+     "trigger()\ncomposite_state(), composite_item(index)\ncomposite_set_active(index, "
+     "focus)\ncomposite_home(), composite_end(), composite_page_up(), "
+     "composite_page_down()\ncomposite_typeahead(text), composite_select(index, "
+     "mode)\ncomposite_select_all(), composite_clear_selection()\npresence_state(), "
+     "presence_show(), presence_hide()\non_composite_active_changed(callback), "
+     "on_composite_selection_changed(callback)\non_presence_phase_changed(callback), "
+     "on_presence_enter_completed(callback)\non_presence_exit_completed(callback), "
+     "on_slot_changed(callback)\non_invalid_changed(callback)\nset_data_provider(provider)\nnotify_"
+     "data(start, "
      "count)\ndestroy()\nComponent()\nactivate()\nas_void()\nclear_state_style()\ncontext()\nget()"
      "\nget_data_provider()\nget_f64()\nget_handle()\nget_i64()\nget_str()\nget_style()\nget_text_"
-     "style()\ninvoke_f64()\ninvoke_handle()\ninvoke_i64()\nis_self_or_descendant()\non_animation_"
-     "completed()\non_drag()\non_gesture()\non_text_input()\noperator "
+     "style()\nget_u64()\ninvoke_f64()\ninvoke_handle()\ninvoke_i64()\nis_self_or_descendant()\non_"
+     "animation_completed()\non_drag()\non_gesture()\non_text_input()\noperator "
      "bool()\noperator=()\nrelease()\nset()\nset_a11y_info()\nset_color()\nset_enabled()\nset_f64()"
-     "\nset_focus()\nset_focusable()\nset_handle()\nset_i64()\nset_str()\nset_visible()\n~"
-     "Component()",
+     "\nset_focus()\nset_focusable()\nset_handle()\nset_i64()\nset_str()\nset_u64()\nset_visible()"
+     "\n~Component()",
      false},
     {"wenyi::client::Subscription", "C++ Client · Runtime", "Subscription",
      "Move-only event subscription that unsubscribes on destruction and is safe when the target "
@@ -2657,13 +2679,21 @@ inline constexpr ApiEntry kApiEntries[] = {
      "Fixed-size empty layout spacer in a row or column.", "行或列中的固定尺寸空白布局间隔。",
      "Spacer(parent, size, vertical)\nsize()\nvertical()", true},
     {"wenyi::ui::FocusScope", "C++ UI · Layout", "FocusScope",
-     "Focus group with explicit focusable registration, next/previous traversal and focus "
-     "trapping.",
-     "显式注册可聚焦元素、上下切换遍历与焦点捕获的焦点组。",
+     "Focus group with explicit focusable registration, next/previous traversal, focus trapping "
+     "and composite roving-focus/selection configuration, actions, queries and events.",
+     "焦点组，支持显式焦点元素注册、前后遍历、焦点捕获，以及组合控件的漫游焦点/"
+     "选择配置、动作、查询与事件。",
      "FocusScope(parent, "
      "Style)\nfocus_first()\nfocus_last()\nfocus_next()\nfocus_prev()\nclear_focusables()\nadd_"
      "focusable(Element&)\nremove_focusable(Element&)\nactivate(), deactivate()\ntrap_focus(), "
-     "active()\nreturn_focus(Element&)\nfocus_scope(Element&)\nfocusable_count(), focus_index()",
+     "active()\nreturn_focus(Element&)\nfocus_scope(Element&)\nfocusable_count(), "
+     "focus_index()\ncomposite_orientation(value)\ncomposite_loop(bool)\ncomposite_selection_mode("
+     "value)\ncomposite_follow_focus(bool)\ncomposite_follow_selection(bool)\ncomposite_rtl(bool)"
+     "\ncomposite_typeahead(bool / "
+     "text)\ncomposite_page_stride(value)\ncomposite_active_index(index)\ncomposite_set_active("
+     "index, focus)\ncomposite_home(), composite_end()\ncomposite_page_up(), "
+     "composite_page_down()\ncomposite_select(index, mode), composite_select_all(), "
+     "composite_clear_selection()\ncomposite_state(), composite_item(index)",
      true},
     {"wenyi::ui::Overlay", "C++ UI · Layout", "Overlay",
      "Absolutely positioned Container composition helper for client-owned overlays.",
@@ -2835,6 +2865,23 @@ inline constexpr ApiEntry kApiEntries[] = {
      "maximum()\nthickness(), vertical()\ndragging()\nincrement(), "
      "decrement()\non_change(callback)",
      true},
+    {"wenyi::ui::Popup", "C++ UI · Overlays", "Popup",
+     "Generic native popup (type 30) with anchor/trigger placement, collision and arrow options, "
+     "layer/modal/focus/dismiss policy, focus restoration, placement/layer queries and lifecycle "
+     "events.",
+     "基于原生 30 "
+     "型组件的通用弹出层，支持锚点/触发器定位、碰撞与箭头选项、层级/模态/焦点/"
+     "关闭策略、焦点恢复、位置与层级查询以及生命周期事件。",
+     "Popup(parent)\nanchor(Element&)\ntrigger(Element&)\ndetach_trigger()\nplacement(value)"
+     "\noffset(x, "
+     "y)\ncollision_padding(value)\narrow_size(value)\nmatch_anchor_width(bool)\nrtl(bool)\nlayer_"
+     "z(z)\nmodal(bool)\nfocus_trap(bool)\nclose_on_escape(bool)\nclose_on_backdrop(bool)\nclose_"
+     "on_focus_loss(bool)\nscroll_lock(bool)\nreturn_focus(Element&)\nreturn_focus_fallback("
+     "Element&)\nopen(bool), open()\nshow(), hide()\ndismiss(), dismiss(reason)\nopen_at(x, "
+     "y)\nplacement_info(), "
+     "layer_info()\non_dismiss_requested(callback)\non_dismissed(callback)\non_opened(callback)"
+     "\non_trigger_changed(callback)\non_closed(callback)",
+     false},
     {"wenyi::ui::Tooltip", "C++ UI · Overlays", "Tooltip",
      "Native tooltip anchored to an element, with delay, show/hide/dismiss and host tick.",
      "锚定到元素的原生工具提示，支持延迟、显示/隐藏/关闭与宿主 tick。",
@@ -2847,9 +2894,11 @@ inline constexpr ApiEntry kApiEntries[] = {
      "原生模态对话框，支持标题/消息、打开状态、Esc/背景关闭、焦点捕获、内置关闭按钮与底部确认/"
      "取消按钮，以及生命周期事件。",
      "Modal(parent, title, message)\ntitle(), message()\nopen()\nmodal(), "
-     "close_on_escape()\nclose_on_backdrop(), focus_trap()\nreturn_focus(Element&)\nclose_label(), "
+     "close_on_escape()\nclose_on_backdrop(), "
+     "focus_trap()\nreturn_focus(Element&)\ntrigger(Element&), detach_trigger()\nclose_label(), "
      "confirm_label(), cancel_label()\nconfirm(), cancel(), dismiss()\non_confirmed(), "
-     "on_canceled(), on_dismissed()\non_opened(), on_closed(), on_shown(), on_hidden()",
+     "on_canceled(), on_dismissed()\non_opened(), on_closed(), on_shown(), "
+     "on_hidden()\non_trigger_changed(callback)",
      true},
     {"wenyi::ui::Notification", "C++ UI · Overlays", "Notification",
      "Native transient notification with message, duration/delay, queue limits, show/hide/dismiss, "
@@ -2857,8 +2906,9 @@ inline constexpr ApiEntry kApiEntries[] = {
      "原生瞬时通知，支持消息、持续时间/延迟、队列限制、显示/隐藏/"
      "关闭、内置关闭按钮与生命周期事件。",
      "Notification(parent, message)\nmessage()\nduration_ms(), delay_ms(), "
-     "queue_max()\ndismiss_label()\nopen()\nshow(), hide(), dismiss()\nremaining_ms(), "
-     "queue_count()\ntick(seconds)\non_shown(), on_hidden(), on_dismissed()",
+     "queue_max()\ntrigger(Element&), detach_trigger()\ndismiss_label()\nopen()\nshow(), hide(), "
+     "dismiss()\nremaining_ms(), queue_count()\ntick(seconds)\non_shown(), on_hidden(), "
+     "on_dismissed()\non_trigger_changed(callback)",
      true},
     {"wenyi::ui::ContextMenu", "C++ UI · Overlays", "ContextMenu",
      "Plain ContextMenu popup over native type 28 with business menu items, open_at/attach_to "
@@ -2930,6 +2980,6 @@ inline constexpr ApiEntry kApiEntries[] = {
      "kCaption\nkBody\nkTitle\nkDisplay", false},
 };
 
-inline constexpr unsigned kApiEntryCount = 545;
+inline constexpr unsigned kApiEntryCount = 546;
 
 }  // namespace wenyi_demo

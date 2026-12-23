@@ -644,7 +644,10 @@ struct GpuState {
   SDL_Window* attached_window = nullptr;
   int attached_present_mode = 0;
   int attached_color_space = 0;
+  int attached_output_mode = 0;
   bool attached_hdr = false;
+  SDL_GPUTextureFormat attached_target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  SDL_GPUTextureFormat attached_swapchain_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   uint64_t attached_output_generation = 0;
   uint64_t output_format_generation = 0;
   // Applied SDL device-wide submitted-frame bound (1..3). 0 means the SDL

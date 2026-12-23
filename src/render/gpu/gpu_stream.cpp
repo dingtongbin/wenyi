@@ -143,6 +143,10 @@ void ReleaseIdleGpuResources(GpuState& state) {
     state.output_pipeline = nullptr;
   }
   state.attached_window = nullptr;
+  state.attached_output_mode = 0;
+  state.attached_hdr = false;
+  state.attached_target_format = state.target_format;
+  state.attached_swapchain_format = state.target_format;
   ++state.output_format_generation;
   state.retained_snapshot = nullptr;
   state.swapchain_format = state.target_format;

@@ -489,11 +489,12 @@ bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int
   const SDL_GPUTextureFormat working_format =
       output_mode == 0 ? swapchain_format : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   if (state.target_format == working_format && state.swapchain_format == swapchain_format &&
-      state.output_mode == output_mode) {
+      state.output_mode == output_mode && state.output_hdr == (output_mode == 1)) {
     return true;
   }
   ReleasePipelines(state);
   ++state.output_format_generation;
+  state.retained_snapshot = nullptr;
   state.target_format = working_format;
   state.swapchain_format = swapchain_format;
   state.output_mode = output_mode;

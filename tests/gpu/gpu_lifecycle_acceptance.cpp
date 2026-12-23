@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "gpu_internal.h"
+#include "gpu_renderer.h"
 #include "wenyi/wenyi.h"
 
 namespace {
@@ -117,6 +118,7 @@ bool CheckIdleWarmDevice(wenyi::gpu::GpuState& state, SDL_GPUDevice* expected_de
                      state.frame_width == 0 && state.frame_height == 0 && !state.frame_valid &&
                      state.cached_image.rgba.empty() && state.frame_analysis.empty() &&
                      state.surface_windows.empty() && state.surface_configs.empty() &&
+                     state.attached_window == nullptr && state.retained_snapshot == nullptr &&
                      state.output_pipeline == nullptr && state.output_mode == 0 &&
                      !state.output_hdr && state.swapchain_format == state.target_format;
   if (!warm || !clean) {
@@ -316,6 +318,170 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "retained static fast path did not reuse clean frames\n");
       return 1;
     }
+  }
+  {
+    // An output-format change after conversion setup must not leave the SDR
+    // surface fast-hitting stale HDR output state. The attach cache refreshes
+    // through SetOutputFormat and restores the surface's cached SDR format.
+    wy_present_stats before_switch = {};
+    wy_present_stats_init(&before_switch);
+    wy_context_get_present_stats(ctx, &before_switch);
+    if (!wenyi::gpu::ConfigureHdrConversion(config.gpu_driver)) {
+      std::fprintf(stderr, "output-format conversion setup failed\n");
+      return 1;
+    }
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      if (state.output_mode != 1 || !state.output_hdr ||
+          state.swapchain_format != SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM ||
+          state.target_format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM ||
+          state.retained_snapshot != nullptr) {
+        std::fprintf(stderr, "HDR conversion did not switch output state cleanly\n");
+        return 1;
+      }
+    }
+    if (wy_present(ctx, surface) != WY_OK) {
+      std::fprintf(stderr, "present after HDR conversion failed: %s\n", wy_context_last_error(ctx));
+      return 1;
+    }
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      if (state.output_mode != 0 || state.output_hdr ||
+          state.target_format != state.swapchain_format || state.retained_snapshot != nullptr ||
+          state.attached_window != window || state.attached_output_mode != 0 ||
+          state.attached_hdr || state.attached_target_format != state.target_format ||
+          state.attached_swapchain_format != state.swapchain_format ||
+          state.attached_output_generation != state.output_format_generation) {
+        std::fprintf(stderr,
+                     "surface attach cache left stale output state (mode=%d hdr=%d "
+                     "attached_mode=%d attached_window=%d)\n",
+                     state.output_mode, state.output_hdr ? 1 : 0, state.attached_output_mode,
+                     state.attached_window == window ? 1 : 0);
+        return 1;
+      }
+    }
+    wy_present_stats after_switch = {};
+    wy_present_stats_init(&after_switch);
+    wy_context_get_present_stats(ctx, &after_switch);
+    if (after_switch.present_configures != before_switch.present_configures ||
+        after_switch.present_frames - before_switch.present_frames != 1) {
+      std::fprintf(stderr, "output-format refresh unexpectedly reconfigured the swapchain\n");
+      return 1;
+    }
+    if (!CaptureRedPixel(ctx, 40, 40)) {
+      std::fprintf(stderr, "pixels after HDR output refresh did not recover\n");
+      return 1;
+    }
+  }
+  {
+    // Switching between two surfaces with different cached swapchain formats
+    // must reapply each surface's saved format and never fast-hit a stale one.
+    SDL_Window* extra_window = SDL_CreateWindow("wenyi lifecycle extra surface", 160, 100, 0);
+    if (extra_window == nullptr) {
+      std::fprintf(stderr, "extra surface window create failed\n");
+      return 1;
+    }
+    if (!wenyi::GpuAttachSurface(ctx, extra_window, WY_PRESENT_MODE_VSYNC)) {
+      SDL_DestroyWindow(extra_window);
+      std::fprintf(stderr, "extra surface attach failed\n");
+      return 1;
+    }
+    SDL_GPUTextureFormat original_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      const auto original_it = state.surface_configs.find(window);
+      if (original_it == state.surface_configs.end()) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "original surface config missing\n");
+        return 1;
+      }
+      original_format = original_it->second.swapchain_format;
+      const SDL_GPUTextureFormat alternate_format =
+          original_format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM
+              ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+              : SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+      state.surface_configs[extra_window].swapchain_format = alternate_format;
+    }
+    if (!wenyi::gpu::ConfigureHdrConversion(config.gpu_driver)) {
+      SDL_DestroyWindow(extra_window);
+      std::fprintf(stderr, "format-switch conversion setup failed\n");
+      return 1;
+    }
+    if (!wenyi::GpuAttachSurface(ctx, extra_window, WY_PRESENT_MODE_VSYNC)) {
+      SDL_DestroyWindow(extra_window);
+      std::fprintf(stderr, "differently formatted surface attach failed\n");
+      return 1;
+    }
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      const SDL_GPUTextureFormat alternate_format =
+          state.surface_configs[extra_window].swapchain_format;
+      if (state.attached_window != extra_window || state.output_mode != 0 || state.output_hdr ||
+          state.swapchain_format != alternate_format || state.target_format != alternate_format ||
+          state.attached_swapchain_format != state.swapchain_format ||
+          state.attached_target_format != state.target_format ||
+          state.attached_output_generation != state.output_format_generation) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "differently formatted surface did not apply cached format\n");
+        return 1;
+      }
+    }
+    if (!wenyi::GpuAttachSurface(ctx, window, WY_PRESENT_MODE_VSYNC)) {
+      SDL_DestroyWindow(extra_window);
+      std::fprintf(stderr, "original surface reattach failed\n");
+      return 1;
+    }
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      if (state.attached_window != window || state.output_mode != 0 || state.output_hdr ||
+          state.swapchain_format != original_format || state.target_format != original_format ||
+          state.attached_swapchain_format != state.swapchain_format ||
+          state.attached_output_generation != state.output_format_generation) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "original surface format was not restored after switch\n");
+        return 1;
+      }
+    }
+    if (!CaptureRedPixel(ctx, 40, 40)) {
+      SDL_DestroyWindow(extra_window);
+      std::fprintf(stderr, "pixels after surface format switch did not recover\n");
+      return 1;
+    }
+    for (int repeat = 0; repeat < 2; ++repeat) {
+      wy_context_commit(ctx, WY_COMMIT_FORCE);
+      if (wy_present(ctx, surface) != WY_OK) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "post-switch clean present failed\n");
+        return 1;
+      }
+    }
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      if (state.retained_snapshot == nullptr) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "post-switch present did not repopulate retained identity\n");
+        return 1;
+      }
+    }
+    // Detaching a non-last surface must still clear retained identity.
+    wenyi::GpuDetachSurface(ctx, extra_window);
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      if (state.retained_snapshot != nullptr || state.attached_window != window ||
+          state.surface_configs.find(extra_window) != state.surface_configs.end()) {
+        SDL_DestroyWindow(extra_window);
+        std::fprintf(stderr, "non-last surface detach left retained identity or cache\n");
+        return 1;
+      }
+    }
+    SDL_DestroyWindow(extra_window);
   }
   if (!CheckTransientPoolGlobalBudget()) {
     std::fprintf(stderr, "transient target pool exceeded the global byte budget\n");

@@ -127,6 +127,7 @@ void Destroy(GpuState& state) {
   state.surface_configs.clear();
   state.allowed_frames_in_flight = 0;
   state.attached_window = nullptr;
+  state.attached_output_mode = 0;
   state.attached_output_generation = 0;
   ++state.output_format_generation;
   state.retained_snapshot = nullptr;

@@ -184,7 +184,10 @@ bool AttachSurfaceLocked(wy_context* ctx, gpu::GpuState& state, void* native_win
   SDL_Window* window = static_cast<SDL_Window*>(native_window);
   if (state.attached_window == window && state.attached_present_mode == present_mode &&
       state.attached_color_space == ctx->config.output_color_space &&
-      state.attached_output_generation == state.output_format_generation) {
+      state.attached_output_generation == state.output_format_generation &&
+      state.output_mode == state.attached_output_mode && state.output_hdr == state.attached_hdr &&
+      state.target_format == state.attached_target_format &&
+      state.swapchain_format == state.attached_swapchain_format) {
     ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
                                   ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
                                   : ctx->config.output_color_space;
@@ -210,12 +213,21 @@ bool AttachSurfaceLocked(wy_context* ctx, gpu::GpuState& state, void* native_win
       config_it->second.composition == plan.composition &&
       config_it->second.present_mode == sdl_present_mode &&
       config_it->second.output_mode == plan.mode) {
-    // Steady-state attach after an output generation bump: the existing config
-    // still matches, so refresh the fast cache without reconfiguring SDL.
+    // Steady-state attach after an output generation bump: the SDL swapchain
+    // config still matches, but the process-wide output format may have been
+    // changed by another context or conversion test. Reapply this window's
+    // format before refreshing the cache so a stale format cannot fast-hit.
+    if (!gpu::SetOutputFormat(state, config_it->second.swapchain_format, plan.mode)) {
+      SetError(ctx, WY_ERR_UNSUPPORTED, "failed to configure the output color pipeline");
+      return false;
+    }
     state.attached_window = window;
     state.attached_present_mode = present_mode;
     state.attached_color_space = ctx->config.output_color_space;
+    state.attached_output_mode = state.output_mode;
     state.attached_hdr = plan.hdr;
+    state.attached_target_format = state.target_format;
+    state.attached_swapchain_format = state.swapchain_format;
     state.attached_output_generation = state.output_format_generation;
     ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
                                   ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
@@ -258,7 +270,10 @@ bool AttachSurfaceLocked(wy_context* ctx, gpu::GpuState& state, void* native_win
   state.attached_window = window;
   state.attached_present_mode = present_mode;
   state.attached_color_space = ctx->config.output_color_space;
+  state.attached_output_mode = state.output_mode;
   state.attached_hdr = plan.hdr;
+  state.attached_target_format = state.target_format;
+  state.attached_swapchain_format = state.swapchain_format;
   state.attached_output_generation = state.output_format_generation;
   ++ctx->present_stats.present_configures;
   ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
@@ -294,6 +309,9 @@ void GpuDetachSurface(wy_context* ctx, void* native_window) {
   }
   gpu::GpuState& state = gpu::State();
   std::lock_guard<std::mutex> lock(state.mutex);
+  // Any surface detach invalidates the retained-frame fast-path identity; the
+  // shared target may be presented through a different surface next.
+  state.retained_snapshot = nullptr;
   SDL_Window* window = static_cast<SDL_Window*>(native_window);
   if (state.attached_window == window) {
     state.attached_window = nullptr;

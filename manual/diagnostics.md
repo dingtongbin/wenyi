@@ -82,7 +82,12 @@ The snapshot is a read-only projection: querying it does not mutate history.
 The `memory` category adds bounded `frame_history` sample counters
 (`capacity`, `frame_samples`, `frame_dropped`, `present_samples`,
 `present_dropped`) while retaining explicit `heap_allocations` and
-`leak_tracking` unavailable markers.
+`leak_tracking` unavailable markers. `wenyi_bench_idle` measures fixed-time
+clean idle windows and reports per-window-average call latency
+(`phases.window_avg_call`, `latency_metric: "window-average-call-latency"`:
+each sample is `elapsed_us / calls` for one fixed window, not an individual
+call latency), sample CPU percentiles, allocations, committed-frame delta and
+an explicit wakeup unavailable marker.
 
 ## 2. Schemas
 

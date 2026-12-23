@@ -1109,6 +1109,18 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_debug_control COMMAND wenyi_debug_control_tests)
 
+  add_executable(wenyi_performance_history_tests tests/unit/test_performance_history.cpp)
+  target_link_libraries(wenyi_performance_history_tests PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_performance_history_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_performance_history_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_performance_history_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_performance_history COMMAND wenyi_performance_history_tests)
+
   add_executable(wenyi_app_window_tests tests/app/app_window_message_test.cpp)
   target_link_libraries(wenyi_app_window_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_app_window_tests PRIVATE

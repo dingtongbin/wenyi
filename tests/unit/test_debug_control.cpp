@@ -381,6 +381,15 @@ void TestIdentityAndProtocol() {
   WY_TEST_CHECK(Has(performance, "\"p50_us\":"));
   WY_TEST_CHECK(Has(performance, "\"layout\":{\"available\":true,\"sample_count\":1"));
   WY_TEST_CHECK(Has(performance, "\"paint\":{\"available\":true,\"sample_count\":1"));
+  const wenyi_test::JsonSummary performance_response_json =
+      wenyi_test::ParseJsonSummary(performance);
+  WY_TEST_CHECK(performance_response_json.valid && performance_response_json.root_object);
+  const std::string performance_result = ExtractResult(performance);
+  const wenyi_test::JsonSummary performance_result_json =
+      wenyi_test::ParseJsonSummary(performance_result);
+  WY_TEST_CHECK(performance_result_json.valid && performance_result_json.root_object &&
+                performance_result_json.has_data_object && performance_result_json.has_truncated &&
+                !performance_result_json.truncated);
   {
     wy_component_desc desc = wy_component_desc_zero();
     desc.type_id = WY_TYPE_CONTAINER;
@@ -726,6 +735,14 @@ void TestReplayDeterminism() {
   for (const char* key : history_keys) {
     WY_TEST_CHECK_EQ(FieldAfter(first_performance, key), FieldAfter(second_performance, key));
   }
+  const wenyi_test::JsonSummary first_perf_json = wenyi_test::ParseJsonSummary(first_performance);
+  const wenyi_test::JsonSummary second_perf_json = wenyi_test::ParseJsonSummary(second_performance);
+  WY_TEST_CHECK(first_perf_json.valid && first_perf_json.root_object &&
+                first_perf_json.has_data_object && first_perf_json.has_truncated &&
+                !first_perf_json.truncated);
+  WY_TEST_CHECK(second_perf_json.valid && second_perf_json.root_object &&
+                second_perf_json.has_data_object && second_perf_json.has_truncated &&
+                !second_perf_json.truncated);
   WY_TEST_CHECK_EQ(ContextJson(first.ctx, WY_DIAG_CORE_PERFORMANCE), first_performance);
   WY_TEST_CHECK_EQ(ContextJson(second.ctx, WY_DIAG_CORE_PERFORMANCE), second_performance);
   wy_buffer* first_events = nullptr;

@@ -204,6 +204,11 @@ void TestCoreSnapshotsAndNonMutation() {
   const std::string early_performance = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
   WY_TEST_CHECK(Has(early_performance, "\"percentiles\":{\"available\":false"));
   WY_TEST_CHECK(Has(early_performance, "no-frame-history"));
+  const wenyi_test::JsonSummary early_performance_json =
+      wenyi_test::ParseJsonSummary(early_performance);
+  WY_TEST_CHECK(early_performance_json.valid && early_performance_json.root_object &&
+                early_performance_json.has_data_object && early_performance_json.has_truncated &&
+                !early_performance_json.truncated);
 
   const wy_component panel =
       MakeComponent(ctx, WY_TYPE_CONTAINER, "main.panel", "Main panel", WY_A11Y_ROLE_GENERIC);
@@ -1676,6 +1681,9 @@ void TestPerformanceHistory() {
   WY_TEST_CHECK(Has(perf1, "\"gpu\":{\"available\":false,\"reason\":\"capability-clear\""));
   WY_TEST_CHECK(Has(perf1, "{\"field\":\"gpu_timestamp\",\"reason\":\"capability-clear\"}"));
   WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), perf1);
+  const wenyi_test::JsonSummary perf1_json = wenyi_test::ParseJsonSummary(perf1);
+  WY_TEST_CHECK(perf1_json.valid && perf1_json.root_object && perf1_json.has_data_object &&
+                perf1_json.has_truncated && !perf1_json.truncated);
 
   wy_frame_stats stats_before = {};
   stats_before.struct_size = sizeof(stats_before);
@@ -1713,6 +1721,10 @@ void TestPerformanceHistory() {
   WY_TEST_CHECK(!Has(strict_perf, "no-frame-history"));
   WY_TEST_CHECK(!Has(strict_perf, "0x"));
   WY_TEST_CHECK(!Has(strict_perf, "pointer"));
+  const wenyi_test::JsonSummary strict_perf_json = wenyi_test::ParseJsonSummary(strict_perf);
+  WY_TEST_CHECK(strict_perf_json.valid && strict_perf_json.root_object &&
+                strict_perf_json.has_data_object && strict_perf_json.has_truncated &&
+                !strict_perf_json.truncated);
   WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), perf2);
 
   // Bounded ring keeps the newest 256 samples and reports dropped/truncated.
@@ -1729,6 +1741,10 @@ void TestPerformanceHistory() {
   WY_TEST_CHECK(Has(bounded, "\"p99_us\":"));
   WY_TEST_CHECK(Has(bounded, "\"max_us\":"));
   WY_TEST_CHECK(Has(bounded, "\"mean_us\":"));
+  WY_TEST_CHECK(Has(bounded, "\"truncated\":true"));
+  const wenyi_test::JsonSummary bounded_json = wenyi_test::ParseJsonSummary(bounded);
+  WY_TEST_CHECK(bounded_json.valid && bounded_json.root_object && bounded_json.has_data_object &&
+                bounded_json.has_truncated && !bounded_json.truncated);
   WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), bounded);
 
   const std::string memory = ContextJson(ctx, WY_DIAG_CORE_MEMORY);
@@ -1759,6 +1775,14 @@ void TestPerformanceHistory() {
     WY_TEST_CHECK_EQ(FieldAfter(first_perf, "\"sample_count\""), std::string("5"));
     WY_TEST_CHECK(Has(first_perf, "\"present\":{\"available\":false"));
     WY_TEST_CHECK(Has(second_perf, "\"present\":{\"available\":false"));
+    const wenyi_test::JsonSummary first_perf_json = wenyi_test::ParseJsonSummary(first_perf);
+    const wenyi_test::JsonSummary second_perf_json = wenyi_test::ParseJsonSummary(second_perf);
+    WY_TEST_CHECK(first_perf_json.valid && first_perf_json.root_object &&
+                  first_perf_json.has_data_object && first_perf_json.has_truncated &&
+                  !first_perf_json.truncated);
+    WY_TEST_CHECK(second_perf_json.valid && second_perf_json.root_object &&
+                  second_perf_json.has_data_object && second_perf_json.has_truncated &&
+                  !second_perf_json.truncated);
     WY_TEST_CHECK_EQ(ContextJson(first, WY_DIAG_CORE_PERFORMANCE), first_perf);
   }
   if (first != nullptr) {

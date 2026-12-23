@@ -3,7 +3,9 @@
 //
 // Fixed-time idle benchmark. A clean committed scene is exercised with
 // wy_context_frame calls for fixed sample windows; idle calls must not commit a
-// frame or allocate. Process CPU time uses GetProcessTimes on Windows and
+// frame or allocate. Reported call-latency percentiles summarize per-window
+// average latency (elapsed_us / calls for each 3 ms window), not individual
+// call latencies. Process CPU time uses GetProcessTimes on Windows and
 // std::clock as the portable fallback. Wakeup counters are not exposed by the
 // public ABI, so the wakeup section carries an explicit unavailable marker.
 #include <algorithm>
@@ -40,14 +42,14 @@ constexpr int kWarmupSamples = 2;
 constexpr double kSampleDurationMs = 3.0;
 constexpr double kWarmupDurationMs = 1.0;
 constexpr int kCallsPerCheck = 64;
-constexpr double kMaxIdleCallP99Us = 5.0;
+constexpr double kMaxWindowAvgCallP99Us = 5.0;
 // GetProcessTimes advances in scheduler clock ticks (~15.625 ms on Windows), so
 // a short sample window can report a single tick. Keep the budget above one
 // tick while still catching runaway idle CPU use.
 constexpr double kMaxSampleCpuP99Us = 20000.0;
 
 struct SampleSet {
-  std::array<double, kSamples> call_latency_us{};
+  std::array<double, kSamples> window_avg_call_us{};
   std::array<double, kSamples> cpu_us{};
   std::array<uint64_t, kSamples> calls{};
   int count = 0;
@@ -194,7 +196,8 @@ int main(int argc, char** argv) {
       break;
     }
     samples.calls[static_cast<size_t>(sample)] = calls;
-    samples.call_latency_us[static_cast<size_t>(sample)] = elapsed_us / static_cast<double>(calls);
+    samples.window_avg_call_us[static_cast<size_t>(sample)] =
+        elapsed_us / static_cast<double>(calls);
     samples.cpu_us[static_cast<size_t>(sample)] = sample_cpu_after - sample_cpu_before;
     samples.count = sample + 1;
   }
@@ -220,10 +223,10 @@ int main(int argc, char** argv) {
   uint64_t total_calls = 0;
   uint64_t min_calls = 0;
   uint64_t max_calls = 0;
-  std::vector<double> latency_values;
+  std::vector<double> window_avg_values;
   std::vector<double> cpu_values;
   if (ok && samples.count == kSamples) {
-    latency_values.assign(samples.call_latency_us.begin(), samples.call_latency_us.end());
+    window_avg_values.assign(samples.window_avg_call_us.begin(), samples.window_avg_call_us.end());
     cpu_values.assign(samples.cpu_us.begin(), samples.cpu_us.end());
     min_calls = samples.calls[0];
     max_calls = samples.calls[0];
@@ -233,32 +236,37 @@ int main(int argc, char** argv) {
       max_calls = std::max(max_calls, calls);
     }
   }
-  const wenyi_bench::Percentiles latency_timing = wenyi_bench::Summarize(latency_values);
+  const wenyi_bench::Percentiles window_avg_timing = wenyi_bench::Summarize(window_avg_values);
   const wenyi_bench::Percentiles cpu_timing = wenyi_bench::Summarize(cpu_values);
   const double total_cpu_us = process_cpu_available ? cpu_after - cpu_before : 0.0;
   const double per_call_cpu_us = process_cpu_available && total_calls > 0
                                      ? total_cpu_us / static_cast<double>(total_calls)
                                      : 0.0;
-  const bool pass = ok && process_cpu_available && samples.count == kSamples && total_calls > 0 &&
-                    std::isfinite(latency_timing.p50) && std::isfinite(latency_timing.p95) &&
-                    std::isfinite(latency_timing.p99) && std::isfinite(cpu_timing.p50) &&
-                    std::isfinite(cpu_timing.p99) && latency_timing.p99 <= kMaxIdleCallP99Us &&
-                    cpu_timing.p99 <= kMaxSampleCpuP99Us && allocations == 0 &&
-                    committed_frames == 0;
+  const bool pass =
+      ok && process_cpu_available && samples.count == kSamples && total_calls > 0 &&
+      std::isfinite(window_avg_timing.p50) && std::isfinite(window_avg_timing.p95) &&
+      std::isfinite(window_avg_timing.p99) && std::isfinite(cpu_timing.p50) &&
+      std::isfinite(cpu_timing.p99) && window_avg_timing.p99 <= kMaxWindowAvgCallP99Us &&
+      cpu_timing.p99 <= kMaxSampleCpuP99Us && allocations == 0 && committed_frames == 0;
 
   const wenyi_bench::MachineInfo machine = wenyi_bench::QueryMachine();
   std::string artifact = "{\"harness\":\"wenyi_idle_bench\",\"schema\":1,";
-  artifact += "\"workload\":{\"mode\":\"fixed-time-idle\",\"sample_duration_ms\":" +
-              std::to_string(kSampleDurationMs) + ",\"samples\":" + std::to_string(kSamples) +
-              ",\"warmup_samples\":" + std::to_string(kWarmupSamples) +
-              ",\"calls_per_check\":" + std::to_string(kCallsPerCheck) +
-              ",\"calls\":" + std::to_string(total_calls) +
-              ",\"calls_per_sample_min\":" + std::to_string(min_calls) +
-              ",\"calls_per_sample_max\":" + std::to_string(max_calls) +
-              ",\"duration_ms\":" + std::to_string(total_duration_ms) + "},";
+  artifact +=
+      "\"workload\":{\"mode\":\"fixed-time-idle\",\"latency_metric\":\"window-average-call-"
+      "latency\",\"sample_duration_ms\":" +
+      std::to_string(kSampleDurationMs) + ",\"samples\":" + std::to_string(kSamples) +
+      ",\"warmup_samples\":" + std::to_string(kWarmupSamples) +
+      ",\"calls_per_check\":" + std::to_string(kCallsPerCheck) +
+      ",\"calls\":" + std::to_string(total_calls) +
+      ",\"calls_per_sample_min\":" + std::to_string(min_calls) +
+      ",\"calls_per_sample_max\":" + std::to_string(max_calls) +
+      ",\"duration_ms\":" + std::to_string(total_duration_ms) + "},";
   artifact +=
       "\"environment\":{\"renderer\":\"software\",\"headless\":true,\"width\":320,"
       "\"height\":200,\"timer\":\"std::chrono::steady_clock\"},";
+  artifact +=
+      "\"percentile_semantics\":\"elapsed_us_per_fixed_window_divided_by_calls_in_window;a sample "
+      "is one 3 ms window average, not an individual call latency\",";
   artifact += "\"machine\":";
   {
     std::ostringstream machine_json;
@@ -279,13 +287,14 @@ int main(int argc, char** argv) {
   artifact += "\"committed_frames\":{\"before\":" + std::to_string(frame_before.frame_index) +
               ",\"after\":" + std::to_string(frame_after.frame_index) +
               ",\"delta\":" + std::to_string(committed_frames) + "},";
-  artifact += "\"thresholds\":{\"idle_call_p99_us_max\":" + std::to_string(kMaxIdleCallP99Us) +
-              ",\"sample_cpu_p99_us_max\":" + std::to_string(kMaxSampleCpuP99Us) +
-              ",\"allocations_max\":0,\"committed_frames_max\":0},";
-  artifact += "\"phases\":{\"idle_call\":{\"measurement\":";
+  artifact +=
+      "\"thresholds\":{\"window_avg_call_p99_us_max\":" + std::to_string(kMaxWindowAvgCallP99Us) +
+      ",\"sample_cpu_p99_us_max\":" + std::to_string(kMaxSampleCpuP99Us) +
+      ",\"allocations_max\":0,\"committed_frames_max\":0},";
+  artifact += "\"phases\":{\"window_avg_call\":{\"measurement\":";
   {
     std::ostringstream timing_json;
-    wenyi_bench::WritePercentilesJson(timing_json, latency_timing, "us");
+    wenyi_bench::WritePercentilesJson(timing_json, window_avg_timing, "us");
     artifact += timing_json.str();
   }
   artifact += "},\"sample_cpu\":{\"measurement\":";
@@ -302,10 +311,10 @@ int main(int argc, char** argv) {
   artifact += "}\n";
 
   std::printf(
-      "idle calls: p50=%.3f us p95=%.3f us p99=%.3f us max=%.3f us mean=%.3f us calls=%llu "
-      "committed=%llu alloc=%llu\n",
-      latency_timing.p50, latency_timing.p95, latency_timing.p99, latency_timing.max,
-      latency_timing.mean, static_cast<unsigned long long>(total_calls),
+      "idle window-avg call: p50=%.3f us p95=%.3f us p99=%.3f us max=%.3f us mean=%.3f us "
+      "calls=%llu committed=%llu alloc=%llu\n",
+      window_avg_timing.p50, window_avg_timing.p95, window_avg_timing.p99, window_avg_timing.max,
+      window_avg_timing.mean, static_cast<unsigned long long>(total_calls),
       static_cast<unsigned long long>(committed_frames),
       static_cast<unsigned long long>(allocations));
   std::printf("idle sample cpu: p50=%.3f us p95=%.3f us p99=%.3f us max=%.3f us mean=%.3f us\n",

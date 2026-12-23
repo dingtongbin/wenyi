@@ -1976,12 +1976,20 @@ struct PercentileSummary {
 };
 
 template <typename Sample, size_t N, typename Eligible, typename Value>
-PercentileSummary SummarizeHistory(const Sample (&samples)[N], uint32_t count, Eligible&& eligible,
-                                   Value&& value) {
+PercentileSummary SummarizeHistory(const Sample (&samples)[N], uint32_t count, uint32_t write_index,
+                                   Eligible&& eligible, Value&& value) {
   std::array<uint32_t, N> values{};
   size_t used = 0;
   const uint32_t limit = std::min<uint32_t>(count, static_cast<uint32_t>(N));
-  for (uint32_t index = 0; index < limit; ++index) {
+  if (limit == 0) {
+    return PercentileSummary{};
+  }
+  // Walk the ring from the oldest retained slot to the newest so logical
+  // sample order matches the emitted oldest-to-newest history metadata.
+  const uint32_t start =
+      (write_index + static_cast<uint32_t>(N) - limit) % static_cast<uint32_t>(N);
+  for (uint32_t step = 0; step < limit; ++step) {
+    const uint32_t index = (start + step) % static_cast<uint32_t>(N);
     if (!eligible(samples[index])) {
       continue;
     }
@@ -2143,25 +2151,25 @@ std::string SnapshotPerformance(const wy_context* ctx) {
   const bool truncated_presents = present_history.total_samples > kPresentHistoryCapacity;
   auto any = [](const auto&) { return true; };
   const PercentileSummary frame_summary =
-      SummarizeHistory(frame_history.samples, frame_history.count, any,
+      SummarizeHistory(frame_history.samples, frame_history.count, frame_history.write_index, any,
                        [](const FrameHistorySample& sample) { return sample.frame_us; });
   const PercentileSummary layout_summary = SummarizeHistory(
-      frame_history.samples, frame_history.count,
+      frame_history.samples, frame_history.count, frame_history.write_index,
       [](const FrameHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_LAYOUT)) != 0;
       },
       [](const FrameHistorySample& sample) { return sample.layout_us; });
   const PercentileSummary paint_summary = SummarizeHistory(
-      frame_history.samples, frame_history.count,
+      frame_history.samples, frame_history.count, frame_history.write_index,
       [](const FrameHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PAINT)) != 0;
       },
       [](const FrameHistorySample& sample) { return sample.paint_us; });
   const PercentileSummary present_summary =
-      SummarizeHistory(present_history.samples, present_history.count, any,
-                       [](const PresentHistorySample& sample) { return sample.present_us; });
+      SummarizeHistory(present_history.samples, present_history.count, present_history.write_index,
+                       any, [](const PresentHistorySample& sample) { return sample.present_us; });
   const PercentileSummary present_cpu_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         constexpr uint32_t kCpuCaps = static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER) |
                                       static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE) |
@@ -2170,44 +2178,44 @@ std::string SnapshotPerformance(const wy_context* ctx) {
       },
       [](const PresentHistorySample& sample) { return sample.present_cpu_us; });
   const PercentileSummary raster_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER)) != 0;
       },
       [](const PresentHistorySample& sample) { return sample.raster_us; });
   const PercentileSummary encode_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
       },
       [](const PresentHistorySample& sample) { return sample.encode_us; });
   const PercentileSummary submit_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_SUBMIT)) != 0;
       },
       [](const PresentHistorySample& sample) { return sample.submit_us; });
   const PercentileSummary present_wait_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PRESENT_WAIT)) !=
                0;
       },
       [](const PresentHistorySample& sample) { return sample.present_wait_us; });
   const PercentileSummary gpu_wait_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_GPU_WAIT)) != 0;
       },
       [](const PresentHistorySample& sample) { return sample.gpu_wait_us; });
   const PercentileSummary acquire_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) {
         return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
       },
       [](const PresentHistorySample& sample) { return sample.command_acquire_us; });
   const PercentileSummary gpu_summary = SummarizeHistory(
-      present_history.samples, present_history.count,
+      present_history.samples, present_history.count, present_history.write_index,
       [](const PresentHistorySample& sample) { return sample.gpu_timing_valid != 0; },
       [](const PresentHistorySample& sample) { return sample.gpu_us; });
   const char* present_stage_reason =
@@ -2320,6 +2328,7 @@ std::string SnapshotPerformance(const wy_context* ctx) {
     out.EndObject();
   }
   out.EndArray();
+  out.EndObject();
   out.EndObject();
   EndDocument(out);
   return out.Take();

@@ -258,7 +258,10 @@ float Clamp01(float value);
 // round-to-nearest quantization used by GPU UNORM render targets and
 // Chromium's software compositor instead of truncating fractional values.
 inline uint8_t QuantizeByte(float value) {
-  return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+  // std::clamp preserves NaN; normalize it to zero before conversion so the
+  // float-to-byte cast is always defined. Infinities clamp normally.
+  const float safe = value == value ? value : 0.0f;
+  return static_cast<uint8_t>(std::clamp(safe, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 float BlendChannel(float dst, float src, int32_t mode);
 inline const float* ByteToFloatTable() {

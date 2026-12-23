@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -898,6 +899,75 @@ bool TestPersistentDebugOverlayTransition() {
   return ok;
 }
 
+bool TestQuantizeByteAndPaddedBlur() {
+  using wenyi::software::BlurImage;
+  using wenyi::software::QuantizeByte;
+  bool ok = true;
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  ok = Check(QuantizeByte(nan) == 0, "QuantizeByte maps NaN to zero") && ok;
+  ok = Check(QuantizeByte(-inf) == 0, "QuantizeByte clamps negative infinity") && ok;
+  ok = Check(QuantizeByte(inf) == 255, "QuantizeByte clamps positive infinity") && ok;
+  ok = Check(QuantizeByte(-0.5f) == 0 && QuantizeByte(0.0f) == 0,
+             "QuantizeByte clamps below zero") &&
+       ok;
+  ok = Check(QuantizeByte(0.5f) == 128 && QuantizeByte(1.0f) == 255,
+             "QuantizeByte rounds fractional channels") &&
+       ok;
+  ok = Check(QuantizeByte(55.6f / 255.0f) == 56, "QuantizeByte rounds rather than truncates") && ok;
+
+  // BlurImage must honor Image::stride in premultiply/unpremultiply passes.
+  constexpr uint32_t kWidth = 7;
+  constexpr uint32_t kHeight = 5;
+  constexpr uint32_t kPadding = 12;
+  const uint32_t padded_stride = kWidth * 4 + kPadding;
+  wenyi::Image padded;
+  padded.width = kWidth;
+  padded.height = kHeight;
+  padded.stride = padded_stride;
+  padded.rgba.assign(static_cast<size_t>(padded_stride) * kHeight, 0xCD);
+  for (uint32_t y = 0; y < kHeight; ++y) {
+    for (uint32_t x = 0; x < kWidth; ++x) {
+      uint8_t* pixel =
+          padded.rgba.data() + static_cast<size_t>(y) * padded_stride + static_cast<size_t>(x) * 4;
+      if (x >= 2 && x < 5 && y >= 1 && y < 4) {
+        pixel[0] = 251;
+        pixel[1] = 146;
+        pixel[2] = 60;
+        pixel[3] = 255;
+      } else {
+        pixel[0] = pixel[1] = pixel[2] = pixel[3] = 0;
+      }
+    }
+  }
+  wenyi::Image tight;
+  tight.width = kWidth;
+  tight.height = kHeight;
+  tight.stride = kWidth * 4;
+  tight.rgba.assign(static_cast<size_t>(tight.stride) * kHeight, 0);
+  for (uint32_t y = 0; y < kHeight; ++y) {
+    std::memcpy(tight.rgba.data() + static_cast<size_t>(y) * tight.stride,
+                padded.rgba.data() + static_cast<size_t>(y) * padded_stride,
+                static_cast<size_t>(kWidth) * 4);
+  }
+  BlurImage(&padded, 1.0f);
+  BlurImage(&tight, 1.0f);
+  for (uint32_t y = 0; y < kHeight; ++y) {
+    const uint8_t* padded_row = padded.rgba.data() + static_cast<size_t>(y) * padded_stride;
+    ok = Check(std::memcmp(padded_row, tight.rgba.data() + static_cast<size_t>(y) * tight.stride,
+                           static_cast<size_t>(kWidth) * 4) == 0,
+               "padded-stride blur matches tight blur rows") &&
+         ok;
+    for (uint32_t index = kWidth * 4; index < padded_stride; ++index) {
+      if (padded_row[index] != 0xCD) {
+        ok = Check(false, "padded-stride blur leaves row padding untouched") && ok;
+        break;
+      }
+    }
+  }
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -907,6 +977,7 @@ int main() {
   ok = TestExactDamageAndTextUpdates() && ok;
   ok = TestClipFastPathGeometry() && ok;
   ok = TestPersistentDebugOverlayTransition() && ok;
+  ok = TestQuantizeByteAndPaddedBlur() && ok;
   if (ok) {
     std::printf("software renderer regressions ok\n");
     return 0;

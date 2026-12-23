@@ -80,17 +80,19 @@ void BlurImage(Image* image, float radius) {
   const int r = std::min(64, std::max(1, static_cast<int>(std::ceil(radius))));
   const int width = static_cast<int>(image->width);
   const int height = static_cast<int>(image->height);
-  const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
   // Blur premultiplied color and alpha together. Straight-alpha pixels outside a
   // shape are transparent black; blurring RGB and alpha independently bleeds
   // that black into semi-transparent edges and creates dark halos. The GPU
   // layer shader already samples premultiplied layer textures.
-  for (size_t pixel = 0; pixel < pixel_count; ++pixel) {
-    uint8_t* src = image->rgba.data() + pixel * 4;
-    const uint32_t alpha = src[3];
-    src[0] = static_cast<uint8_t>((static_cast<uint32_t>(src[0]) * alpha + 127u) / 255u);
-    src[1] = static_cast<uint8_t>((static_cast<uint32_t>(src[1]) * alpha + 127u) / 255u);
-    src[2] = static_cast<uint8_t>((static_cast<uint32_t>(src[2]) * alpha + 127u) / 255u);
+  for (int y = 0; y < height; ++y) {
+    uint8_t* row = image->rgba.data() + static_cast<size_t>(y) * image->stride;
+    for (int x = 0; x < width; ++x) {
+      uint8_t* src = row + static_cast<size_t>(x) * 4;
+      const uint32_t alpha = src[3];
+      src[0] = static_cast<uint8_t>((static_cast<uint32_t>(src[0]) * alpha + 127u) / 255u);
+      src[1] = static_cast<uint8_t>((static_cast<uint32_t>(src[1]) * alpha + 127u) / 255u);
+      src[2] = static_cast<uint8_t>((static_cast<uint32_t>(src[2]) * alpha + 127u) / 255u);
+    }
   }
   const size_t temp_bytes = static_cast<size_t>(image->stride) * static_cast<size_t>(height);
   std::vector<uint8_t> local_temp;
@@ -159,16 +161,19 @@ void BlurImage(Image* image, float radius) {
       }
     }
   }
-  for (size_t pixel = 0; pixel < pixel_count; ++pixel) {
-    uint8_t* dst = image->rgba.data() + pixel * 4;
-    const uint8_t alpha = dst[3];
-    if (alpha == 0) {
-      dst[0] = dst[1] = dst[2] = 0;
-      continue;
-    }
-    for (int channel = 0; channel < 3; ++channel) {
-      dst[channel] = static_cast<uint8_t>(std::min<uint32_t>(
-          255u, (static_cast<uint32_t>(dst[channel]) * 255u + alpha / 2u) / alpha));
+  for (int y = 0; y < height; ++y) {
+    uint8_t* row = image->rgba.data() + static_cast<size_t>(y) * image->stride;
+    for (int x = 0; x < width; ++x) {
+      uint8_t* dst = row + static_cast<size_t>(x) * 4;
+      const uint8_t alpha = dst[3];
+      if (alpha == 0) {
+        dst[0] = dst[1] = dst[2] = 0;
+        continue;
+      }
+      for (int channel = 0; channel < 3; ++channel) {
+        dst[channel] = static_cast<uint8_t>(std::min<uint32_t>(
+            255u, (static_cast<uint32_t>(dst[channel]) * 255u + alpha / 2u) / alpha));
+      }
     }
   }
 }

@@ -2072,6 +2072,123 @@ bool TestOpaqueRoundedBorderClip() {
   return ok;
 }
 
+bool TestOpaqueRoundedBorderSharedGeometry() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kFill = {14, 165, 233, 255};
+  constexpr wy_color kBorder = {248, 250, 252, 255};
+  bool ok = true;
+  {
+    // Fractional position/border at 1x: border hole resolves to device [2,100]
+    // while an independently snapped background rect stops at x=99.
+    wy_context* ctx = CreateContext(110, 44, kBackground);
+    ok = Check(ctx != nullptr, "fractional border position context creates") && ok;
+    if (ctx != nullptr) {
+      wy_style style = {};
+      wy_style_init(&style, sizeof(style));
+      SetAbsoluteStyle(&style, 0.6f, 0.6f, 100.0f, 40.0f);
+      style.background = kFill;
+      style.border_color = kBorder;
+      for (int index = 0; index < 4; ++index) {
+        style.border_width[index] = 1.2f;
+        style.border_radius[index] = 10.0f;
+      }
+      const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+      Raster raster;
+      const bool captured = created && Capture(ctx, &raster);
+      wy_context_destroy(ctx);
+      ok = Check(captured, "fractional border position capture succeeds") && ok;
+      if (captured) {
+        ok = CheckPixel(raster, 99, 20, kFill, "fractional border position leaves no right gap",
+                        1.0f, 4) &&
+             ok;
+        ok = CheckPixel(raster, 1, 20, kBorder, "fractional border position keeps left ring", 1.0f,
+                        6) &&
+             ok;
+        ok = CheckPixel(raster, 100, 20, kBorder, "fractional border position keeps right ring",
+                        1.0f, 6) &&
+             ok;
+      }
+    }
+  }
+  {
+    // Fractional radius/border at 1x: border hole radius resolves to 8 while
+    // an independently snapped background cuts radius 9.
+    wy_context* ctx = CreateContext(104, 104, kBackground);
+    ok = Check(ctx != nullptr, "fractional border radius context creates") && ok;
+    if (ctx != nullptr) {
+      wy_style style = {};
+      wy_style_init(&style, sizeof(style));
+      SetAbsoluteStyle(&style, 0.0f, 0.0f, 100.0f, 100.0f);
+      style.background = kFill;
+      style.border_color = kBorder;
+      for (int index = 0; index < 4; ++index) {
+        style.border_width[index] = 1.8f;
+        style.border_radius[index] = 10.4f;
+      }
+      const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+      Raster raster;
+      const bool captured = created && Capture(ctx, &raster);
+      wy_context_destroy(ctx);
+      ok = Check(captured, "fractional border radius capture succeeds") && ok;
+      if (captured) {
+        const uint8_t* corner = Pixel(raster, 4, 4);
+        ok = Check(corner[2] > corner[0] + 80,
+                   "fractional border radius fills inner corner without gap") &&
+             ok;
+        const uint8_t* opposite = Pixel(raster, 95, 95);
+        ok = Check(opposite[2] > opposite[0] + 80,
+                   "fractional border radius fills opposite inner corner") &&
+             ok;
+      }
+    }
+  }
+  const float scales[] = {1.25f, 1.5f};
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(140, 90, scale, kBackground);
+    ok = Check(ctx != nullptr, "scaled rounded border context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    SetAbsoluteStyle(&style, 10.0f, 10.0f, 80.0f, 40.0f);
+    style.background = kFill;
+    style.border_color = kBorder;
+    for (int index = 0; index < 4; ++index) {
+      style.border_width[index] = 1.0f;
+      style.border_radius[index] = 10.0f;
+    }
+    const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+    Raster raster;
+    const bool captured = created && Capture(ctx, &raster);
+    wy_context_destroy(ctx);
+    ok = Check(captured, "scaled rounded border capture succeeds") && ok;
+    if (!captured) {
+      continue;
+    }
+    if (scale == 1.25f) {
+      ok = CheckPixel(raster, 111, 38, kFill, "1.25x rounded border fills right inner hole", scale,
+                      4) &&
+           ok;
+    } else {
+      const uint8_t* corner = Pixel(raster, 24, 18);
+      ok = Check(corner[2] > corner[0] + 50,
+                 "1.5x rounded border fills corner between hole and ring") &&
+           ok;
+    }
+    const int center_x = static_cast<int>(std::lround(50.0f * scale));
+    const int center_y = static_cast<int>(std::lround(30.0f * scale));
+    ok = CheckPixel(raster, center_x, center_y, kFill, "scaled rounded border keeps interior fill",
+                    scale, 4) &&
+         ok;
+    const int ring_x = RoundDevice(10.0f * scale);
+    ok = CheckPixel(raster, ring_x, center_y, kBorder, "scaled rounded border keeps left ring",
+                    scale, 8) &&
+         ok;
+  }
+  return ok;
+}
+
 bool TestBlendQuantizationRounding() {
   wy_context* ctx = CreateContext(64, 48, wy_color{8, 12, 24, 255});
   if (ctx == nullptr) {
@@ -2190,6 +2307,9 @@ int main() {
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
   ok = Check(TestOpaqueRoundedBorderClip(), "opaque rounded border background clip") && ok;
+  ok = Check(TestOpaqueRoundedBorderSharedGeometry(),
+             "opaque rounded border shared padding geometry") &&
+       ok;
   ok = Check(TestBlendQuantizationRounding(), "blend quantization rounding") && ok;
   ok = Check(TestPremultipliedLayerBlur(), "premultiplied layer blur") && ok;
   ok = Check(TestScrollbarTrackColorReset(), "scrollbar track color reset") && ok;

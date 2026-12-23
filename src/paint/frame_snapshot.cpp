@@ -384,19 +384,19 @@ bool HasRoundedBorderRadius(const wy_style& style) {
   return rounded;
 }
 
-struct RoundedOverflowClip {
+struct RoundedPaddingGeometry {
   wy_rect rect;
   float rx[4] = {};
   float ry[4] = {};
 };
 
-// Resolves the padding-box clip geometry for an overflow-hidden node with
-// rounded corners. Inner radii follow CSS: max(0, outer_radius - border_width)
-// per corner axis. When the border box snaps to device pixels the geometry
-// mirrors EmitBorder's snapped inner contour so clipped children meet the
-// border ring without a seam.
-bool ResolveRoundedOverflowClip(const Node& node, const PaintState& state,
-                                RoundedOverflowClip* out) {
+// Resolves the padding-box geometry shared by an opaque rounded border's
+// background fill and overflow clips. Inner radii follow CSS:
+// max(0, outer_radius - border_width) per corner axis. When the border box
+// snaps to device pixels the geometry mirrors EmitBorder's snapped inner
+// contour so fills and clipped children meet the border ring without a seam.
+bool ResolveRoundedPaddingGeometry(const Node& node, const PaintState& state,
+                                   RoundedPaddingGeometry* out) {
   const wy_style& style = node.style;
   const wy_rect rect = node.layout;
   const float top = style.border_width[0];
@@ -497,24 +497,45 @@ bool HasUniformOpaqueRoundedBorder(const wy_style& style) {
   return width > 0.0f && HasRoundedBorderRadius(style);
 }
 
+void EmitResolvedNodeBackground(CommandBuilder& builder, const RoundedPaddingGeometry& geometry,
+                                wy_color color, const PaintState& state) {
+  bool circular = true;
+  for (int index = 0; index < 4; ++index) {
+    if (geometry.rx[index] != geometry.ry[index]) {
+      circular = false;
+      break;
+    }
+  }
+  if (circular) {
+    // ResolveRoundedPaddingGeometry already produced the exact snapped local
+    // rect and radii; emitting it directly avoids a second independent snap.
+    EmitRectCommand(builder, geometry.rect, color, geometry.rx, state);
+    return;
+  }
+  // Non-uniform axis scaling can resolve elliptical inner radii that the
+  // scalar-radius rect command cannot represent; use the same contour form as
+  // EmitBorder's inner ring hole.
+  PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+  paint.path.state = state;
+  paint.path.color = color;
+  paint.path.fill_rule = WY_FILL_NONZERO;
+  paint.path.shape = PaintShapeKind::kNone;
+  AppendRoundedRectContour(paint.path.verbs, geometry.rect, geometry.rx, geometry.ry);
+}
+
 void EmitNodeBackground(CommandBuilder& builder, const Node& node, const PaintState& state) {
   const wy_style& style = node.style;
   if (style.background.a == 0 || node.layout.w <= 0.0f || node.layout.h <= 0.0f) {
     return;
   }
-  if (HasUniformOpaqueRoundedBorder(style)) {
+  RoundedPaddingGeometry geometry;
+  if (HasUniformOpaqueRoundedBorder(style) &&
+      ResolveRoundedPaddingGeometry(node, state, &geometry)) {
     // An opaque rounded border is part of the element's outer silhouette: the
     // background must not bleed through the border ring's antialiased outer
-    // edge. Clip the fill to the padding box with CSS inner radii.
-    const float width = style.border_width[0];
-    const wy_rect inner{node.layout.x + width, node.layout.y + width,
-                        std::max(0.0f, node.layout.w - 2.0f * width),
-                        std::max(0.0f, node.layout.h - 2.0f * width)};
-    float inner_radius[4] = {};
-    for (int index = 0; index < 4; ++index) {
-      inner_radius[index] = std::max(0.0f, style.border_radius[index] - width);
-    }
-    EmitRect(builder, inner, style.background, inner_radius, state);
+    // edge. Reuse the exact padding-box geometry the border ring resolves so
+    // fractional styles and scaled layouts cannot leave an inner seam.
+    EmitResolvedNodeBackground(builder, geometry, style.background, state);
     return;
   }
   EmitRect(builder, node.layout, style.background, style.border_radius, state);
@@ -1553,8 +1574,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     wy_rect clip_bounds = padding_box;
     bool resolved = false;
     if (HasRoundedBorderRadius(style)) {
-      RoundedOverflowClip geometry;
-      if (ResolveRoundedOverflowClip(node, state, &geometry)) {
+      RoundedPaddingGeometry geometry;
+      if (ResolveRoundedPaddingGeometry(node, state, &geometry)) {
         resolved = true;
         bool rounded_clip = false;
         for (int index = 0; index < 4; ++index) {

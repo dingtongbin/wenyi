@@ -13,8 +13,10 @@ namespace wenyi {
 // immutable snapshot can cache its own analysis across repeated renders.
 
 // Conservative per-command fingerprints used by damage-driven backends. Hash
-// equality means the command is safe to keep from the previous frame.
-std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame);
+// equality means the command is safe to keep from the previous frame. The
+// result is cached inside the immutable snapshot, so callers borrow it without
+// copying the analysis vector on every render.
+const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame);
 // Content hash with an explicit whole-device-pixel translation shift applied to
 // command geometry (rectangles, path verbs, text/image/view3d placement, clip
 // geometry). The retained layer cache uses this to build a translation-

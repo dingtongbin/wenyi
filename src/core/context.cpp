@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "adapters/platform_registry.h"
+#include "app/app_runtime_internal.h"
 #include "core/backend_selection.h"
 #include "core/events_internal.h"
 #include "layout/box_layout.h"
@@ -975,28 +976,56 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     }
 
     const uint64_t next_frame = ctx->frame_index + 1;
+    const bool reuse_clean_frame = ctx->frame != nullptr && ctx->layout_valid && !ctx->dirty;
+    const wy_frame_stats previous_stats = ctx->stats;
     const auto paint_begin = std::chrono::steady_clock::now();
     std::unique_ptr<wenyi::FrameSnapshot> snapshot;
-    if (ctx->frame_spare != nullptr) {
-      snapshot = std::move(ctx->frame_spare);
-      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+    if (reuse_clean_frame) {
+      // A forced/requested commit on a clean scene is a new presentable frame
+      // with identical commands. Reuse the retained snapshot and its analysis
+      // caches instead of traversing the entire tree again.
+      ctx->frame->frame_id = next_frame;
+      ctx->frame_index = next_frame;
     } else {
-      snapshot = std::make_unique<wenyi::FrameSnapshot>();
-      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      if (ctx->frame_spare != nullptr) {
+        snapshot = std::move(ctx->frame_spare);
+        wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      } else {
+        snapshot = std::make_unique<wenyi::FrameSnapshot>();
+        wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      }
+      snapshot->frame_id = next_frame;
+      ctx->frame_spare = std::move(ctx->frame);
+      ctx->frame = std::move(snapshot);
+      ctx->frame_index = next_frame;
     }
     const auto paint_end = std::chrono::steady_clock::now();
-    snapshot->frame_id = next_frame;
-    ctx->frame_spare = std::move(ctx->frame);
-    ctx->frame = std::move(snapshot);
-    ctx->frame_index = next_frame;
 
     ctx->stats = {};
     ctx->stats.struct_size = sizeof(ctx->stats);
     ctx->stats.frame_index = ctx->frame_index;
     ctx->stats.layout_us = layout_us;
-    ctx->stats.paint_us = wenyi::TimingMicros(paint_end - paint_begin);
+    ctx->stats.paint_us = reuse_clean_frame ? 0 : wenyi::TimingMicros(paint_end - paint_begin);
     ctx->stats.timing_capabilities = WY_TIMING_CAP_LAYOUT | WY_TIMING_CAP_PAINT;
     ctx->stats.skipped = 0;
+    if (reuse_clean_frame) {
+      ctx->stats.draw_calls = previous_stats.draw_calls;
+      ctx->stats.instances = previous_stats.instances;
+      ctx->stats.triangles = previous_stats.triangles;
+      ctx->stats.tile_count = previous_stats.tile_count;
+      ctx->stats.tile_rasterized = previous_stats.tile_rasterized;
+      ctx->stats.tile_cache_hits = previous_stats.tile_cache_hits;
+      ctx->stats.tile_cache_misses = previous_stats.tile_cache_misses;
+      ctx->stats.tile_draw_calls = previous_stats.tile_draw_calls;
+      ctx->stats.gpu_draw_calls = previous_stats.gpu_draw_calls;
+      ctx->stats.glyph_atlas_draws = previous_stats.glyph_atlas_draws;
+      ctx->stats.glyph_atlas_glyphs = previous_stats.glyph_atlas_glyphs;
+      ctx->stats.glyph_path_draws = previous_stats.glyph_path_draws;
+      ctx->stats.layer_cache_hits = previous_stats.layer_cache_hits;
+      ctx->stats.layer_cache_misses = previous_stats.layer_cache_misses;
+      ctx->stats.layer_cache_entries = previous_stats.layer_cache_entries;
+      ctx->stats.layer_cache_bytes = previous_stats.layer_cache_bytes;
+    }
     ctx->dirty = false;
     ctx->frame_requested = false;
     if (ctx->dirty_tracking_fallback) {
@@ -1044,7 +1073,31 @@ wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms) {
     return WY_ERR_INVALID_HANDLE;
   }
   if (ctx->platform != nullptr && ctx->native_window != nullptr && wenyi::IsOwnerThread(ctx)) {
-    (void)ctx->platform->wait_events(ctx->native_window, timeout_ms);
+    constexpr uint32_t kInspectorIdlePollMs = 50;
+    uint32_t wait_ms = timeout_ms;
+    // A connected/configured inspector pipe is serviced by non-blocking ticks;
+    // bound idle sleeps while it is present so diagnostics stay responsive.
+    // Ordinary application contexts have no inspector pipe and keep full
+    // event/deadline-driven sleeps.
+    if ((ctx->inspector_pipe != nullptr || ctx->app.inspector_active) &&
+        wait_ms > kInspectorIdlePollMs) {
+      wait_ms = kInspectorIdlePollMs;
+    }
+    if (ctx->app.application_handle != nullptr && wait_ms > 0) {
+      uint64_t remaining_ns = 0;
+      if (wenyi::app::NextTaskWakeRemainingNs(static_cast<wy_app*>(ctx->app.application_handle),
+                                              &remaining_ns)) {
+        if (remaining_ns == 0) {
+          wait_ms = 0;
+        } else {
+          const uint64_t remaining_ms = (remaining_ns - 1) / 1000000ull + 1ull;
+          if (remaining_ms < wait_ms) {
+            wait_ms = static_cast<uint32_t>(remaining_ms);
+          }
+        }
+      }
+    }
+    (void)ctx->platform->wait_events(ctx->native_window, wait_ms);
   }
   return WY_OK;
 }

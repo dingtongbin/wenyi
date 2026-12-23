@@ -233,19 +233,45 @@ void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float
   if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
+  const Affine2D& transform = state.transform;
+  const bool identity = transform.m[0] == 1.0f && transform.m[1] == 0.0f &&
+                        transform.m[2] == 0.0f && transform.m[3] == 1.0f &&
+                        transform.m[4] == 0.0f && transform.m[5] == 0.0f;
+  const bool integral =
+      std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.w) &&
+      std::isfinite(rect.h) && std::floor(rect.x) == rect.x && std::floor(rect.y) == rect.y &&
+      std::floor(rect.x + rect.w) == rect.x + rect.w &&
+      std::floor(rect.y + rect.h) == rect.y + rect.h && std::fabs(rect.x) <= kSnapCoordinateLimit &&
+      std::fabs(rect.y) <= kSnapCoordinateLimit &&
+      std::fabs(rect.x + rect.w) <= kSnapCoordinateLimit &&
+      std::fabs(rect.y + rect.h) <= kSnapCoordinateLimit;
+  if (identity && integral) {
+    // An identity transform already maps integral layout edges to exact integer
+    // device pixels; skip the general snap/round-trip path for this common case.
+    if (radius == nullptr) {
+      EmitRectCommand(builder, rect, color, nullptr, state);
+      return;
+    }
+    float snapped_radius[4] = {radius[0], radius[1], radius[2], radius[3]};
+    for (float& value : snapped_radius) {
+      value = SnapRadiusToDevice(value, transform);
+    }
+    EmitRectCommand(builder, rect, color, snapped_radius, state);
+    return;
+  }
   DevicePixelRect device;
-  if (!SnapDeviceRect(rect, state.transform, true, &device)) {
+  if (!SnapDeviceRect(rect, transform, true, &device)) {
     EmitRectCommand(builder, rect, color, radius, state);
     return;
   }
-  const wy_rect snapped = LocalRectFromDevice(device, state.transform);
+  const wy_rect snapped = LocalRectFromDevice(device, transform);
   if (radius == nullptr) {
     EmitRectCommand(builder, snapped, color, nullptr, state);
     return;
   }
   float snapped_radius[4] = {radius[0], radius[1], radius[2], radius[3]};
   for (float& value : snapped_radius) {
-    value = SnapRadiusToDevice(value, state.transform);
+    value = SnapRadiusToDevice(value, transform);
   }
   EmitRectCommand(builder, snapped, color, snapped_radius, state);
 }

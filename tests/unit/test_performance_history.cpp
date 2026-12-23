@@ -5,11 +5,13 @@
 // fake render/platform adapters exercise the real wy_surface/wy_present and
 // wy_window/wy_window_present paths without a display, GPU, sleeps, or
 // wall-clock-dependent stage scripts.
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "adapters/platform_adapter.h"
@@ -17,6 +19,7 @@
 #include "render/render_backend.h"
 #include "test_harness.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_app.h"
 #include "wenyi/wenyi_diagnostics.h"
 
 namespace {
@@ -45,6 +48,9 @@ class FakePlatform final : public wenyi::PlatformAdapter {
   int32_t last_width = 320;
   int32_t last_height = 200;
   int32_t last_present_mode = WY_PRESENT_MODE_VSYNC;
+  uint32_t wait_calls = 0;
+  uint32_t last_wait_ms = 0;
+  std::atomic<uint32_t> wake_calls{0};
 
   const char* id() const override { return "fake-present-platform"; }
   wenyi::PlatformKind kind() const override { return wenyi::PlatformKind::kNone; }
@@ -96,6 +102,12 @@ class FakePlatform final : public wenyi::PlatformAdapter {
   bool display_info(uint32_t, wenyi::PlatformDisplayInfo*) const override { return false; }
   bool window_display(void*, wenyi::PlatformDisplayInfo*) const override { return false; }
   bool poll_event(void*, wenyi::PlatformEvent*) override { return false; }
+  bool wait_events(void*, uint32_t timeout_ms) override {
+    ++wait_calls;
+    last_wait_ms = timeout_ms;
+    return true;
+  }
+  void wake_events() override { wake_calls.fetch_add(1, std::memory_order_relaxed); }
   bool start_text_input(void*, int32_t, bool) override { return false; }
   void stop_text_input(void*) override {}
   bool text_input_active(void*) override { return false; }
@@ -462,6 +474,56 @@ void TestWindowPresentHistory() {
   wy_context_destroy(fixture.ctx);
 }
 
+void DummyTask(void*) {}
+
+void TestIdleWaitDeadlines() {
+  Fixture fixture = MakeFixture(wenyi::RenderBackendKind::kGpu);
+  WY_TEST_CHECK(fixture.ctx != nullptr);
+  if (fixture.ctx == nullptr) {
+    return;
+  }
+  fixture.ctx->native_window = reinterpret_cast<void*>(static_cast<uintptr_t>(0x6001));
+  wy_app_config app_config = {};
+  app_config.struct_size = sizeof(app_config);
+  app_config.context = fixture.ctx;
+  wy_app* app = nullptr;
+  WY_TEST_CHECK_EQ(wy_app_create(&app_config, &app), WY_OK);
+  if (app == nullptr) {
+    wy_context_destroy(fixture.ctx);
+    return;
+  }
+
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->wait_calls, 1u);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 1000u);
+
+  wy_app_task timed = 0;
+  WY_TEST_CHECK_EQ(wy_app_post_task_after(app, 0, UINT64_C(30000000), DummyTask, nullptr, &timed),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK(fixture.platform->last_wait_ms > 0u);
+  WY_TEST_CHECK(fixture.platform->last_wait_ms <= 30u);
+  WY_TEST_CHECK_EQ(wy_app_cancel_task(app, timed), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 1000u);
+
+  wy_app_task immediate = 0;
+  WY_TEST_CHECK_EQ(wy_app_post_task(app, DummyTask, nullptr, &immediate), WY_OK);
+  WY_TEST_CHECK_EQ(wy_context_wait_idle(fixture.ctx, 1000), WY_OK);
+  WY_TEST_CHECK_EQ(fixture.platform->last_wait_ms, 0u);
+
+  fixture.platform->wake_calls.store(0, std::memory_order_relaxed);
+  std::thread foreign([&]() {
+    wy_app_task task = 0;
+    (void)wy_app_post_task(app, DummyTask, nullptr, &task);
+  });
+  foreign.join();
+  WY_TEST_CHECK(fixture.platform->wake_calls.load(std::memory_order_relaxed) >= 1u);
+
+  wy_app_destroy(app);
+  wy_context_destroy(fixture.ctx);
+}
+
 }  // namespace
 
 int main() {
@@ -469,6 +531,7 @@ int main() {
   TestGpuPresentHistory();
   TestSoftwarePresentHistory();
   TestWindowPresentHistory();
+  TestIdleWaitDeadlines();
   if (wenyi_test::Failures() != 0) {
     return 1;
   }

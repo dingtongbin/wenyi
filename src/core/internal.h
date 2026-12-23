@@ -1454,6 +1454,13 @@ struct AppRuntime {
   std::unique_ptr<RenderBackend> fallback_backend;
   std::unique_ptr<PlatformAdapter> platform;
   std::vector<wy_window*> windows;
+  // Shared private link to the owning wy_app (application-runtime tier).
+  // Window scene views read it for task-deadline idle waits; cleared by
+  // wy_app_destroy so no scene retains a dangling pointer.
+  void* application_handle = nullptr;
+  // True while the owning application context has a live inspector pipe, so
+  // window scene idle waits keep the same bounded diagnostics poll cadence.
+  bool inspector_active = false;
   bool gpu = false;
   bool gpu_requested = false;
   bool null_renderer = false;

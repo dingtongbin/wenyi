@@ -159,6 +159,13 @@ through the generic C component ABI and the separate `wenyi_3d.h` resource
 tier rather than a dedicated `wenyi::ui` wrapper. It is a plain API browser,
 not a theme or product UI.
 
+`wenyi::ui::Application::run` advances motion through `wy_context_frame` or
+`wy_window_frame`, presents produced frames, and blocks in
+`wy_context_wait_idle` only when a turn produced no frame and no queued work
+remains. The wait has no fixed 60 Hz timer: input events, foreign-thread wake
+hints, inspector polling bounds and timed tasks wake it, while active frames
+pace through the negotiated present mode and `max_fps` deadline path.
+
 ## Reactive state and runtime backing
 
 `wenyi/ui/reactive.hpp` provides `State<T>` and binding helpers. For `bool`,

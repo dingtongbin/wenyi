@@ -3444,13 +3444,13 @@ wy_status PostTaskInternal(wy_app* app, wy_app_window owner_window, wy_app_page 
     app->runtime.task_queue.push_back(task.id);
     ++app->runtime.task_counters.posted;
     RecordTaskHistoryLocked(app->runtime, TaskHistoryEvent::kPosted, task, WY_OK, posted_now);
-    if (!timed && app->runtime.context != nullptr &&
-        std::this_thread::get_id() != app->runtime.owner) {
-      // Thread-safe immediate posting can arrive while the owner is blocked in
-      // a native idle wait. The foreign-thread request-frame path is a
-      // wake-only hint, so it wakes that wait without committing a frame or
-      // running the task on the posting thread. Keep it under task_mutex so
-      // the owner cannot destroy the context before the hint is issued.
+    if (app->runtime.context != nullptr && std::this_thread::get_id() != app->runtime.owner) {
+      // Thread-safe posting can arrive while the owner is blocked in a native
+      // idle wait. The foreign-thread request-frame path is a wake-only hint,
+      // so it wakes that wait without committing a frame or running the task
+      // on the posting thread. Timed work needs the wake too so the owner can
+      // recompute the earlier deadline. Keep it under task_mutex so the owner
+      // cannot destroy the context before the hint is issued.
       wy_context_request_frame(app->runtime.context);
     }
     *out_task = task.id;
@@ -3508,6 +3508,43 @@ void DestroyAllComponents(wy_app* app) {
 }
 
 }  // namespace
+}  // namespace wenyi::app
+
+namespace wenyi::app {
+
+bool NextTaskWakeRemainingNs(wy_app* app, uint64_t* remaining_ns) {
+  if (app == nullptr || remaining_ns == nullptr) {
+    return false;
+  }
+  Runtime& runtime = app->runtime;
+  if (runtime.clock_injected) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(runtime.task_mutex);
+  const uint64_t now = SteadyNowNs();
+  bool found = false;
+  uint64_t earliest = UINT64_MAX;
+  for (const auto& entry : runtime.tasks) {
+    const Task& task = entry.second;
+    if (task.canceled || task.running) {
+      continue;
+    }
+    if (!task.timed) {
+      *remaining_ns = 0;
+      return true;
+    }
+    if (!found || task.deadline_ns < earliest) {
+      earliest = task.deadline_ns;
+      found = true;
+    }
+  }
+  if (!found) {
+    return false;
+  }
+  *remaining_ns = earliest <= now ? 0 : earliest - now;
+  return true;
+}
+
 }  // namespace wenyi::app
 
 extern "C" {

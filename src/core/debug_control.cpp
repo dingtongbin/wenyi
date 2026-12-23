@@ -924,6 +924,7 @@ void AppendStateValue(JsonWriter& out, const ConditionValue& value) {
 void SetContextAppHandle(wy_context* ctx, void* app) {
   if (ctx != nullptr) {
     ctx->app_handle = app;
+    ctx->app.application_handle = app;
   }
 }
 

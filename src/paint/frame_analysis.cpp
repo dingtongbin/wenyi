@@ -462,13 +462,18 @@ void AddDamageRect(std::vector<wy_rect>* rects, wy_rect rect) {
   }
 }
 
+struct AnalysisGroup {
+  size_t push = 0;
+  Bounds bounds;
+};
+
 }  // namespace
 
 uint64_t CommandContentHash(const PaintCommand& command, float translate_dx, float translate_dy) {
   return HashCommand(command, translate_dx, translate_dy);
 }
 
-std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
+const std::vector<CommandAnalysis>& AnalyzeFrame(const FrameSnapshot& frame) {
   if (frame.analysis_cache_valid) {
     return frame.analysis_cache;
   }
@@ -488,23 +493,20 @@ std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
   // damage must cover every command enclosed by the group, otherwise changing
   // an opacity/layer effect or clip path leaves stale pixels outside the
   // changed child command bounds.
-  struct Group {
-    size_t push = 0;
-    Bounds bounds;
-  };
-  std::vector<Group> groups;
+  thread_local std::vector<AnalysisGroup> groups;
+  groups.clear();
   for (size_t index = 0; index < frame.commands.size(); ++index) {
     const PaintCommandKind kind = frame.commands[index].kind;
     if (kind == PaintCommandKind::kPushClipRect || kind == PaintCommandKind::kPushClipPath ||
         kind == PaintCommandKind::kPushLayer) {
-      groups.push_back(Group{index, Bounds{}});
+      groups.push_back(AnalysisGroup{index, Bounds{}});
       continue;
     }
     if (kind == PaintCommandKind::kPopClip || kind == PaintCommandKind::kPopLayer) {
       if (groups.empty()) {
         continue;
       }
-      const Group group = groups.back();
+      const AnalysisGroup group = groups.back();
       groups.pop_back();
       if (group.bounds.valid()) {
         const wy_rect bounds{group.bounds.min_x, group.bounds.min_y,
@@ -514,7 +516,7 @@ std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
         result[group.push].has_bounds = true;
         result[index].bounds = bounds;
         result[index].has_bounds = true;
-        for (Group& parent : groups) {
+        for (AnalysisGroup& parent : groups) {
           parent.bounds.Include(bounds.x, bounds.y);
           parent.bounds.Include(bounds.x + bounds.w, bounds.y + bounds.h);
         }
@@ -525,7 +527,7 @@ std::vector<CommandAnalysis> AnalyzeFrame(const FrameSnapshot& frame) {
       continue;
     }
     const wy_rect& bounds = result[index].bounds;
-    for (Group& group : groups) {
+    for (AnalysisGroup& group : groups) {
       group.bounds.Include(bounds.x, bounds.y);
       group.bounds.Include(bounds.x + bounds.w, bounds.y + bounds.h);
     }

@@ -10,6 +10,7 @@
 
 #include "perf_support.h"
 #include "wenyi/wenyi.h"
+#include "wenyi/wenyi_components.h"
 
 namespace {
 
@@ -215,6 +216,82 @@ CaseResult RunTextReflow(int text_count) {
   return result;
 }
 
+CaseResult RunPaintOnlyProgress(int bars) {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = kWidth;
+  config.height = kHeight;
+  config.headless = 1;
+  wy_context* ctx = wy_context_create(&config);
+  if (ctx == nullptr) {
+    return {};
+  }
+  const wy_node root = wy_context_root(ctx);
+  wy_style root_style = {};
+  wy_style_init(&root_style, sizeof(root_style));
+  root_style.display = WY_DISPLAY_COLUMN;
+  root_style.width.kind = WY_LENGTH_PERCENT;
+  root_style.width.value = 100.0f;
+  wy_node_set_style(ctx, root, &root_style);
+  std::vector<wy_component> progress_bars;
+  progress_bars.reserve(static_cast<size_t>(bars));
+  for (int index = 0; index < bars; ++index) {
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    style.width.kind = WY_LENGTH_PX;
+    style.width.value = 240.0f;
+    style.height.kind = WY_LENGTH_PX;
+    style.height.value = 12.0f;
+    style.flex_shrink = 0.0f;
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_PROGRESS_BAR;
+    desc.parent = root;
+    desc.style = &style;
+    wy_component bar = 0;
+    if (wy_component_create(ctx, &desc, &bar) != WY_OK || bar == 0) {
+      wy_context_destroy(ctx);
+      return {};
+    }
+    progress_bars.push_back(bar);
+  }
+  if (wy_context_commit(ctx, WY_COMMIT_FORCE) == 0) {
+    wy_context_destroy(ctx);
+    return {};
+  }
+
+  CaseResult result;
+  result.name = "paint_only_progress_" + std::to_string(bars);
+  result.nodes = bars * 2 + 1;
+  std::vector<double> commit_ms;
+  std::vector<double> layout_us;
+  std::vector<double> paint_us;
+  commit_ms.reserve(kSamples);
+  layout_us.reserve(kSamples);
+  paint_us.reserve(kSamples);
+  for (int iteration = 0; iteration < kWarmup + kSamples; ++iteration) {
+    const double value = iteration % 2 == 0 ? 0.75 : 0.25;
+    for (wy_component bar : progress_bars) {
+      wy_component_set_f64(ctx, bar, WY_PROP_PROGRESS, value);
+    }
+    const auto begin = std::chrono::steady_clock::now();
+    wy_context_commit(ctx, WY_COMMIT_FORCE);
+    const auto end = std::chrono::steady_clock::now();
+    if (iteration < kWarmup) {
+      continue;
+    }
+    commit_ms.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+    wy_frame_stats stats = {};
+    wy_context_get_frame_stats(ctx, &stats);
+    layout_us.push_back(static_cast<double>(stats.layout_us));
+    paint_us.push_back(static_cast<double>(stats.paint_us));
+  }
+  result.commit_ms = wenyi_bench::Summarize(commit_ms);
+  result.layout_stage_us = wenyi_bench::Summarize(layout_us);
+  result.paint_stage_us = wenyi_bench::Summarize(paint_us);
+  wy_context_destroy(ctx);
+  return result;
+}
+
 void PrintCase(const CaseResult& result) {
   std::printf("%s: nodes=%d commit p50=%.3f ms p95=%.3f ms p99=%.3f ms\n", result.name.c_str(),
               result.nodes, result.commit_ms.p50, result.commit_ms.p95, result.commit_ms.p99);
@@ -255,13 +332,20 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "text reflow benchmark failed\n");
     return 1;
   }
+  const CaseResult progress = RunPaintOnlyProgress(200);
+  if (progress.nodes == 0) {
+    std::fprintf(stderr, "paint-only progress benchmark failed\n");
+    return 1;
+  }
   PrintCase(flat);
   PrintCase(deep);
   PrintCase(text_reflow);
+  PrintCase(progress);
 
   const bool flat_pass = flat.commit_ms.p50 <= kMaxLayoutP50Ms;
   const bool deep_pass = deep.commit_ms.p50 <= kMaxLayoutP50Ms;
   const bool text_pass = text_reflow.commit_ms.p50 <= kMaxTextReflowP50Ms;
+  const bool progress_pass = progress.commit_ms.p50 <= kMaxLayoutP50Ms;
   const wenyi_bench::MachineInfo machine = wenyi_bench::QueryMachine();
   std::string artifact = "{\"harness\":\"wenyi_layout_bench\",\"schema\":1,";
   artifact += "\"workload\":{\"width\":1440,\"height\":900,\"samples\":101,\"warmup\":10,";
@@ -281,17 +365,19 @@ int main(int argc, char** argv) {
     WriteCase(cases, deep);
     cases << ",";
     WriteCase(cases, text_reflow);
+    cases << ",";
+    WriteCase(cases, progress);
     artifact += cases.str();
   }
   artifact += "],\"pass\":";
-  artifact += flat_pass && deep_pass && text_pass ? "true" : "false";
+  artifact += flat_pass && deep_pass && text_pass && progress_pass ? "true" : "false";
   artifact += "}\n";
   std::printf("%s", artifact.c_str());
   if (!wenyi_bench::WriteTextFile(out_path, artifact)) {
     std::fprintf(stderr, "failed to write artifact %s\n", out_path);
     return 1;
   }
-  if (!flat_pass || !deep_pass || !text_pass) {
+  if (!flat_pass || !deep_pass || !text_pass || !progress_pass) {
     std::fprintf(stderr, "layout p50 exceeded %.1f ms (text reflow budget %.1f ms)\n",
                  kMaxLayoutP50Ms, kMaxTextReflowP50Ms);
     return 1;

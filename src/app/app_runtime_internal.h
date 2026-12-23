@@ -807,3 +807,11 @@ struct wy_app {
   wy_store store;
   wenyi::app::Runtime runtime;
 };
+
+namespace wenyi::app {
+
+// Declared here for the core idle wait; implemented in app_runtime.cpp beside
+// the runtime clock and task lock.
+bool NextTaskWakeRemainingNs(wy_app* app, uint64_t* remaining_ns);
+
+}  // namespace wenyi::app

@@ -1944,10 +1944,163 @@ namespace {
 
 constexpr double kProgressIndeterminateCycleMs = 1200.0;
 
-// Normalized 0..1 phase of the deterministic 1200ms indeterminate travel.
 double ProgressIndeterminatePhase(double accum_ms) {
   return std::fmod(std::max(0.0, accum_ms), kProgressIndeterminateCycleMs) /
          kProgressIndeterminateCycleMs;
+}
+
+bool ResolveDirectChildLength(const wy_length& length, float base, float* out) {
+  if (out == nullptr || !std::isfinite(length.value)) {
+    return false;
+  }
+  if (length.kind == WY_LENGTH_PX) {
+    *out = length.value;
+    return true;
+  }
+  if (length.kind == WY_LENGTH_PERCENT) {
+    *out = base * length.value * 0.01f;
+    return true;
+  }
+  return false;
+}
+
+float DirectChildAlignOffset(uint32_t align, float available, float used) {
+  if (align == WY_ALIGN_CENTER) {
+    return (available - used) * 0.5f;
+  }
+  if (align == WY_ALIGN_END) {
+    return available - used;
+  }
+  return 0.0f;
+}
+
+// Updates a leaf visual child's layout rect directly when its style change is
+// purely a percentage/absolute fill or thumb geometry change. This keeps
+// progress/range animation paint-only instead of invalidating the whole tree
+// layout. Any complex style (limits, relative offsets, flow siblings, nested
+// children) falls back to the normal layout invalidation path.
+bool UpdateDirectVisualChildLayout(wy_context* ctx, Node* parent, Node* child) {
+  if (ctx == nullptr || parent == nullptr || child == nullptr || !ctx->layout_valid ||
+      parent->id == wenyi::SceneRoot(ctx) || parent->style.display == WY_DISPLAY_NONE ||
+      child->style.display == WY_DISPLAY_NONE || !child->children.empty()) {
+    return false;
+  }
+  const wy_style& style = child->style;
+  if (style.min_width.kind != WY_LENGTH_AUTO || style.min_height.kind != WY_LENGTH_AUTO ||
+      style.max_width.kind != WY_LENGTH_AUTO || style.max_height.kind != WY_LENGTH_AUTO) {
+    return false;
+  }
+  for (int corner = 0; corner < 4; ++corner) {
+    if (style.border_width[corner] != 0.0f || style.padding[corner] != 0.0f) {
+      return false;
+    }
+  }
+  const float content_x =
+      parent->layout.x + parent->style.border_width[3] + parent->style.padding[3];
+  const float content_y =
+      parent->layout.y + parent->style.border_width[0] + parent->style.padding[0];
+  const float content_w = std::max(0.0f, parent->layout.w - parent->style.border_width[3] -
+                                             parent->style.border_width[1] -
+                                             parent->style.padding[3] - parent->style.padding[1]);
+  const float content_h = std::max(0.0f, parent->layout.h - parent->style.border_width[0] -
+                                             parent->style.border_width[2] -
+                                             parent->style.padding[0] - parent->style.padding[2]);
+  const float margin_top = style.margin[0];
+  const float margin_right = style.margin[1];
+  const float margin_bottom = style.margin[2];
+  const float margin_left = style.margin[3];
+  float left = 0.0f;
+  float right = 0.0f;
+  float top = 0.0f;
+  float bottom = 0.0f;
+  const bool has_left = style.left.kind != WY_LENGTH_AUTO;
+  const bool has_right = style.right.kind != WY_LENGTH_AUTO;
+  const bool has_top = style.top.kind != WY_LENGTH_AUTO;
+  const bool has_bottom = style.bottom.kind != WY_LENGTH_AUTO;
+  if (has_left && !ResolveDirectChildLength(style.left, content_w, &left)) {
+    return false;
+  }
+  if (has_right && !ResolveDirectChildLength(style.right, content_w, &right)) {
+    return false;
+  }
+  if (has_top && !ResolveDirectChildLength(style.top, content_h, &top)) {
+    return false;
+  }
+  if (has_bottom && !ResolveDirectChildLength(style.bottom, content_h, &bottom)) {
+    return false;
+  }
+  float width = 0.0f;
+  float height = 0.0f;
+  const bool has_width = ResolveDirectChildLength(style.width, content_w, &width);
+  const bool has_height = ResolveDirectChildLength(style.height, content_h, &height);
+  if (style.position == WY_POSITION_ABSOLUTE) {
+    if (!has_width) {
+      if (!(has_left && has_right)) {
+        return false;
+      }
+      width = std::max(0.0f, content_w - left - right - margin_left - margin_right);
+    }
+    if (!has_height) {
+      if (!(has_top && has_bottom)) {
+        return false;
+      }
+      height = std::max(0.0f, content_h - top - bottom - margin_top - margin_bottom);
+    }
+    float x = content_x + margin_left;
+    if (has_left) {
+      x = content_x + left + margin_left;
+    } else if (has_right) {
+      x = content_x + content_w - right - width - margin_right;
+    }
+    float y = content_y + margin_top;
+    if (has_top) {
+      y = content_y + top + margin_top;
+    } else if (has_bottom) {
+      y = content_y + content_h - bottom - height - margin_bottom;
+    }
+    child->layout = wy_rect{x, y, std::max(0.0f, width), std::max(0.0f, height)};
+    return true;
+  }
+  if (has_left || has_right || has_top || has_bottom || !has_width || !has_height) {
+    return false;
+  }
+  if (parent->style.justify_content != WY_JUSTIFY_START) {
+    return false;
+  }
+  for (wy_node sibling_id : parent->children) {
+    if (sibling_id == child->id) {
+      continue;
+    }
+    Node* sibling = wenyi::FindNode(ctx, sibling_id);
+    if (sibling != nullptr && sibling->style.display != WY_DISPLAY_NONE &&
+        sibling->style.position != WY_POSITION_ABSOLUTE) {
+      return false;
+    }
+  }
+  const bool row = parent->style.display == WY_DISPLAY_ROW;
+  const uint32_t align =
+      style.align_self == WY_ALIGN_AUTO ? parent->style.align_items : style.align_self;
+  const float x =
+      row ? content_x + margin_left
+          : content_x + margin_left +
+                DirectChildAlignOffset(align, content_w - margin_left - margin_right, width);
+  const float y =
+      row ? content_y + margin_top +
+                DirectChildAlignOffset(align, content_h - margin_top - margin_bottom, height)
+          : content_y + margin_top;
+  child->layout = wy_rect{x, y, std::max(0.0f, width), std::max(0.0f, height)};
+  return true;
+}
+
+void MarkVisualChildLayoutOrPaint(wy_context* ctx, Node* parent, Node* child) {
+  if (child == nullptr) {
+    return;
+  }
+  if (UpdateDirectVisualChildLayout(ctx, parent, child)) {
+    wenyi::MarkPaintDirty(ctx, child->id);
+  } else {
+    wenyi::MarkDirty(ctx, child->id);
+  }
 }
 
 }  // namespace
@@ -2009,7 +2162,7 @@ void UpdateFeedbackVisuals(Lookup& lookup) {
       fill->style = style;
       fill->style.struct_size = sizeof(fill->style);
       wenyi::RefreshPaintFlags(*fill);
-      wenyi::MarkDirty(lookup.ctx, data->fill_node);
+      MarkVisualChildLayoutOrPaint(lookup.ctx, lookup.node, fill);
     }
   }
   if (lookup.type == WY_TYPE_SPINNER) {
@@ -2450,7 +2603,8 @@ void UpdateChoiceVisuals(Lookup& lookup) {
       const float percent = static_cast<float>(fraction * 100.0);
       if (fill->style.width.value != percent) {
         fill->style.width.value = percent;
-        wenyi::MarkDirty(lookup.ctx, data->fill_node);
+        wenyi::RefreshPaintFlags(*fill);
+        MarkVisualChildLayoutOrPaint(lookup.ctx, track, fill);
       }
       if (!SameControlColor(fill->style.background, fill_color)) {
         fill->style.background = fill_color;
@@ -2505,11 +2659,11 @@ void UpdateChoiceVisuals(Lookup& lookup) {
           thumb->style.transform[5] = ty;
           paint_changed = true;
         }
-        if (paint_changed) {
+        if (layout_changed || paint_changed) {
           wenyi::RefreshPaintFlags(*thumb);
         }
         if (layout_changed) {
-          wenyi::MarkDirty(lookup.ctx, data->thumb_node);
+          MarkVisualChildLayoutOrPaint(lookup.ctx, track, thumb);
         } else if (paint_changed) {
           wenyi::MarkPaintDirty(lookup.ctx, data->thumb_node);
         }

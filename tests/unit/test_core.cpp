@@ -6356,6 +6356,200 @@ void TestCoreProgressBarAxisGeometry() {
   wy_context_destroy(ctx);
 }
 
+void TestCorePaintOnlyProgressLayout() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 640;
+  config.height = 480;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  wy_style progress_style = {};
+  wy_style_init(&progress_style, sizeof(progress_style));
+  SetStyleBox(&progress_style, 20.0f, 20.0f, 120.0f, 20.0f);
+  wy_component_desc progress_desc = wy_component_desc_zero();
+  progress_desc.type_id = WY_TYPE_PROGRESS_BAR;
+  progress_desc.parent = root;
+  progress_desc.style = &progress_style;
+  wy_component progress = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &progress_desc, &progress), WY_OK);
+
+  wy_style range_style = {};
+  wy_style_init(&range_style, sizeof(range_style));
+  SetStyleBox(&range_style, 20.0f, 80.0f, 160.0f, 20.0f);
+  wy_component_desc range_desc = wy_component_desc_zero();
+  range_desc.type_id = WY_TYPE_RANGE;
+  range_desc.parent = root;
+  range_desc.style = &range_style;
+  wy_component range = 0;
+  WY_TEST_CHECK_EQ(wy_component_create(ctx, &range_desc, &range), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.25), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wenyi::ComponentData* progress_data = wenyi::DataFor(ctx, progress);
+  wenyi::ComponentData* range_data = wenyi::DataFor(ctx, range);
+  WY_TEST_CHECK(progress_data != nullptr && range_data != nullptr);
+  if (progress_data == nullptr || range_data == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const wenyi::Node* progress_host = wenyi::FindNode(ctx, progress);
+  wenyi::Node* progress_fill = wenyi::FindNode(ctx, progress_data->fill_node);
+  wenyi::Node* range_track = wenyi::FindNode(ctx, range_data->track_node);
+  wenyi::Node* range_fill = wenyi::FindNode(ctx, range_data->fill_node);
+  wenyi::Node* range_thumb = wenyi::FindNode(ctx, range_data->thumb_node);
+  WY_TEST_CHECK(progress_host != nullptr && progress_fill != nullptr && range_track != nullptr &&
+                range_fill != nullptr && range_thumb != nullptr);
+  if (progress_host == nullptr || progress_fill == nullptr || range_track == nullptr ||
+      range_fill == nullptr || range_thumb == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const uint64_t layout_passes = ctx->layout_passes;
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, progress, WY_PROP_PROGRESS, 0.5), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, layout_passes);
+  WY_TEST_CHECK(std::fabs(progress_fill->layout.w - 60.0f) < 0.5f);
+  WY_TEST_CHECK(std::fabs(progress_fill->layout.h - 20.0f) < 0.5f);
+  WY_TEST_CHECK(std::fabs(progress_fill->layout.x - progress_host->layout.x) < 0.5f);
+
+  WY_TEST_CHECK_EQ(wy_component_set_f64(ctx, range, WY_PROP_VALUE, 0.75), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK_EQ(ctx->layout_passes, layout_passes);
+  WY_TEST_CHECK(std::fabs(range_fill->layout.w - range_track->layout.w * 0.75f) < 0.5f);
+  WY_TEST_CHECK(std::fabs((range_thumb->layout.x - range_track->layout.x) -
+                          range_track->layout.w * 0.75f) < 0.5f);
+  WY_TEST_CHECK(std::fabs((range_thumb->layout.y - range_track->layout.y) -
+                          range_track->layout.h * 0.5f) < 0.5f);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreCleanForceCommitReuse() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style box_style = {};
+  wy_style_init(&box_style, sizeof(box_style));
+  SetStyleBox(&box_style, 10.0f, 10.0f, 60.0f, 30.0f);
+  box_style.background = wy_color{200, 40, 40, 255};
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  WY_TEST_CHECK(box != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  WY_TEST_CHECK(ctx->frame != nullptr);
+  const wenyi::FrameSnapshot* retained = ctx->frame.get();
+  const size_t retained_commands = retained->commands.size();
+  const uint64_t first_frame = ctx->frame_index;
+  WY_TEST_CHECK_EQ(retained->frame_id, first_frame);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 1);
+  WY_TEST_CHECK(ctx->frame.get() == retained);
+  WY_TEST_CHECK_EQ(retained->frame_id, first_frame + 1);
+  WY_TEST_CHECK_EQ(retained->commands.size(), retained_commands);
+  wy_frame_stats stats = {};
+  stats.struct_size = sizeof(stats);
+  WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats), WY_OK);
+  WY_TEST_CHECK_EQ(stats.frame_index, first_frame + 1);
+  WY_TEST_CHECK_EQ(stats.layout_us, 0u);
+  WY_TEST_CHECK_EQ(stats.paint_us, 0u);
+
+  box_style.background = wy_color{40, 200, 40, 255};
+  WY_TEST_CHECK_EQ(wy_node_set_style(ctx, box, &box_style), WY_OK);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) == first_frame + 2);
+  WY_TEST_CHECK(ctx->frame != nullptr && ctx->frame.get() != retained);
+  WY_TEST_CHECK(ctx->frame->frame_id == first_frame + 2);
+  wy_context_destroy(ctx);
+}
+
+void TestCoreDirtyFallbackAndDamageCoalescing() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 240;
+  config.height = 160;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  SetStyleBox(&style, 10.0f, 10.0f, 40.0f, 20.0f);
+  style.background = wy_color{80, 120, 200, 255};
+  const wy_node box = wy_box_create(ctx, wy_context_root(ctx), &style);
+  WY_TEST_CHECK(box != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  wenyi::Node* node = wenyi::FindNode(ctx, box);
+  WY_TEST_CHECK(node != nullptr);
+  if (node != nullptr) {
+    wenyi::MarkPaintDirty(ctx, box);
+    // Simulate exhausted tracking memory: the fallback scan must still clear
+    // every dirty node flag after commit.
+    ctx->dirty_nodes.clear();
+    ctx->dirty_tracking_fallback = true;
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    WY_TEST_CHECK(!ctx->dirty_tracking_fallback);
+    WY_TEST_CHECK(ctx->dirty_nodes.empty());
+    WY_TEST_CHECK(!node->dirty);
+  }
+  wy_context_destroy(ctx);
+
+  auto make_frame = [](wy_color first_color, wy_color second_color) {
+    wenyi::FrameSnapshot frame;
+    frame.width = 100;
+    frame.height = 80;
+    frame.clear_color = wy_color{0, 0, 0, 255};
+    const wy_rect rects[4] = {
+        wy_rect{10.0f, 10.0f, 20.0f, 20.0f},
+        wy_rect{20.0f, 20.0f, 20.0f, 20.0f},
+        wy_rect{60.0f, 5.0f, 10.0f, 10.0f},
+        wy_rect{95.0f, 70.0f, 10.0f, 10.0f},
+    };
+    for (int index = 0; index < 4; ++index) {
+      wenyi::PaintCommand command(wenyi::PaintCommandKind::kRect);
+      command.rect.rect = rects[index];
+      command.rect.color = index == 0   ? first_color
+                           : index == 1 ? second_color
+                           : index == 2 ? wy_color{40, 40, 40, 255}
+                                        : first_color;
+      frame.commands.push_back(std::move(command));
+    }
+    return frame;
+  };
+  const wenyi::FrameSnapshot previous =
+      make_frame(wy_color{255, 0, 0, 255}, wy_color{0, 0, 255, 255});
+  const wenyi::FrameSnapshot current =
+      make_frame(wy_color{0, 255, 0, 255}, wy_color{255, 255, 0, 255});
+  const wenyi::FrameDamage damage =
+      wenyi::ComputeFrameDamage(wenyi::AnalyzeFrame(previous), wenyi::AnalyzeFrame(current), true,
+                                100, 80, previous.clear_color, current, 2);
+  WY_TEST_CHECK(damage.has_damage);
+  WY_TEST_CHECK(!damage.full);
+  WY_TEST_CHECK_EQ(damage.rects.size(), 2u);
+  if (damage.rects.size() == 2) {
+    WY_TEST_CHECK(std::fabs(damage.rects[0].x - 8.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[0].y - 8.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[0].w - 34.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[0].h - 34.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[1].x - 93.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[1].y - 68.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[1].w - 7.0f) < 0.01f);
+    WY_TEST_CHECK(std::fabs(damage.rects[1].h - 12.0f) < 0.01f);
+  }
+}
+
 struct ScrollEventProbe {
   uint32_t event_id = 0;
   double payload = 0.0;
@@ -9534,6 +9728,9 @@ int main() {
   TestCoreScrollAreaWheelAndThumbDrag();
   TestCoreContainerExplicitDisplay();
   TestCoreProgressBarAxisGeometry();
+  TestCorePaintOnlyProgressLayout();
+  TestCoreCleanForceCommitReuse();
+  TestCoreDirtyFallbackAndDamageCoalescing();
   TestCoreUnifiedScrollbarDefaults();
   TestCoreHorizontalScrollArea();
   TestCoreAnimationKeepsWindowFrameRequestsAlive();

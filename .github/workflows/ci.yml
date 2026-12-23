@@ -1,11 +1,22 @@
+# CI is triggered only by a repository-owner comment `/ci` on a PR or issue.
+# PR comments test the PR head; issue comments test the default branch.
 name: ci
 
 on:
-  push:
-  pull_request:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.issue.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     strategy:
       fail-fast: false
       matrix:
@@ -16,6 +27,9 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.preset }}
@@ -43,12 +57,17 @@ jobs:
           python3 tools/check_acceptance.py
 
   dev-fast:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     runs-on: ubuntu-latest
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: dev-fast
@@ -70,12 +89,17 @@ jobs:
         run: ctest --preset dev-fast -R 'wenyi_cpp_client$'
 
   quality:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     runs-on: ubuntu-latest
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: quality
@@ -110,6 +134,8 @@ jobs:
           clang-tidy -p build/ci-fast $FILES
 
   package:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     strategy:
       fail-fast: false
       matrix:
@@ -121,6 +147,9 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         if: runner.os == 'Linux'
         with:
@@ -160,6 +189,8 @@ jobs:
         run: python tools/check_windows_package.py --build-dir build/dev --work-dir build/dev/package-check
 
   cross-platform:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     # Current implementation focus is Windows. Non-Windows adapters are not
     # wired yet, so run this lane on Windows only instead of failing macOS CI.
     runs-on: windows-latest
@@ -167,6 +198,9 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Configure
         run: >-
@@ -181,6 +215,8 @@ jobs:
         run: python tools/check_acceptance.py
 
   sanitizers:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     strategy:
       fail-fast: false
       matrix:
@@ -191,6 +227,9 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: sanitizers-${{ matrix.preset }}
@@ -213,12 +252,17 @@ jobs:
         run: ctest --preset ${{ matrix.preset }}
 
   fuzz:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     runs-on: ubuntu-latest
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: fuzz
@@ -248,11 +292,16 @@ jobs:
             --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
 
   fuzz-windows:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     runs-on: windows-2022
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Add LLVM to PATH
         shell: pwsh
@@ -285,11 +334,16 @@ jobs:
           --targets text,path,events,image,api --compiler clang++ --runs 1200 --seed 1
 
   msvc-asan:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && github.event.comment.body == '/ci'
     runs-on: windows-2022
     env:
       SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'issue_comment' && (github.event.issue.pull_request && format('refs/pull/{0}/head', github.event.issue.number) || github.event.repository.default_branch) || github.ref }}
+          persist-credentials: false
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Configure
         run: >

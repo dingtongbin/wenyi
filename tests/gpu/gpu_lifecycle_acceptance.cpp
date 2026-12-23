@@ -286,6 +286,37 @@ int main(int argc, char** argv) {
   if (!CheckPrewarmedResources(wenyi::gpu::State(), false, "after initial present")) {
     return 1;
   }
+  {
+    // Repeated clean presents must enter the retained-frame fast path without
+    // reconfiguring the swapchain or recompiling unchanged commands.
+    wy_present_stats present_before = {};
+    wy_present_stats_init(&present_before);
+    wy_context_get_present_stats(ctx, &present_before);
+    uint64_t skips_before = 0;
+    {
+      wenyi::gpu::GpuState& state = wenyi::gpu::State();
+      std::lock_guard<std::mutex> lock(state.mutex);
+      skips_before = state.retained_frame_skips;
+    }
+    for (int repeat = 0; repeat < 4; ++repeat) {
+      wy_context_commit(ctx, WY_COMMIT_FORCE);
+      if (wy_present(ctx, surface) != WY_OK) {
+        std::fprintf(stderr, "repeated static present failed\n");
+        return 1;
+      }
+    }
+    wy_present_stats present_after = {};
+    wy_present_stats_init(&present_after);
+    wy_context_get_present_stats(ctx, &present_after);
+    wenyi::gpu::GpuState& state = wenyi::gpu::State();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (state.retained_frame_skips - skips_before < 2 ||
+        present_after.present_configures != present_before.present_configures ||
+        present_after.present_frames - present_before.present_frames != 4) {
+      std::fprintf(stderr, "retained static fast path did not reuse clean frames\n");
+      return 1;
+    }
+  }
   if (!CheckTransientPoolGlobalBudget()) {
     std::fprintf(stderr, "transient target pool exceeded the global byte budget\n");
     return 1;

@@ -493,6 +493,7 @@ bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int
     return true;
   }
   ReleasePipelines(state);
+  ++state.output_format_generation;
   state.target_format = working_format;
   state.swapchain_format = swapchain_format;
   state.output_mode = output_mode;

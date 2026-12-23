@@ -99,6 +99,7 @@ void ClearTextureCaches(GpuState& state) {
   ReleaseLayerCache(state);
   state.owner_serial = 0;
   state.resource_generation = 0;
+  state.retained_snapshot = nullptr;
 }
 
 void ReleaseIdleGpuResources(GpuState& state) {
@@ -141,6 +142,9 @@ void ReleaseIdleGpuResources(GpuState& state) {
     SDL_ReleaseGPUGraphicsPipeline(state.device, state.output_pipeline);
     state.output_pipeline = nullptr;
   }
+  state.attached_window = nullptr;
+  ++state.output_format_generation;
+  state.retained_snapshot = nullptr;
   state.swapchain_format = state.target_format;
   state.output_mode = 0;
   state.output_hdr = false;

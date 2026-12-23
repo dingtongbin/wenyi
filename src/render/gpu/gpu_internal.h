@@ -638,6 +638,15 @@ struct GpuState {
     SDL_GPUTextureFormat swapchain_format = SDL_GPU_TEXTUREFORMAT_INVALID;
   };
   std::unordered_map<SDL_Window*, SurfaceConfig> surface_configs;
+  // Fast cache for the most recently configured surface. A steady present
+  // bypasses map lookups and present-mode revalidation; detach, teardown or an
+  // output-format change invalidates it so the authoritative maps still apply.
+  SDL_Window* attached_window = nullptr;
+  int attached_present_mode = 0;
+  int attached_color_space = 0;
+  bool attached_hdr = false;
+  uint64_t attached_output_generation = 0;
+  uint64_t output_format_generation = 0;
   // Applied SDL device-wide submitted-frame bound (1..3). 0 means the SDL
   // default has not been overridden yet.
   uint32_t allowed_frames_in_flight = 0;
@@ -751,6 +760,19 @@ struct GpuState {
   bool layer_cache_enabled = true;
   bool frame_valid = false;
   wy_color frame_clear = {};
+  // Exact identity of the retained frame target when the last present skipped
+  // all raster work. Cleared whenever a compile or state change can rewrite it.
+  const void* retained_snapshot = nullptr;
+  uint32_t retained_width = 0;
+  uint32_t retained_height = 0;
+  wy_color retained_clear = {};
+  uint64_t retained_scale_epoch = 0;
+  float retained_render_scale = 1.0f;
+  float retained_offset_x = 0.0f;
+  float retained_offset_y = 0.0f;
+  uint32_t retained_debug_flags = 0;
+  uint64_t retained_content_generation = 0;
+  uint64_t retained_frame_skips = 0;
   std::vector<CommandAnalysis> frame_analysis;
   Image cached_image;
   FrameScratch frame_scratch;
@@ -810,9 +832,6 @@ bool Initialize(GpuState& state);
 // keeps an RGBA8 working target and uses the final conversion pass. Pipelines
 // bound to the previous target format are released and recreated lazily.
 bool SetOutputFormat(GpuState& state, SDL_GPUTextureFormat swapchain_format, int output_mode);
-// Resolves the cached swapchain format of an attached window and ensures the
-// output pipelines match it. Queries the window only if the cache is cold.
-bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window);
 // Acquires the window swapchain with one retry when SDL returns a null texture
 // after an Android surface recreation. Updates present acquire/wait counters.
 bool AcquireSwapchain(wy_context* ctx, SDL_GPUCommandBuffer* command, SDL_Window* window,

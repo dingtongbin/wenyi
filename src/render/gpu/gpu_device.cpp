@@ -126,6 +126,10 @@ void Destroy(GpuState& state) {
   state.surface_windows.clear();
   state.surface_configs.clear();
   state.allowed_frames_in_flight = 0;
+  state.attached_window = nullptr;
+  state.attached_output_generation = 0;
+  ++state.output_format_generation;
+  state.retained_snapshot = nullptr;
   state.target_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   state.swapchain_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   state.output_mode = 0;

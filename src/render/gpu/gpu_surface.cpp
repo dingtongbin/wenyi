@@ -175,16 +175,22 @@ bool GpuEnsureFramesInFlight(wy_context* ctx, uint32_t max_frames_in_flight) {
   return EnsureFramesInFlight(state, max_frames_in_flight);
 }
 
-bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode) {
-  if (ctx == nullptr || native_window == nullptr || !ValidPresentMode(present_mode)) {
-    return false;
-  }
-  gpu::GpuState& state = gpu::State();
-  std::lock_guard<std::mutex> lock(state.mutex);
-  if (!gpu::PrepareDevice(state, ctx->gpu_driver.c_str())) {
+bool AttachSurfaceLocked(wy_context* ctx, gpu::GpuState& state, void* native_window,
+                         int32_t present_mode) {
+  if (ctx == nullptr || native_window == nullptr || !ValidPresentMode(present_mode) ||
+      state.device == nullptr) {
     return false;
   }
   SDL_Window* window = static_cast<SDL_Window*>(native_window);
+  if (state.attached_window == window && state.attached_present_mode == present_mode &&
+      state.attached_color_space == ctx->config.output_color_space &&
+      state.attached_output_generation == state.output_format_generation) {
+    ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
+                                  ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
+                                  : ctx->config.output_color_space;
+    ctx->hdr_active = state.attached_hdr;
+    return true;
+  }
   OutputPlan plan;
   if (!PlanOutput(ctx->config.output_color_space, &plan)) {
     SetError(ctx, WY_ERR_UNSUPPORTED, "requested output color space is not supported");
@@ -195,14 +201,22 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
     SetError(ctx, WY_ERR_UNSUPPORTED, "requested present mode is not supported");
     return false;
   }
+  if (state.attached_window == window) {
+    state.attached_window = nullptr;
+  }
   const bool claimed = state.surface_windows.find(window) != state.surface_windows.end();
   const auto config_it = state.surface_configs.find(window);
   if (claimed && config_it != state.surface_configs.end() &&
       config_it->second.composition == plan.composition &&
       config_it->second.present_mode == sdl_present_mode &&
       config_it->second.output_mode == plan.mode) {
-    // Steady-state present: the swapchain already has the requested
-    // composition and mode. Do not re-claim/reconfigure it per frame.
+    // Steady-state attach after an output generation bump: the existing config
+    // still matches, so refresh the fast cache without reconfiguring SDL.
+    state.attached_window = window;
+    state.attached_present_mode = present_mode;
+    state.attached_color_space = ctx->config.output_color_space;
+    state.attached_hdr = plan.hdr;
+    state.attached_output_generation = state.output_format_generation;
     ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
                                   ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
                                   : ctx->config.output_color_space;
@@ -241,12 +255,37 @@ bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode
   state.surface_configs.insert_or_assign(
       window, gpu::GpuState::SurfaceConfig{plan.composition, sdl_present_mode, plan.mode,
                                            configured_format});
+  state.attached_window = window;
+  state.attached_present_mode = present_mode;
+  state.attached_color_space = ctx->config.output_color_space;
+  state.attached_hdr = plan.hdr;
+  state.attached_output_generation = state.output_format_generation;
   ++ctx->present_stats.present_configures;
   ctx->output_color_space = ctx->config.output_color_space == WY_OUTPUT_COLOR_SPACE_AUTO
                                 ? WY_OUTPUT_COLOR_SPACE_SDR_SRGB
                                 : ctx->config.output_color_space;
   ctx->hdr_active = plan.hdr;
   return true;
+}
+
+bool GpuAttachSurface(wy_context* ctx, void* native_window, int32_t present_mode) {
+  if (ctx == nullptr || native_window == nullptr || !ValidPresentMode(present_mode)) {
+    return false;
+  }
+  gpu::GpuState& state = gpu::State();
+  std::lock_guard<std::mutex> lock(state.mutex);
+  if (!gpu::PrepareDevice(state, ctx->gpu_driver.c_str())) {
+    return false;
+  }
+  return AttachSurfaceLocked(ctx, state, native_window, present_mode);
+}
+
+bool GpuPreparePresentLocked(wy_context* ctx, gpu::GpuState& state, void* native_window,
+                             int32_t present_mode, uint32_t max_frames_in_flight) {
+  if (!EnsureFramesInFlight(state, max_frames_in_flight)) {
+    return false;
+  }
+  return AttachSurfaceLocked(ctx, state, native_window, present_mode);
 }
 
 void GpuDetachSurface(wy_context* ctx, void* native_window) {
@@ -256,6 +295,9 @@ void GpuDetachSurface(wy_context* ctx, void* native_window) {
   gpu::GpuState& state = gpu::State();
   std::lock_guard<std::mutex> lock(state.mutex);
   SDL_Window* window = static_cast<SDL_Window*>(native_window);
+  if (state.attached_window == window) {
+    state.attached_window = nullptr;
+  }
   auto it = state.surface_windows.find(window);
   if (it != state.surface_windows.end()) {
     if (state.device != nullptr) {
@@ -312,24 +354,6 @@ bool AcquireSwapchain(wy_context* ctx, SDL_GPUCommandBuffer* command, SDL_Window
     }
   }
   return false;
-}
-
-bool EnsurePresentOutputFormat(GpuState& state, SDL_Window* window) {
-  if (state.device == nullptr || window == nullptr) {
-    return false;
-  }
-  auto config_it = state.surface_configs.find(window);
-  SDL_GPUTextureFormat format = config_it != state.surface_configs.end()
-                                    ? config_it->second.swapchain_format
-                                    : SDL_GPU_TEXTUREFORMAT_INVALID;
-  if (format == SDL_GPU_TEXTUREFORMAT_INVALID) {
-    format = SDL_GetGPUSwapchainTextureFormat(state.device, window);
-    if (config_it != state.surface_configs.end() && format != SDL_GPU_TEXTUREFORMAT_INVALID) {
-      config_it->second.swapchain_format = format;
-    }
-  }
-  return format != SDL_GPU_TEXTUREFORMAT_INVALID &&
-         SetOutputFormat(state, format, state.output_mode);
 }
 
 bool ConfigureHdrConversion(const char* requested_driver) {

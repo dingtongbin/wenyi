@@ -195,9 +195,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       }
       wy_component_set_i64(ctx, item, WY_PROP_PRESENCE_ENTER_MS, 0);
       wy_component_set_i64(ctx, item, WY_PROP_PRESENCE_EXIT_MS, 12);
-      wy_component_set_bool(ctx, item, WY_PROP_PRESENCE_HIDE_ON_EXIT, data[8 + index] % 2);
+      wy_component_set_bool(ctx, item, WY_PROP_PRESENCE_HIDE_ON_EXIT, data[(8 + index) % size] % 2);
       wy_component_invoke(
-          ctx, item, data[12 + index] % 2 == 0 ? WY_ACTION_PRESENCE_SHOW : WY_ACTION_PRESENCE_HIDE,
+          ctx, item,
+          data[(12 + index) % size] % 2 == 0 ? WY_ACTION_PRESENCE_SHOW : WY_ACTION_PRESENCE_HIDE,
           nullptr, 0, nullptr);
       wy_presence_state presence = {};
       wy_component_query(

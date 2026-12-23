@@ -1243,6 +1243,24 @@ if(WY_BUILD_TESTS)
   else()
     target_compile_options(wenyi_cabi_composite_oom PRIVATE -Wall -Wextra -Wpedantic)
   endif()
+  # This test supplies global fault-injecting operator new/delete. Clang's
+  # static TSan C++ runtime whole-archives its own strong new/delete
+  # interceptors, so link this one TSan target against the shared runtime
+  # instead; the executable's replacement operators remain active and the
+  # fault-injection assertions run unchanged under TSan.
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+     (CMAKE_CXX_FLAGS MATCHES "sanitize=thread" OR CMAKE_EXE_LINKER_FLAGS MATCHES "sanitize=thread"))
+    execute_process(
+      COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libclang_rt.tsan-${CMAKE_SYSTEM_PROCESSOR}.so
+      OUTPUT_VARIABLE WY_TSAN_SHARED_RUNTIME
+      OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT EXISTS "${WY_TSAN_SHARED_RUNTIME}")
+      message(FATAL_ERROR "shared Clang TSan runtime not found for wenyi_cabi_composite_oom: ${WY_TSAN_SHARED_RUNTIME}")
+    endif()
+    get_filename_component(WY_TSAN_RUNTIME_DIR "${WY_TSAN_SHARED_RUNTIME}" DIRECTORY)
+    target_link_options(wenyi_cabi_composite_oom PRIVATE
+      -shared-libsan "-Wl,-rpath,${WY_TSAN_RUNTIME_DIR}")
+  endif()
   add_test(NAME wenyi_cabi_composite_oom COMMAND wenyi_cabi_composite_oom)
 
   add_executable(wenyi_cabi_selection tests/cabi/test_cabi_selection.cpp)
@@ -1378,7 +1396,7 @@ if(WY_BUILD_TESTS)
     COMMAND wenyi_golden_tests "${WY_GOLDEN_BASELINE}")
   set_tests_properties(wenyi_golden PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-  add_executable(wenyi_fuzz_smoke tests/fuzz/fuzz_smoke.cpp)
+  add_executable(wenyi_fuzz_smoke tests/fuzz/fuzz_smoke.cpp tests/fuzz/fuzz_events.cpp)
   target_link_libraries(wenyi_fuzz_smoke PRIVATE wenyi::wenyi)
   if(MSVC)
     target_compile_options(wenyi_fuzz_smoke PRIVATE /W4 /permissive-)

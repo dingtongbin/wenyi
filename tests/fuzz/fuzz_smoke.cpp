@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 dingtongbin
 // SPDX-License-Identifier: Apache-2.0
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,8 @@
 #include "wenyi/wenyi.h"
 #include "wenyi/wenyi_components.h"
 #include "wenyi/wenyi_diagnostics.h"
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
 namespace {
 
@@ -403,15 +406,33 @@ void RunCompositeOne(std::mt19937& rng) {
   wy_context_destroy(ctx);
 }
 
+void RunEventRegressionInputs() {
+  // Coverage-gate event crash corpus inputs (Linux and Windows discovery).
+  constexpr uint8_t kLinuxEventCrash[] = {0x1e, 0x14, 0x00, 0x01, 0x00, 0x41, 0x07,
+                                          0x00, 0x70, 0x6f, 0x69, 0x65, 0x65, 0x64};
+  constexpr uint8_t kWindowsEventCrash[] = {0x78, 0x50, 0x01, 0x00, 0x01, 0x10, 0x00,
+                                            0xff, 0x63, 0x6c, 0x69, 0x63, 0x6b, 0x20};
+  // Exercise every valid input length from the minimum 8 bytes through the
+  // full crash units so short-input present-index paths stay bounded.
+  for (size_t length = 8; length <= sizeof(kLinuxEventCrash); ++length) {
+    LLVMFuzzerTestOneInput(kLinuxEventCrash, length);
+  }
+  for (size_t length = 8; length <= sizeof(kWindowsEventCrash); ++length) {
+    LLVMFuzzerTestOneInput(kWindowsEventCrash, length);
+  }
+}
+
 }  // namespace
 
 int main() {
   std::mt19937 rng(0x9e3779b9u);
+  RunEventRegressionInputs();
   for (int iteration = 0; iteration < 64; ++iteration) {
     RunOne(rng);
     RunOverlayOne(rng);
     RunCompositeOne(rng);
   }
-  std::printf("fuzz smoke: 64 iterations (canvas + overlay + composite) ok\n");
+  std::printf(
+      "fuzz smoke: 64 iterations (canvas + overlay + composite) + event crash regressions ok\n");
   return 0;
 }

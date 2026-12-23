@@ -70,10 +70,12 @@ void* operator new(std::size_t size) {
 
 void* operator new[](std::size_t size) { return ::operator new(size); }
 
-void operator delete(void* pointer) noexcept { std::free(pointer); }
-void operator delete[](void* pointer) noexcept { std::free(pointer); }
-void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); }
-void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer); }
+WY_BENCH_NOINLINE void operator delete(void* pointer) noexcept { std::free(pointer); }
+WY_BENCH_NOINLINE void operator delete[](void* pointer) noexcept { std::free(pointer); }
+WY_BENCH_NOINLINE void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); }
+WY_BENCH_NOINLINE void operator delete[](void* pointer, std::size_t) noexcept {
+  std::free(pointer);
+}
 
 int main(int argc, char** argv) {
   const char* out_path = nullptr;

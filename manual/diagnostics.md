@@ -63,6 +63,27 @@ produce identical presence state and motion data, enabling deterministic
 replay. Debug control accepts `"category":"motion"` through the same snapshot
 command path.
 
+The `performance` core snapshot (`WY_DIAG_CORE_PERFORMANCE`) reports the last
+frame's capability-gated stages/counters plus bounded retained-window
+percentiles. Frame history has capacity 256 samples recorded once per committed
+frame; present history has capacity 256 samples recorded on successful presents
+(including window presents through the shared scene context). The `percentiles`
+object reports `available`, `bounded`, `ordering: "oldest-to-newest"`,
+`sample_count`, `capacity`, `dropped`, `truncated`, and nearest-rank
+p50/p95/p99/max/mean values (`p50_us`, `p95_us`, `p99_us`, `max_us`,
+`mean_us`) for frame commit time, with matching `frame`, `present`, and
+`stages` summaries (`layout`, `paint`, `raster`, `encode`, `submit`,
+`present_wait`, `gpu_wait`, `command_acquire`, `gpu`). Stage summaries are
+available only when at least one retained sample carries the corresponding
+`WY_TIMING_CAP_*` (or `gpu_timing_valid`) bit; otherwise they carry an explicit
+unavailable reason (`capability-clear`, `no-present-history`, or
+`no-frame-history` before the first commit). Idle frames do not record samples.
+The snapshot is a read-only projection: querying it does not mutate history.
+The `memory` category adds bounded `frame_history` sample counters
+(`capacity`, `frame_samples`, `frame_dropped`, `present_samples`,
+`present_dropped`) while retaining explicit `heap_allocations` and
+`leak_tracking` unavailable markers.
+
 ## 2. Schemas
 
 Public machine-readable schemas are in `schemas/`:

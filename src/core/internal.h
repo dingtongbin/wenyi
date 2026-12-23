@@ -1107,6 +1107,62 @@ class NodeStore {
   uint32_t alive_ = 0;
 };
 
+// Bounded performance history stored directly in wy_context. Fixed-capacity
+// rings avoid per-frame heap allocations and keep diagnostics snapshots
+// reproducible over the retained window.
+inline constexpr uint32_t kFrameHistoryCapacity = 256;
+inline constexpr uint32_t kPresentHistoryCapacity = 256;
+
+struct FrameHistorySample {
+  uint64_t frame_index = 0;
+  uint32_t frame_us = 0;
+  uint32_t layout_us = 0;
+  uint32_t paint_us = 0;
+  uint32_t timing_capabilities = 0;
+  uint32_t draw_calls = 0;
+  uint32_t dirty_rects = 0;
+  uint32_t tile_count = 0;
+  uint32_t tile_rasterized = 0;
+  uint32_t tile_cache_hits = 0;
+  uint32_t tile_cache_misses = 0;
+  uint32_t tile_draw_calls = 0;
+  uint32_t layer_cache_hits = 0;
+  uint32_t layer_cache_misses = 0;
+  uint32_t layer_cache_entries = 0;
+  uint64_t layer_cache_bytes = 0;
+  uint8_t skipped = 0;
+};
+
+struct FrameHistory {
+  FrameHistorySample samples[kFrameHistoryCapacity] = {};
+  uint32_t count = 0;
+  uint32_t write_index = 0;
+  uint64_t total_samples = 0;
+};
+
+struct PresentHistorySample {
+  uint64_t frame_index = 0;
+  uint32_t present_us = 0;
+  uint32_t present_cpu_us = 0;
+  uint32_t raster_us = 0;
+  uint32_t encode_us = 0;
+  uint32_t submit_us = 0;
+  uint32_t present_wait_us = 0;
+  uint32_t gpu_wait_us = 0;
+  uint32_t command_acquire_us = 0;
+  uint32_t gpu_us = 0;
+  uint32_t timing_capabilities = 0;
+  uint32_t present_mode = 0;
+  uint8_t gpu_timing_valid = 0;
+};
+
+struct PresentHistory {
+  PresentHistorySample samples[kPresentHistoryCapacity] = {};
+  uint32_t count = 0;
+  uint32_t write_index = 0;
+  uint64_t total_samples = 0;
+};
+
 }  // namespace wenyi
 
 struct wy_context {
@@ -1266,6 +1322,8 @@ struct wy_context {
   uint64_t last_error_detail = 0;
   wy_frame_stats stats = {};
   wy_present_stats present_stats = {};
+  wenyi::FrameHistory frame_history;
+  wenyi::PresentHistory present_history;
   // Opt-in live inspector transport. `inspector_pipe` is a Windows pipe
   // handle; other platforms leave it null. Only the application context
   // initializes the transport.
@@ -1793,6 +1851,10 @@ uint32_t ResolveEffectiveFramesInFlight(const wy_context* ctx, int32_t present_m
 // Updates presentation size after a framework-window resize/DPI change without
 // reinterpreting the logical scene size.
 void ResizeSurfaceSize(wy_surface* surface, int32_t width, int32_t height);
+// Records bounded frame/present timing samples from committed frames and
+// successful presents. Diagnostics read the rings without mutating them.
+void RecordFrameHistory(wy_context* ctx, uint32_t frame_us);
+void RecordPresentHistory(wy_context* ctx, uint32_t present_us);
 // Destroys the framework-owned window of a context, if any. Used by the context
 // destructor so an app that forgets wy_window_destroy does not leak a window.
 void DestroyContextWindow(wy_context* ctx);

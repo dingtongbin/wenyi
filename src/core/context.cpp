@@ -495,6 +495,66 @@ wy_context::~wy_context() {
 
 namespace wenyi {
 
+void RecordFrameHistory(wy_context* ctx, uint32_t frame_us) {
+  if (ctx == nullptr) {
+    return;
+  }
+  FrameHistory& history = ctx->frame_history;
+  FrameHistorySample& sample = history.samples[history.write_index];
+  sample = FrameHistorySample{};
+  sample.frame_index = ctx->frame_index;
+  sample.frame_us = frame_us;
+  sample.layout_us = ctx->stats.layout_us;
+  sample.paint_us = ctx->stats.paint_us;
+  sample.timing_capabilities = ctx->stats.timing_capabilities;
+  sample.draw_calls = ctx->stats.draw_calls;
+  sample.dirty_rects = ctx->stats.dirty_rects;
+  sample.tile_count = ctx->stats.tile_count;
+  sample.tile_rasterized = ctx->stats.tile_rasterized;
+  sample.tile_cache_hits = ctx->stats.tile_cache_hits;
+  sample.tile_cache_misses = ctx->stats.tile_cache_misses;
+  sample.tile_draw_calls = ctx->stats.tile_draw_calls;
+  sample.layer_cache_hits = ctx->stats.layer_cache_hits;
+  sample.layer_cache_misses = ctx->stats.layer_cache_misses;
+  sample.layer_cache_entries = ctx->stats.layer_cache_entries;
+  sample.layer_cache_bytes = ctx->stats.layer_cache_bytes;
+  sample.skipped = ctx->stats.skipped;
+  history.write_index = (history.write_index + 1) % kFrameHistoryCapacity;
+  if (history.count < kFrameHistoryCapacity) {
+    ++history.count;
+  }
+  ++history.total_samples;
+}
+
+void RecordPresentHistory(wy_context* ctx, uint32_t present_us) {
+  if (ctx == nullptr) {
+    return;
+  }
+  PresentHistory& history = ctx->present_history;
+  PresentHistorySample& sample = history.samples[history.write_index];
+  sample = PresentHistorySample{};
+  sample.frame_index = ctx->frame_index;
+  sample.present_us = present_us;
+  sample.raster_us = ctx->stats.raster_us;
+  sample.encode_us = ctx->stats.encode_us;
+  sample.submit_us = ctx->stats.submit_us;
+  sample.present_wait_us = ctx->stats.present_wait_us;
+  sample.gpu_wait_us = ctx->stats.gpu_wait_us;
+  sample.command_acquire_us = ctx->stats.command_acquire_us;
+  sample.gpu_us = ctx->stats.gpu_us;
+  sample.timing_capabilities = ctx->stats.timing_capabilities;
+  sample.present_mode = ctx->present_stats.present_mode;
+  sample.gpu_timing_valid = ctx->stats.gpu_timing_valid;
+  const uint64_t cpu_us = static_cast<uint64_t>(sample.raster_us) + sample.encode_us +
+                          sample.submit_us + sample.command_acquire_us;
+  sample.present_cpu_us = static_cast<uint32_t>(std::min<uint64_t>(cpu_us, 0xffffffffu));
+  history.write_index = (history.write_index + 1) % kPresentHistoryCapacity;
+  if (history.count < kPresentHistoryCapacity) {
+    ++history.count;
+  }
+  ++history.total_samples;
+}
+
 wy_context* CreateWindowScene(wy_context* app, int32_t logical_width, int32_t logical_height,
                               int32_t pixel_width, int32_t pixel_height, float device_scale) {
   if (app == nullptr || logical_width <= 0 || logical_height <= 0 || pixel_width <= 0 ||
@@ -906,6 +966,7 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
   }
 
   try {
+    const auto commit_begin = std::chrono::steady_clock::now();
     uint32_t layout_us = 0;
     if (!ctx->layout_valid) {
       layout_us = RunLayoutPass(ctx);
@@ -952,6 +1013,8 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     ctx->dirty_nodes.clear();
     wenyi::A11ySync(ctx);
     wenyi::DebugAfterFrame(ctx, ctx->debug_frame_dt);
+    const auto commit_end = std::chrono::steady_clock::now();
+    wenyi::RecordFrameHistory(ctx, wenyi::TimingMicros(commit_end - commit_begin));
     return ctx->frame_index;
   } catch (...) {
     wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to commit frame");

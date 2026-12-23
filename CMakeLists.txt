@@ -2030,6 +2030,23 @@ if(WY_BUILD_BENCH)
     set_tests_properties(wenyi_bench_slot_a11y PROPERTIES RUN_SERIAL TRUE)
   endif()
 
+  add_executable(wenyi_bench_idle tests/bench/idle_bench.cpp)
+  target_link_libraries(wenyi_bench_idle PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_idle PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_idle PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_idle PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_idle PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_idle
+      COMMAND wenyi_bench_idle --out "${CMAKE_BINARY_DIR}/perf/idle.json")
+    set_tests_properties(wenyi_bench_idle PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
   add_executable(wenyi_term_bench term/tests/term_bench.cpp)
   target_link_libraries(wenyi_term_bench PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_term_bench PRIVATE

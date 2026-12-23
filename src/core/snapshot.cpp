@@ -8,8 +8,10 @@
 #include "wenyi/wenyi_diagnostics.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1964,6 +1966,81 @@ std::string SnapshotPresent(const wy_context* ctx) {
   return out.Take();
 }
 
+struct PercentileSummary {
+  uint32_t count = 0;
+  uint32_t p50 = 0;
+  uint32_t p95 = 0;
+  uint32_t p99 = 0;
+  uint32_t max = 0;
+  double mean = 0.0;
+};
+
+template <typename Sample, size_t N, typename Eligible, typename Value>
+PercentileSummary SummarizeHistory(const Sample (&samples)[N], uint32_t count, Eligible&& eligible,
+                                   Value&& value) {
+  std::array<uint32_t, N> values{};
+  size_t used = 0;
+  const uint32_t limit = std::min<uint32_t>(count, static_cast<uint32_t>(N));
+  for (uint32_t index = 0; index < limit; ++index) {
+    if (!eligible(samples[index])) {
+      continue;
+    }
+    values[used++] = value(samples[index]);
+  }
+  PercentileSummary summary;
+  summary.count = static_cast<uint32_t>(used);
+  if (used == 0) {
+    return summary;
+  }
+  std::sort(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(used));
+  auto pick = [&](uint32_t percent) -> uint32_t {
+    uint64_t rank = (static_cast<uint64_t>(percent) * used + 99u) / 100u;
+    rank = std::max<uint64_t>(rank, 1u);
+    rank = std::min<uint64_t>(rank, used);
+    return values[static_cast<size_t>(rank - 1)];
+  };
+  summary.p50 = pick(50);
+  summary.p95 = pick(95);
+  summary.p99 = pick(99);
+  summary.max = values[used - 1];
+  uint64_t sum = 0;
+  for (size_t index = 0; index < used; ++index) {
+    sum += values[index];
+  }
+  summary.mean = static_cast<double>(sum) / static_cast<double>(used);
+  return summary;
+}
+
+void EmitPercentileFields(JsonWriter& out, const PercentileSummary& summary) {
+  out.Key("p50_us");
+  out.UInt(summary.p50);
+  out.Key("p95_us");
+  out.UInt(summary.p95);
+  out.Key("p99_us");
+  out.UInt(summary.p99);
+  out.Key("max_us");
+  out.UInt(summary.max);
+  out.Key("mean_us");
+  out.Double(summary.mean);
+}
+
+void EmitPercentileSummary(JsonWriter& out, const PercentileSummary& summary,
+                           const char* empty_reason) {
+  out.BeginObject();
+  out.Key("available");
+  out.Bool(summary.count > 0);
+  if (summary.count == 0) {
+    out.Key("reason");
+    out.String(empty_reason);
+  }
+  out.Key("sample_count");
+  out.UInt(summary.count);
+  if (summary.count > 0) {
+    EmitPercentileFields(out, summary);
+  }
+  out.EndObject();
+}
+
 std::string SnapshotPerformance(const wy_context* ctx) {
   JsonWriter out;
   BeginCoreDocument(out, ctx, WY_DIAG_CORE_PERFORMANCE, true, nullptr);
@@ -2004,6 +2081,10 @@ std::string SnapshotPerformance(const wy_context* ctx) {
   out.Bool(stats.gpu_timing_valid != 0);
   out.Key("us");
   out.UInt(stats.gpu_us);
+  if (stats.gpu_timing_valid == 0) {
+    out.Key("reason");
+    out.String("capability-clear");
+  }
   out.EndObject();
   out.EndObject();
   out.Key("counters");
@@ -2038,12 +2119,207 @@ std::string SnapshotPerformance(const wy_context* ctx) {
   out.Bool(stats.skipped != 0);
   out.EndObject();
   out.Key("percentiles");
+  const FrameHistory& frame_history = ctx->frame_history;
+  const PresentHistory& present_history = ctx->present_history;
+  if (frame_history.count == 0) {
+    out.BeginObject();
+    out.Key("available");
+    out.Bool(false);
+    out.Key("reason");
+    out.String("no-frame-history");
+    out.EndObject();
+    out.EndObject();
+    EndDocument(out);
+    return out.Take();
+  }
+
+  const uint64_t dropped_frames = frame_history.total_samples > kFrameHistoryCapacity
+                                      ? frame_history.total_samples - kFrameHistoryCapacity
+                                      : 0;
+  const uint64_t dropped_presents = present_history.total_samples > kPresentHistoryCapacity
+                                        ? present_history.total_samples - kPresentHistoryCapacity
+                                        : 0;
+  const bool truncated_frames = frame_history.total_samples > kFrameHistoryCapacity;
+  const bool truncated_presents = present_history.total_samples > kPresentHistoryCapacity;
+  auto any = [](const auto&) { return true; };
+  const PercentileSummary frame_summary =
+      SummarizeHistory(frame_history.samples, frame_history.count, any,
+                       [](const FrameHistorySample& sample) { return sample.frame_us; });
+  const PercentileSummary layout_summary = SummarizeHistory(
+      frame_history.samples, frame_history.count,
+      [](const FrameHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_LAYOUT)) != 0;
+      },
+      [](const FrameHistorySample& sample) { return sample.layout_us; });
+  const PercentileSummary paint_summary = SummarizeHistory(
+      frame_history.samples, frame_history.count,
+      [](const FrameHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PAINT)) != 0;
+      },
+      [](const FrameHistorySample& sample) { return sample.paint_us; });
+  const PercentileSummary present_summary =
+      SummarizeHistory(present_history.samples, present_history.count, any,
+                       [](const PresentHistorySample& sample) { return sample.present_us; });
+  const PercentileSummary present_cpu_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        constexpr uint32_t kCpuCaps = static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER) |
+                                      static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE) |
+                                      static_cast<uint32_t>(WY_TIMING_CAP_CPU_SUBMIT);
+        return (sample.timing_capabilities & kCpuCaps) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.present_cpu_us; });
+  const PercentileSummary raster_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.raster_us; });
+  const PercentileSummary encode_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.encode_us; });
+  const PercentileSummary submit_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_SUBMIT)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.submit_us; });
+  const PercentileSummary present_wait_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PRESENT_WAIT)) !=
+               0;
+      },
+      [](const PresentHistorySample& sample) { return sample.present_wait_us; });
+  const PercentileSummary gpu_wait_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_GPU_WAIT)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.gpu_wait_us; });
+  const PercentileSummary acquire_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.command_acquire_us; });
+  const PercentileSummary gpu_summary = SummarizeHistory(
+      present_history.samples, present_history.count,
+      [](const PresentHistorySample& sample) { return sample.gpu_timing_valid != 0; },
+      [](const PresentHistorySample& sample) { return sample.gpu_us; });
+  const char* present_stage_reason =
+      present_history.count == 0 ? "no-present-history" : "capability-clear";
+
   out.BeginObject();
   out.Key("available");
-  out.Bool(false);
-  out.Key("reason");
-  out.String("no-frame-history");
+  out.Bool(true);
+  out.Key("bounded");
+  out.Bool(true);
+  out.Key("ordering");
+  out.String("oldest-to-newest");
+  out.Key("sample_count");
+  out.UInt(frame_history.count);
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_frames);
+  out.Key("truncated");
+  out.Bool(truncated_frames);
+  EmitPercentileFields(out, frame_summary);
+
+  out.Key("frame");
+  out.BeginObject();
+  out.Key("sample_count");
+  out.UInt(frame_history.count);
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_frames);
+  out.Key("truncated");
+  out.Bool(truncated_frames);
+  EmitPercentileFields(out, frame_summary);
   out.EndObject();
+
+  out.Key("present");
+  out.BeginObject();
+  out.Key("available");
+  out.Bool(present_summary.count > 0);
+  if (present_summary.count == 0) {
+    out.Key("reason");
+    out.String("no-present-history");
+  }
+  out.Key("sample_count");
+  out.UInt(present_history.count);
+  out.Key("capacity");
+  out.UInt(kPresentHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_presents);
+  out.Key("truncated");
+  out.Bool(truncated_presents);
+  if (present_summary.count > 0) {
+    EmitPercentileFields(out, present_summary);
+  }
+  out.Key("cpu");
+  EmitPercentileSummary(out, present_cpu_summary, present_stage_reason);
+  out.EndObject();
+
+  out.Key("stages");
+  out.BeginObject();
+  out.Key("layout");
+  EmitPercentileSummary(out, layout_summary, "capability-clear");
+  out.Key("paint");
+  EmitPercentileSummary(out, paint_summary, "capability-clear");
+  out.Key("raster");
+  EmitPercentileSummary(out, raster_summary, present_stage_reason);
+  out.Key("encode");
+  EmitPercentileSummary(out, encode_summary, present_stage_reason);
+  out.Key("submit");
+  EmitPercentileSummary(out, submit_summary, present_stage_reason);
+  out.Key("present_wait");
+  EmitPercentileSummary(out, present_wait_summary, present_stage_reason);
+  out.Key("gpu_wait");
+  EmitPercentileSummary(out, gpu_wait_summary, present_stage_reason);
+  out.Key("command_acquire");
+  EmitPercentileSummary(out, acquire_summary, present_stage_reason);
+  out.Key("gpu");
+  EmitPercentileSummary(out, gpu_summary, "capability-clear");
+  out.EndObject();
+
+  out.Key("unavailable");
+  out.BeginArray();
+  const struct {
+    const char* field;
+    uint32_t count;
+    const char* reason;
+  } unavailable_metrics[] = {
+      {"frame", frame_summary.count, "no-frame-history"},
+      {"layout", layout_summary.count, "capability-clear"},
+      {"paint", paint_summary.count, "capability-clear"},
+      {"present", present_summary.count, "no-present-history"},
+      {"present_cpu", present_cpu_summary.count, present_stage_reason},
+      {"raster", raster_summary.count, present_stage_reason},
+      {"encode", encode_summary.count, present_stage_reason},
+      {"submit", submit_summary.count, present_stage_reason},
+      {"present_wait", present_wait_summary.count, present_stage_reason},
+      {"gpu_wait", gpu_wait_summary.count, present_stage_reason},
+      {"command_acquire", acquire_summary.count, present_stage_reason},
+      {"gpu_timestamp", gpu_summary.count, "capability-clear"},
+  };
+  for (const auto& metric : unavailable_metrics) {
+    if (metric.count != 0) {
+      continue;
+    }
+    out.BeginObject();
+    out.Key("field");
+    out.String(metric.field);
+    out.Key("reason");
+    out.String(metric.reason);
+    out.EndObject();
+  }
+  out.EndArray();
   out.EndObject();
   EndDocument(out);
   return out.Take();
@@ -2097,6 +2373,23 @@ std::string SnapshotMemory(const wy_context* ctx) {
   out.EndObject();
   out.Key("gpu_memory_bytes");
   out.UInt(ctx->present_stats.gpu_memory_bytes);
+  out.Key("frame_history");
+  out.BeginObject();
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("frame_samples");
+  out.UInt(ctx->frame_history.count);
+  out.Key("frame_dropped");
+  out.UInt(ctx->frame_history.total_samples > kFrameHistoryCapacity
+               ? ctx->frame_history.total_samples - kFrameHistoryCapacity
+               : 0);
+  out.Key("present_samples");
+  out.UInt(ctx->present_history.count);
+  out.Key("present_dropped");
+  out.UInt(ctx->present_history.total_samples > kPresentHistoryCapacity
+               ? ctx->present_history.total_samples - kPresentHistoryCapacity
+               : 0);
+  out.EndObject();
   out.Key("unavailable");
   out.BeginArray();
   out.BeginObject();

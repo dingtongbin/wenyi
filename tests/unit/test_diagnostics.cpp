@@ -80,6 +80,23 @@ bool Has(const std::string& text, const char* needle) {
   return text.find(needle) != std::string::npos;
 }
 
+std::string FieldAfter(const std::string& text, const char* quoted_key) {
+  const size_t key = text.find(quoted_key);
+  if (key == std::string::npos) {
+    return {};
+  }
+  const size_t colon = text.find(':', key + std::strlen(quoted_key));
+  if (colon == std::string::npos) {
+    return {};
+  }
+  const size_t begin = text.find_first_not_of(" \t", colon + 1);
+  if (begin == std::string::npos) {
+    return {};
+  }
+  const size_t end = text.find_first_of(",}", begin);
+  return end == std::string::npos ? text.substr(begin) : text.substr(begin, end - begin);
+}
+
 // Optional artifact export for schema review. Normal ctest runs do not touch
 // the filesystem; setting WENYI_DIAG_DUMP_DIR writes the exact documents the
 // assertions consumed.
@@ -184,6 +201,9 @@ void TestCoreSnapshotsAndNonMutation() {
   const std::string early_display = ContextJson(ctx, WY_DIAG_CORE_DISPLAY);
   WY_TEST_CHECK(Has(early_display, "\"available\":false"));
   WY_TEST_CHECK(Has(early_display, "\"unavailable_reason\":\"no-committed-frame\""));
+  const std::string early_performance = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK(Has(early_performance, "\"percentiles\":{\"available\":false"));
+  WY_TEST_CHECK(Has(early_performance, "no-frame-history"));
 
   const wy_component panel =
       MakeComponent(ctx, WY_TYPE_CONTAINER, "main.panel", "Main panel", WY_A11Y_ROLE_GENERIC);
@@ -242,8 +262,17 @@ void TestCoreSnapshotsAndNonMutation() {
   const std::string memory = ContextJson(ctx, WY_DIAG_CORE_MEMORY);
   WY_TEST_CHECK(Has(memory, "allocator-not-instrumented"));
   WY_TEST_CHECK(Has(memory, "no-leak-tracker"));
+  WY_TEST_CHECK(Has(memory, "\"frame_history\":"));
+  WY_TEST_CHECK(Has(memory, "\"frame_samples\":1"));
+  WY_TEST_CHECK(Has(memory, "\"present_samples\":0"));
   const std::string performance = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
-  WY_TEST_CHECK(Has(performance, "no-frame-history"));
+  WY_TEST_CHECK(Has(performance, "\"percentiles\":{\"available\":true"));
+  WY_TEST_CHECK(!Has(performance, "no-frame-history"));
+  WY_TEST_CHECK(Has(performance, "\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"p50_us\":"));
+  WY_TEST_CHECK(Has(performance, "\"layout\":{\"available\":true,\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"paint\":{\"available\":true,\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"gpu_timestamp\""));
   WY_TEST_CHECK(Has(performance, "\"layout\":"));
   const std::string threads = ContextJson(ctx, WY_DIAG_CORE_THREADS);
   WY_TEST_CHECK(Has(threads, "\"caller_is_owner\":true"));
@@ -1618,6 +1647,129 @@ void TestBoundsAndUnavailable() {
   wy_context_destroy(ctx);
 }
 
+void TestPerformanceHistory() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component box =
+      MakeComponent(ctx, WY_TYPE_CONTAINER, "perf.box", "Perf box", WY_A11Y_ROLE_GENERIC);
+  WY_TEST_CHECK(box != 0);
+  const std::string unavailable = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK(Has(unavailable, "\"percentiles\":{\"available\":false"));
+  WY_TEST_CHECK(Has(unavailable, "\"reason\":\"no-frame-history\""));
+
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  const std::string perf1 = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK(Has(perf1, "\"percentiles\":{\"available\":true"));
+  WY_TEST_CHECK(!Has(perf1, "no-frame-history"));
+  WY_TEST_CHECK_EQ(FieldAfter(perf1, "\"sample_count\""), std::string("1"));
+  WY_TEST_CHECK_EQ(FieldAfter(perf1, "\"capacity\""), std::string("256"));
+  WY_TEST_CHECK_EQ(FieldAfter(perf1, "\"dropped\""), std::string("0"));
+  WY_TEST_CHECK_EQ(FieldAfter(perf1, "\"truncated\""), std::string("false"));
+  WY_TEST_CHECK_EQ(FieldAfter(perf1, "\"ordering\""), std::string("\"oldest-to-newest\""));
+  WY_TEST_CHECK(Has(perf1, "\"frame\":{\"sample_count\":1,\"capacity\":256,\"dropped\":0"));
+  WY_TEST_CHECK(Has(perf1, "\"present\":{\"available\":false,\"reason\":\"no-present-history\""));
+  WY_TEST_CHECK(Has(perf1, "\"layout\":{\"available\":true,\"sample_count\":1,\"p50_us\":"));
+  WY_TEST_CHECK(Has(perf1, "\"paint\":{\"available\":true,\"sample_count\":1,\"p50_us\":"));
+  WY_TEST_CHECK(Has(perf1, "\"gpu\":{\"available\":false,\"reason\":\"capability-clear\""));
+  WY_TEST_CHECK(Has(perf1, "{\"field\":\"gpu_timestamp\",\"reason\":\"capability-clear\"}"));
+  WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), perf1);
+
+  wy_frame_stats stats_before = {};
+  stats_before.struct_size = sizeof(stats_before);
+  WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats_before), WY_OK);
+  WY_TEST_CHECK_EQ(stats_before.frame_index, 1u);
+  // Clean idle frames neither commit nor mutate the bounded history.
+  for (int index = 0; index < 16; ++index) {
+    WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  }
+  wy_frame_stats stats_idle = {};
+  stats_idle.struct_size = sizeof(stats_idle);
+  WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats_idle), WY_OK);
+  WY_TEST_CHECK_EQ(stats_idle.frame_index, 1u);
+  WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), perf1);
+
+  // A requested frame commits once and records one additional sample.
+  wy_context_request_frame(ctx);
+  WY_TEST_CHECK_EQ(wy_context_frame(ctx, 0.016), WY_OK);
+  wy_frame_stats stats_requested = {};
+  stats_requested.struct_size = sizeof(stats_requested);
+  WY_TEST_CHECK_EQ(wy_context_get_frame_stats(ctx, &stats_requested), WY_OK);
+  WY_TEST_CHECK_EQ(stats_requested.frame_index, 2u);
+  const std::string perf2 = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK_EQ(FieldAfter(perf2, "\"sample_count\""), std::string("2"));
+
+  // Strict redaction keeps the numeric performance snapshot intact and emits
+  // no pointer or arbitrary text fields.
+  wy_buffer* strict_buffer = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_snapshot_json(ctx, WY_DIAG_CORE_PERFORMANCE,
+                                            WY_DIAG_SNAPSHOT_STRICT_REDACTION, &strict_buffer),
+                   WY_OK);
+  const std::string strict_perf = ReadBuffer(strict_buffer);
+  WY_TEST_CHECK(Has(strict_perf, "\"mode\":\"strict\""));
+  WY_TEST_CHECK(Has(strict_perf, "\"available\":true"));
+  WY_TEST_CHECK(!Has(strict_perf, "no-frame-history"));
+  WY_TEST_CHECK(!Has(strict_perf, "0x"));
+  WY_TEST_CHECK(!Has(strict_perf, "pointer"));
+  WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), perf2);
+
+  // Bounded ring keeps the newest 256 samples and reports dropped/truncated.
+  for (int index = 0; index < 298; ++index) {
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+  }
+  const std::string bounded = ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK_EQ(FieldAfter(bounded, "\"sample_count\""), std::string("256"));
+  WY_TEST_CHECK_EQ(FieldAfter(bounded, "\"capacity\""), std::string("256"));
+  WY_TEST_CHECK_EQ(FieldAfter(bounded, "\"dropped\""), std::string("44"));
+  WY_TEST_CHECK_EQ(FieldAfter(bounded, "\"truncated\""), std::string("true"));
+  WY_TEST_CHECK(Has(bounded, "\"p50_us\":"));
+  WY_TEST_CHECK(Has(bounded, "\"p95_us\":"));
+  WY_TEST_CHECK(Has(bounded, "\"p99_us\":"));
+  WY_TEST_CHECK(Has(bounded, "\"max_us\":"));
+  WY_TEST_CHECK(Has(bounded, "\"mean_us\":"));
+  WY_TEST_CHECK_EQ(ContextJson(ctx, WY_DIAG_CORE_PERFORMANCE), bounded);
+
+  const std::string memory = ContextJson(ctx, WY_DIAG_CORE_MEMORY);
+  WY_TEST_CHECK(Has(memory, "allocator-not-instrumented"));
+  WY_TEST_CHECK(Has(memory, "no-leak-tracker"));
+  WY_TEST_CHECK(Has(memory, "\"frame_history\":"));
+  WY_TEST_CHECK(Has(memory, "\"frame_samples\":256"));
+  WY_TEST_CHECK(Has(memory, "\"frame_dropped\":44"));
+  WY_TEST_CHECK(Has(memory, "\"present_samples\":0"));
+
+  // Identical bounded sequences produce identical history metadata/shape; only
+  // raw host timing values may differ between runs.
+  wy_context* first = MakeContext();
+  wy_context* second = MakeContext();
+  WY_TEST_CHECK(first != nullptr && second != nullptr);
+  if (first != nullptr && second != nullptr) {
+    for (int index = 0; index < 5; ++index) {
+      WY_TEST_CHECK(wy_context_commit(first, WY_COMMIT_FORCE) != 0);
+      WY_TEST_CHECK(wy_context_commit(second, WY_COMMIT_FORCE) != 0);
+    }
+    const std::string first_perf = ContextJson(first, WY_DIAG_CORE_PERFORMANCE);
+    const std::string second_perf = ContextJson(second, WY_DIAG_CORE_PERFORMANCE);
+    const char* keys[] = {"\"available\"", "\"bounded\"", "\"ordering\"", "\"sample_count\"",
+                          "\"capacity\"",  "\"dropped\"", "\"truncated\""};
+    for (const char* key : keys) {
+      WY_TEST_CHECK_EQ(FieldAfter(first_perf, key), FieldAfter(second_perf, key));
+    }
+    WY_TEST_CHECK_EQ(FieldAfter(first_perf, "\"sample_count\""), std::string("5"));
+    WY_TEST_CHECK(Has(first_perf, "\"present\":{\"available\":false"));
+    WY_TEST_CHECK(Has(second_perf, "\"present\":{\"available\":false"));
+    WY_TEST_CHECK_EQ(ContextJson(first, WY_DIAG_CORE_PERFORMANCE), first_perf);
+  }
+  if (first != nullptr) {
+    wy_context_destroy(first);
+  }
+  if (second != nullptr) {
+    wy_context_destroy(second);
+  }
+  wy_context_destroy(ctx);
+}
+
 void TestA11yRelationSnapshotFields() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -1649,6 +1801,7 @@ void TestA11yRelationSnapshotFields() {
 int main() {
   TestDiagnosticsIdentity();
   TestCoreSnapshotsAndNonMutation();
+  TestPerformanceHistory();
   TestMotionSnapshotAndReplay();
   TestA11yRelationSnapshotFields();
   TestRedactionAndAutomation();

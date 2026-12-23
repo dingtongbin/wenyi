@@ -86,6 +86,23 @@ bool Has(const std::string& text, const char* needle) {
   return text.find(needle) != std::string::npos;
 }
 
+std::string FieldAfter(const std::string& text, const char* quoted_key) {
+  const size_t key = text.find(quoted_key);
+  if (key == std::string::npos) {
+    return {};
+  }
+  const size_t colon = text.find(':', key + std::strlen(quoted_key));
+  if (colon == std::string::npos) {
+    return {};
+  }
+  const size_t begin = text.find_first_not_of(" \t", colon + 1);
+  if (begin == std::string::npos) {
+    return {};
+  }
+  const size_t end = text.find_first_of(",}", begin);
+  return end == std::string::npos ? text.substr(begin) : text.substr(begin, end - begin);
+}
+
 bool SnapshotsEqual(const std::string& before, const std::string& after) {
   wy_diff_desc desc = {};
   desc.struct_size = WY_DIFF_DESC_MIN_SIZE;
@@ -353,6 +370,17 @@ void TestIdentityAndProtocol() {
       runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
   WY_TEST_CHECK(Has(scene, "\"schema\":\"wenyi.core.snapshot\""));
   WY_TEST_CHECK(Has(scene, "\"debug_name\":\"greeting.text\""));
+  const std::string performance =
+      Command(runtime.ctx,
+              "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"performance\"}");
+  WY_TEST_CHECK(Has(performance, "\"schema\":\"wenyi.core.snapshot\""));
+  WY_TEST_CHECK(Has(performance, "\"category\":\"performance\""));
+  WY_TEST_CHECK(Has(performance, "\"available\":true"));
+  WY_TEST_CHECK(!Has(performance, "no-frame-history"));
+  WY_TEST_CHECK(Has(performance, "\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"p50_us\":"));
+  WY_TEST_CHECK(Has(performance, "\"layout\":{\"available\":true,\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"paint\":{\"available\":true,\"sample_count\":1"));
   {
     wy_component_desc desc = wy_component_desc_zero();
     desc.type_id = WY_TYPE_CONTAINER;
@@ -687,6 +715,19 @@ void TestReplayDeterminism() {
                                ContextJson(second.ctx, WY_DIAG_CORE_DISPLAY)));
   WY_TEST_CHECK(SnapshotsEqual(ContextJson(first.ctx, WY_DIAG_CORE_INPUT),
                                ContextJson(second.ctx, WY_DIAG_CORE_INPUT)));
+  const std::string first_performance = ContextJson(first.ctx, WY_DIAG_CORE_PERFORMANCE);
+  const std::string second_performance = ContextJson(second.ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK(Has(first_performance, "\"available\":true"));
+  WY_TEST_CHECK(Has(second_performance, "\"available\":true"));
+  WY_TEST_CHECK(!Has(first_performance, "no-frame-history"));
+  WY_TEST_CHECK(!Has(second_performance, "no-frame-history"));
+  const char* history_keys[] = {"\"sample_count\"", "\"capacity\"", "\"dropped\"", "\"truncated\"",
+                                "\"ordering\""};
+  for (const char* key : history_keys) {
+    WY_TEST_CHECK_EQ(FieldAfter(first_performance, key), FieldAfter(second_performance, key));
+  }
+  WY_TEST_CHECK_EQ(ContextJson(first.ctx, WY_DIAG_CORE_PERFORMANCE), first_performance);
+  WY_TEST_CHECK_EQ(ContextJson(second.ctx, WY_DIAG_CORE_PERFORMANCE), second_performance);
   wy_buffer* first_events = nullptr;
   wy_buffer* second_events = nullptr;
   WY_TEST_CHECK_EQ(wy_context_dump_events(first.ctx, &first_events), WY_OK);

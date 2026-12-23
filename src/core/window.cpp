@@ -1316,6 +1316,8 @@ wy_node wy_window_root(wy_window* window) {
 }
 
 wy_frame_id wy_window_commit(wy_window* window, uint32_t flags) {
+  // Window commits delegate to the scene context, so its bounded frame history
+  // is the same history exposed by diagnostics snapshots of wy_window_context.
   return window == nullptr || window->scene == nullptr ? 0
                                                        : wy_context_commit(window->scene, flags);
 }
@@ -1345,6 +1347,7 @@ wy_status wy_window_present(wy_window* window) {
   if (window == nullptr || window->scene == nullptr || window->surface == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
+  // Shared wy_present path records present history on the same scene context.
   return wy_present(window->scene, window->surface);
 }
 

@@ -257,6 +257,7 @@ wy_status wy_present(wy_context* ctx, wy_surface* surface) {
   }
   // Present stages are measured independently for this present call. Display
   // wait is a separate stage, never folded into encode or submit.
+  const auto present_begin = std::chrono::steady_clock::now();
   ctx->stats.raster_us = 0;
   ctx->stats.encode_us = 0;
   ctx->stats.submit_us = 0;
@@ -340,6 +341,8 @@ wy_status wy_present(wy_context* ctx, wy_surface* surface) {
   ctx->present_stats.frames_in_flight_limit =
       ctx->backend->kind() == wenyi::RenderBackendKind::kGpu ? native.max_frames_in_flight : 0;
   ctx->present_stats.timing_capabilities = ctx->stats.timing_capabilities;
+  const auto present_end = std::chrono::steady_clock::now();
+  wenyi::RecordPresentHistory(ctx, wenyi::TimingMicros(present_end - present_begin));
   return WY_OK;
 }
 

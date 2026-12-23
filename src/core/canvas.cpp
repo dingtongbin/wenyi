@@ -466,7 +466,7 @@ void wy_canvas_fill(wy_canvas* canvas, wy_color color, wy_fill_rule rule) {
   if (auto* command = Push(canvas, wenyi::CanvasCommandType::kFill)) {
     command->color = color;
     command->rule = rule;
-    CaptureState(canvas, command, false);
+    CaptureState(canvas, command, true);
   }
 }
 
@@ -478,7 +478,7 @@ void wy_canvas_fill_gradient(wy_canvas* canvas, const wy_gradient* gradient, wy_
   }
   if (auto* command = Push(canvas, wenyi::CanvasCommandType::kFillGradient)) {
     command->rule = rule;
-    CaptureState(canvas, command, false);
+    CaptureState(canvas, command, true);
     command->gradient_type = gradient->type;
     command->gradient_spread = gradient->spread;
     TransformPoint(canvas->state.transform, gradient->start.x, gradient->start.y,
@@ -613,7 +613,7 @@ void wy_canvas_stroke(wy_canvas* canvas, const wy_stroke* stroke) {
   }
   if (auto* command = Push(canvas, wenyi::CanvasCommandType::kStroke)) {
     command->stroke = *stroke;
-    CaptureState(canvas, command, false);
+    CaptureState(canvas, command, true);
     if (stroke->dash != nullptr && stroke->dash_count != 0) {
       try {
         command->dash.assign(stroke->dash, stroke->dash + stroke->dash_count);

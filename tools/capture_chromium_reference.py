@@ -5,8 +5,9 @@
 
 The tool only loads a local file, disables network access via
 --host-resolver-rules and --disable-background-networking, and uses pinned
-flags (software raster, sRGB, forced 1x scale, grayscale no-hinting text) so
-Windows and Linux captures are directly comparable. It records the exact
+flags (software raster, sRGB, forced device scale, grayscale no-hinting text)
+so Windows and Linux captures are directly comparable. `--scale` captures a
+higher-DPI physical screenshot of the same logical CSS viewport. It records the exact
 Chrome version, platform, flags, scene hash and output hash in a JSON sidecar.
 
 Examples:
@@ -57,6 +58,20 @@ PINNED_FLAGS = [
     "--mute-audio",
     "--host-resolver-rules=MAP * ~NOTFOUND",
 ]
+
+
+def flags_for_scale(scale: float) -> list[str]:
+    scale_text = format(float(scale), "g")
+    return [
+        f"--force-device-scale-factor={scale_text}"
+        if flag.startswith("--force-device-scale-factor=")
+        else flag
+        for flag in PINNED_FLAGS
+    ]
+
+
+def expected_screenshot_size(width: int, height: int, scale: float) -> tuple[int, int]:
+    return (int(round(width * scale)), int(round(height * scale)))
 
 CHROME_VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 
@@ -229,14 +244,15 @@ def capture_wsl(
     output.parent.mkdir(parents=True, exist_ok=True)
     wsl_output = windows_to_wsl_path(output)
     url = "file://" + quote(wsl_scene)
-    flags = list(PINNED_FLAGS) + [f"--window-size={width},{height}"]
+    base_flags = flags_for_scale(args.scale)
+    flags = base_flags + [f"--window-size={width},{height}"]
     if no_sandbox:
         flags.append("--no-sandbox")
     command = (
         [chrome, *flags, f"--user-data-dir={profile_name}", f"--screenshot={wsl_output}", url]
     )
     metadata_flags = (
-        list(PINNED_FLAGS)
+        list(base_flags)
         + [f"--window-size={width},{height}"]
         + (["--no-sandbox"] if no_sandbox else [])
         + [
@@ -293,7 +309,8 @@ def capture_local(
         raise RuntimeError(f"failed to query Chrome version: {version_result.stderr.strip()}")
     version, version_string = parse_version(version_result.stdout)
     no_sandbox = hasattr(os, "geteuid") and os.geteuid() == 0
-    flags = list(PINNED_FLAGS) + [f"--window-size={width},{height}"]
+    base_flags = flags_for_scale(args.scale)
+    flags = base_flags + [f"--window-size={width},{height}"]
     if no_sandbox:
         flags.append("--no-sandbox")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -312,7 +329,7 @@ def capture_local(
             f"(exit={result.returncode}): {result.stderr.strip()[-400:]}"
         )
     metadata_flags = (
-        list(PINNED_FLAGS)
+        list(base_flags)
         + [f"--window-size={width},{height}"]
         + (["--no-sandbox"] if no_sandbox else [])
         + [
@@ -358,6 +375,8 @@ def main() -> int:
     )
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--scale", type=float, default=1.0,
+                        help="forced device scale factor for physical screenshot pixels")
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
 
@@ -369,6 +388,9 @@ def main() -> int:
     if args.width <= 0 or args.height <= 0:
         print("width and height must be positive", file=sys.stderr)
         return 2
+    if args.scale <= 0.0 or args.scale > 4.0:
+        print("scale must be in (0, 4]", file=sys.stderr)
+        return 2
     if output.exists():
         output.unlink()
     try:
@@ -379,9 +401,13 @@ def main() -> int:
         if not output.is_file():
             raise RuntimeError("Chrome did not write the screenshot")
         shot_width, shot_height = png_dimensions(output)
-        if (shot_width, shot_height) != (args.width, args.height):
+        expected_width, expected_height = expected_screenshot_size(
+            args.width, args.height, args.scale
+        )
+        if (shot_width, shot_height) != (expected_width, expected_height):
             raise RuntimeError(
-                f"Chrome screenshot is {shot_width}x{shot_height}, expected {args.width}x{args.height}"
+                f"Chrome screenshot is {shot_width}x{shot_height}, expected "
+                f"{expected_width}x{expected_height} at scale={args.scale}"
             )
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
@@ -400,6 +426,9 @@ def main() -> int:
         "output_sha256": sha256(output),
         "width": shot_width,
         "height": shot_height,
+        "device_scale_factor": args.scale,
+        "logical_width": args.width,
+        "logical_height": args.height,
         **captured["metadata"],
     }
     metadata_path = args.metadata

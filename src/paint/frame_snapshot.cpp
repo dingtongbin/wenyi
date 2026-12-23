@@ -843,6 +843,56 @@ void TranslateVerb(PathVerb* verb, float offset_x, float offset_y) {
   }
 }
 
+float DeviceEffectScale(const Affine2D& transform) {
+  // Largest singular value of the transform's linear part: the physical
+  // pixels per logical unit for blur radii under scale/rotation transforms.
+  const float a = transform.m[0] * transform.m[0] + transform.m[1] * transform.m[1];
+  const float b = transform.m[2] * transform.m[2] + transform.m[3] * transform.m[3];
+  const float dot = transform.m[0] * transform.m[2] + transform.m[1] * transform.m[3];
+  const float mean = (a + b) * 0.5f;
+  const float spread = std::sqrt(std::max(0.0f, (a - b) * (a - b) * 0.25f + dot * dot));
+  return std::sqrt(std::max(0.0f, mean + spread));
+}
+
+void TransformEffectOffset(const Affine2D& transform, float* x, float* y) {
+  const float local_x = *x;
+  const float local_y = *y;
+  *x = transform.m[0] * local_x + transform.m[2] * local_y;
+  *y = transform.m[1] * local_x + transform.m[3] * local_y;
+}
+
+void ScaleEffectValues(const Affine2D& transform, float* blur, float* shadow_blur,
+                       float* shadow_offset_x, float* shadow_offset_y, float* ambient_blur,
+                       float* ambient_offset_x, float* ambient_offset_y) {
+  const float scale = DeviceEffectScale(transform);
+  // Style/canvas effect distances are logical pixels. Store device-space
+  // values in the snapshot so both backends and effect-margin analysis share
+  // one multi-DPI interpretation.
+  *blur = std::max(0.0f, *blur) * scale;
+  *shadow_blur = std::max(0.0f, *shadow_blur) * scale;
+  *ambient_blur = std::max(0.0f, *ambient_blur) * scale;
+  TransformEffectOffset(transform, shadow_offset_x, shadow_offset_y);
+  TransformEffectOffset(transform, ambient_offset_x, ambient_offset_y);
+}
+
+void ScalePaintEffects(PaintState* state, const Affine2D& transform) {
+  if (state == nullptr) {
+    return;
+  }
+  ScaleEffectValues(transform, &state->blur, &state->shadow_blur, &state->shadow_offset_x,
+                    &state->shadow_offset_y, &state->shadow_ambient_blur,
+                    &state->shadow_ambient_offset_x, &state->shadow_ambient_offset_y);
+}
+
+void ScaleLayerEffects(PaintLayer* layer, const Affine2D& transform) {
+  if (layer == nullptr) {
+    return;
+  }
+  ScaleEffectValues(transform, &layer->blur, &layer->shadow_blur, &layer->shadow_offset_x,
+                    &layer->shadow_offset_y, &layer->shadow_ambient_blur,
+                    &layer->shadow_ambient_offset_x, &layer->shadow_ambient_offset_y);
+}
+
 PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& command) {
   PaintState state = node_state;
   state.opacity *= command.opacity;
@@ -922,6 +972,8 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
         paint.path.verbs = path;
         paint.path.state = CanvasPaint(node_state, command);
+        ScalePaintEffects(&paint.path.state,
+                          AffineMultiply(paint.path.state.transform, command.transform));
         paint.path.color = command.color;
         paint.path.fill_rule = command.rule;
         paint.path.shape = path_shape;
@@ -954,6 +1006,8 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
         paint.path.verbs = path;
         paint.path.state = CanvasPaint(node_state, command);
+        ScalePaintEffects(&paint.path.state,
+                          AffineMultiply(paint.path.state.transform, command.transform));
         paint.path.color = command.stroke.color;
         paint.path.stroke = true;
         paint.path.stroke_width = command.stroke.width;
@@ -984,6 +1038,7 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         paint.image.state.transform =
             AffineMultiply(paint.image.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        ScalePaintEffects(&paint.image.state, paint.image.state.transform);
         break;
       }
       case CanvasCommandType::kDrawText: {
@@ -998,6 +1053,7 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         paint.text.state.transform =
             AffineMultiply(paint.text.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        ScalePaintEffects(&paint.text.state, paint.text.state.transform);
         break;
       }
       case CanvasCommandType::kRestore:
@@ -1518,6 +1574,7 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     layer.layer.shadow_ambient_offset_x = node.style.shadow_ambient_offset_x;
     layer.layer.shadow_ambient_offset_y = node.style.shadow_ambient_offset_y;
     layer.layer.shadow_ambient_blur = node.style.shadow_ambient_blur;
+    ScaleLayerEffects(&layer.layer, state.transform);
   }
 
   if ((paint_flags & kNodePaintBackground) != 0) {

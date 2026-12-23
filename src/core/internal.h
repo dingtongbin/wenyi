@@ -934,12 +934,16 @@ struct TileCache {
 // again into the same buffer without copying cached tiles only when the frame
 // snapshot content is proven identical to the frame that produced the pixels
 // already stored in the buffer. The frame pointer plus frame id, content
-// generation and render-affecting context state form that tag.
+// generation and render-affecting context state form that tag. The software
+// serial binds recycled pixels to the exact retained tile-cache state and is
+// advanced after every successful software render; a debug overlay makes the
+// buffer non-reusable because overlays are drawn after tile rasterization.
 struct CaptureBufferMeta {
   const void* frame = nullptr;
   uint64_t frame_id = 0;
   uint64_t content_generation = 0;
   uint64_t scale_epoch = 0;
+  uint64_t software_serial = 0;
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t debug_flags = 0;
@@ -969,6 +973,7 @@ struct SoftwareFrameState {
   std::vector<CommandAnalysis> analysis;
   bool valid = false;
   uint64_t frame_id = 0;
+  uint64_t serial = 0;
   uint32_t width = 0;
   uint32_t height = 0;
   wy_color clear_color = {};

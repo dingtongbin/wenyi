@@ -4,6 +4,7 @@
 // reusable scratch storage across sizes, padded strides with clips/layers/
 // effects, text cache hash index and fallback, and exact-damage updates.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -526,6 +527,377 @@ bool TestExactDamageAndTextUpdates() {
   return ok;
 }
 
+using wenyi::software::Clip;
+using wenyi::software::ClipKind;
+using wenyi::software::ClipRowEvaluator;
+using wenyi::software::Span;
+using wenyi::software::Surface;
+
+Clip MakeTestRectClip(wy_rect rect) {
+  Clip clip;
+  clip.kind = ClipKind::kRect;
+  clip.rect = rect;
+  clip.bounds = wenyi::software::Bounds{rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
+  return clip;
+}
+
+Clip MakeTestRoundedClip(wy_rect rect, float rx, float ry) {
+  Clip clip;
+  clip.kind = ClipKind::kRoundedRect;
+  clip.rect = rect;
+  for (int index = 0; index < 4; ++index) {
+    clip.radius_x[index] = rx;
+    clip.radius_y[index] = ry;
+  }
+  clip.bounds = wenyi::software::Bounds{rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
+  return clip;
+}
+
+Clip MakeTestRoundedClip(wy_rect rect, const float rx[4], const float ry[4]) {
+  Clip clip;
+  clip.kind = ClipKind::kRoundedRect;
+  clip.rect = rect;
+  for (int index = 0; index < 4; ++index) {
+    clip.radius_x[index] = rx[index];
+    clip.radius_y[index] = ry[index];
+  }
+  clip.bounds = wenyi::software::Bounds{rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
+  return clip;
+}
+
+Clip MakeTestCoveringPathClip() {
+  Clip clip;
+  clip.kind = ClipKind::kPath;
+  clip.rule = WY_FILL_NONZERO;
+  const wy_rect rect{-64.0f, -64.0f, 320.0f, 240.0f};
+  wenyi::software::AddSegment(clip.segments, rect.x, rect.y, rect.x + rect.w, rect.y);
+  wenyi::software::AddSegment(clip.segments, rect.x + rect.w, rect.y, rect.x + rect.w,
+                              rect.y + rect.h);
+  wenyi::software::AddSegment(clip.segments, rect.x + rect.w, rect.y + rect.h, rect.x,
+                              rect.y + rect.h);
+  wenyi::software::AddSegment(clip.segments, rect.x, rect.y + rect.h, rect.x, rect.y);
+  clip.bounds = wenyi::software::Bounds{rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
+  return clip;
+}
+
+float TestColumnCoverage(const ClipRowEvaluator& evaluator, int column) {
+  for (const auto& range : evaluator.full_columns()) {
+    if (column >= range.first && column < range.second) {
+      return 1.0f;
+    }
+  }
+  for (const auto& range : evaluator.edge_columns()) {
+    if (column >= range.first && column < range.second) {
+      return evaluator.EdgeCoverage(column);
+    }
+  }
+  return 0.0f;
+}
+
+float TestSpanCoverage(const std::vector<Span>& spans, int column) {
+  const float x0 = static_cast<float>(column);
+  const float x1 = x0 + 1.0f;
+  float total = 0.0f;
+  for (const Span& span : spans) {
+    const float overlap = std::min(x1, span.end) - std::max(x0, span.start);
+    if (overlap > 0.0f) {
+      total += overlap;
+    }
+  }
+  return total;
+}
+
+bool CompareTestEvaluators(const std::vector<Clip>& fast_clips,
+                           const std::vector<Clip>& reference_clips, const Surface& surface, int y0,
+                           int y1, const char* label) {
+  ClipRowEvaluator fast;
+  ClipRowEvaluator reference;
+  if (!Check(fast.Initialize(fast_clips, surface), label) ||
+      !Check(reference.Initialize(reference_clips, surface), label)) {
+    return false;
+  }
+  for (int y = y0; y < y1; ++y) {
+    const bool fast_has_row = fast.BuildRowBands(y);
+    const bool reference_has_row = reference.BuildRowBands(y);
+    if (!Check(fast_has_row == reference_has_row, label)) {
+      return false;
+    }
+    if (fast_has_row) {
+      if (!Check(fast.full_columns() == reference.full_columns(), label) ||
+          !Check(fast.edge_columns() == reference.edge_columns(), label)) {
+        std::fprintf(stderr, "row=%d full=%zu/%zu edge=%zu/%zu\n", y, fast.full_columns().size(),
+                     reference.full_columns().size(), fast.edge_columns().size(),
+                     reference.edge_columns().size());
+        for (const auto& r : fast.full_columns())
+          std::fprintf(stderr, " fast full %d %d\n", r.first, r.second);
+        for (const auto& r : reference.full_columns())
+          std::fprintf(stderr, " ref full %d %d\n", r.first, r.second);
+        for (const auto& r : fast.edge_columns())
+          std::fprintf(stderr, " fast edge %d %d\n", r.first, r.second);
+        for (const auto& r : reference.edge_columns())
+          std::fprintf(stderr, " ref edge %d %d\n", r.first, r.second);
+        return false;
+      }
+      for (int x = fast.scissor_x0(); x < fast.scissor_x1(); ++x) {
+        const float fast_coverage = TestColumnCoverage(fast, x);
+        const float reference_coverage = TestColumnCoverage(reference, x);
+        if (std::fabs(fast_coverage - reference_coverage) > 1.0e-4f) {
+          std::fprintf(
+              stderr, "software renderer clip row coverage mismatch row=%d col=%d fast=%f ref=%f\n",
+              y, x, static_cast<double>(fast_coverage), static_cast<double>(reference_coverage));
+          Check(false, label);
+          return false;
+        }
+      }
+    }
+    std::vector<Span> fast_spans;
+    std::vector<Span> reference_spans;
+    fast.SpansAt(static_cast<float>(y) + 0.5f, &fast_spans);
+    reference.SpansAt(static_cast<float>(y) + 0.5f, &reference_spans);
+    if (!Check(fast_spans.size() == reference_spans.size(), label)) {
+      std::fprintf(stderr, "spans row=%d size=%zu/%zu\n", y, fast_spans.size(),
+                   reference_spans.size());
+      return false;
+    }
+    for (size_t index = 0; index < fast_spans.size(); ++index) {
+      if (std::fabs(fast_spans[index].start - reference_spans[index].start) > 1.0e-3f ||
+          std::fabs(fast_spans[index].end - reference_spans[index].end) > 1.0e-3f) {
+        std::fprintf(stderr, "spans row=%d idx=%zu fast=(%f,%f) ref=(%f,%f)\n", y, index,
+                     static_cast<double>(fast_spans[index].start),
+                     static_cast<double>(fast_spans[index].end),
+                     static_cast<double>(reference_spans[index].start),
+                     static_cast<double>(reference_spans[index].end));
+        Check(false, label);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool VerifyTestRowBandsAgainstSpans(const std::vector<Clip>& clips, const Surface& surface, int y0,
+                                    int y1, const char* label) {
+  ClipRowEvaluator evaluator;
+  if (!Check(evaluator.Initialize(clips, surface), label)) {
+    return false;
+  }
+  for (int y = y0; y < y1; ++y) {
+    const bool has_row = evaluator.BuildRowBands(y);
+    std::array<std::vector<Span>, wenyi::software::kClipSubSamples> sub_spans;
+    for (int sub = 0; sub < wenyi::software::kClipSubSamples; ++sub) {
+      const float sample_y =
+          static_cast<float>(y) +
+          (static_cast<float>(sub) + 0.5f) / static_cast<float>(wenyi::software::kClipSubSamples);
+      evaluator.SpansAt(sample_y, &sub_spans[static_cast<size_t>(sub)]);
+    }
+    for (int x = evaluator.scissor_x0(); x < evaluator.scissor_x1(); ++x) {
+      float reference_coverage = 0.0f;
+      for (const auto& spans : sub_spans) {
+        reference_coverage += TestSpanCoverage(spans, x);
+      }
+      reference_coverage /= static_cast<float>(wenyi::software::kClipSubSamples);
+      const float actual_coverage = has_row ? TestColumnCoverage(evaluator, x) : 0.0f;
+      if (std::fabs(actual_coverage - reference_coverage) > 1.0e-4f) {
+        std::fprintf(stderr,
+                     "software renderer clip band mismatch row=%d col=%d actual=%f ref=%f\n", y, x,
+                     static_cast<double>(actual_coverage), static_cast<double>(reference_coverage));
+        Check(false, label);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool TestClipFastPathGeometry() {
+  bool ok = true;
+  const Surface surface{nullptr, 160, 100, 0};
+
+  const Clip aligned_rounded =
+      MakeTestRoundedClip(wy_rect{20.0f, 10.0f, 80.0f, 60.0f}, 10.0f, 10.0f);
+  const std::vector<Clip> single{aligned_rounded};
+  const Clip covering_path = MakeTestCoveringPathClip();
+  const std::vector<Clip> fallback{aligned_rounded, covering_path};
+  ok = CompareTestEvaluators(single, fallback, surface, 6, 74,
+                             "rounded interior fast path matches path fallback") &&
+       ok;
+
+  ClipRowEvaluator aligned_eval;
+  ok = Check(aligned_eval.Initialize(single, surface), "aligned evaluator initializes") && ok;
+  size_t max_span_scratch = 0;
+  for (int y = 20; y < 60; ++y) {
+    const bool has_row = aligned_eval.BuildRowBands(y);
+    ok = Check(has_row, "aligned interior row builds bands") && ok;
+    max_span_scratch = std::max(max_span_scratch, aligned_eval.current_span_scratch_size());
+  }
+  ok = Check(max_span_scratch <= 1, "interior fast path does not grow span scratch per row") && ok;
+  ok = Check(aligned_eval.BuildRowBands(35) && aligned_eval.edge_columns().empty() &&
+                 aligned_eval.full_columns().size() == 1 &&
+                 aligned_eval.full_columns()[0].first == aligned_eval.scissor_x0() &&
+                 aligned_eval.full_columns()[0].second == aligned_eval.scissor_x1(),
+             "aligned interior row returns one full clip span") &&
+       ok;
+
+  const float rx[4] = {10.5f, 8.0f, 12.0f, 7.25f};
+  const float ry[4] = {9.0f, 11.0f, 6.5f, 10.25f};
+  const Clip fractional_rounded =
+      MakeTestRoundedClip(wy_rect{20.25f, 10.5f, 80.5f, 60.25f}, rx, ry);
+  const std::vector<Clip> fractional{fractional_rounded};
+  const std::vector<Clip> fractional_fallback{fractional_rounded, covering_path};
+  ok = CompareTestEvaluators(fractional, fractional_fallback, surface, 6, 74,
+                             "fractional rounded clip matches fallback") &&
+       ok;
+
+  const Clip rect_clip = MakeTestRectClip(wy_rect{10.0f, 20.0f, 80.0f, 60.0f});
+  const Clip fractional_cover_test =
+      MakeTestRoundedClip(wy_rect{10.25f, 5.5f, 100.75f, 80.5f}, 12.0f, 12.0f);
+  ok = Check(wenyi::software::ClipSetCoversBounds({rect_clip}, 10.0f, 20.0f, 90.0f, 80.0f),
+             "rect clip covers inclusive bounds") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({rect_clip}, 9.9f, 20.0f, 90.0f, 80.0f),
+             "rect clip rejects left overhang") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({rect_clip}, 10.0f, 20.0f, 90.1f, 80.0f),
+             "rect clip rejects right overhang") &&
+       ok;
+  ok = Check(wenyi::software::ClipSetCoversBounds({fractional_cover_test}, 11.0f, 17.5f, 111.0f,
+                                                  74.0f),
+             "fractional rounded clip covers interior band") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({fractional_cover_test}, 10.9f, 17.5f, 111.0f,
+                                                   74.0f),
+             "fractional rounded clip rejects subpixel left edge") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({fractional_cover_test}, 11.0f, 17.49f, 111.0f,
+                                                   74.0f),
+             "fractional rounded clip rejects corner influence") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({fractional_cover_test}, 11.0f, 17.5f, 111.1f,
+                                                   74.0f),
+             "fractional rounded clip rejects right overhang") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({fractional_cover_test}, 11.0f, 17.5f, 111.0f,
+                                                   74.1f),
+             "fractional rounded clip rejects lower overhang") &&
+       ok;
+  const float variant_rx[4] = {8.0f, 8.0f, 8.0f, 8.0f};
+  const float variant_ry[4] = {4.0f, 12.0f, 6.0f, 3.0f};
+  const Clip variant_rounded =
+      MakeTestRoundedClip(wy_rect{10.0f, 5.0f, 100.0f, 80.0f}, variant_rx, variant_ry);
+  ok = Check(wenyi::software::ClipSetCoversBounds({variant_rounded}, 11.0f, 17.0f, 110.0f, 79.0f),
+             "nonuniform rounded corner influence limits interior band") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({variant_rounded}, 11.0f, 16.9f, 110.0f, 79.0f),
+             "nonuniform rounded top influence rejects above limit") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({variant_rounded}, 11.0f, 17.0f, 110.0f, 79.1f),
+             "nonuniform rounded bottom influence rejects below limit") &&
+       ok;
+  ok = Check(wenyi::software::ClipSetCoversBounds({rect_clip, fractional_cover_test}, 11.0f, 20.0f,
+                                                  90.0f, 74.0f),
+             "multiple covering clips accepted") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({rect_clip, fractional_cover_test}, 9.0f, 20.0f,
+                                                   90.0f, 74.0f),
+             "multiple clips require every clip coverage") &&
+       ok;
+  Clip empty_clip;
+  empty_clip.empty = true;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({empty_clip}, 0.0f, 0.0f, 10.0f, 10.0f),
+             "empty clip never covers") &&
+       ok;
+  ok = Check(!wenyi::software::ClipSetCoversBounds({covering_path}, 0.0f, 0.0f, 10.0f, 10.0f),
+             "path clip is never assumed covering") &&
+       ok;
+
+  ClipRowEvaluator filtered;
+  const float cover_bounds[4] = {30.0f, 30.0f, 70.0f, 50.0f};
+  ok = Check(filtered.Initialize(single, surface, cover_bounds) && !filtered.has_shape_clips(),
+             "cover bounds omit fully covering rounded clip") &&
+       ok;
+  const float partial_bounds[4] = {8.0f, 30.0f, 70.0f, 50.0f};
+  ok = Check(filtered.Initialize(single, surface, partial_bounds) && filtered.has_shape_clips(),
+             "partial bounds keep rounded clip") &&
+       ok;
+  ok = Check(filtered.Initialize(fallback, surface, cover_bounds) && filtered.has_shape_clips(),
+             "cover bounds keep non-covering path clip") &&
+       ok;
+
+  const std::vector<Clip> nested{
+      MakeTestRectClip(wy_rect{8.0f, 6.0f, 144.0f, 86.0f}),
+      MakeTestRoundedClip(wy_rect{20.25f, 10.5f, 92.5f, 62.25f}, 14.0f, 14.0f),
+      MakeTestRoundedClip(wy_rect{36.5f, 22.25f, 45.5f, 29.75f}, 9.0f, 7.5f),
+  };
+  ok = VerifyTestRowBandsAgainstSpans(nested, surface, 2, 96,
+                                      "nested fractional clip bands match spans") &&
+       ok;
+  return ok;
+}
+
+bool TestPersistentDebugOverlayTransition() {
+  constexpr uint32_t kWidth = 300;
+  constexpr uint32_t kHeight = 128;
+  auto build_scene = [](wy_context* ctx) {
+    wy_style root_style = {};
+    wy_style_init(&root_style, sizeof(root_style));
+    root_style.background = wy_color{12, 16, 24, 255};
+    wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+    wy_style box_style = {};
+    wy_style_init(&box_style, sizeof(box_style));
+    SetAbsoluteBoxStyle(&box_style, 40.0f, 30.0f, 90.0f, 50.0f);
+    box_style.background = wy_color{40, 90, 150, 255};
+    for (float& radius : box_style.border_radius) {
+      radius = 8.0f;
+    }
+    wy_box_create(ctx, wy_context_root(ctx), &box_style);
+  };
+  wy_context* clean_ref = CreateSoftwareContext(kWidth, kHeight, 1);
+  wy_context* ctx = CreateSoftwareContext(kWidth, kHeight, 1);
+  bool ok = Check(clean_ref != nullptr && ctx != nullptr, "persistent debug contexts create");
+  if (clean_ref == nullptr || ctx == nullptr) {
+    if (clean_ref != nullptr) {
+      wy_context_destroy(clean_ref);
+    }
+    if (ctx != nullptr) {
+      wy_context_destroy(ctx);
+    }
+    return false;
+  }
+  build_scene(clean_ref);
+  Captured clean;
+  ok = Check(Capture(clean_ref, &clean), "persistent debug reference captures") && ok;
+  wy_context_destroy(clean_ref);
+
+  build_scene(ctx);
+  const uint32_t debug_flags = WY_DEBUG_LAYOUT | WY_DEBUG_PAINT | WY_DEBUG_TILES;
+  wy_context_set_debug_flags(ctx, debug_flags);
+  ok = Check(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, "persistent debug commit") && ok;
+  ok = Check(RenderPersistent(ctx), "persistent debug render succeeds") && ok;
+  ok = Check(!SameImageCaptured(ctx->software_image, clean),
+             "persistent debug frame contains overlays") &&
+       ok;
+  wy_context_set_debug_flags(ctx, 0);
+  ok = Check(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, "persistent clean commit") && ok;
+  ok = Check(RenderPersistent(ctx), "persistent clean render succeeds") && ok;
+  ok = Check(SameImageCaptured(ctx->software_image, clean),
+             "persistent debug-off frame has no overlay leakage") &&
+       ok;
+  wy_context_set_debug_flags(ctx, debug_flags);
+  ok = Check(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, "persistent re-enable commit") && ok;
+  ok = Check(RenderPersistent(ctx), "persistent re-enable render succeeds") && ok;
+  ok = Check(!SameImageCaptured(ctx->software_image, clean),
+             "persistent re-enabled debug frame has overlays") &&
+       ok;
+  wy_context_set_debug_flags(ctx, 0);
+  ok = Check(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0, "persistent re-clear commit") && ok;
+  ok = Check(RenderPersistent(ctx), "persistent re-clear render succeeds") && ok;
+  ok = Check(SameImageCaptured(ctx->software_image, clean),
+             "persistent re-cleared frame has no overlay leakage") &&
+       ok;
+  wy_context_destroy(ctx);
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -533,6 +905,8 @@ int main() {
   ok = TestThreadCountsAndRepeatedCapture() && ok;
   ok = TestScratchReusePaddedStrideAndTextCache() && ok;
   ok = TestExactDamageAndTextUpdates() && ok;
+  ok = TestClipFastPathGeometry() && ok;
+  ok = TestPersistentDebugOverlayTransition() && ok;
   if (ok) {
     std::printf("software renderer regressions ok\n");
     return 0;

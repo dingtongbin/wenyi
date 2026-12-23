@@ -112,6 +112,8 @@ class ClipRowEvaluator {
                   const float* cover_bounds = nullptr);
   bool valid() const { return valid_; }
   bool has_shape_clips() const { return has_shape_clips_; }
+  // Renderer regression diagnostic for per-row scratch accumulation.
+  size_t current_span_scratch_size() const { return current_spans_.size(); }
   int scissor_x0() const { return scissor_x0_; }
   int scissor_y0() const { return scissor_y0_; }
   int scissor_x1() const { return scissor_x1_; }

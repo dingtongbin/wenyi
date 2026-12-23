@@ -24,6 +24,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -785,6 +786,42 @@ void TestSoftwareCaptureReuse() {
   wy_context_destroy(ctx);
 }
 
+struct SoftwareCapturePixels {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  std::vector<uint8_t> rgba;
+  bool ok = false;
+};
+
+SoftwareCapturePixels CopySoftwareCapture(wy_image* image) {
+  SoftwareCapturePixels out;
+  if (image == nullptr) {
+    return out;
+  }
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+  const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+  if (pixels == nullptr || width == 0 || height == 0 || stride < width * 4) {
+    return out;
+  }
+  out.width = width;
+  out.height = height;
+  out.rgba.resize(static_cast<size_t>(width) * height * 4);
+  for (uint32_t y = 0; y < height; ++y) {
+    std::memcpy(out.rgba.data() + static_cast<size_t>(y) * width * 4,
+                pixels + static_cast<size_t>(y) * stride, static_cast<size_t>(width) * 4);
+  }
+  out.ok = true;
+  return out;
+}
+
+bool SameSoftwareCapture(const SoftwareCapturePixels& a, const SoftwareCapturePixels& b) {
+  return a.ok && b.ok && a.width == b.width && a.height == b.height &&
+         a.rgba.size() == b.rgba.size() &&
+         std::memcmp(a.rgba.data(), b.rgba.data(), a.rgba.size()) == 0;
+}
+
 void TestSoftwareCaptureTileBufferReuse() {
   wy_config config = {};
   wy_config_init(&config);
@@ -944,6 +981,185 @@ void TestSoftwareRoundedClipCapture() {
     wy_image_release(image);
   }
   wy_context_destroy(ctx);
+}
+
+void TestSoftwareCaptureHeldBufferOrdering() {
+  wy_config config = {};
+  wy_config_init(&config);
+  config.width = 320;
+  config.height = 128;
+  config.headless = 1;
+  config.renderer = WY_RENDERER_SOFTWARE;
+  config.allow_software_fallback = 0;
+  wy_context* ctx = wy_context_create(&config);
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  wy_style root_style = {};
+  wy_style_init(&root_style, sizeof(root_style));
+  root_style.background = wy_color{200, 30, 40, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+  wy_style left_style = {};
+  wy_style_init(&left_style, sizeof(left_style));
+  left_style.position = WY_POSITION_ABSOLUTE;
+  left_style.left.kind = WY_LENGTH_PX;
+  left_style.left.value = 10.0f;
+  left_style.top.kind = WY_LENGTH_PX;
+  left_style.top.value = 10.0f;
+  left_style.width.kind = WY_LENGTH_PX;
+  left_style.width.value = 60.0f;
+  left_style.height.kind = WY_LENGTH_PX;
+  left_style.height.value = 60.0f;
+  left_style.background = wy_color{20, 180, 60, 255};
+  WY_TEST_CHECK(wy_box_create(ctx, wy_context_root(ctx), &left_style) != 0);
+  wy_style right_style = left_style;
+  right_style.left.value = 280.0f;
+  right_style.width.value = 30.0f;
+  right_style.background = wy_color{30, 60, 200, 255};
+  const wy_node right_box = wy_box_create(ctx, wy_context_root(ctx), &right_style);
+  WY_TEST_CHECK(right_box != 0);
+  WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+
+  wy_image* held_a = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &held_a), WY_OK);
+  WY_TEST_CHECK(held_a != nullptr);
+  if (held_a == nullptr) {
+    wy_context_destroy(ctx);
+    return;
+  }
+  const SoftwareCapturePixels pixels_a = CopySoftwareCapture(held_a);
+  WY_TEST_CHECK(pixels_a.ok);
+  WY_TEST_CHECK_EQ(pixels_a.rgba[(static_cast<size_t>(40) * 320 + 290) * 4], 30);
+  WY_TEST_CHECK_EQ(pixels_a.rgba[(static_cast<size_t>(40) * 320 + 290) * 4 + 2], 200);
+
+  // Dirty uncommitted frame B while A is still held; B uses a second buffer
+  // because the single recycle slot has no buffer until an image is released.
+  right_style.background = wy_color{220, 180, 20, 255};
+  WY_TEST_CHECK(wy_node_set_style(ctx, right_box, &right_style) == WY_OK);
+  wy_image* dirty_b = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &dirty_b), WY_OK);
+  WY_TEST_CHECK(dirty_b != nullptr);
+  if (dirty_b == nullptr) {
+    wy_image_release(held_a);
+    wy_context_destroy(ctx);
+    return;
+  }
+  const SoftwareCapturePixels pixels_b = CopySoftwareCapture(dirty_b);
+  WY_TEST_CHECK(pixels_b.ok);
+  WY_TEST_CHECK_EQ(pixels_b.rgba[(static_cast<size_t>(40) * 320 + 290) * 4], 220);
+  WY_TEST_CHECK_EQ(pixels_b.rgba[(static_cast<size_t>(40) * 320 + 290) * 4 + 1], 180);
+
+  // Release A before B so the pool keeps A's pixels with A's valid metadata
+  // while the retained software frame/tile cache already describes B.
+  wy_image_release(held_a);
+  wy_image_release(dirty_b);
+
+  wy_image* recaptured = nullptr;
+  WY_TEST_CHECK_EQ(wy_context_capture(ctx, &recaptured), WY_OK);
+  WY_TEST_CHECK(recaptured != nullptr);
+  if (recaptured != nullptr) {
+    const SoftwareCapturePixels pixels_c = CopySoftwareCapture(recaptured);
+    WY_TEST_CHECK(pixels_c.ok);
+    WY_TEST_CHECK(SameSoftwareCapture(pixels_b, pixels_c));
+    wy_image_release(recaptured);
+  }
+  wy_context_destroy(ctx);
+}
+
+void TestSoftwareDebugOverlayCaptureReuse() {
+  constexpr uint32_t kWidth = 300;
+  constexpr uint32_t kHeight = 128;
+  auto build_scene = [](wy_context* ctx) {
+    wy_style root_style = {};
+    wy_style_init(&root_style, sizeof(root_style));
+    root_style.background = wy_color{12, 16, 24, 255};
+    WY_TEST_CHECK(wy_node_set_style(ctx, wy_context_root(ctx), &root_style) == WY_OK);
+    wy_style box_style = {};
+    wy_style_init(&box_style, sizeof(box_style));
+    box_style.position = WY_POSITION_ABSOLUTE;
+    box_style.left.kind = WY_LENGTH_PX;
+    box_style.left.value = 40.0f;
+    box_style.top.kind = WY_LENGTH_PX;
+    box_style.top.value = 30.0f;
+    box_style.width.kind = WY_LENGTH_PX;
+    box_style.width.value = 90.0f;
+    box_style.height.kind = WY_LENGTH_PX;
+    box_style.height.value = 50.0f;
+    box_style.background = wy_color{40, 90, 150, 255};
+    for (float& radius : box_style.border_radius) {
+      radius = 8.0f;
+    }
+    WY_TEST_CHECK(wy_box_create(ctx, wy_context_root(ctx), &box_style) != 0);
+  };
+  auto create_ctx = [&]() {
+    wy_config config = {};
+    wy_config_init(&config);
+    config.width = kWidth;
+    config.height = kHeight;
+    config.headless = 1;
+    config.renderer = WY_RENDERER_SOFTWARE;
+    config.allow_software_fallback = 0;
+    return wy_context_create(&config);
+  };
+  auto capture = [&](wy_context* ctx) {
+    wy_image* image = nullptr;
+    WY_TEST_CHECK_EQ(wy_context_capture(ctx, &image), WY_OK);
+    SoftwareCapturePixels pixels = CopySoftwareCapture(image);
+    WY_TEST_CHECK(pixels.ok);
+    if (image != nullptr) {
+      wy_image_release(image);
+    }
+    return pixels;
+  };
+  const uint32_t debug_flags = WY_DEBUG_LAYOUT | WY_DEBUG_PAINT | WY_DEBUG_TILES;
+
+  wy_context* clean_ref_ctx = create_ctx();
+  WY_TEST_CHECK(clean_ref_ctx != nullptr);
+  SoftwareCapturePixels clean_ref;
+  if (clean_ref_ctx != nullptr) {
+    build_scene(clean_ref_ctx);
+    WY_TEST_CHECK(wy_context_commit(clean_ref_ctx, WY_COMMIT_FORCE) != 0);
+    clean_ref = capture(clean_ref_ctx);
+    wy_context_destroy(clean_ref_ctx);
+  }
+  wy_context* debug_ref_ctx = create_ctx();
+  WY_TEST_CHECK(debug_ref_ctx != nullptr);
+  SoftwareCapturePixels debug_ref;
+  if (debug_ref_ctx != nullptr) {
+    build_scene(debug_ref_ctx);
+    wy_context_set_debug_flags(debug_ref_ctx, debug_flags);
+    WY_TEST_CHECK(wy_context_commit(debug_ref_ctx, WY_COMMIT_FORCE) != 0);
+    debug_ref = capture(debug_ref_ctx);
+    wy_context_destroy(debug_ref_ctx);
+  }
+  WY_TEST_CHECK(clean_ref.ok && debug_ref.ok);
+  WY_TEST_CHECK(!SameSoftwareCapture(clean_ref, debug_ref));
+
+  wy_context* ctx = create_ctx();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx != nullptr) {
+    build_scene(ctx);
+    wy_context_set_debug_flags(ctx, debug_flags);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const SoftwareCapturePixels debug_first = capture(ctx);
+    WY_TEST_CHECK(SameSoftwareCapture(debug_first, debug_ref));
+    const SoftwareCapturePixels debug_second = capture(ctx);
+    WY_TEST_CHECK(SameSoftwareCapture(debug_second, debug_ref));
+
+    wy_context_set_debug_flags(ctx, 0);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const SoftwareCapturePixels clean_after_debug = capture(ctx);
+    WY_TEST_CHECK(SameSoftwareCapture(clean_after_debug, clean_ref));
+    WY_TEST_CHECK(!SameSoftwareCapture(clean_after_debug, debug_ref));
+
+    wy_context_set_debug_flags(ctx, debug_flags);
+    WY_TEST_CHECK(wy_context_commit(ctx, WY_COMMIT_FORCE) != 0);
+    const SoftwareCapturePixels debug_after_clean = capture(ctx);
+    WY_TEST_CHECK(SameSoftwareCapture(debug_after_clean, debug_ref));
+    WY_TEST_CHECK(!SameSoftwareCapture(debug_after_clean, clean_ref));
+    wy_context_destroy(ctx);
+  }
 }
 
 void TestSoftwareCanvasCapture() {
@@ -9929,6 +10145,8 @@ int main() {
   TestSoftwareCaptureReuse();
   TestSoftwareCaptureTileBufferReuse();
   TestSoftwareRoundedClipCapture();
+  TestSoftwareCaptureHeldBufferOrdering();
+  TestSoftwareDebugOverlayCaptureReuse();
   TestSnapshotZOrderAndReuse();
   TestSoftwareCanvasCapture();
   TestCanvasRecording();

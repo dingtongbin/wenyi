@@ -243,7 +243,6 @@ void RenderTileJob(wy_context* ctx, const FrameSnapshot& frame, const Tile& tile
                 pixels->data() + static_cast<size_t>(row) * row_bytes, row_bytes);
   }
 }
-
 void DrawDebugOutline(Surface& surface, wy_rect rect, wy_color color) {
   if (rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
@@ -382,6 +381,7 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
     out->rgba.assign(required_bytes, 0);
   }
   const bool reusable = size_known && !dimensions_changed && !buffer_missing &&
+                        ctx->debug_flags == 0 && ctx->software_frame.debug_flags == 0 &&
                         (out == &ctx->software_image || out->tiles_reusable);
   Surface surface{out->rgba.data(), static_cast<int>(out->width), static_cast<int>(out->height),
                   static_cast<int>(out->stride)};
@@ -786,15 +786,14 @@ bool RenderSoftwareTiles(wy_context* ctx, const FrameSnapshot& frame, Image* out
   ctx->stats.tile_cache_hits = hits;
   ctx->stats.tile_cache_misses = misses;
   SetSoftwareTextCache(nullptr);
+  ++state.serial;
   return true;
 }
 
 }  // namespace wenyi::software
-
 namespace wenyi {
 
 bool RenderSoftware(wy_context* ctx, const FrameSnapshot& frame, Image* out) {
   return software::RenderSoftwareTiles(ctx, frame, out);
 }
-
 }  // namespace wenyi

@@ -529,8 +529,10 @@ void ClipRowEvaluator::SpansAt(float y, std::vector<Span>* out) {
     if (clip_spans_.empty()) {
       return;
     }
-    IntersectSpans(current_spans_, clip_spans_, &intersection_a_);
-    current_spans_.swap(intersection_a_);
+    // Keep row-band accumulation in intersection_a_ untouched; SpansAt uses
+    // intersection_b_ as its per-sample intersection scratch.
+    IntersectSpans(current_spans_, clip_spans_, &intersection_b_);
+    current_spans_.swap(intersection_b_);
     if (current_spans_.empty()) {
       return;
     }
@@ -564,7 +566,6 @@ bool ClipRowEvaluator::BuildRowBands(int y) {
         }
         union_columns_.emplace_back(x0, x1);
         full_columns_.emplace_back(x0, x1);
-        current_spans_.push_back(Span{start, end});
         return true;
       }
     }

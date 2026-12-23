@@ -32,11 +32,11 @@ constexpr int32_t kMaxSurfaceDimension = 8192;
 bool SameCaptureMeta(const wenyi::CaptureBufferMeta& a, const wenyi::CaptureBufferMeta& b) {
   return a.valid && b.valid && a.frame == b.frame && a.frame_id == b.frame_id &&
          a.content_generation == b.content_generation && a.scale_epoch == b.scale_epoch &&
-         a.width == b.width && a.height == b.height && a.debug_flags == b.debug_flags &&
-         a.render_scale == b.render_scale && a.content_offset_x == b.content_offset_x &&
-         a.content_offset_y == b.content_offset_y && a.clear_color.r == b.clear_color.r &&
-         a.clear_color.g == b.clear_color.g && a.clear_color.b == b.clear_color.b &&
-         a.clear_color.a == b.clear_color.a;
+         a.software_serial == b.software_serial && a.width == b.width && a.height == b.height &&
+         a.debug_flags == b.debug_flags && a.render_scale == b.render_scale &&
+         a.content_offset_x == b.content_offset_x && a.content_offset_y == b.content_offset_y &&
+         a.clear_color.r == b.clear_color.r && a.clear_color.g == b.clear_color.g &&
+         a.clear_color.b == b.clear_color.b && a.clear_color.a == b.clear_color.a;
 }
 
 wenyi::CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnapshot& frame,
@@ -49,6 +49,7 @@ wenyi::CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnap
   meta.frame_id = frame.frame_id;
   meta.content_generation = ctx->content_generation;
   meta.scale_epoch = frame.scale_epoch;
+  meta.software_serial = ctx->software_frame.serial;
   meta.width = frame.width;
   meta.height = frame.height;
   meta.debug_flags = ctx->debug_flags;
@@ -1397,18 +1398,23 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     image->capture_pool = pool;
     const bool software_primary =
         ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kSoftware;
-    const wenyi::CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
+    wenyi::CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
     {
       std::lock_guard<std::mutex> lock(pool->mutex);
       if (!pool->buffer.empty()) {
         image->impl.rgba = std::move(pool->buffer);
         image->capture_meta = pool->meta;
         pool->meta = wenyi::CaptureBufferMeta{};
+        const bool overlays_clear = software_primary && ctx->debug_flags == 0 &&
+                                    image->capture_meta.debug_flags == 0 &&
+                                    ctx->software_frame.debug_flags == 0;
+        const bool reusable_cache = overlays_clear && ctx->software_frame.frame_id != 0;
         bool buffer_matches_cache = false;
-        if (software_primary && image->capture_meta.valid &&
+        if (reusable_cache && image->capture_meta.valid &&
             image->impl.rgba.size() == static_cast<size_t>(frame->width) * frame->height * 4) {
           const wenyi::SoftwareFrameState& cached = ctx->software_frame;
           buffer_matches_cache =
+              image->capture_meta.software_serial == cached.serial &&
               image->capture_meta.frame_id == cached.frame_id &&
               image->capture_meta.width == cached.width &&
               image->capture_meta.height == cached.height &&
@@ -1417,12 +1423,13 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
               image->capture_meta.clear_color.b == cached.clear_color.b &&
               image->capture_meta.clear_color.a == cached.clear_color.a &&
               image->capture_meta.scale_epoch == cached.scale_epoch &&
+              image->capture_meta.render_scale == frame->render_scale &&
               image->capture_meta.content_generation == cached.content_generation &&
               image->capture_meta.content_offset_x == cached.content_offset_x &&
               image->capture_meta.content_offset_y == cached.content_offset_y &&
               image->capture_meta.debug_flags == cached.debug_flags;
         }
-        const bool same_frame = SameCaptureMeta(image->capture_meta, desired);
+        const bool same_frame = reusable_cache && SameCaptureMeta(image->capture_meta, desired);
         if (same_frame || buffer_matches_cache) {
           // The buffer already holds exactly this frame, or the previous frame
           // represented by the retained tile cache. Keeping the geometry lets
@@ -1431,7 +1438,7 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
           image->impl.width = frame->width;
           image->impl.height = frame->height;
           image->impl.stride = frame->width * 4;
-          image->impl.tiles_reusable = software_primary;
+          image->impl.tiles_reusable = true;
         } else {
           image->impl.width = 0;
           image->impl.height = 0;
@@ -1490,8 +1497,12 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     }
     ctx->software_fallback_active = ctx->gpu && !ctx->gpu_frame;
     if (!image->impl.rgba.empty()) {
-      image->capture_meta =
-          (software_primary && primary_rendered) ? desired : wenyi::CaptureBufferMeta{};
+      if (software_primary && primary_rendered) {
+        desired.software_serial = ctx->software_frame.serial;
+        image->capture_meta = desired;
+      } else {
+        image->capture_meta = wenyi::CaptureBufferMeta{};
+      }
     }
     ctx->last_error.clear();
     ctx->last_error_status = WY_OK;

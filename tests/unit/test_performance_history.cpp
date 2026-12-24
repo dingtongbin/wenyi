@@ -883,6 +883,29 @@ void TestClientLoopOwnerPostAndRuntimeWork() {
   WY_TEST_CHECK_EQ(platform->last_wait_ms, 0u);
   const std::vector<std::string> message_only_expected = {"frame0", "message", "frame1"};
   WY_TEST_CHECK(order == message_only_expected);
+
+  // A frame-indexed state machine can keep its sequence advancing from
+  // on_frame by making ordinary public frame requests, even when turns do not
+  // mutate the scene; it must not fall into the idle wait between steps.
+  order.clear();
+  frames = 0;
+  const uint32_t waits_before_requested = platform->wait_calls;
+  const uint64_t frame_index_before_requested = app_context->frame_index;
+  run.max_frames = 4;
+  run.on_frame = [&](double) {
+    order.push_back("step" + std::to_string(frames));
+    if (frames < 3) {
+      window->request_frame();
+    }
+    ++frames;
+  };
+  WY_TEST_CHECK(window->run(run) == 0);
+  WY_TEST_CHECK_EQ(frames, 4);
+  WY_TEST_CHECK_EQ(platform->wait_calls, waits_before_requested);
+  WY_TEST_CHECK_EQ(app_context->frame_index, frame_index_before_requested + 3);
+  const std::vector<std::string> sequence_expected = {"step0", "step1", "step2", "step3"};
+  WY_TEST_CHECK(order == sequence_expected);
+
   WY_TEST_CHECK(tasks.clear_clock().ok());
   WY_TEST_CHECK(app_window->unregister().ok());
 }

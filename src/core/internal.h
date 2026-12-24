@@ -19,6 +19,7 @@
 
 #include "core/component_extension.h"
 #include "core/debug_control.h"
+#include "core/overlay_placement.h"
 #include "core/resource_store.h"
 #include "paint/frame_analysis.h"
 #include "paint/frame_snapshot.h"
@@ -374,13 +375,41 @@ struct ComponentData {
 
   /* Overlay/focus/layout state. */
   wy_component anchor = 0;
+  /* Attached trigger component for Popup/Modal/Notification (0 = none). */
+  wy_component trigger = 0;
+  /* Reverse binding owned by a trigger component: the overlay it drives. */
+  wy_component trigger_overlay = 0;
   wy_component return_focus = 0;
+  wy_component return_focus_fallback = 0;
+  wy_component captured_return_focus = 0;
   wy_component focus_scope = 0;
   /* Generic Popup placement: wy_popup_placement, anchor-relative offsets or a
    * screen point when anchor is 0. */
   int32_t placement = 0;
+  /* True after WY_ACTION_OPEN_AT selected explicit point placement; cleared
+   * when an explicit anchor or trigger binding takes over. */
+  bool overlay_point_placement = false;
   double offset_x = 0.0;
   double offset_y = 0.0;
+  double collision_padding = 0.0;
+  double arrow_size = 0.0;
+  bool match_anchor_width = false;
+  bool match_width_applied = false;
+  bool match_width_suspended = false;
+  wy_length match_width_previous = {};
+  wy_length match_width_applied_value = {};
+  bool overlay_rtl = false;
+  int64_t overlay_z = 0;
+  bool close_on_focus_loss = false;
+  bool scroll_lock = false;
+  bool auto_dismiss_requested = false;
+  uint32_t last_dismiss_reason = 0;
+  struct OverlayPlacementCache {
+    bool valid = false;
+    uint32_t generation = 0;
+    OverlayPlacementSpec spec = {};
+    OverlayPlacementSolution solution = {};
+  } placement_cache;
   std::string title;
   std::string message;
   std::string description;
@@ -416,8 +445,46 @@ struct ComponentData {
 
   /* Composition slots keep slot identity for creation-time composition. */
   std::vector<ComponentSlotRecord> slots;
-  /* FocusScope/Modal registered descendants; empty means discover from tree. */
+  /* FocusScope registered descendants; empty means discover from tree. */
   std::vector<wy_component> focusables;
+  /* FocusScope composite/roving-focus/selection state. */
+  int32_t composite_orientation = WY_COMPOSITE_ORIENTATION_BOTH;
+  bool composite_loop = true;
+  int32_t composite_selection_mode = WY_COMPOSITE_SELECTION_NONE;
+  bool composite_follow_focus = false;
+  bool composite_follow_selection = false;
+  bool composite_rtl = false;
+  bool composite_typeahead = true;
+  int64_t composite_page_stride = 1;
+  uint64_t composite_active_key = 0;
+  uint64_t composite_anchor_key = 0;
+  bool composite_has_anchor = false;
+  uint64_t composite_item_key = 0;
+  std::string composite_typeahead_text;
+  double composite_typeahead_timestamp = 0.0;
+  /* Sorted unique item keys for the live selection; active/selection are keyed
+   * so stable retention survives destroy/recycle and slot rebinding. */
+  std::vector<uint64_t> composite_selected_keys;
+  /* Reusable live candidate item handles for the owning FocusScope. */
+  std::vector<wy_node> composite_items;
+  /* Deferred destroy cleanup events (scope survives while items are removed). */
+  bool composite_pending_active = false;
+  int32_t composite_pending_active_old = -1;
+  int32_t composite_pending_active_new = -1;
+  bool composite_pending_selection = false;
+  int32_t composite_pending_selection_index = -1;
+
+  /* Generic component presence lifecycle (phase machine + paint-only advance). */
+  uint32_t presence_phase = WY_PRESENCE_PHASE_VISIBLE;
+  bool presence_started = false;
+  bool presence_hide_on_exit = true;
+  uint64_t presence_generation = 0;
+  /* Generic component validation state (no core validation rules). */
+  bool invalid = false;
+  bool required = false;
+  uint32_t presence_enter_ms = 0;
+  uint32_t presence_exit_ms = 0;
+  double presence_elapsed_ms = 0.0;
 
   /* List data provider and bounded materialized rows. */
   bool has_provider = false;
@@ -474,6 +541,16 @@ struct NodeTextMetricsCache {
 // Cold node payloads are allocated only for nodes that use them. A 100k-node
 // empty tree must stay under the 64 MB acceptance budget, so View3D, canvas,
 // instance, component and event-hook state does not live in every Node.
+struct NodeA11yRelations {
+  wy_node labelled_by = 0;
+  wy_node described_by = 0;
+  wy_node controls = 0;
+  wy_node owns = 0;
+  wy_node active_descendant = 0;
+  bool controls_explicit = false;
+  bool controls_auto = false;
+};
+
 struct NodeExtras {
   wy_view3d_desc view3d = {};
   std::vector<wy_instance> view3d_instances;
@@ -481,6 +558,7 @@ struct NodeExtras {
   std::vector<EventHook> event_hooks;
   std::unique_ptr<ComponentData> component;
   NodeTextMetricsCache text_metrics;
+  NodeA11yRelations a11y_relations;
   std::string debug_name;
   std::string a11y_name;
   std::string a11y_description;
@@ -574,6 +652,8 @@ struct Node {
   std::string& MutableA11yName() { return Extras().a11y_name; }
   const std::string& A11yDescription() const { return Extras().a11y_description; }
   std::string& MutableA11yDescription() { return Extras().a11y_description; }
+  const NodeA11yRelations& A11yRelations() const { return Extras().a11y_relations; }
+  NodeA11yRelations& MutableA11yRelations() { return Extras().a11y_relations; }
   void ClearA11yStrings() {
     if (extras != nullptr) {
       extras->a11y_name.clear();
@@ -823,6 +903,10 @@ struct Image {
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t stride = 0;
+  // Internal software-renderer hint: the recycled capture buffer already
+  // contains the last frame represented by the retained tile cache, so
+  // unchanged tile hits need not be copied back into it.
+  bool tiles_reusable = false;
 };
 
 // Per-tile software raster cache. Entries are immutable once published and are
@@ -850,12 +934,16 @@ struct TileCache {
 // again into the same buffer without copying cached tiles only when the frame
 // snapshot content is proven identical to the frame that produced the pixels
 // already stored in the buffer. The frame pointer plus frame id, content
-// generation and render-affecting context state form that tag.
+// generation and render-affecting context state form that tag. The software
+// serial binds recycled pixels to the exact retained tile-cache state and is
+// advanced after every successful software render; a debug overlay makes the
+// buffer non-reusable because overlays are drawn after tile rasterization.
 struct CaptureBufferMeta {
   const void* frame = nullptr;
   uint64_t frame_id = 0;
   uint64_t content_generation = 0;
   uint64_t scale_epoch = 0;
+  uint64_t software_serial = 0;
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t debug_flags = 0;
@@ -885,6 +973,7 @@ struct SoftwareFrameState {
   std::vector<CommandAnalysis> analysis;
   bool valid = false;
   uint64_t frame_id = 0;
+  uint64_t serial = 0;
   uint32_t width = 0;
   uint32_t height = 0;
   wy_color clear_color = {};
@@ -948,9 +1037,14 @@ class NodeStore {
 
   template <typename Fn>
   void ForEach(Fn&& fn) {
+    // Callbacks may create nodes/blocks reentrantly. Keep the initial block
+    // count and re-index blocks_ on every outer iteration; the Node arrays
+    // themselves stay put when the unique_ptr vector reallocates.
     uint32_t remaining = next_index_;
-    for (const std::unique_ptr<Node[]>& block : blocks_) {
-      if (remaining == 0 || block == nullptr) {
+    const size_t initial_blocks = blocks_.size();
+    for (size_t block_index = 0; block_index < initial_blocks && remaining > 0; ++block_index) {
+      const std::unique_ptr<Node[]>& block = blocks_[block_index];
+      if (block == nullptr) {
         if (remaining > kBlockSize) {
           remaining -= kBlockSize;
         } else {
@@ -973,8 +1067,10 @@ class NodeStore {
   template <typename Fn>
   void ForEach(Fn&& fn) const {
     uint32_t remaining = next_index_;
-    for (const std::unique_ptr<Node[]>& block : blocks_) {
-      if (remaining == 0 || block == nullptr) {
+    const size_t initial_blocks = blocks_.size();
+    for (size_t block_index = 0; block_index < initial_blocks && remaining > 0; ++block_index) {
+      const std::unique_ptr<Node[]>& block = blocks_[block_index];
+      if (block == nullptr) {
         if (remaining > kBlockSize) {
           remaining -= kBlockSize;
         } else {
@@ -1018,6 +1114,62 @@ class NodeStore {
   uint32_t next_index_ = 0;
   wy_node root_ = 0;
   uint32_t alive_ = 0;
+};
+
+// Bounded performance history stored directly in wy_context. Fixed-capacity
+// rings avoid per-frame heap allocations and keep diagnostics snapshots
+// reproducible over the retained window.
+inline constexpr uint32_t kFrameHistoryCapacity = 256;
+inline constexpr uint32_t kPresentHistoryCapacity = 256;
+
+struct FrameHistorySample {
+  uint64_t frame_index = 0;
+  uint32_t frame_us = 0;
+  uint32_t layout_us = 0;
+  uint32_t paint_us = 0;
+  uint32_t timing_capabilities = 0;
+  uint32_t draw_calls = 0;
+  uint32_t dirty_rects = 0;
+  uint32_t tile_count = 0;
+  uint32_t tile_rasterized = 0;
+  uint32_t tile_cache_hits = 0;
+  uint32_t tile_cache_misses = 0;
+  uint32_t tile_draw_calls = 0;
+  uint32_t layer_cache_hits = 0;
+  uint32_t layer_cache_misses = 0;
+  uint32_t layer_cache_entries = 0;
+  uint64_t layer_cache_bytes = 0;
+  uint8_t skipped = 0;
+};
+
+struct FrameHistory {
+  FrameHistorySample samples[kFrameHistoryCapacity] = {};
+  uint32_t count = 0;
+  uint32_t write_index = 0;
+  uint64_t total_samples = 0;
+};
+
+struct PresentHistorySample {
+  uint64_t frame_index = 0;
+  uint32_t present_us = 0;
+  uint32_t present_cpu_us = 0;
+  uint32_t raster_us = 0;
+  uint32_t encode_us = 0;
+  uint32_t submit_us = 0;
+  uint32_t present_wait_us = 0;
+  uint32_t gpu_wait_us = 0;
+  uint32_t command_acquire_us = 0;
+  uint32_t gpu_us = 0;
+  uint32_t timing_capabilities = 0;
+  uint32_t present_mode = 0;
+  uint8_t gpu_timing_valid = 0;
+};
+
+struct PresentHistory {
+  PresentHistorySample samples[kPresentHistoryCapacity] = {};
+  uint32_t count = 0;
+  uint32_t write_index = 0;
+  uint64_t total_samples = 0;
 };
 
 }  // namespace wenyi
@@ -1138,6 +1290,9 @@ struct wy_context {
   int32_t cursor_shape = WY_CURSOR_AUTO;
   bool pointer_capture = false;
   uint64_t frame_index = 0;
+  // Reentrancy guard for wy_context_frame: nested frame calls return
+  // WY_ERR_REENTRANT before advancing shared motion scratch state.
+  uint32_t frame_depth = 0;
   // Frame delta supplied to wy_context_frame for deterministic animation and
   // replay recording. Commit-only callers report 0.
   double debug_frame_dt = 0.0;
@@ -1176,6 +1331,8 @@ struct wy_context {
   uint64_t last_error_detail = 0;
   wy_frame_stats stats = {};
   wy_present_stats present_stats = {};
+  wenyi::FrameHistory frame_history;
+  wenyi::PresentHistory present_history;
   // Opt-in live inspector transport. `inspector_pipe` is a Windows pipe
   // handle; other platforms leave it null. Only the application context
   // initializes the transport.
@@ -1306,6 +1463,13 @@ struct AppRuntime {
   std::unique_ptr<RenderBackend> fallback_backend;
   std::unique_ptr<PlatformAdapter> platform;
   std::vector<wy_window*> windows;
+  // Shared private link to the owning wy_app (application-runtime tier).
+  // Window scene views read it for task-deadline idle waits; cleared by
+  // wy_app_destroy so no scene retains a dangling pointer.
+  void* application_handle = nullptr;
+  // True while the owning application context has a live inspector pipe, so
+  // window scene idle waits keep the same bounded diagnostics poll cadence.
+  bool inspector_active = false;
   bool gpu = false;
   bool gpu_requested = false;
   bool null_renderer = false;
@@ -1703,6 +1867,10 @@ uint32_t ResolveEffectiveFramesInFlight(const wy_context* ctx, int32_t present_m
 // Updates presentation size after a framework-window resize/DPI change without
 // reinterpreting the logical scene size.
 void ResizeSurfaceSize(wy_surface* surface, int32_t width, int32_t height);
+// Records bounded frame/present timing samples from committed frames and
+// successful presents. Diagnostics read the rings without mutating them.
+void RecordFrameHistory(wy_context* ctx, uint32_t frame_us);
+void RecordPresentHistory(wy_context* ctx, uint32_t present_us);
 // Destroys the framework-owned window of a context, if any. Used by the context
 // destructor so an app that forgets wy_window_destroy does not leak a window.
 void DestroyContextWindow(wy_context* ctx);

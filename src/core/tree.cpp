@@ -416,6 +416,7 @@ void DestroyNode(wy_context* ctx, wy_node id) {
   }
   InvalidateComponentSubtree(ctx, id);
   ctx->nodes.Destroy(id);
+  CompositeDispatchPendingEvents(ctx);
   InvalidateLayout(ctx);
   A11yNotifyStructure(ctx, id);
 }
@@ -653,10 +654,11 @@ wy_status wy_context_focus_next(wy_context* ctx, int32_t direction) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   std::vector<wy_node> focusable;
-  const wy_node trapping_popup = wenyi::TopTrappingPopup(ctx);
+  const wy_node trapping_popup = wenyi::TopTrappingOverlayLayer(ctx);
   ctx->nodes.ForEach([&](const wenyi::Node& node) {
     if (node.alive && node.visible && node.enabled && node.style.display != WY_DISPLAY_NONE &&
         (node.a11y_flags & WY_A11Y_FOCUSABLE) != 0 &&
+        wenyi::PresenceNodeInteractive(ctx, node.id) &&
         (trapping_popup == 0 || node.id == trapping_popup ||
          wenyi::IsDescendant(ctx, trapping_popup, node.id))) {
       focusable.push_back(node.id);
@@ -675,7 +677,7 @@ wy_status wy_context_focus_next(wy_context* ctx, int32_t direction) {
     }
   }
   if (focusable.empty()) {
-    wenyi::FocusNode(ctx, 0);
+    wenyi::FocusNode(ctx, trapping_popup != 0 ? trapping_popup : 0);
     return WY_OK;
   }
   size_t index = focusable.size();

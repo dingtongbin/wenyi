@@ -77,7 +77,6 @@ class Application {
     application.headless_ = options.headless;
     application.width_ = options.width;
     application.height_ = options.height;
-    application.max_fps_ = options.max_fps;
     return client::Result<Application>(std::move(application));
   }
 
@@ -88,12 +87,10 @@ class Application {
         runtime_(std::move(other.runtime_)),
         headless_(other.headless_),
         width_(other.width_),
-        height_(other.height_),
-        max_fps_(other.max_fps_) {
+        height_(other.height_) {
     other.headless_ = false;
     other.width_ = 0;
     other.height_ = 0;
-    other.max_fps_ = 0;
   }
   Application& operator=(Application&& other) noexcept {
     if (this != &other) {
@@ -104,11 +101,9 @@ class Application {
       headless_ = other.headless_;
       width_ = other.width_;
       height_ = other.height_;
-      max_fps_ = other.max_fps_;
       other.headless_ = false;
       other.width_ = 0;
       other.height_ = 0;
-      other.max_fps_ = 0;
     }
     return *this;
   }
@@ -131,7 +126,6 @@ class Application {
   bool headless_ = false;
   int width_ = 0;
   int height_ = 0;
-  uint32_t max_fps_ = 0;
 };
 
 struct RunOptions {
@@ -170,7 +164,6 @@ class Window {
     }
 
     window.runtime_ = &application.runtime();
-    window.max_fps_ = application.max_fps_;
     client::Component root = client::Component::view(*window.context_, root_handle);
     window.ui_ =
         std::make_unique<UiContext>(*window.context_, std::move(root), &application.runtime());
@@ -305,7 +298,6 @@ class Window {
     auto last = start;
 
     while (running) {
-      const auto iteration_start = Clock::now();
       const client::Result<void> pumped = pump_events([&](const client::WindowEvent& event) {
         if (event.quit()) {
           running = false;
@@ -351,49 +343,65 @@ class Window {
         }
       }
 
-      const wy_frame_id frame = headless()
-                                    ? wy_context_commit(headless_scene_, WY_COMMIT_NONE)
-                                    : wy_window_commit(window_.native_handle(), WY_COMMIT_NONE);
+      auto frame_index_now = [&]() -> uint64_t {
+        wy_frame_stats stats{};
+        stats.struct_size = sizeof(stats);
+        const wy_status status = headless()
+                                     ? wy_context_get_frame_stats(headless_scene_, &stats)
+                                     : wy_window_get_frame_stats(window_.native_handle(), &stats);
+        return status == WY_OK ? stats.frame_index : 0;
+      };
+      const uint64_t frame_before = frame_index_now();
+      const wy_status frame_status = headless() ? wy_context_frame(headless_scene_, dt)
+                                                : wy_window_frame(window_.native_handle(), dt);
+      if (frame_status != WY_OK) {
+        return 1;
+      }
+      const uint64_t frame_after = frame_index_now();
+      const wy_frame_id frame =
+          frame_after > frame_before ? static_cast<wy_frame_id>(frame_after) : 0;
       if (options.present && frame != 0 && !headless()) {
         window_.present();
       }
+
+      // Re-sample owner-thread posts queued during on_frame/frame callbacks
+      // before deciding to block. Foreign posts already issue the native wake
+      // hint; application-runtime queued tasks/messages are independently
+      // surfaced by wy_context_wait_idle's runtime wake check.
+      pending_work = pending_work || context_->has_pending_posts();
 
       ++frames;
       if (options.max_frames > 0 && frames >= options.max_frames) {
         break;
       }
+      const auto after_work = Clock::now();
       if (options.max_seconds > 0.0 &&
-          std::chrono::duration<double>(now - start).count() >= options.max_seconds) {
+          std::chrono::duration<double>(after_work - start).count() >= options.max_seconds) {
         break;
       }
-      if (!headless() && frame == 0 && !(pending_work && !options.on_frame)) {
-        // Deadline-driven idle wait: wait only for the remaining part of the
-        // configured frame interval (16 ms unless max_fps is set), capped by the
-        // max_seconds deadline. Work already done in this iteration reduces the
-        // wait instead of being added on top of a full fixed timeout.
-        const int64_t period_ns =
-            max_fps_ > 0 ? std::max<int64_t>(INT64_C(1), INT64_C(1000000000) / max_fps_)
-                         : INT64_C(16000000);
-        auto wake_at = iteration_start + std::chrono::nanoseconds(period_ns);
+      if (!headless() && frame == 0 && !pending_work) {
+        // Event/deadline-driven idle wait: block on native events, foreign-thread
+        // wake hints, inspector polling bounds, or the earliest application-runtime
+        // task deadline. There is no periodic frame-interval spin while idle; the
+        // core computes the effective timeout from pending deadlines.
+        uint32_t timeout_ms = UINT32_MAX;
         if (options.max_seconds > 0.0) {
           const auto end = start + std::chrono::duration_cast<Clock::duration>(
                                        std::chrono::duration<double>(options.max_seconds));
-          if (end < wake_at) {
-            wake_at = end;
+          if (after_work >= end) {
+            break;
           }
-        }
-        const auto after = Clock::now();
-        if (after < wake_at) {
-          const auto remaining_ns =
-              std::chrono::duration_cast<std::chrono::nanoseconds>(wake_at - after).count();
+          const uint64_t remaining_ns = static_cast<uint64_t>(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(end - after_work).count());
           if (remaining_ns > 0) {
             const uint64_t wait_ms =
-                (static_cast<uint64_t>(remaining_ns) + UINT64_C(999999)) / UINT64_C(1000000);
-            const uint32_t timeout_ms =
-                wait_ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(wait_ms);
-            (void)wy_context_wait_idle(context_->native_handle(), timeout_ms);
+                remaining_ns / UINT64_C(1000000) + (remaining_ns % UINT64_C(1000000) != 0 ? 1 : 0);
+            timeout_ms = wait_ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(wait_ms);
           }
         }
+        (void)wy_context_wait_idle(context_->native_handle(), timeout_ms);
+        // Do not feed the idle wait duration into the next frame's dt.
+        last = Clock::now();
       }
     }
     return 0;
@@ -424,7 +432,6 @@ class Window {
   std::unique_ptr<client::Context> context_;
   wy_context* headless_scene_ = nullptr;
   client::App* runtime_ = nullptr;
-  uint32_t max_fps_ = 0;
   std::unique_ptr<UiContext> ui_;
 };
 

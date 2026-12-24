@@ -53,13 +53,15 @@ every catalog category. APIs that cannot be demonstrated as controls get an
 honest API-only entry in the reference mode.
 
 The catalog is static and generated from the public headers by
-`tools/generate_demo_api_catalog.py`. It currently contains 542 entries across
-33 category records (Overview plus 32 category pages): 378 C ABI exports (201
-app = 153 core + 48 component, 123 app runtime, 54 diagnostics), 138 public
-C++ client/UI types (119 classes/structs + 19 enums), 1005 public methods
+`tools/generate_demo_api_catalog.py`. It contains 546 entries across 33
+category records (Overview plus 32 category pages): 378 C ABI exports (201 app
+= 153 core + 48 component, 123 app runtime, 54 diagnostics), 142 public C++
+client/UI types (122 classes/structs + 20 enums), 1148 public methods
 (owner/name) and 25 public free functions. Forty-three entries have live demo
 branches: 41 UI/client component or helper demos (including `wenyi::client::Canvas`)
-plus the two additive C ABI probes.
+plus the two additive C ABI probes. Generic overlay wrappers such as
+`wenyi::ui::Popup` are documented as API-only entries unless a live branch is
+provided.
 
 `tools/check_demo_api_coverage.py` compares the catalog with every `WY_API`
 export in `wenyi.h`, `wenyi_components.h`, `wenyi_app.h` and

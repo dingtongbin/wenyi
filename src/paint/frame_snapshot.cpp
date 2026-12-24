@@ -233,19 +233,45 @@ void EmitRect(CommandBuilder& builder, wy_rect rect, wy_color color, const float
   if (color.a == 0 || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
+  const Affine2D& transform = state.transform;
+  const bool identity = transform.m[0] == 1.0f && transform.m[1] == 0.0f &&
+                        transform.m[2] == 0.0f && transform.m[3] == 1.0f &&
+                        transform.m[4] == 0.0f && transform.m[5] == 0.0f;
+  const bool integral =
+      std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.w) &&
+      std::isfinite(rect.h) && std::floor(rect.x) == rect.x && std::floor(rect.y) == rect.y &&
+      std::floor(rect.x + rect.w) == rect.x + rect.w &&
+      std::floor(rect.y + rect.h) == rect.y + rect.h && std::fabs(rect.x) <= kSnapCoordinateLimit &&
+      std::fabs(rect.y) <= kSnapCoordinateLimit &&
+      std::fabs(rect.x + rect.w) <= kSnapCoordinateLimit &&
+      std::fabs(rect.y + rect.h) <= kSnapCoordinateLimit;
+  if (identity && integral) {
+    // An identity transform already maps integral layout edges to exact integer
+    // device pixels; skip the general snap/round-trip path for this common case.
+    if (radius == nullptr) {
+      EmitRectCommand(builder, rect, color, nullptr, state);
+      return;
+    }
+    float snapped_radius[4] = {radius[0], radius[1], radius[2], radius[3]};
+    for (float& value : snapped_radius) {
+      value = SnapRadiusToDevice(value, transform);
+    }
+    EmitRectCommand(builder, rect, color, snapped_radius, state);
+    return;
+  }
   DevicePixelRect device;
-  if (!SnapDeviceRect(rect, state.transform, true, &device)) {
+  if (!SnapDeviceRect(rect, transform, true, &device)) {
     EmitRectCommand(builder, rect, color, radius, state);
     return;
   }
-  const wy_rect snapped = LocalRectFromDevice(device, state.transform);
+  const wy_rect snapped = LocalRectFromDevice(device, transform);
   if (radius == nullptr) {
     EmitRectCommand(builder, snapped, color, nullptr, state);
     return;
   }
   float snapped_radius[4] = {radius[0], radius[1], radius[2], radius[3]};
   for (float& value : snapped_radius) {
-    value = SnapRadiusToDevice(value, state.transform);
+    value = SnapRadiusToDevice(value, transform);
   }
   EmitRectCommand(builder, snapped, color, snapped_radius, state);
 }
@@ -358,19 +384,19 @@ bool HasRoundedBorderRadius(const wy_style& style) {
   return rounded;
 }
 
-struct RoundedOverflowClip {
+struct RoundedPaddingGeometry {
   wy_rect rect;
   float rx[4] = {};
   float ry[4] = {};
 };
 
-// Resolves the padding-box clip geometry for an overflow-hidden node with
-// rounded corners. Inner radii follow CSS: max(0, outer_radius - border_width)
-// per corner axis. When the border box snaps to device pixels the geometry
-// mirrors EmitBorder's snapped inner contour so clipped children meet the
-// border ring without a seam.
-bool ResolveRoundedOverflowClip(const Node& node, const PaintState& state,
-                                RoundedOverflowClip* out) {
+// Resolves the padding-box geometry shared by an opaque rounded border's
+// background fill and overflow clips. Inner radii follow CSS:
+// max(0, outer_radius - border_width) per corner axis. When the border box
+// snaps to device pixels the geometry mirrors EmitBorder's snapped inner
+// contour so fills and clipped children meet the border ring without a seam.
+bool ResolveRoundedPaddingGeometry(const Node& node, const PaintState& state,
+                                   RoundedPaddingGeometry* out) {
   const wy_style& style = node.style;
   const wy_rect rect = node.layout;
   const float top = style.border_width[0];
@@ -451,6 +477,68 @@ wy_color EffectiveBorderColor(const wy_style& style, int side) {
 
 bool SamePaintColor(const wy_color& a, const wy_color& b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+bool HasUniformOpaqueRoundedBorder(const wy_style& style) {
+  float width = 0.0f;
+  for (int index = 0; index < 4; ++index) {
+    if (!(style.border_width[index] > 0.0f) || !std::isfinite(style.border_width[index])) {
+      return false;
+    }
+    if (index == 0) {
+      width = style.border_width[index];
+    } else if (style.border_width[index] != width) {
+      return false;
+    }
+    if (EffectiveBorderColor(style, index).a != 255) {
+      return false;
+    }
+  }
+  return width > 0.0f && HasRoundedBorderRadius(style);
+}
+
+void EmitResolvedNodeBackground(CommandBuilder& builder, const RoundedPaddingGeometry& geometry,
+                                wy_color color, const PaintState& state) {
+  bool circular = true;
+  for (int index = 0; index < 4; ++index) {
+    if (geometry.rx[index] != geometry.ry[index]) {
+      circular = false;
+      break;
+    }
+  }
+  if (circular) {
+    // ResolveRoundedPaddingGeometry already produced the exact snapped local
+    // rect and radii; emitting it directly avoids a second independent snap.
+    EmitRectCommand(builder, geometry.rect, color, geometry.rx, state);
+    return;
+  }
+  // Non-uniform axis scaling can resolve elliptical inner radii that the
+  // scalar-radius rect command cannot represent; use the same contour form as
+  // EmitBorder's inner ring hole.
+  PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
+  paint.path.state = state;
+  paint.path.color = color;
+  paint.path.fill_rule = WY_FILL_NONZERO;
+  paint.path.shape = PaintShapeKind::kNone;
+  AppendRoundedRectContour(paint.path.verbs, geometry.rect, geometry.rx, geometry.ry);
+}
+
+void EmitNodeBackground(CommandBuilder& builder, const Node& node, const PaintState& state) {
+  const wy_style& style = node.style;
+  if (style.background.a == 0 || node.layout.w <= 0.0f || node.layout.h <= 0.0f) {
+    return;
+  }
+  RoundedPaddingGeometry geometry;
+  if (HasUniformOpaqueRoundedBorder(style) &&
+      ResolveRoundedPaddingGeometry(node, state, &geometry)) {
+    // An opaque rounded border is part of the element's outer silhouette: the
+    // background must not bleed through the border ring's antialiased outer
+    // edge. Reuse the exact padding-box geometry the border ring resolves so
+    // fractional styles and scaled layouts cannot leave an inner seam.
+    EmitResolvedNodeBackground(builder, geometry, style.background, state);
+    return;
+  }
+  EmitRect(builder, node.layout, style.background, style.border_radius, state);
 }
 
 void EmitBorder(CommandBuilder& builder, const Node& node, const PaintState& state) {
@@ -755,6 +843,56 @@ void TranslateVerb(PathVerb* verb, float offset_x, float offset_y) {
   }
 }
 
+float DeviceEffectScale(const Affine2D& transform) {
+  // Largest singular value of the transform's linear part: the physical
+  // pixels per logical unit for blur radii under scale/rotation transforms.
+  const float a = transform.m[0] * transform.m[0] + transform.m[1] * transform.m[1];
+  const float b = transform.m[2] * transform.m[2] + transform.m[3] * transform.m[3];
+  const float dot = transform.m[0] * transform.m[2] + transform.m[1] * transform.m[3];
+  const float mean = (a + b) * 0.5f;
+  const float spread = std::sqrt(std::max(0.0f, (a - b) * (a - b) * 0.25f + dot * dot));
+  return std::sqrt(std::max(0.0f, mean + spread));
+}
+
+void TransformEffectOffset(const Affine2D& transform, float* x, float* y) {
+  const float local_x = *x;
+  const float local_y = *y;
+  *x = transform.m[0] * local_x + transform.m[2] * local_y;
+  *y = transform.m[1] * local_x + transform.m[3] * local_y;
+}
+
+void ScaleEffectValues(const Affine2D& transform, float* blur, float* shadow_blur,
+                       float* shadow_offset_x, float* shadow_offset_y, float* ambient_blur,
+                       float* ambient_offset_x, float* ambient_offset_y) {
+  const float scale = DeviceEffectScale(transform);
+  // Style/canvas effect distances are logical pixels. Store device-space
+  // values in the snapshot so both backends and effect-margin analysis share
+  // one multi-DPI interpretation.
+  *blur = std::max(0.0f, *blur) * scale;
+  *shadow_blur = std::max(0.0f, *shadow_blur) * scale;
+  *ambient_blur = std::max(0.0f, *ambient_blur) * scale;
+  TransformEffectOffset(transform, shadow_offset_x, shadow_offset_y);
+  TransformEffectOffset(transform, ambient_offset_x, ambient_offset_y);
+}
+
+void ScalePaintEffects(PaintState* state, const Affine2D& transform) {
+  if (state == nullptr) {
+    return;
+  }
+  ScaleEffectValues(transform, &state->blur, &state->shadow_blur, &state->shadow_offset_x,
+                    &state->shadow_offset_y, &state->shadow_ambient_blur,
+                    &state->shadow_ambient_offset_x, &state->shadow_ambient_offset_y);
+}
+
+void ScaleLayerEffects(PaintLayer* layer, const Affine2D& transform) {
+  if (layer == nullptr) {
+    return;
+  }
+  ScaleEffectValues(transform, &layer->blur, &layer->shadow_blur, &layer->shadow_offset_x,
+                    &layer->shadow_offset_y, &layer->shadow_ambient_blur,
+                    &layer->shadow_ambient_offset_x, &layer->shadow_ambient_offset_y);
+}
+
 PaintState CanvasPaint(const PaintState& node_state, const CanvasCommand& command) {
   PaintState state = node_state;
   state.opacity *= command.opacity;
@@ -834,6 +972,8 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
         paint.path.verbs = path;
         paint.path.state = CanvasPaint(node_state, command);
+        ScalePaintEffects(&paint.path.state,
+                          AffineMultiply(paint.path.state.transform, command.transform));
         paint.path.color = command.color;
         paint.path.fill_rule = command.rule;
         paint.path.shape = path_shape;
@@ -866,6 +1006,8 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         PaintCommand& paint = builder.Emit(PaintCommandKind::kPath);
         paint.path.verbs = path;
         paint.path.state = CanvasPaint(node_state, command);
+        ScalePaintEffects(&paint.path.state,
+                          AffineMultiply(paint.path.state.transform, command.transform));
         paint.path.color = command.stroke.color;
         paint.path.stroke = true;
         paint.path.stroke_width = command.stroke.width;
@@ -896,6 +1038,7 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         paint.image.state.transform =
             AffineMultiply(paint.image.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        ScalePaintEffects(&paint.image.state, paint.image.state.transform);
         break;
       }
       case CanvasCommandType::kDrawText: {
@@ -910,6 +1053,7 @@ void EmitCanvas(wy_context* ctx, const Node& node, CommandBuilder& builder,
         paint.text.state.transform =
             AffineMultiply(paint.text.state.transform,
                            AffineMultiply(AffineTranslate(offset_x, offset_y), command.transform));
+        ScalePaintEffects(&paint.text.state, paint.text.state.transform);
         break;
       }
       case CanvasCommandType::kRestore:
@@ -1307,9 +1451,8 @@ void EmitChildren(wy_context* ctx, const Node& node, CommandBuilder& builder,
       if (child->children.empty()) {
         // Clean-state box leaf: inline its own background/border emission
         // instead of entering the full node-state walk.
-        const wy_rect layout = child->layout;
-        if ((flags & kNodePaintBackground) != 0 && layout.w > 0.0f && layout.h > 0.0f) {
-          EmitRect(builder, layout, child->style.background, child->style.border_radius, state);
+        if ((flags & kNodePaintBackground) != 0) {
+          EmitNodeBackground(builder, *child, state);
         }
         if ((flags & kNodePaintBorder) != 0) {
           EmitBorder(builder, *child, state);
@@ -1368,9 +1511,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     if (node.children.empty()) {
       // A clean-state box leaf has no clip, layer, component or child work;
       // emit its own background/border directly from the parent state.
-      if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f &&
-          node.layout.h > 0.0f) {
-        EmitRect(builder, node.layout, style.background, style.border_radius, parent_state);
+      if ((paint_flags & kNodePaintBackground) != 0) {
+        EmitNodeBackground(builder, node, parent_state);
       }
       if ((paint_flags & kNodePaintBorder) != 0) {
         EmitBorder(builder, node, parent_state);
@@ -1432,10 +1574,11 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     layer.layer.shadow_ambient_offset_x = node.style.shadow_ambient_offset_x;
     layer.layer.shadow_ambient_offset_y = node.style.shadow_ambient_offset_y;
     layer.layer.shadow_ambient_blur = node.style.shadow_ambient_blur;
+    ScaleLayerEffects(&layer.layer, state.transform);
   }
 
-  if ((paint_flags & kNodePaintBackground) != 0 && node.layout.w > 0.0f && node.layout.h > 0.0f) {
-    EmitRect(builder, node.layout, style.background, style.border_radius, state);
+  if ((paint_flags & kNodePaintBackground) != 0) {
+    EmitNodeBackground(builder, node, state);
   }
   if ((paint_flags & kNodePaintBorder) != 0) {
     EmitBorder(builder, node, state);
@@ -1488,8 +1631,8 @@ void EmitVisibleNode(wy_context* ctx, const Node& node, CommandBuilder& builder,
     wy_rect clip_bounds = padding_box;
     bool resolved = false;
     if (HasRoundedBorderRadius(style)) {
-      RoundedOverflowClip geometry;
-      if (ResolveRoundedOverflowClip(node, state, &geometry)) {
+      RoundedPaddingGeometry geometry;
+      if (ResolveRoundedPaddingGeometry(node, state, &geometry)) {
         resolved = true;
         bool rounded_clip = false;
         for (int index = 0; index < 4; ++index) {

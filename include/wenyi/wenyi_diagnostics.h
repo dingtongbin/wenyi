@@ -166,7 +166,11 @@ typedef enum wy_diag_core_category {
   WY_DIAG_CORE_MEMORY = 14,
   WY_DIAG_CORE_THREADS = 15,
   WY_DIAG_CORE_ERRORS = 16,
-  WY_DIAG_CORE_AUTOMATION = 17
+  WY_DIAG_CORE_AUTOMATION = 17,
+  /* Overlay layer stack, open/z order, placement, focus restore and dismissal. */
+  WY_DIAG_CORE_OVERLAY = 18,
+  /* Frame-need reasons, active animation/transition/presence motion. */
+  WY_DIAG_CORE_MOTION = 19
 } wy_diag_core_category;
 
 typedef enum wy_diag_runtime_category {

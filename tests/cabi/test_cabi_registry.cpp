@@ -303,12 +303,17 @@ void TestTypesAndReservedMetadata() {
 void TestPropertyEventActionQueryCatalogs() {
   const uint32_t expected_ids[30] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
                                      16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30};
-  const uint32_t common_props[] = {
-      WY_PROP_VISIBLE,          WY_PROP_ENABLED,     WY_PROP_FOCUSABLE,      WY_PROP_FOCUSED,
-      WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE, WY_PROP_TOOLTIP,        WY_PROP_CURSOR,
-      WY_PROP_OPACITY,          WY_PROP_STYLE,       WY_PROP_LAYOUT_RECT,    WY_PROP_BOUNDS,
-      WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,    WY_PROP_A11Y_ROLE,      WY_PROP_A11Y_NAME,
-      WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,  WY_PROP_A11Y_VALUE_NOW, WY_PROP_CONTEXT_MENU};
+  const uint32_t common_props[] = {WY_PROP_VISIBLE,          WY_PROP_ENABLED,
+                                   WY_PROP_FOCUSABLE,        WY_PROP_FOCUSED,
+                                   WY_PROP_DEBUG_NAME,       WY_PROP_STYLE_SCOPE,
+                                   WY_PROP_TOOLTIP,          WY_PROP_CURSOR,
+                                   WY_PROP_OPACITY,          WY_PROP_STYLE,
+                                   WY_PROP_LAYOUT_RECT,      WY_PROP_BOUNDS,
+                                   WY_PROP_LIFECYCLE_STATE,  WY_PROP_EXPANDED,
+                                   WY_PROP_A11Y_ROLE,        WY_PROP_A11Y_NAME,
+                                   WY_PROP_A11Y_DESCRIPTION, WY_PROP_A11Y_FLAGS,
+                                   WY_PROP_A11Y_VALUE_NOW,   WY_PROP_CONTEXT_MENU,
+                                   WY_PROP_SELECTED,         WY_PROP_COMPOSITE_ITEM_KEY};
   const uint32_t common_events[] = {WY_EVENT_FOCUS_CHANGED, WY_COMPONENT_EVENT_ANIMATION_COMPLETED};
   const uint32_t common_actions[] = {WY_ACTION_FOCUS, WY_ACTION_BLUR};
   const uint32_t common_queries[] = {WY_QUERY_INFO,     WY_QUERY_LAYOUT,         WY_QUERY_BOUNDS,
@@ -379,6 +384,107 @@ void TestPropertyEventActionQueryCatalogs() {
                    WY_ERR_NOT_FOUND);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_ANCHOR, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.owner, 30u);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_COLLISION_PADDING, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_F64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_ARROW_SIZE, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_F64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_MATCH_ANCHOR_WIDTH, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_BOOL));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_OVERLAY_RTL, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_OVERLAY_Z, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_I64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_CLOSE_ON_FOCUS_LOSS, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_SCROLL_LOCK, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_RETURN_FOCUS_FALLBACK, &missing),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_LAST_DISMISS_REASON, &missing), WY_OK);
+  WY_TEST_CHECK((missing.flags & WY_META_FLAG_READ_ONLY) != 0);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_OVERLAY_INERT, &missing), WY_OK);
+  WY_TEST_CHECK((missing.flags & WY_META_FLAG_READ_ONLY) != 0);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_DISMISS_REASON, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 30, WY_QUERY_OVERLAY_LAYER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_UNKNOWN));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 30, WY_QUERY_OVERLAY_PLACEMENT, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_DISMISS_REQUESTED, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 30, WY_PROP_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_HANDLE));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_ATTACH_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 30, WY_ACTION_DETACH_TRIGGER, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 30, WY_EVENT_TRIGGER_CHANGED, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_LIFECYCLE));
+  const uint32_t composite_props[] = {
+      WY_PROP_COMPOSITE_ORIENTATION,      WY_PROP_COMPOSITE_LOOP,
+      WY_PROP_COMPOSITE_SELECTION_MODE,   WY_PROP_COMPOSITE_FOLLOW_FOCUS,
+      WY_PROP_COMPOSITE_FOLLOW_SELECTION, WY_PROP_COMPOSITE_RTL,
+      WY_PROP_COMPOSITE_TYPEAHEAD,        WY_PROP_COMPOSITE_PAGE_STRIDE,
+      WY_PROP_COMPOSITE_ACTIVE_INDEX};
+  for (uint32_t prop : composite_props) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 22, prop, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, 22u);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, prop, &missing), WY_ERR_NOT_FOUND);
+  }
+  const uint32_t composite_actions[] = {
+      WY_ACTION_COMPOSITE_SET_ACTIVE, WY_ACTION_COMPOSITE_HOME,       WY_ACTION_COMPOSITE_END,
+      WY_ACTION_COMPOSITE_PAGE_UP,    WY_ACTION_COMPOSITE_PAGE_DOWN,  WY_ACTION_COMPOSITE_TYPEAHEAD,
+      WY_ACTION_COMPOSITE_SELECT,     WY_ACTION_COMPOSITE_SELECT_ALL, WY_ACTION_CLEAR_SELECTION};
+  for (uint32_t action : composite_actions) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 22, action, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, 22u);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, 2, action, &missing), WY_ERR_NOT_FOUND);
+  }
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 22, WY_EVENT_COMPOSITE_ACTIVE_CHANGED, &missing),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_FOCUS));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 22, WY_EVENT_COMPOSITE_SELECTION_CHANGED, &missing),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(missing.event_class, static_cast<uint32_t>(WY_EVENT_CLASS_SELECTION));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 22, WY_QUERY_COMPOSITE_STATE, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 22, WY_QUERY_COMPOSITE_ITEM, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, 2, WY_QUERY_COMPOSITE_STATE, &missing),
+                   WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 22, WY_PROP_COMPOSITE_ITEM_KEY, &missing), WY_OK);
+  WY_TEST_CHECK_EQ(missing.value_kind, static_cast<uint32_t>(WY_VALUE_U64));
+  WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 2, WY_PROP_SELECTED, &missing), WY_OK);
+  const uint32_t trigger_overlay_types[] = {20, 21, 30};
+  for (uint32_t type : trigger_overlay_types) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(missing.owner, type);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_ATTACH_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DETACH_TRIGGER, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_TRIGGER_CHANGED, &missing), WY_OK);
+  }
+  for (uint32_t type : {19u, 28u}) {
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_ATTACH_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DETACH_TRIGGER, &missing),
+                     WY_ERR_NOT_FOUND);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_TRIGGER_CHANGED, &missing),
+                     WY_ERR_NOT_FOUND);
+  }
+  const uint32_t shared_overlay_types[] = {19, 20, 21, 28, 30};
+  const uint32_t shared_overlay_props[] = {
+      WY_PROP_OVERLAY_Z,           WY_PROP_CLOSE_ON_FOCUS_LOSS,
+      WY_PROP_SCROLL_LOCK,         WY_PROP_RETURN_FOCUS_FALLBACK,
+      WY_PROP_LAST_DISMISS_REASON, WY_PROP_OVERLAY_INERT};
+  for (uint32_t type : shared_overlay_types) {
+    for (uint32_t prop : shared_overlay_props) {
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, prop, &missing), WY_OK);
+      WY_TEST_CHECK_EQ(missing.owner, type);
+    }
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, type, WY_EVENT_DISMISS_REQUESTED, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_ACTION, type, WY_ACTION_DISMISS_REASON, &missing), WY_OK);
+    WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, WY_QUERY_OVERLAY_LAYER, &missing), WY_OK);
+    if (type != 30) {
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, type, WY_PROP_COLLISION_PADDING, &missing),
+                       WY_ERR_NOT_FOUND);
+      WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_QUERY, type, WY_QUERY_OVERLAY_PLACEMENT, &missing),
+                       WY_ERR_NOT_FOUND);
+    }
+  }
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_PROPERTY, 29, WY_PROP_MEDIA_SOURCE, &missing), WY_OK);
   WY_TEST_CHECK_EQ(missing.owner, 29u);
   WY_TEST_CHECK_EQ(GetMeta(WY_REGISTRY_EVENT, 29, WY_COMPONENT_EVENT_MEDIA_ERROR, &missing), WY_OK);
@@ -609,6 +715,226 @@ int32_t WY_CALL AbortSlots(void* user, const wy_query_item* item) {
   return WY_ERR_QUERY;
 }
 
+struct SlotListCapture {
+  struct Entry {
+    uint32_t id = 0;
+    wy_component child = 0;
+    std::string name;
+  };
+  Entry entries[8] = {};
+  uint32_t calls = 0;
+  uint32_t count = 0;
+};
+
+int32_t WY_CALL CaptureSlotList(void* user, const wy_query_item* item) {
+  auto* capture = static_cast<SlotListCapture*>(user);
+  if (capture == nullptr || item == nullptr || item->data == nullptr ||
+      item->data_size < sizeof(wy_slot)) {
+    return WY_ERR_QUERY;
+  }
+  const auto* slot = static_cast<const wy_slot*>(item->data);
+  if (capture->calls < 8) {
+    capture->entries[capture->calls].id = slot->slot_id;
+    capture->entries[capture->calls].child = slot->child;
+    capture->entries[capture->calls].name =
+        slot->name.data == nullptr ? std::string() : std::string(slot->name.data, slot->name.len);
+  }
+  capture->count = item->count;
+  ++capture->calls;
+  return WY_OK;
+}
+
+bool ReadSlots(wy_context* ctx, wy_component host, SlotListCapture* out) {
+  *out = SlotListCapture{};
+  return wy_component_query(ctx, host, WY_QUERY_SLOTS, nullptr, 0, CaptureSlotList, out) == WY_OK;
+}
+
+struct SlotEventLog {
+  int count = 0;
+  uint32_t event_ids[8] = {};
+  int64_t payloads[8] = {};
+  int32_t indices[8] = {};
+};
+
+int32_t WY_CALL CaptureSlotEvents(void* user, const wy_component_event* event) {
+  auto* log = static_cast<SlotEventLog*>(user);
+  if (log == nullptr || event == nullptr || event->event_id != WY_EVENT_SLOT_CHANGED) {
+    return WY_EVENT_CONTINUE;
+  }
+  if (log->count < 8) {
+    log->event_ids[log->count] = event->event_id;
+    log->payloads[log->count] = event->payload.i64;
+    log->indices[log->count] = event->index;
+  }
+  ++log->count;
+  return WY_EVENT_CONTINUE;
+}
+
+wy_value SlotIdValue(int64_t slot_id) { return wy_value_i64(slot_id); }
+
+void TestDynamicSlotLifecycle() {
+  wy_context* ctx = MakeContext();
+  WY_TEST_CHECK(ctx != nullptr);
+  if (ctx == nullptr) {
+    return;
+  }
+  const wy_component root = wy_context_root(ctx);
+  auto create = [&](uint32_t type_id, wy_component parent) {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = type_id;
+    desc.parent = parent;
+    wy_component component = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(ctx, &desc, &component), WY_OK);
+    return component;
+  };
+  const wy_component host = create(WY_TYPE_CONTAINER, root);
+  const wy_component other_host = create(WY_TYPE_CONTAINER, root);
+  const wy_component child1 = create(WY_TYPE_TEXT, root);
+  const wy_component child2 = create(WY_TYPE_TEXT, root);
+  const wy_component child3 = create(WY_TYPE_TEXT, root);
+  const wy_component child4 = create(WY_TYPE_TEXT, root);
+  SlotEventLog events;
+  wy_subscription subscription = 0;
+  WY_TEST_CHECK_EQ(wy_component_subscribe_event(ctx, host, WY_EVENT_SLOT_CHANGED, CaptureSlotEvents,
+                                                &events, &subscription),
+                   WY_OK);
+  auto attach = [&](wy_component target_host, int64_t slot_id, wy_component child, const char* name,
+                    bool with_name) {
+    wy_value args[3] = {SlotIdValue(slot_id), wy_value_handle(child),
+                        wy_value_str(name, static_cast<uint32_t>(std::strlen(name)))};
+    return wy_component_invoke(ctx, target_host, WY_ACTION_SLOT_ATTACH, args, with_name ? 3u : 2u,
+                               nullptr);
+  };
+  auto detach = [&](wy_component target_host, int64_t slot_id) {
+    wy_value arg = SlotIdValue(slot_id);
+    return wy_component_invoke(ctx, target_host, WY_ACTION_SLOT_DETACH, &arg, 1, nullptr);
+  };
+  auto parent_of = [&](wy_component component) {
+    wy_component parent = 0;
+    (void)wy_component_query(
+        ctx, component, WY_QUERY_PARENT, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          *static_cast<wy_component*>(user) = item->value.handle;
+          return WY_QUERY_STOP;
+        },
+        &parent);
+    return parent;
+  };
+
+  WY_TEST_CHECK_EQ(attach(host, 0, child1, "head", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, -1, child1, "head", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, static_cast<int64_t>(UINT32_MAX) + 1, child1, "head", true),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value wrong_kind[2] = {SlotIdValue(1), wy_value_i64(1)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, wrong_kind, 2, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value wrong_name[3] = {SlotIdValue(1), wy_value_handle(child1), wy_value_i64(3)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_ATTACH, wrong_name, 3, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  wy_value clear_arg = SlotIdValue(1);
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, &clear_arg, 1, nullptr),
+                   WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, 1, host, "self", true), WY_ERR_INVALID_ARGUMENT);
+  WY_TEST_CHECK_EQ(attach(host, 1, root, "ancestor", true), WY_ERR_INVALID_ARGUMENT);
+  const wy_component stale = create(WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, stale), WY_OK);
+  WY_TEST_CHECK_EQ(attach(host, 1, stale, "stale", true), WY_ERR_INVALID_HANDLE);
+  WY_TEST_CHECK_EQ(detach(host, 9), WY_ERR_NOT_FOUND);
+  WY_TEST_CHECK_EQ(attach(host, 1, child1, "head", true), WY_OK);
+  events.count = 0;
+
+  // Empty slot, replace, idempotent re-attach and deterministic order.
+  WY_TEST_CHECK_EQ(attach(host, 10, 0, "empty", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 10);
+  WY_TEST_CHECK_EQ(events.indices[0], 1);
+  SlotListCapture slots;
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 2u);
+  WY_TEST_CHECK_EQ(slots.entries[0].id, 1u);
+  WY_TEST_CHECK_EQ(slots.entries[0].child, child1);
+  WY_TEST_CHECK_EQ(slots.entries[1].id, 10u);
+  WY_TEST_CHECK_EQ(slots.entries[1].child, 0u);
+  WY_TEST_CHECK(slots.entries[1].name == "empty");
+
+  events.count = 0;
+  WY_TEST_CHECK_EQ(attach(host, 1, child1, "head", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 0);
+  WY_TEST_CHECK_EQ(attach(host, 1, child3, "replaced", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 1);
+  WY_TEST_CHECK_EQ(events.indices[0], 0);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.entries[0].child, child3);
+  WY_TEST_CHECK(slots.entries[0].name == "replaced");
+  WY_TEST_CHECK_EQ(parent_of(child1), host);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child1) == 1);
+
+  // Same child moves from another host slot to this host and cannot occupy two
+  // slots on one host.
+  WY_TEST_CHECK_EQ(attach(other_host, 5, child4, "remote", true), WY_OK);
+  SlotListCapture other_slots;
+  WY_TEST_CHECK(ReadSlots(ctx, other_host, &other_slots));
+  WY_TEST_CHECK_EQ(other_slots.calls, 1u);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(attach(host, 20, child4, "moved", true), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 20);
+  WY_TEST_CHECK_EQ(parent_of(child4), host);
+  WY_TEST_CHECK(ReadSlots(ctx, other_host, &other_slots));
+  WY_TEST_CHECK_EQ(other_slots.calls, 0u);
+  WY_TEST_CHECK_EQ(attach(host, 21, child4, "second", true), WY_OK);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  int child4_slots = 0;
+  for (uint32_t index = 0; index < slots.calls; ++index) {
+    if (slots.entries[index].child == child4) {
+      ++child4_slots;
+    }
+  }
+  WY_TEST_CHECK_EQ(child4_slots, 1);
+  WY_TEST_CHECK_EQ(events.count, 2);
+  WY_TEST_CHECK_EQ(events.payloads[1], 21);
+
+  // Detach/clear never destroy children; child destroy removes its slot record.
+  events.count = 0;
+  WY_TEST_CHECK_EQ(detach(host, 21), WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 21);
+  WY_TEST_CHECK_EQ(events.indices[0], -1);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child4) == 1);
+  WY_TEST_CHECK_EQ(parent_of(child4), host);
+  WY_TEST_CHECK_EQ(detach(host, 21), WY_ERR_NOT_FOUND);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 1);
+  WY_TEST_CHECK_EQ(events.payloads[0], 0);
+  WY_TEST_CHECK_EQ(events.indices[0], -1);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 0u);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, child3) == 1);
+  events.count = 0;
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, host, WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(events.count, 0);
+
+  WY_TEST_CHECK_EQ(attach(host, 30, child2, "destroyed-child", true), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, child2), WY_OK);
+  WY_TEST_CHECK(ReadSlots(ctx, host, &slots));
+  WY_TEST_CHECK_EQ(slots.calls, 0u);
+
+  // Host destroy destroys its children and records vanish with the host.
+  const wy_component temp_host = create(WY_TYPE_CONTAINER, root);
+  const wy_component temp_child = create(WY_TYPE_TEXT, root);
+  WY_TEST_CHECK_EQ(attach(temp_host, 40, temp_child, "temp", true), WY_OK);
+  WY_TEST_CHECK_EQ(wy_component_destroy(ctx, temp_host), WY_OK);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, temp_host) == 0);
+  WY_TEST_CHECK(wy_component_is_valid(ctx, temp_child) == 0);
+
+  WY_TEST_CHECK_EQ(wy_component_unsubscribe(ctx, subscription), WY_OK);
+  wy_context_destroy(ctx);
+}
+
 void TestSlotsAndQueries() {
   wy_context* ctx = MakeContext();
   WY_TEST_CHECK(ctx != nullptr);
@@ -700,6 +1026,7 @@ int main() {
   TestTypesAndReservedMetadata();
   TestPropertyEventActionQueryCatalogs();
   TestStyleA11yCapabilitiesAndDomains();
+  TestDynamicSlotLifecycle();
   TestSlotsAndQueries();
   if (wenyi_test::Failures() != 0) {
     std::fprintf(stderr, "cabi registry failures: %d\n", wenyi_test::Failures());

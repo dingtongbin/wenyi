@@ -418,6 +418,119 @@ void TestSlots() {
             "slot child handles");
     }
   }
+
+  wy_component_desc third_desc = wy_component_desc_zero();
+  third_desc.type_id = WY_TYPE_TEXT;
+  third_desc.parent = root.handle();
+  auto third = wenyi::client::Component::create(*context, third_desc);
+  CheckOk(third, "slot third child");
+  if (!third.ok()) {
+    return;
+  }
+  int slot_events = 0;
+  auto slot_sub = host->on_slot_changed([&](const wenyi::client::ComponentEvent& event) {
+    ++slot_events;
+    Check(event.event_id == WY_EVENT_SLOT_CHANGED, "slot event id");
+  });
+  CheckOk(slot_sub, "slot changed subscription");
+  CheckOk(host->slot_attach(43, third->handle(), "footer"), "slot attach wrapper");
+  Check(slot_events == 1, "slot attach event");
+  auto dynamic_slots = host->slots();
+  CheckOk(dynamic_slots, "slot dynamic query");
+  if (dynamic_slots.ok()) {
+    Check(dynamic_slots.value().size() == 3, "slot attach count");
+    if (dynamic_slots.value().size() == 3) {
+      Check(dynamic_slots.value()[2].id == 43 && dynamic_slots.value()[2].name == "footer" &&
+                dynamic_slots.value()[2].child == third->handle(),
+            "slot attach record");
+    }
+  }
+  CheckOk(host->slot_detach(43), "slot detach wrapper");
+  Check(slot_events == 2, "slot detach event");
+  Check(third->valid(), "slot detach keeps child");
+  CheckOk(host->slot_clear(), "slot clear wrapper");
+  Check(slot_events == 3, "slot clear event");
+  dynamic_slots = host->slots();
+  Check(dynamic_slots.ok() && dynamic_slots.value().empty(), "slot clear empties host");
+}
+
+void TestA11yRelationsAndValidation() {
+  wenyi::client::Config config;
+  config.width = 320;
+  config.height = 200;
+  config.headless = true;
+  auto context = wenyi::client::Context::create(config);
+  CheckOk(context, "a11y relation context");
+  if (!context.ok()) {
+    return;
+  }
+  const wenyi::client::Scene scene = wenyi::client::Scene::context_root(*context);
+  auto owner = wenyi::client::Component::view(*context, scene.handle());
+  auto container =
+      wenyi::client::Component::create_generic(*context, owner.handle(), wenyi::client::Style{});
+  CheckOk(container, "a11y relation owner");
+  if (!container.ok()) {
+    return;
+  }
+  wy_component_desc target_desc = wy_component_desc_zero();
+  target_desc.type_id = WY_TYPE_BUTTON;
+  target_desc.parent = owner.handle();
+  auto target = wenyi::client::Component::create(*context, target_desc);
+  CheckOk(target, "a11y relation target");
+  if (!target.ok()) {
+    return;
+  }
+  wy_component_desc child_desc = wy_component_desc_zero();
+  child_desc.type_id = WY_TYPE_TEXT;
+  child_desc.parent = container->handle();
+  auto child = wenyi::client::Component::create(*context, child_desc);
+  CheckOk(child, "a11y relation descendant");
+  if (!child.ok()) {
+    return;
+  }
+  CheckOk(container->set_a11y_labelled_by(target->handle()), "set labelled_by wrapper");
+  CheckOk(container->set_a11y_described_by(target->handle()), "set described_by wrapper");
+  CheckOk(container->set_a11y_controls(target->handle()), "set controls wrapper");
+  CheckOk(container->set_a11y_owns(target->handle()), "set owns wrapper");
+  CheckOk(container->set_a11y_active_descendant(child->handle()), "set active descendant wrapper");
+  auto relations = container->a11y_relations();
+  CheckOk(relations, "query a11y relations wrapper");
+  if (relations.ok()) {
+    Check(relations.value().struct_size == WY_A11Y_RELATIONS_MIN_SIZE, "relations struct size");
+    Check(relations.value().labelled_by == target->handle() &&
+              relations.value().described_by == target->handle() &&
+              relations.value().controls == target->handle() &&
+              relations.value().owns == target->handle() &&
+              relations.value().active_descendant == child->handle(),
+          "relation handles round trip");
+  }
+  int invalid_events = 0;
+  auto invalid_sub = container->on_invalid_changed([&](const wenyi::client::ComponentEvent& event) {
+    ++invalid_events;
+    Check(event.payload.kind == WY_VALUE_BOOL && event.payload.u64 != 0, "invalid changed payload");
+  });
+  CheckOk(invalid_sub, "invalid changed subscription");
+  CheckOk(container->set_invalid(true), "set invalid wrapper");
+  Check(invalid_events == 1, "invalid changed event");
+  CheckOk(container->set_required(true), "set required wrapper");
+  relations = container->a11y_relations();
+  Check(relations.ok() && relations.value().invalid == 1 && relations.value().required == 1 &&
+            (relations.value().flags & WY_A11Y_INVALID) != 0 &&
+            (relations.value().flags & WY_A11Y_REQUIRED) != 0,
+        "invalid required relation state");
+  CheckOk(container->set_description("Help"), "set description wrapper");
+  wy_a11y_info a11y{};
+  a11y.struct_size = sizeof(a11y);
+  Check(wy_component_get_a11y(context->native_handle(), container->handle(), &a11y) == WY_OK,
+        "get a11y after description");
+  Check(a11y.description != nullptr && std::string(a11y.description) == "Help",
+        "description mirrors a11y description");
+  CheckOk(target->destroy(), "destroy relation target");
+  relations = container->a11y_relations();
+  Check(relations.ok() && relations.value().labelled_by == 0 &&
+            relations.value().described_by == 0 && relations.value().controls == 0 &&
+            relations.value().owns == 0 && relations.value().active_descendant == child->handle(),
+        "destroyed relation target auto-clears");
 }
 
 void TestCompositionAndReactive() {
@@ -1229,6 +1342,129 @@ void TestNativeWrappers() {
             "scroll area applies core scroll-to transform");
     }
   }
+
+  wenyi::ui::Popup popup(card);
+  check_type(popup, WY_TYPE_POPUP, "popup native type");
+  wenyi::ui::Text popup_label(popup, "Popup");
+  popup_label.width(120.0f).height(40.0f);
+  int popup_requested = 0;
+  int popup_dismissed = 0;
+  bool popup_veto = false;
+  CheckOk(popup.on_dismiss_requested(
+              [&popup_requested, &popup_veto](const wenyi::client::ComponentEvent&) -> int32_t {
+                ++popup_requested;
+                return popup_veto ? WY_EVENT_STOP : WY_EVENT_CONTINUE;
+              }),
+          "popup dismiss request subscription");
+  CheckOk(popup.on_dismissed(
+              [&popup_dismissed](const wenyi::client::ComponentEvent&) { ++popup_dismissed; }),
+          "popup dismissed subscription");
+  popup.anchor(button)
+      .placement(WY_POPUP_PLACEMENT_BOTTOM_START)
+      .collision_padding(4.0)
+      .arrow_size(6.0)
+      .match_anchor_width(true)
+      .rtl(false)
+      .layer_z(80)
+      .close_on_escape(true)
+      .close_on_backdrop(true)
+      .close_on_focus_loss(true)
+      .scroll_lock(true)
+      .focus_trap(true)
+      .modal(false)
+      .return_focus(button)
+      .return_focus_fallback(button);
+  popup.show();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup show commit");
+  const auto popup_placement = popup.placement_info();
+  CheckOk(popup_placement, "popup placement query");
+  if (popup_placement.ok()) {
+    Check((popup_placement.value().flags & WY_OVERLAY_PLACEMENT_FLAG_MATCH_WIDTH) != 0,
+          "popup match-anchor-width flag");
+    Check((popup_placement.value().flags & WY_OVERLAY_PLACEMENT_FLAG_ARROW) != 0,
+          "popup arrow geometry flag");
+    Check(popup_placement.value().requested_placement == WY_POPUP_PLACEMENT_BOTTOM_START,
+          "popup requested placement");
+  }
+  const auto popup_layer = popup.layer_info();
+  CheckOk(popup_layer, "popup layer query");
+  if (popup_layer.ok()) {
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_OPEN) != 0, "popup open layer flag");
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_FOCUS_TRAP) != 0,
+          "popup focus trap layer flag");
+    Check((popup_layer.value().flags & WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK) != 0,
+          "popup scroll lock layer flag");
+    Check(popup_layer.value().z_index == 80, "popup explicit layer z");
+    Check(popup_layer.value().scroll_lock_depth == 1u, "popup scroll lock depth");
+    Check((popup_layer.value().dismiss_policy & WY_OVERLAY_DISMISS_POLICY_ESCAPE) != 0,
+          "popup escape dismiss policy");
+  }
+  popup.dismiss(WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS);
+  Check(!popup.open() && popup_requested == 1 && popup_dismissed == 1,
+        "popup dismiss reason action");
+  popup.show();
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup reopen commit");
+  popup_veto = true;
+  popup.dismiss();
+  Check(popup.open() && popup_requested == 2 && popup_dismissed == 1,
+        "popup dismiss veto keeps layer open");
+  popup_veto = false;
+  popup.dismiss();
+  Check(!popup.open() && popup_requested == 3 && popup_dismissed == 2,
+        "popup dismiss after clearing veto");
+  popup.open_at(20.0, 30.0);
+  Check(popup.open(), "popup open-at action");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup open-at commit");
+  popup.hide();
+  Check(!popup.open(), "popup hide action");
+
+  int popup_trigger_events = 0;
+  CheckOk(popup.on_trigger_changed([&popup_trigger_events](const wenyi::client::ComponentEvent&) {
+    ++popup_trigger_events;
+  }),
+          "popup trigger changed subscription");
+  popup.trigger(button);
+  Check(popup_trigger_events == 1, "popup trigger attach emits event");
+  const auto popup_trigger = popup.component().trigger();
+  CheckOk(popup_trigger, "popup trigger property read");
+  Check(popup_trigger.ok() && popup_trigger.value() == button.handle(),
+        "popup trigger property matches attached element");
+  popup.open_at(20.0, 30.0);
+  Check(popup.open(), "popup trigger open-at action");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup trigger open-at commit");
+  const auto open_at_placement = popup.placement_info();
+  CheckOk(open_at_placement, "popup trigger open-at placement query");
+  if (open_at_placement.ok()) {
+    Check(open_at_placement.value().anchor == 0, "popup open-at ignores trigger anchor");
+    Check(std::fabs(open_at_placement.value().rect.x - 20.0f) < 0.1f, "popup open-at point x");
+    Check(std::fabs(open_at_placement.value().rect.y - 30.0f) < 0.1f, "popup open-at point y");
+  }
+  popup.hide();
+  CheckOk(popup.component().set_handle(WY_PROP_ANCHOR, 0), "popup anchor reset after open-at");
+  CheckOk(window->commit(WY_COMMIT_FORCE), "popup anchor reset commit");
+  CheckOk(button.component().activate(), "popup trigger activation opens");
+  Check(popup.open(), "popup opened through trigger activation");
+  const auto trigger_placement = popup.placement_info();
+  CheckOk(trigger_placement, "popup trigger placement query");
+  if (trigger_placement.ok()) {
+    Check(trigger_placement.value().anchor == button.handle(),
+          "popup trigger activation restores trigger anchor");
+  }
+  wy_a11y_info trigger_a11y = {};
+  trigger_a11y.struct_size = sizeof(trigger_a11y);
+  Check(wy_component_get_a11y(window->context().native_handle(), button.handle(), &trigger_a11y) ==
+                WY_OK &&
+            (trigger_a11y.flags & WY_A11Y_EXPANDED) != 0,
+        "popup trigger expanded flag synchronized");
+  CheckOk(button.component().activate(), "popup trigger activation closes");
+  Check(!popup.open(), "popup closed through trigger activation");
+  Check(popup.component().get_i64(WY_PROP_LAST_DISMISS_REASON).value_or(0) ==
+            WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE,
+        "popup trigger toggle dismissal reason");
+  popup.detach_trigger();
+  const auto detached_trigger = popup.component().trigger();
+  Check(detached_trigger.ok() && detached_trigger.value() == 0,
+        "popup trigger detached through wrapper");
 
   wenyi::ui::Tooltip tooltip(card, "Tooltip text");
   check_type(tooltip, WY_TYPE_TOOLTIP, "tooltip native type");
@@ -5575,6 +5811,283 @@ void TestClientRunLoopAndPostQueue() {
   CheckOk(app_window->unregister(), "loop message window unregister");
 }
 
+void TestCompositeFocusSelectionWrappers() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 480;
+  app_options.height = 320;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "composite wrapper application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "composite wrapper tests";
+  window_options.native.width = 480;
+  window_options.native.height = 320;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "composite wrapper window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  page.width_percent(100.0f).height_percent(100.0f).gap(8.0f);
+  wenyi::ui::FocusScope scope(page);
+  scope.composite_orientation(WY_COMPOSITE_ORIENTATION_HORIZONTAL)
+      .composite_loop(false)
+      .composite_selection_mode(WY_COMPOSITE_SELECTION_SINGLE)
+      .composite_follow_focus(true)
+      .composite_follow_selection(false)
+      .composite_rtl(false)
+      .composite_typeahead(true)
+      .composite_page_stride(2);
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ORIENTATION).value_or(-1) ==
+            WY_COMPOSITE_ORIENTATION_HORIZONTAL,
+        "composite wrapper orientation");
+  Check(scope.component().get_bool(WY_PROP_COMPOSITE_LOOP).value_or(true) == false,
+        "composite wrapper loop");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_SELECTION_MODE).value_or(-1) ==
+            WY_COMPOSITE_SELECTION_SINGLE,
+        "composite wrapper selection mode");
+  Check(scope.component().get_bool(WY_PROP_COMPOSITE_FOLLOW_FOCUS).value_or(false),
+        "composite wrapper follow focus");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_PAGE_STRIDE).value_or(0) == 2,
+        "composite wrapper page stride");
+
+  wenyi::ui::Button alpha(scope, "Alpha");
+  wenyi::ui::Button bravo(scope, "Bravo");
+  wenyi::ui::Button charlie(scope, "Charlie");
+  CheckOk(alpha.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 101),
+          "composite wrapper item key alpha");
+  CheckOk(bravo.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 102),
+          "composite wrapper item key bravo");
+  CheckOk(charlie.component().set_u64(WY_PROP_COMPOSITE_ITEM_KEY, 103),
+          "composite wrapper item key charlie");
+  Check(alpha.component().get_u64(WY_PROP_COMPOSITE_ITEM_KEY).value_or(0) == 101,
+        "composite wrapper item key getter");
+
+  auto state = scope.composite_state();
+  CheckOk(state, "composite wrapper state");
+  if (state.ok()) {
+    Check(state.value().item_count == 3, "composite wrapper item count");
+    Check(state.value().active_index == -1, "composite wrapper initial active");
+  }
+  auto item = scope.composite_item(1);
+  CheckOk(item, "composite wrapper item query");
+  if (item.ok()) {
+    Check(item.value().index == 1 && item.value().key == 102, "composite wrapper item record");
+    Check(item.value().component == bravo.handle(), "composite wrapper item component");
+  }
+  Check(scope.composite_item(99).status().is(WY_ERR_NOT_FOUND),
+        "composite wrapper item out of range");
+  Check(bravo.component().composite_state().status().is(WY_ERR_UNSUPPORTED),
+        "composite wrapper unsupported state query");
+
+  std::vector<std::pair<uint32_t, int64_t>> events;
+  auto active_sub = scope.component().on_composite_active_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto selection_sub = scope.component().on_composite_selection_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  CheckOk(active_sub, "composite wrapper active subscription");
+  CheckOk(selection_sub, "composite wrapper selection subscription");
+
+  scope.composite_set_active(1);
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ACTIVE_INDEX).value_or(-1) == 1,
+        "composite wrapper set active");
+  Check(bravo.component().get_bool(WY_PROP_FOCUSED).value_or(false),
+        "composite wrapper active focuses item");
+  Check(events.size() == 2 && events[0].first == WY_EVENT_COMPOSITE_ACTIVE_CHANGED &&
+            events[0].second == 1 && events[1].first == WY_EVENT_COMPOSITE_SELECTION_CHANGED &&
+            events[1].second == 1,
+        "composite wrapper active then selection events");
+  Check(bravo.component().get_bool(WY_PROP_SELECTED).value_or(false),
+        "composite wrapper follow focus selects");
+
+  events.clear();
+  Check(wy_context_inject_key(window->context().native_handle(), WY_EVENT_KEY_DOWN, WY_KEY_RIGHT,
+                              0) == WY_OK,
+        "composite wrapper key right");
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper state after key");
+  if (state.ok()) {
+    Check(state.value().active_index == 2, "composite wrapper key moves active");
+    Check(state.value().selected_count == 1, "composite wrapper follow focus selection");
+  }
+  Check(charlie.component().get_bool(WY_PROP_SELECTED).value_or(false),
+        "composite wrapper charlie selected");
+
+  CheckOk(scope.component().composite_typeahead("alp"), "composite wrapper typeahead call");
+  Check(scope.component().get_i64(WY_PROP_COMPOSITE_ACTIVE_INDEX).value_or(-1) == 0,
+        "composite wrapper typeahead wraps to alpha");
+
+  scope.composite_follow_selection(true);
+  events.clear();
+  scope.composite_select(2);
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper follow selection state");
+  if (state.ok()) {
+    Check(state.value().active_index == 2 && state.value().selected_count == 1,
+          "composite wrapper follow selection moves active");
+  }
+  Check(events.size() == 2 && events[0].first == WY_EVENT_COMPOSITE_ACTIVE_CHANGED &&
+            events[1].first == WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+        "composite wrapper follow selection event order");
+
+  Check(scope.component().composite_select_all().status().is(WY_ERR_UNSUPPORTED),
+        "composite wrapper select all unsupported in single mode");
+  scope.composite_selection_mode(WY_COMPOSITE_SELECTION_RANGE);
+  scope.composite_clear_selection();
+  scope.composite_select(0);
+  scope.composite_select(2, 2);
+  state = scope.composite_state();
+  CheckOk(state, "composite wrapper range state");
+  if (state.ok()) {
+    Check(state.value().selected_count == 3 && state.value().anchor_index == 0,
+          "composite wrapper range interval");
+  }
+  scope.composite_clear_selection();
+  Check(scope.composite_state().value_or(wy_composite_state{}).selected_count == 0,
+        "composite wrapper clear selection");
+  scope.composite_follow_selection(false);
+  scope.composite_selection_mode(WY_COMPOSITE_SELECTION_MULTIPLE);
+  scope.composite_select_all();
+  Check(scope.composite_state().value_or(wy_composite_state{}).selected_count == 3,
+        "composite wrapper select all multiple");
+}
+
+void TestPresenceWrappers() {
+  wenyi::ui::ApplicationOptions app_options;
+  app_options.width = 480;
+  app_options.height = 320;
+  app_options.headless = true;
+  auto app = wenyi::ui::Application::create(app_options);
+  CheckOk(app, "presence wrapper application");
+  if (!app.ok()) {
+    return;
+  }
+  wenyi::ui::WindowOptions window_options;
+  window_options.native.title = "presence wrapper tests";
+  window_options.native.width = 480;
+  window_options.native.height = 320;
+  window_options.native.hidden = true;
+  auto window = app->create_window(window_options);
+  CheckOk(window, "presence wrapper window");
+  if (!window.ok()) {
+    return;
+  }
+  auto root = window->root();
+  auto page = wenyi::ui::Column(root);
+  wenyi::ui::Button item(page, "Presence");
+  CheckOk(item.component().set_visible(false), "presence wrapper initial hide");
+  auto state = item.component().presence_state();
+  CheckOk(state, "presence wrapper initial state");
+  if (state.ok()) {
+    Check(state.value().phase == WY_PRESENCE_PHASE_HIDDEN, "presence wrapper initial hidden phase");
+    Check(state.value().enter_ms == 0 && state.value().exit_ms == 0 &&
+              state.value().hide_on_exit == 1,
+          "presence wrapper initial defaults");
+    Check(state.value().component == item.handle(), "presence wrapper component handle");
+  }
+  CheckOk(item.component().set_i64(WY_PROP_PRESENCE_ENTER_MS, 100),
+          "presence wrapper enter duration");
+  CheckOk(item.component().set_i64(WY_PROP_PRESENCE_EXIT_MS, 100),
+          "presence wrapper exit duration");
+  std::vector<std::pair<uint32_t, int64_t>> events;
+  auto context = [&]() { return window->context().native_handle(); };
+  auto needs_frame = [&]() {
+    wy_buffer* buffer = nullptr;
+    if (wy_context_snapshot_json(context(), WY_DIAG_CORE_MOTION, 0, &buffer) != WY_OK ||
+        buffer == nullptr) {
+      return false;
+    }
+    uint32_t size = 0;
+    const char* data = wy_buffer_data(buffer, &size);
+    const std::string json = data == nullptr ? std::string() : std::string(data, size);
+    wy_buffer_release(buffer);
+    return json.find("\"needs_frame\":true") != std::string::npos;
+  };
+  auto frame = [&](double dt) { return wy_context_frame(context(), dt); };
+  auto phase_sub = item.component().on_presence_phase_changed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto enter_sub = item.component().on_presence_enter_completed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  auto exit_sub = item.component().on_presence_exit_completed(
+      [&events](const wenyi::client::ComponentEvent& event) {
+        events.emplace_back(event.event_id, event.payload.i64);
+      });
+  CheckOk(phase_sub, "presence wrapper phase subscription");
+  CheckOk(enter_sub, "presence wrapper enter subscription");
+  CheckOk(exit_sub, "presence wrapper exit subscription");
+  CheckOk(item.component().presence_show(), "presence wrapper show");
+  state = item.component().presence_state();
+  CheckOk(state, "presence wrapper entering state");
+  if (state.ok()) {
+    Check(state.value().phase == WY_PRESENCE_PHASE_ENTERING && state.value().elapsed_ms == 0.0 &&
+              state.value().enter_ms == 100 && state.value().exit_ms == 100,
+          "presence wrapper entering fields");
+  }
+  Check(item.component().get_bool(WY_PROP_VISIBLE).value_or(false),
+        "presence wrapper show restores visibility");
+  Check(needs_frame(), "presence wrapper entering needs frame");
+  frame(0.04);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_ENTERING &&
+            std::fabs(state.value().elapsed_ms - 40.0) < 1e-6,
+        "presence wrapper entering progress");
+  frame(0.10);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_VISIBLE &&
+            state.value().elapsed_ms == 100.0,
+        "presence wrapper enter completion");
+  Check(events.size() == 3 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_ENTERING &&
+            events[1].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[1].second == WY_PRESENCE_PHASE_VISIBLE &&
+            events[2].first == WY_EVENT_PRESENCE_ENTER_COMPLETED &&
+            events[2].second == WY_PRESENCE_PHASE_VISIBLE,
+        "presence wrapper enter event order");
+  Check(!needs_frame(), "presence wrapper idle after enter");
+  events.clear();
+  CheckOk(item.component().presence_hide(), "presence wrapper hide");
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_EXITING,
+        "presence wrapper exiting state");
+  Check(events.size() == 1 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_EXITING,
+        "presence wrapper exit start event");
+  Check(needs_frame(), "presence wrapper exiting needs frame");
+  frame(0.05);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_EXITING &&
+            std::fabs(state.value().elapsed_ms - 50.0) < 1e-6,
+        "presence wrapper exiting progress");
+  frame(0.05);
+  state = item.component().presence_state();
+  Check(state.ok() && state.value().phase == WY_PRESENCE_PHASE_HIDDEN &&
+            state.value().elapsed_ms == 100.0,
+        "presence wrapper exit completion");
+  Check(!item.component().get_bool(WY_PROP_VISIBLE).value_or(true),
+        "presence wrapper hide_on_exit visibility");
+  Check(events.size() == 3 && events[0].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[0].second == WY_PRESENCE_PHASE_EXITING &&
+            events[1].first == WY_EVENT_PRESENCE_PHASE_CHANGED &&
+            events[1].second == WY_PRESENCE_PHASE_HIDDEN &&
+            events[2].first == WY_EVENT_PRESENCE_EXIT_COMPLETED &&
+            events[2].second == WY_PRESENCE_PHASE_HIDDEN,
+        "presence wrapper exit event order");
+  Check(!needs_frame(), "presence wrapper idle after exit");
+}
+
 void TestTextSelectionAndContextMenuWrappers() {
   wenyi::ui::ApplicationOptions app_options;
   app_options.width = 480;
@@ -5766,6 +6279,7 @@ int main() {
   TestEvents();
   TestTypedComponentEvents();
   TestSlots();
+  TestA11yRelationsAndValidation();
   TestCompositionAndReactive();
   TestEditorKeyRepeat();
   TestNativeWrappers();
@@ -5790,6 +6304,8 @@ int main() {
   TestScrollViewInputImeAreaFollowsScroll();
   TestScrollbarAndNestedWheelContainment();
   TestTextSelectionAndContextMenuWrappers();
+  TestCompositeFocusSelectionWrappers();
+  TestPresenceWrappers();
   TestClientRunLoopAndPostQueue();
 
   if (failures != 0) {

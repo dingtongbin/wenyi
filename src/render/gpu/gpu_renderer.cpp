@@ -39,13 +39,11 @@ void ReleaseGpuContextResources() {
   std::lock_guard<std::mutex> lock(state.mutex);
   gpu::ReleaseIdleGpuResources(state);
 }
-
 void ShutdownGpu() {
   GpuState& state = gpu::State();
   std::lock_guard<std::mutex> lock(state.mutex);
   gpu::Destroy(state);
 }
-
 using gpu::Executor;
 using gpu::FrameCompiler;
 using gpu::GpuSegment;
@@ -53,9 +51,8 @@ using gpu::PrepareStreamBuffer;
 using gpu::StageTimer;
 using gpu::UploadTexture;
 using gpu::Vertex;
-
 bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
-                       void* present_window) {
+                       void* present_window, int32_t present_mode, uint32_t max_frames_in_flight) {
   if (ctx == nullptr || (out == nullptr && present_window == nullptr) || frame.width == 0 ||
       frame.height == 0) {
     return false;
@@ -65,6 +62,10 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
   std::lock_guard<std::mutex> lock(state.mutex);
   if (!gpu::PrepareDevice(state, ctx->gpu_driver.c_str()) ||
       !gpu::EnsureStaticGpuResources(state)) {
+    return false;
+  }
+  if (present_window != nullptr &&
+      !GpuPreparePresentLocked(ctx, state, present_window, present_mode, max_frames_in_flight)) {
     return false;
   }
   // Per-frame tiling/clip-bounds counters. They describe this render only; a
@@ -98,17 +99,9 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
   for (gpu::TransientTexture& entry : state.transient_pools[state.transient_slot]) {
     entry.used = false;
   }
-  // Three rotating slots are safe for the default two frames in flight. An
-  // explicit three-deep queue could still alias the oldest slot, so fall back
-  // to per-frame targets rather than risk reading a live texture.
+  // Three rotating slots are safe for the default two frames in flight; fall
+  // back to per-frame targets on an explicit three-deep queue.
   state.transient_pool_enabled = single_transient_slot || wenyi::ResolveMaxFramesInFlight(ctx) <= 2;
-  // Capture uses the active target format and swizzles the downloaded bytes
-  // instead of rebuilding pipelines. Present reuses the swapchain format
-  // negotiated by attach_surface and only queries the window as a fallback.
-  if (present_window != nullptr &&
-      !gpu::EnsurePresentOutputFormat(state, static_cast<SDL_Window*>(present_window))) {
-    return false;
-  }
   const bool owner_changed = state.owner_serial != ctx->serial;
   if (owner_changed || ctx->content_generation != state.resource_generation) {
     gpu::ClearTextureCaches(state);
@@ -120,11 +113,96 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
       state.cached_image.rgba.clear();
     }
   }
+  const auto present_retained = [&]() -> bool {
+    if (present_window == nullptr || state.frame_target.texture == nullptr ||
+        state.frame_target.needs_clear) {
+      return false;
+    }
+    stage.CommandAcquireBegin();
+    SDL_GPUCommandBuffer* present_command = SDL_AcquireGPUCommandBuffer(state.device);
+    stage.CommandAcquireEnd();
+    if (present_command == nullptr) {
+      return false;
+    }
+    SDL_GPUTexture* swapchain_texture = nullptr;
+    Uint32 swapchain_width = 0;
+    Uint32 swapchain_height = 0;
+    stage.WaitBegin();
+    const bool acquired =
+        gpu::AcquireSwapchain(ctx, present_command, static_cast<SDL_Window*>(present_window),
+                              &swapchain_texture, &swapchain_width, &swapchain_height);
+    stage.WaitEnd();
+    if (!acquired) {
+      SDL_CancelGPUCommandBuffer(present_command);
+      return false;
+    }
+    const bool output_ok =
+        gpu::PresentOutput(state, ctx, present_command, swapchain_texture, swapchain_width,
+                           swapchain_height, &ctx->stats.present_tile_blits);
+    stage.SubmitBegin();
+    SDL_SubmitGPUCommandBuffer(present_command);
+    stage.SubmitEnd();
+    if (!output_ok) {
+      return false;
+    }
+    ++ctx->present_stats.present_submits;
+    ++ctx->present_stats.gpu_submits;
+    ++ctx->present_stats.present_frames;
+    ++ctx->present_stats.frame_cache_hits;
+    ctx->present_stats.present_tile_blits += ctx->stats.present_tile_blits;
+    if (ctx->stats.present_tile_blits == 0) {
+      ++ctx->present_stats.present_fullframe_presents;
+    }
+    ctx->stats.frame_target_reused = 1;
+    ++ctx->present_stats.frame_target_reuses;
+    state.retained_snapshot = static_cast<const void*>(&frame);
+    state.retained_width = frame.width;
+    state.retained_height = frame.height;
+    state.retained_clear = frame.clear_color;
+    state.retained_scale_epoch = frame.scale_epoch;
+    state.retained_render_scale = frame.render_scale;
+    state.retained_offset_x = frame.content_offset_x;
+    state.retained_offset_y = frame.content_offset_y;
+    state.retained_debug_flags = ctx->debug_flags;
+    state.retained_content_generation = ctx->content_generation;
+    gpu::PublishSkippedFrameStats(ctx, state, frame);
+    stage.MarkPresented();
+    gpu::EndLayerCacheFrame(state);
+    return true;
+  };
+  const bool same_retained_frame =
+      presenting && state.frame_valid && state.frame_target.texture != nullptr &&
+      !state.frame_target.needs_clear && state.retained_snapshot == &frame &&
+      frame.analysis_cache_valid && ctx->debug_flags == 0 && ctx->frame != nullptr &&
+      ctx->frame.get() == &frame && state.frame_width == static_cast<int>(frame.width) &&
+      state.frame_height == static_cast<int>(frame.height) && state.retained_width == frame.width &&
+      state.retained_height == frame.height && state.retained_clear.r == frame.clear_color.r &&
+      state.retained_clear.g == frame.clear_color.g &&
+      state.retained_clear.b == frame.clear_color.b &&
+      state.retained_clear.a == frame.clear_color.a &&
+      state.retained_scale_epoch == frame.scale_epoch &&
+      state.retained_render_scale == frame.render_scale &&
+      state.retained_offset_x == frame.content_offset_x &&
+      state.retained_offset_y == frame.content_offset_y &&
+      state.retained_debug_flags == ctx->debug_flags &&
+      state.retained_content_generation == ctx->content_generation;
+  if (same_retained_frame) {
+    const bool presented = present_retained();
+    if (presented) {
+      ++state.retained_frame_skips;
+    }
+    return presented;
+  }
   try {
-    std::vector<CommandAnalysis> current = AnalyzeFrame(frame);
+    state.retained_snapshot = nullptr;
+    std::vector<CommandAnalysis>& current = AnalyzeFrameMutable(frame);
     if (state.frame_valid && state.frame_analysis.size() == current.size()) {
       for (size_t index = 0; index < current.size(); ++index) {
         current[index].cacheable = state.frame_analysis[index].hash == current[index].hash;
+      }
+    } else {
+      for (CommandAnalysis& analysis : current) {
+        analysis.cacheable = false;
       }
     }
     const int margin = FrameEffectMargin(frame);
@@ -182,47 +260,10 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     }
     if (presenting && state.frame_valid && !damage.has_damage &&
         state.frame_target.texture != nullptr && !state.frame_target.needs_clear) {
-      stage.CommandAcquireBegin();
-      SDL_GPUCommandBuffer* present_command = SDL_AcquireGPUCommandBuffer(state.device);
-      stage.CommandAcquireEnd();
-      if (present_command == nullptr) {
-        return false;
+      if (present_retained()) {
+        return true;
       }
-      SDL_GPUTexture* swapchain_texture = nullptr;
-      Uint32 swapchain_width = 0;
-      Uint32 swapchain_height = 0;
-      stage.WaitBegin();
-      const bool acquired =
-          gpu::AcquireSwapchain(ctx, present_command, static_cast<SDL_Window*>(present_window),
-                                &swapchain_texture, &swapchain_width, &swapchain_height);
-      stage.WaitEnd();
-      if (!acquired) {
-        SDL_CancelGPUCommandBuffer(present_command);
-        return false;
-      }
-      const bool output_ok =
-          gpu::PresentOutput(state, ctx, present_command, swapchain_texture, swapchain_width,
-                             swapchain_height, &ctx->stats.present_tile_blits);
-      stage.SubmitBegin();
-      SDL_SubmitGPUCommandBuffer(present_command);
-      stage.SubmitEnd();
-      if (!output_ok) {
-        return false;
-      }
-      ++ctx->present_stats.present_submits;
-      ++ctx->present_stats.gpu_submits;
-      ++ctx->present_stats.present_frames;
-      ++ctx->present_stats.frame_cache_hits;
-      ctx->present_stats.present_tile_blits += ctx->stats.present_tile_blits;
-      if (ctx->stats.present_tile_blits == 0) {
-        ++ctx->present_stats.present_fullframe_presents;
-      }
-      ctx->stats.frame_target_reused = 1;
-      ++ctx->present_stats.frame_target_reuses;
-      gpu::PublishSkippedFrameStats(ctx, state, frame);
-      stage.MarkPresented();
-      gpu::EndLayerCacheFrame(state);
-      return true;
+      return false;
     }
     ++ctx->present_stats.frame_cache_misses;
     state.frame_target.clear_color =
@@ -435,7 +476,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     }
 
     if (out == nullptr) {
-      state.frame_analysis = std::move(current);
+      state.frame_analysis.swap(current);
+      wenyi::InvalidateFrameAnalysisCache(frame);
       state.frame_valid = true;
       state.frame_clear = frame.clear_color;
       state.cached_image = {};
@@ -448,7 +490,7 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     out->width = frame.width;
     out->height = frame.height;
     out->stride = frame.width * 4;
-    out->rgba.assign(static_cast<size_t>(out->stride) * out->height, 0);
+    out->rgba.resize(static_cast<size_t>(out->stride) * out->height);
     const void* read = SDL_MapGPUTransferBuffer(state.device, download_transfer, false);
     if (read == nullptr) {
       cleanup();
@@ -457,7 +499,8 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     std::memcpy(out->rgba.data(), read, out->rgba.size());
     SDL_UnmapGPUTransferBuffer(state.device, download_transfer);
     gpu::NormalizeReadback(state, out->rgba);
-    state.frame_analysis = std::move(current);
+    state.frame_analysis.swap(current);
+    wenyi::InvalidateFrameAnalysisCache(frame);
     state.frame_valid = true;
     state.frame_clear = frame.clear_color;
     if (out != nullptr) {
@@ -472,11 +515,9 @@ bool RenderGpuInternal(wy_context* ctx, const FrameSnapshot& frame, Image* out,
     return false;
   }
 }
-
 bool RenderGpu(wy_context* ctx, const FrameSnapshot& frame, Image* out) {
-  return RenderGpuInternal(ctx, frame, out, nullptr);
+  return RenderGpuInternal(ctx, frame, out, nullptr, WY_PRESENT_MODE_DEFAULT, 0);
 }
-
 bool GpuPresent(wy_context* ctx, const FrameSnapshot& frame, void* native_window,
                 int32_t present_mode, uint32_t max_frames_in_flight) {
   if (ctx == nullptr || native_window == nullptr) {
@@ -485,15 +526,8 @@ bool GpuPresent(wy_context* ctx, const FrameSnapshot& frame, void* native_window
   if (gpu::PresentWindowMinimized(native_window)) {
     return true;
   }
-  if (!GpuEnsureFramesInFlight(ctx, max_frames_in_flight)) {
-    return false;
-  }
-  if (!GpuAttachSurface(ctx, native_window, present_mode)) {
-    return false;
-  }
-  return RenderGpuInternal(ctx, frame, nullptr, native_window);
+  return RenderGpuInternal(ctx, frame, nullptr, native_window, present_mode, max_frames_in_flight);
 }
-
 }  // namespace wenyi
 
 #else

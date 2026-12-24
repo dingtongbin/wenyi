@@ -13,6 +13,19 @@
 #include <thread>
 #include <vector>
 
+// Replacement operator delete must stay out of line under GCC 15+
+// -Wmismatched-new-delete: inlining std::free into standard allocator
+// deallocation makes GCC diagnose the custom malloc/free pair as a
+// mismatched new/delete. Keeping the deallocator out of line preserves
+// allocation-counting behavior without suppressing warnings.
+#if defined(__GNUC__) || defined(__clang__)
+#define WY_BENCH_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define WY_BENCH_NOINLINE __declspec(noinline)
+#else
+#define WY_BENCH_NOINLINE
+#endif
+
 #ifndef WY_PERF_BUILD_TYPE
 #define WY_PERF_BUILD_TYPE "unknown"
 #endif

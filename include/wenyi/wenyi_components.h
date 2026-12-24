@@ -355,7 +355,34 @@ enum {
   WY_EVENT_INDETERMINATE_CHANGED = 0x011A,
   /* Emitted after layout when a subscribed node's committed layout rect
    * changes. Payload is a WY_VALUE_RECT with the new layout rect. */
-  WY_EVENT_LAYOUT_CHANGED = 0x011B
+  WY_EVENT_LAYOUT_CHANGED = 0x011B,
+  /* Dispatched before an overlay close; payload.i64 is the dismissal reason.
+   * Returning WY_EVENT_STOP vetoes the close request. */
+  WY_EVENT_DISMISS_REQUESTED = 0x011C,
+  /* Emitted when an attached overlay trigger changes. Payload is an i64
+   * trigger handle (0 when detached/destroyed). */
+  WY_EVENT_TRIGGER_CHANGED = 0x011D,
+  /* Emitted on a FocusScope when its composite active item changes.
+   * payload.i64 is the new active index (-1 for none); event.index is the
+   * previous active index. Uses the FOCUS event class. */
+  WY_EVENT_COMPOSITE_ACTIVE_CHANGED = 0x011E,
+  /* Emitted on a FocusScope when its composite selection changes.
+   * payload.i64 is the selected item count; event.index is the changed item
+   * index or -1 for bulk/clear changes. Uses the SELECTION event class. */
+  WY_EVENT_COMPOSITE_SELECTION_CHANGED = 0x011F,
+  /* Generic component presence lifecycle. payload.i64 is the phase value
+   * (WY_PRESENCE_PHASE_*), including VISIBLE on enter completion and HIDDEN on
+   * exit completion. Uses the LIFECYCLE event class. */
+  WY_EVENT_PRESENCE_PHASE_CHANGED = 0x0120,
+  WY_EVENT_PRESENCE_ENTER_COMPLETED = 0x0121,
+  WY_EVENT_PRESENCE_EXIT_COMPLETED = 0x0122,
+  /* Emitted on the slot host after a dynamic slot change. payload.i64 is the
+   * slot_id (0 for clear-all); event.index is the resulting slot index or -1
+   * if the record was removed. Uses the LIFECYCLE event class. */
+  WY_EVENT_SLOT_CHANGED = 0x0123,
+  /* Emitted when WY_PROP_INVALID changes. payload is bool new state. Uses the
+   * VALUE event class. */
+  WY_EVENT_INVALID_CHANGED = 0x0124
 };
 
 /* Flags carried by wy_component_event.flags. */
@@ -427,6 +454,200 @@ enum {
   WY_POPUP_PLACEMENT_LEFT_END = 7,
   WY_POPUP_PLACEMENT_CENTER = 8
 };
+
+/* Overlay dismissal reasons carried in WY_EVENT_DISMISS_REQUESTED /
+ * WY_EVENT_DISMISSED payload.i64 and WY_PROP_LAST_DISMISS_REASON. */
+enum {
+  WY_OVERLAY_DISMISS_REASON_NONE = 0,
+  WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC = 1,
+  WY_OVERLAY_DISMISS_REASON_ESCAPE = 2,
+  WY_OVERLAY_DISMISS_REASON_OUTSIDE_POINTER = 3,
+  WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE = 4,
+  WY_OVERLAY_DISMISS_REASON_FOCUS_LOSS = 5,
+  WY_OVERLAY_DISMISS_REASON_ANCESTOR_CLOSE = 6,
+  WY_OVERLAY_DISMISS_REASON_DESTROY = 7,
+  WY_OVERLAY_DISMISS_REASON_ANCHOR_DESTROYED = 8,
+  /* An open overlay's attached trigger was destroyed; close is vetoable. */
+  WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED = 9
+};
+
+/* Dismissal policy bitmask reported by WY_QUERY_OVERLAY_LAYER. */
+enum {
+  WY_OVERLAY_DISMISS_POLICY_ESCAPE = 1u << 0,
+  WY_OVERLAY_DISMISS_POLICY_OUTSIDE_POINTER = 1u << 1,
+  WY_OVERLAY_DISMISS_POLICY_FOCUS_LOSS = 1u << 2,
+  WY_OVERLAY_DISMISS_POLICY_ANCESTOR_CLOSE = 1u << 3
+};
+
+/* Placement result flags reported by WY_QUERY_OVERLAY_PLACEMENT. */
+enum {
+  WY_OVERLAY_PLACEMENT_FLAG_FLIPPED_X = 1u << 0,
+  WY_OVERLAY_PLACEMENT_FLAG_FLIPPED_Y = 1u << 1,
+  WY_OVERLAY_PLACEMENT_FLAG_SHIFTED_X = 1u << 2,
+  WY_OVERLAY_PLACEMENT_FLAG_SHIFTED_Y = 1u << 3,
+  WY_OVERLAY_PLACEMENT_FLAG_RTL = 1u << 4,
+  WY_OVERLAY_PLACEMENT_FLAG_MATCH_WIDTH = 1u << 5,
+  WY_OVERLAY_PLACEMENT_FLAG_ARROW = 1u << 6,
+  WY_OVERLAY_PLACEMENT_FLAG_CLAMPED = 1u << 7,
+  WY_OVERLAY_PLACEMENT_FLAG_ANCHOR_POINT = 1u << 8
+};
+
+/* Layer state flags reported by WY_QUERY_OVERLAY_LAYER. */
+enum {
+  WY_OVERLAY_LAYER_FLAG_OPEN = 1u << 0,
+  WY_OVERLAY_LAYER_FLAG_MODAL = 1u << 1,
+  WY_OVERLAY_LAYER_FLAG_FOCUS_TRAP = 1u << 2,
+  WY_OVERLAY_LAYER_FLAG_SCROLL_LOCK = 1u << 3,
+  WY_OVERLAY_LAYER_FLAG_TOPMOST = 1u << 4,
+  WY_OVERLAY_LAYER_FLAG_TOP_TRAPPING = 1u << 5,
+  WY_OVERLAY_LAYER_FLAG_TOP_SCROLL_LOCK = 1u << 6,
+  WY_OVERLAY_LAYER_FLAG_INERT = 1u << 7
+};
+
+typedef struct wy_overlay_placement {
+  uint32_t struct_size;
+  uint32_t flags;              /* WY_OVERLAY_PLACEMENT_FLAG_* */
+  int32_t requested_placement; /* WY_POPUP_PLACEMENT_* */
+  int32_t resolved_placement;  /* after RTL mirror and flip */
+  wy_component anchor;
+  uint32_t generation; /* placement cache generation, 0 before first solve */
+  uint32_t reserved0;
+  wy_rect viewport;
+  wy_rect anchor_rect;
+  wy_rect rect;
+  wy_rect arrow_rect; /* zero size when no arrow is active */
+  float collision_padding;
+  float arrow_size;
+  float gap;
+  uint32_t reserved1;
+  uint64_t reserved[4];
+} wy_overlay_placement;
+
+#define WY_OVERLAY_PLACEMENT_MIN_SIZE ((uint32_t)sizeof(wy_overlay_placement))
+
+typedef struct wy_overlay_layer {
+  uint32_t struct_size;
+  uint32_t flags; /* WY_OVERLAY_LAYER_FLAG_* */
+  uint32_t type_id;
+  uint32_t last_dismiss_reason; /* WY_OVERLAY_DISMISS_REASON_* */
+  uint32_t dismiss_policy;      /* WY_OVERLAY_DISMISS_POLICY_* */
+  uint32_t scroll_lock_depth;   /* active reference-counted locks */
+  wy_component component;
+  wy_component anchor;
+  wy_component return_focus;
+  wy_component return_focus_fallback;
+  uint64_t order;  /* monotonic open sequence for same-z ordering */
+  int64_t z_index; /* effective layer z */
+  int32_t rank;    /* 0 = bottom open layer, -1 when closed */
+  int32_t reserved0;
+  uint64_t reserved[4];
+} wy_overlay_layer;
+
+#define WY_OVERLAY_LAYER_MIN_SIZE ((uint32_t)sizeof(wy_overlay_layer))
+
+/* FocusScope composite/roving-focus/selection configuration. */
+enum {
+  WY_COMPOSITE_ORIENTATION_BOTH = 0,
+  WY_COMPOSITE_ORIENTATION_HORIZONTAL = 1,
+  WY_COMPOSITE_ORIENTATION_VERTICAL = 2
+};
+
+enum {
+  WY_COMPOSITE_SELECTION_NONE = 0,
+  WY_COMPOSITE_SELECTION_SINGLE = 1,
+  WY_COMPOSITE_SELECTION_MULTIPLE = 2,
+  WY_COMPOSITE_SELECTION_RANGE = 3
+};
+
+enum {
+  WY_COMPOSITE_ITEM_FOCUSED = 1u << 0,
+  WY_COMPOSITE_ITEM_ACTIVE = 1u << 1,
+  WY_COMPOSITE_ITEM_SELECTED = 1u << 2,
+  WY_COMPOSITE_ITEM_DISABLED = 1u << 3,
+  WY_COMPOSITE_ITEM_HIDDEN = 1u << 4,
+  WY_COMPOSITE_ITEM_RANGE_ANCHOR = 1u << 5
+};
+
+/* Live composite state for WY_TYPE_FOCUS_SCOPE (WY_QUERY_COMPOSITE_STATE).
+ * Indices address the ordered candidate focusable item list; disabled or
+ * hidden candidates remain queryable with item flags but are skipped by
+ * navigation, typeahead, active changes and selection. */
+typedef struct wy_composite_state {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t orientation;
+  int32_t selection_mode;
+  int64_t active_index;
+  int64_t focus_index;
+  int64_t item_count;
+  int64_t selected_count;
+  int64_t anchor_index;
+  wy_component active_component;
+  uint64_t active_key;
+  uint64_t reserved[4];
+} wy_composite_state;
+
+#define WY_COMPOSITE_STATE_MIN_SIZE ((uint32_t)sizeof(wy_composite_state))
+
+/* One composite item record (WY_QUERY_COMPOSITE_ITEM). flags use
+ * WY_COMPOSITE_ITEM_*; key is the explicit WY_PROP_COMPOSITE_ITEM_KEY or the
+ * component stable_id fallback. */
+typedef struct wy_composite_item {
+  uint32_t struct_size;
+  uint32_t flags;
+  int32_t index;
+  int32_t reserved0;
+  wy_component component;
+  uint64_t key;
+  uint64_t reserved[4];
+} wy_composite_item;
+
+#define WY_COMPOSITE_ITEM_MIN_SIZE ((uint32_t)sizeof(wy_composite_item))
+
+/* Generic component presence phase lifecycle. Initial phase is VISIBLE when
+ * the node is visible and HIDDEN otherwise. */
+enum {
+  WY_PRESENCE_PHASE_HIDDEN = 0,
+  WY_PRESENCE_PHASE_ENTERING = 1,
+  WY_PRESENCE_PHASE_VISIBLE = 2,
+  WY_PRESENCE_PHASE_EXITING = 3
+};
+
+/* Live generic presence state (WY_QUERY_PRESENCE). `reduced_motion` reports
+ * the context's active reduced-motion appearance setting. */
+typedef struct wy_presence_state {
+  uint32_t struct_size;
+  uint32_t flags;
+  uint32_t phase;
+  uint32_t reduced_motion;
+  double elapsed_ms;
+  uint32_t enter_ms;
+  uint32_t exit_ms;
+  uint32_t hide_on_exit;
+  wy_component component;
+  uint64_t reserved[4];
+} wy_presence_state;
+
+#define WY_PRESENCE_STATE_MIN_SIZE ((uint32_t)sizeof(wy_presence_state))
+
+/* Live a11y relation and validation state (WY_QUERY_A11Y_RELATIONS). `flags`
+ * carries the owner's WY_A11Y_* bits; `required`/`invalid` mirror the
+ * WY_A11Y_REQUIRED / WY_A11Y_INVALID convenience bits. Reserved fields are
+ * zero. */
+typedef struct wy_a11y_relations {
+  uint32_t struct_size;
+  uint32_t flags;
+  wy_component labelled_by;
+  wy_component described_by;
+  wy_component controls;
+  wy_component owns;
+  wy_component active_descendant;
+  uint32_t required;
+  uint32_t invalid;
+  uint64_t reserved[4];
+} wy_a11y_relations;
+
+#define WY_A11Y_RELATIONS_MIN_SIZE ((uint32_t)sizeof(wy_a11y_relations))
 
 /* MediaView playback state reported by WY_PROP_MEDIA_STATE and
  * WY_QUERY_MEDIA_STATE. */
@@ -609,6 +830,21 @@ enum {
   WY_PROP_CONFIRM_LABEL = 0x0608,
   WY_PROP_CANCEL_LABEL = 0x0609,
   WY_PROP_QUEUE_MAX = 0x060A,
+  /* Overlay placement, layering and dismissal controls (WY_TYPE_POPUP). */
+  WY_PROP_COLLISION_PADDING = 0x060C,
+  WY_PROP_ARROW_SIZE = 0x060D,
+  WY_PROP_MATCH_ANCHOR_WIDTH = 0x060E,
+  WY_PROP_OVERLAY_RTL = 0x060F,
+  WY_PROP_OVERLAY_Z = 0x0610,
+  WY_PROP_CLOSE_ON_FOCUS_LOSS = 0x0611,
+  WY_PROP_SCROLL_LOCK = 0x0612,
+  WY_PROP_RETURN_FOCUS_FALLBACK = 0x0613,
+  /* Read-only overlay observability properties. */
+  WY_PROP_LAST_DISMISS_REASON = 0x0614,
+  WY_PROP_OVERLAY_INERT = 0x0615,
+  /* Attached trigger component handle on Popup/Modal/Notification; 0 detaches.
+   * One trigger drives one overlay at a time (last attach wins). */
+  WY_PROP_TRIGGER = 0x0616,
   WY_PROP_CARET_RECT = 0x0701,
   WY_PROP_IME_AREA = 0x0702,
   WY_PROP_COMPOSITION_TEXT = 0x0703,
@@ -616,12 +852,38 @@ enum {
   WY_PROP_IME_ACTIVE = 0x0706,
   WY_PROP_FOCUS_SCOPE = 0x0901,
   WY_PROP_FOCUSABLE_COUNT = 0x0902,
+  /* For FocusScope, reports the live composite active index when an active
+   * item is set; if no active item is set it falls back to the focused
+   * descendant's index in the legacy focusable order (-1 when none). */
   WY_PROP_FOCUS_INDEX = 0x0903,
+  /* FocusScope composite/roving-focus/selection controls. */
+  WY_PROP_COMPOSITE_ORIENTATION = 0x0904,
+  WY_PROP_COMPOSITE_LOOP = 0x0905,
+  WY_PROP_COMPOSITE_SELECTION_MODE = 0x0906,
+  WY_PROP_COMPOSITE_FOLLOW_FOCUS = 0x0907,
+  WY_PROP_COMPOSITE_FOLLOW_SELECTION = 0x0908,
+  WY_PROP_COMPOSITE_RTL = 0x0909,
+  WY_PROP_COMPOSITE_TYPEAHEAD = 0x090A,
+  WY_PROP_COMPOSITE_PAGE_STRIDE = 0x090B,
+  WY_PROP_COMPOSITE_ACTIVE_INDEX = 0x090C,
+  /* Explicit item key on any component inside a FocusScope (u64; 0 falls back
+   * to ComponentData::stable_id). */
+  WY_PROP_COMPOSITE_ITEM_KEY = 0x090D,
   WY_PROP_A11Y_ROLE = 0x0B01,
   WY_PROP_A11Y_NAME = 0x0B02,
   WY_PROP_A11Y_DESCRIPTION = 0x0B03,
   WY_PROP_A11Y_FLAGS = 0x0B04,
   WY_PROP_A11Y_VALUE_NOW = 0x0B05,
+  /* Generic a11y relation handles (WY_VALUE_HANDLE; 0 clears; self is invalid;
+   * active_descendant must be a live descendant of the owner). */
+  WY_PROP_A11Y_LABELLED_BY = 0x0B06,
+  WY_PROP_A11Y_DESCRIBED_BY = 0x0B07,
+  WY_PROP_A11Y_CONTROLS = 0x0B08,
+  WY_PROP_A11Y_OWNS = 0x0B09,
+  WY_PROP_A11Y_ACTIVE_DESCENDANT = 0x0B0A,
+  /* Generic invalid/required component state; no core validation rules. */
+  WY_PROP_INVALID = 0x0B0B,
+  WY_PROP_REQUIRED = 0x0B0C,
   WY_PROP_CAMERA = 0x0C01,
   WY_PROP_INSTANCE = 0x0C05,
   WY_PROP_PICKING = 0x0C08,
@@ -704,7 +966,15 @@ enum {
   WY_PROP_MEDIA_CONTROL_COLOR = 0x0E16,
   WY_PROP_MEDIA_TRACK_COLOR = 0x0E17,
   WY_PROP_MEDIA_ACCENT_COLOR = 0x0E18,
-  WY_PROP_MEDIA_CONTROL_HEIGHT = 0x0E19
+  WY_PROP_MEDIA_CONTROL_HEIGHT = 0x0E19,
+  /* Generic component presence lifecycle properties, 0x0F00..0x0FFF, common to
+   * all public component types (raw scene nodes are unsupported). Overlays and
+   * component kits call PRESENCE_SHOW/HIDE around their own close flow; presence
+   * does not replace overlay layer/dismissal mechanics. */
+  WY_PROP_PRESENCE_PHASE = 0x0F01,       /* read-only i64: WY_PRESENCE_PHASE_* */
+  WY_PROP_PRESENCE_ENTER_MS = 0x0F02,    /* i64 >= 0, default 0 (immediate) */
+  WY_PROP_PRESENCE_EXIT_MS = 0x0F03,     /* i64 >= 0, default 0 (immediate) */
+  WY_PROP_PRESENCE_HIDE_ON_EXIT = 0x0F04 /* bool, default true */
 };
 
 #define WY_PROP_VIEW3D_CAMERA WY_PROP_CAMERA
@@ -770,6 +1040,29 @@ enum {
   WY_ACTION_ADVANCE = 0x0037,
   /* Opens a ContextMenu at an explicit scene-space point (args: x, y). */
   WY_ACTION_OPEN_AT = 0x0038,
+  /* Requests a Popup close with an explicit WY_OVERLAY_DISMISS_REASON_* arg. */
+  WY_ACTION_DISMISS_REASON = 0x0039,
+  /* Attaches/detaches a trigger on Popup/Modal/Notification. Attach takes one
+   * WY_VALUE_HANDLE argument; detach takes none and is idempotent. */
+  WY_ACTION_ATTACH_TRIGGER = 0x003A,
+  WY_ACTION_DETACH_TRIGGER = 0x003B,
+  /* FocusScope composite/roving-focus/selection actions. */
+  WY_ACTION_COMPOSITE_SET_ACTIVE = 0x003C,
+  WY_ACTION_COMPOSITE_HOME = 0x003D,
+  WY_ACTION_COMPOSITE_END = 0x003E,
+  WY_ACTION_COMPOSITE_PAGE_UP = 0x003F,
+  WY_ACTION_COMPOSITE_PAGE_DOWN = 0x0040,
+  WY_ACTION_COMPOSITE_TYPEAHEAD = 0x0041,
+  WY_ACTION_COMPOSITE_SELECT = 0x0042,
+  WY_ACTION_COMPOSITE_SELECT_ALL = 0x0043,
+  /* Generic component presence actions: idempotent show/hide transitions. */
+  WY_ACTION_PRESENCE_SHOW = 0x0044,
+  WY_ACTION_PRESENCE_HIDE = 0x0045,
+  /* Dynamic slot composition actions; args: slot_id i64 > 0, child handle
+   * (0 empty), optional name str; detach takes slot_id; clear takes no args. */
+  WY_ACTION_SLOT_ATTACH = 0x0046,
+  WY_ACTION_SLOT_DETACH = 0x0047,
+  WY_ACTION_SLOT_CLEAR = 0x0048,
   WY_ACTION_CAMERA_SET = 0x0301,
   WY_ACTION_TRANSFORM_SET = 0x0302,
   WY_ACTION_PICK_AT = 0x0305,
@@ -872,7 +1165,17 @@ enum {
   WY_QUERY_MEDIA_STATE = 0x0901,
   WY_QUERY_MEDIA_POSITION = 0x0902,
   WY_QUERY_MEDIA_DURATION = 0x0903,
-  WY_QUERY_MEDIA_BACKEND = 0x0904
+  WY_QUERY_MEDIA_BACKEND = 0x0904,
+  /* Generic overlay layer and placement records. */
+  WY_QUERY_OVERLAY_LAYER = 0x0A01,
+  WY_QUERY_OVERLAY_PLACEMENT = 0x0A02,
+  /* FocusScope composite records. */
+  WY_QUERY_COMPOSITE_STATE = 0x0A03,
+  WY_QUERY_COMPOSITE_ITEM = 0x0A04,
+  /* Generic component presence record (wy_presence_state in item.data). */
+  WY_QUERY_PRESENCE = 0x0A05,
+  /* Generic a11y relations/validation record (wy_a11y_relations in item.data). */
+  WY_QUERY_A11Y_RELATIONS = 0x0A06
 };
 
 #define WY_QUERY_VIEW3D_RAY_PICK WY_QUERY_RAY_PICK
@@ -2514,6 +2817,24 @@ static inline wy_status wy_component_popup_close(wy_context* ctx, wy_component p
 
 static inline wy_status wy_component_popup_dismiss(wy_context* ctx, wy_component popup) {
   return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS, NULL, 0, NULL);
+}
+
+static inline wy_status wy_component_popup_dismiss_reason(wy_context* ctx, wy_component popup,
+                                                          int32_t reason) {
+  wy_value argument = wy_value_i64(reason);
+  return wy_component_invoke(ctx, popup, WY_ACTION_DISMISS_REASON, &argument, 1, NULL);
+}
+
+/* Shared trigger-attachment convenience wrappers over the generic component
+ * API; these add no exported symbols. */
+static inline wy_status wy_component_attach_trigger(wy_context* ctx, wy_component overlay,
+                                                    wy_component trigger) {
+  wy_value argument = wy_value_handle(trigger);
+  return wy_component_invoke(ctx, overlay, WY_ACTION_ATTACH_TRIGGER, &argument, 1, NULL);
+}
+
+static inline wy_status wy_component_detach_trigger(wy_context* ctx, wy_component overlay) {
+  return wy_component_invoke(ctx, overlay, WY_ACTION_DETACH_TRIGGER, NULL, 0, NULL);
 }
 
 #ifdef __cplusplus

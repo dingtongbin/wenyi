@@ -1180,7 +1180,7 @@ bool TestTransformedRoundedOverflowClip() {
   constexpr wy_color kFace = {30, 80, 140, 255};
   constexpr wy_color kBorder = {250, 210, 40, 255};
   constexpr wy_color kChildFill = {240, 240, 240, 255};
-  const float scales[] = {1.0f, 1.5f, 2.0f};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
   constexpr double kPi = 3.14159265358979323846;
   const double angle = kPi / 6.0;
   const double cosine = std::cos(angle);
@@ -2036,6 +2036,995 @@ bool TestListRowRecipeRendering() {
   return ok;
 }
 
+bool TestOpaqueRoundedBorderClip() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kFill = {14, 165, 233, 255};
+  constexpr wy_color kBorder = {248, 250, 252, 255};
+  wy_context* ctx = CreateContext(110, 80, kBackground);
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style style = {};
+  wy_style_init(&style, sizeof(style));
+  SetAbsoluteStyle(&style, 8.0f, 8.0f, 92.0f, 56.0f);
+  style.background = kFill;
+  style.border_color = kBorder;
+  for (int index = 0; index < 4; ++index) {
+    style.border_width[index] = 6.0f;
+    style.border_radius[index] = 10.0f;
+  }
+  const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+  Raster raster;
+  const bool captured = created && Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  // Bottom-left outer corner antialiasing must composite the opaque border
+  // against the background, not leak the padding-box fill through the ring.
+  const uint8_t* corner = Pixel(raster, 12, 62);
+  bool ok = Check(corner[1] >= 20 && corner[1] - corner[0] <= 12 && corner[2] - corner[0] <= 24,
+                  "opaque rounded border outer corner has no fill halo");
+  const uint8_t* ring = Pixel(raster, 10, 36);
+  ok = Check(NearColor(ring, kBorder), "opaque rounded border ring stays solid") && ok;
+  const uint8_t* interior = Pixel(raster, 54, 36);
+  ok = Check(NearColor(interior, kFill), "opaque rounded border interior fill remains") && ok;
+  return ok;
+}
+
+bool TestOpaqueRoundedBorderSharedGeometry() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kFill = {14, 165, 233, 255};
+  constexpr wy_color kBorder = {248, 250, 252, 255};
+  bool ok = true;
+  {
+    // Fractional position/border at 1x: border hole resolves to device [2,100]
+    // while an independently snapped background rect stops at x=99.
+    wy_context* ctx = CreateContext(110, 44, kBackground);
+    ok = Check(ctx != nullptr, "fractional border position context creates") && ok;
+    if (ctx != nullptr) {
+      wy_style style = {};
+      wy_style_init(&style, sizeof(style));
+      SetAbsoluteStyle(&style, 0.6f, 0.6f, 100.0f, 40.0f);
+      style.background = kFill;
+      style.border_color = kBorder;
+      for (int index = 0; index < 4; ++index) {
+        style.border_width[index] = 1.2f;
+        style.border_radius[index] = 10.0f;
+      }
+      const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+      Raster raster;
+      const bool captured = created && Capture(ctx, &raster);
+      wy_context_destroy(ctx);
+      ok = Check(captured, "fractional border position capture succeeds") && ok;
+      if (captured) {
+        ok = CheckPixel(raster, 99, 20, kFill, "fractional border position leaves no right gap",
+                        1.0f, 4) &&
+             ok;
+        ok = CheckPixel(raster, 1, 20, kBorder, "fractional border position keeps left ring", 1.0f,
+                        6) &&
+             ok;
+        ok = CheckPixel(raster, 100, 20, kBorder, "fractional border position keeps right ring",
+                        1.0f, 6) &&
+             ok;
+      }
+    }
+  }
+  {
+    // Fractional radius/border at 1x: border hole radius resolves to 8 while
+    // an independently snapped background cuts radius 9.
+    wy_context* ctx = CreateContext(104, 104, kBackground);
+    ok = Check(ctx != nullptr, "fractional border radius context creates") && ok;
+    if (ctx != nullptr) {
+      wy_style style = {};
+      wy_style_init(&style, sizeof(style));
+      SetAbsoluteStyle(&style, 0.0f, 0.0f, 100.0f, 100.0f);
+      style.background = kFill;
+      style.border_color = kBorder;
+      for (int index = 0; index < 4; ++index) {
+        style.border_width[index] = 1.8f;
+        style.border_radius[index] = 10.4f;
+      }
+      const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+      Raster raster;
+      const bool captured = created && Capture(ctx, &raster);
+      wy_context_destroy(ctx);
+      ok = Check(captured, "fractional border radius capture succeeds") && ok;
+      if (captured) {
+        const uint8_t* corner = Pixel(raster, 4, 4);
+        ok = Check(corner[2] > corner[0] + 80,
+                   "fractional border radius fills inner corner without gap") &&
+             ok;
+        const uint8_t* opposite = Pixel(raster, 95, 95);
+        ok = Check(opposite[2] > opposite[0] + 80,
+                   "fractional border radius fills opposite inner corner") &&
+             ok;
+      }
+    }
+  }
+  const float scales[] = {1.25f, 1.5f};
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(140, 90, scale, kBackground);
+    ok = Check(ctx != nullptr, "scaled rounded border context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style style = {};
+    wy_style_init(&style, sizeof(style));
+    SetAbsoluteStyle(&style, 10.0f, 10.0f, 80.0f, 40.0f);
+    style.background = kFill;
+    style.border_color = kBorder;
+    for (int index = 0; index < 4; ++index) {
+      style.border_width[index] = 1.0f;
+      style.border_radius[index] = 10.0f;
+    }
+    const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+    Raster raster;
+    const bool captured = created && Capture(ctx, &raster);
+    wy_context_destroy(ctx);
+    ok = Check(captured, "scaled rounded border capture succeeds") && ok;
+    if (!captured) {
+      continue;
+    }
+    if (scale == 1.25f) {
+      ok = CheckPixel(raster, 111, 38, kFill, "1.25x rounded border fills right inner hole", scale,
+                      4) &&
+           ok;
+    } else {
+      const uint8_t* corner = Pixel(raster, 24, 18);
+      ok = Check(corner[2] > corner[0] + 50,
+                 "1.5x rounded border fills corner between hole and ring") &&
+           ok;
+    }
+    const int center_x = static_cast<int>(std::lround(50.0f * scale));
+    const int center_y = static_cast<int>(std::lround(30.0f * scale));
+    ok = CheckPixel(raster, center_x, center_y, kFill, "scaled rounded border keeps interior fill",
+                    scale, 4) &&
+         ok;
+    const int ring_x = RoundDevice(10.0f * scale);
+    ok = CheckPixel(raster, ring_x, center_y, kBorder, "scaled rounded border keeps left ring",
+                    scale, 8) &&
+         ok;
+  }
+  return ok;
+}
+
+wy_canvas* BeginEffectCanvas(wy_context* ctx, float width, float height) {
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc, sizeof(desc));
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = width;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = height;
+  return wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+}
+
+void DrawCanvasEffectShape(wy_canvas* canvas, int kind, wy_color color, wy_color gradient_end) {
+  if (kind == 2) {
+    wy_stroke stroke = {};
+    stroke.struct_size = sizeof(stroke);
+    stroke.width = 10.0f;
+    stroke.color = color;
+    stroke.cap = WY_CAP_BUTT;
+    stroke.join = WY_JOIN_MITER;
+    stroke.miter_limit = 4.0f;
+    wy_canvas_begin_path(canvas);
+    wy_canvas_move_to(canvas, 10.0f, 20.0f);
+    wy_canvas_line_to(canvas, 30.0f, 20.0f);
+    wy_canvas_stroke(canvas, &stroke);
+    return;
+  }
+  if (kind == 1) {
+    const wy_gradient_stop stops[2] = {{0.0f, color}, {1.0f, gradient_end}};
+    wy_gradient gradient = {};
+    gradient.struct_size = sizeof(gradient);
+    gradient.type = WY_GRADIENT_LINEAR;
+    gradient.spread = WY_GRADIENT_PAD;
+    gradient.start = wy_point{10.0f, 10.0f};
+    gradient.end = wy_point{30.0f, 10.0f};
+    gradient.stops = stops;
+    gradient.stop_count = 2;
+    wy_canvas_begin_path(canvas);
+    wy_canvas_rect(canvas, wy_rect{10.0f, 10.0f, 20.0f, 20.0f}, 0.0f, 0.0f);
+    wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+    return;
+  }
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{10.0f, 10.0f, 20.0f, 20.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, color, WY_FILL_NONZERO);
+}
+
+const char* CanvasEffectLabel(int kind, const char* effect) {
+  if (kind == 1) {
+    return effect[0] == 's' ? "scaled canvas gradient shadow edge"
+                            : "scaled canvas gradient blur edge";
+  }
+  if (kind == 2) {
+    return effect[0] == 's' ? "scaled canvas stroke shadow edge" : "scaled canvas stroke blur edge";
+  }
+  return effect[0] == 's' ? "scaled canvas fill shadow edge" : "scaled canvas fill blur edge";
+}
+
+bool CheckScaledCanvasShadow(float scale, int kind) {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  constexpr wy_color kGradientEnd = {239, 68, 68, 255};
+  constexpr wy_color kShadow = {0, 0, 0, 255};
+  constexpr float kCanvasScale = 1.5f;
+  constexpr float kOffset = 8.0f;
+  wy_context* ctx = CreateScaledContext(200, 100, scale, kBackground);
+  bool ok = Check(ctx != nullptr, "scaled canvas shadow context creates");
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas* canvas = BeginEffectCanvas(ctx, 200.0f, 100.0f);
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_scale(canvas, kCanvasScale, kCanvasScale);
+  wy_canvas_set_shadow(canvas, kOffset, 0.0f, 0.0f, kShadow);
+  DrawCanvasEffectShape(canvas, kind, kFill, kGradientEnd);
+  wy_canvas_set_shadow(canvas, 0.0f, 0.0f, 0.0f, wy_color{0, 0, 0, 0});
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  ok = Check(captured, "scaled canvas shadow capture succeeds") && ok;
+  if (!captured) {
+    return false;
+  }
+  const int x1 = RoundDevice(45.0f * scale);
+  const int y_mid = RoundDevice(30.0f * scale);
+  const int offset = RoundDevice(kOffset * kCanvasScale * scale);
+  ok = CheckPixel(raster, x1 + offset - 2, y_mid, kShadow, CanvasEffectLabel(kind, "shadow"), scale,
+                  2) &&
+       ok;
+  ok = CheckPixel(raster, x1 + offset + 2, y_mid, kBackground, CanvasEffectLabel(kind, "shadow"),
+                  scale, 2) &&
+       ok;
+  return ok;
+}
+
+bool CheckScaledCanvasBlur(float scale, int kind) {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {230, 50, 45, 255};
+  constexpr wy_color kGradientEnd = {30, 80, 230, 255};
+  constexpr float kCanvasScale = 1.5f;
+  constexpr float kBlur = 3.0f;
+  wy_context* ctx = CreateScaledContext(200, 100, scale, kBackground);
+  bool ok = Check(ctx != nullptr, "scaled canvas blur context creates");
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas* canvas = BeginEffectCanvas(ctx, 200.0f, 100.0f);
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_scale(canvas, kCanvasScale, kCanvasScale);
+  wy_canvas_set_blur(canvas, kBlur);
+  DrawCanvasEffectShape(canvas, kind, kFill, kGradientEnd);
+  wy_canvas_set_blur(canvas, 0.0f);
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  ok = Check(captured, "scaled canvas blur capture succeeds") && ok;
+  if (!captured) {
+    return false;
+  }
+  const int radius = static_cast<int>(std::ceil(kBlur * kCanvasScale * scale));
+  const int x1 = RoundDevice(45.0f * scale);
+  const int y_mid = RoundDevice(30.0f * scale);
+  const uint8_t* halo = Pixel(raster, x1 + radius - 1, y_mid);
+  ok = Check(!NearColor(halo, kBackground), CanvasEffectLabel(kind, "blur")) && ok;
+  const uint8_t* outside = Pixel(raster, x1 + radius + 2, y_mid);
+  ok = Check(NearColor(outside, kBackground), CanvasEffectLabel(kind, "blur")) && ok;
+  return ok;
+}
+
+bool TestScaledLayerEffects() {
+  constexpr wy_color kBackground = {255, 255, 255, 255};
+  constexpr wy_color kFill = {15, 108, 189, 255};
+  constexpr wy_color kShadow = {0, 0, 0, 255};
+  constexpr wy_color kBlurFill = {230, 50, 45, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    {
+      wy_context* ctx = CreateScaledContext(160, 80, scale, kBackground);
+      ok = Check(ctx != nullptr, "scaled shadow context creates") && ok;
+      if (ctx != nullptr) {
+        wy_style style = {};
+        wy_style_init(&style, sizeof(style));
+        SetAbsoluteStyle(&style, 20.0f, 20.0f, 20.0f, 20.0f);
+        style.background = kFill;
+        style.shadow_color = kShadow;
+        style.shadow_offset_x = 8.0f;
+        style.shadow_offset_y = 0.0f;
+        style.shadow_blur = 0.0f;
+        const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+        Raster raster;
+        const bool captured = created && Capture(ctx, &raster);
+        wy_context_destroy(ctx);
+        ok = Check(captured, "scaled shadow capture succeeds") && ok;
+        if (captured) {
+          const int x1 = RoundDevice(40.0f * scale);
+          const int y0 = RoundDevice(20.0f * scale);
+          const int y1 = RoundDevice(40.0f * scale);
+          const int offset = RoundDevice(8.0f * scale);
+          const int mid_y = (y0 + y1) / 2;
+          ok = CheckPixel(raster, x1 + offset - 1, mid_y, kShadow,
+                          "scaled shadow reaches device-offset edge", scale, 2) &&
+               ok;
+          ok = CheckPixel(raster, x1 + offset + 1, mid_y, kBackground,
+                          "scaled shadow ends at device-offset edge", scale, 2) &&
+               ok;
+        }
+      }
+    }
+    {
+      wy_context* ctx = CreateScaledContext(160, 80, scale, kBackground);
+      ok = Check(ctx != nullptr, "scaled blur context creates") && ok;
+      if (ctx != nullptr) {
+        wy_style style = {};
+        wy_style_init(&style, sizeof(style));
+        SetAbsoluteStyle(&style, 30.0f, 20.0f, 20.0f, 20.0f);
+        style.background = kBlurFill;
+        style.blur_radius = 3.0f;
+        const bool created = wy_box_create(ctx, wy_context_root(ctx), &style) != 0;
+        Raster raster;
+        const bool captured = created && Capture(ctx, &raster);
+        wy_context_destroy(ctx);
+        ok = Check(captured, "scaled blur capture succeeds") && ok;
+        if (captured) {
+          const int radius = static_cast<int>(std::ceil(3.0f * scale));
+          const int x1 = RoundDevice(50.0f * scale);
+          const int mid_y = RoundDevice(30.0f * scale);
+          const uint8_t* halo = Pixel(raster, x1 + radius - 1, mid_y);
+          ok = Check(halo[1] < 252 || halo[2] < 252,
+                     "scaled blur halo reaches scaled kernel extent") &&
+               ok;
+          const uint8_t* outside = Pixel(raster, x1 + radius + 2, mid_y);
+          ok =
+              Check(NearColor(outside, kBackground), "scaled blur ends beyond scaled kernel") && ok;
+        }
+      }
+    }
+    for (int kind = 0; kind < 3; ++kind) {
+      ok = CheckScaledCanvasShadow(scale, kind) && ok;
+      ok = CheckScaledCanvasBlur(scale, kind) && ok;
+    }
+  }
+  return ok;
+}
+
+bool TestMultiScaleGradientTextAndCurves() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  constexpr wy_color kRed = {255, 0, 0, 255};
+  constexpr wy_color kBlue = {0, 0, 255, 255};
+  constexpr wy_color kWhite = {255, 255, 255, 255};
+  constexpr wy_color kCurve = {34, 197, 94, 255};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(200, 100, scale, kBackground);
+    ok = Check(ctx != nullptr, "multi-scale gradient context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_canvas_desc desc = {};
+    wy_canvas_desc_init(&desc, sizeof(desc));
+    desc.style.width.kind = WY_LENGTH_PX;
+    desc.style.width.value = 200.0f;
+    desc.style.height.kind = WY_LENGTH_PX;
+    desc.style.height.value = 100.0f;
+    wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+    ok = Check(canvas != nullptr, "multi-scale gradient canvas begins") && ok;
+    if (canvas != nullptr) {
+      const wy_gradient_stop stops[2] = {{0.0f, kRed}, {1.0f, kBlue}};
+      wy_gradient gradient = {};
+      gradient.struct_size = sizeof(gradient);
+      gradient.type = WY_GRADIENT_LINEAR;
+      gradient.spread = WY_GRADIENT_PAD;
+      gradient.start = wy_point{10.0f, 10.0f};
+      gradient.end = wy_point{90.0f, 10.0f};
+      gradient.stops = stops;
+      gradient.stop_count = 2;
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{10.0f, 10.0f, 80.0f, 24.0f}, 4.0f, 4.0f);
+      wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+
+      wy_text_style text_style = {};
+      wy_text_style_init(&text_style);
+      text_style.size = 12.0f;
+      text_style.color = kWhite;
+      wy_canvas_draw_text(canvas, "Ag", 2, wy_point{110.0f, 30.0f}, &text_style);
+
+      wy_canvas_begin_path(canvas);
+      wy_canvas_circle(canvas, 160.0f, 60.0f, 14.0f);
+      wy_canvas_fill(canvas, kCurve, WY_FILL_NONZERO);
+      wy_canvas_end(canvas);
+    }
+    Raster raster;
+    const bool captured = canvas != nullptr && Capture(ctx, &raster);
+    wy_context_destroy(ctx);
+    ok = Check(captured, "multi-scale gradient capture succeeds") && ok;
+    if (!captured) {
+      continue;
+    }
+    const int gy = RoundDevice(22.0f * scale);
+    const uint8_t* left = Pixel(raster, RoundDevice(13.0f * scale), gy);
+    const uint8_t* right = Pixel(raster, RoundDevice(87.0f * scale), gy);
+    ok = Check(left[0] > left[2] + 150, "scaled gradient starts red") && ok;
+    ok = Check(right[2] > right[0] + 150, "scaled gradient ends blue") && ok;
+
+    int ink_min_x = static_cast<int>(raster.width);
+    int ink_min_y = static_cast<int>(raster.height);
+    int ink_max_x = -1;
+    int ink_max_y = -1;
+    int ink_count = 0;
+    for (int y = 0; y < static_cast<int>(raster.height); ++y) {
+      for (int x = 0; x < static_cast<int>(raster.width); ++x) {
+        if (y < RoundDevice(12.0f * scale) || x > RoundDevice(146.0f * scale) ||
+            x < RoundDevice(100.0f * scale)) {
+          continue;
+        }
+        const uint8_t* pixel = Pixel(raster, x, y);
+        if (pixel[0] > 150 && pixel[1] > 150 && pixel[2] > 150) {
+          ++ink_count;
+          ink_min_x = std::min(ink_min_x, x);
+          ink_max_x = std::max(ink_max_x, x);
+          ink_min_y = std::min(ink_min_y, y);
+          ink_max_y = std::max(ink_max_y, y);
+        }
+      }
+    }
+    ok = Check(ink_count > 8, "scaled canvas text renders ink") && ok;
+    ok = Check(ink_min_x >= static_cast<int>(std::floor(106.0f * scale)) &&
+                   ink_max_x <= static_cast<int>(std::ceil(146.0f * scale)) &&
+                   ink_min_y >= static_cast<int>(std::floor(15.0f * scale)) &&
+                   ink_max_y <= static_cast<int>(std::ceil(34.0f * scale)),
+               "scaled canvas text remains inside expected device extent") &&
+         ok;
+
+    const int circle_x0 = RoundDevice(146.0f * scale);
+    const int circle_y0 = RoundDevice(46.0f * scale);
+    const uint8_t* corner = Pixel(raster, circle_x0, circle_y0);
+    ok =
+        Check(PixelNear(corner, kBackground, 4), "scaled curve corner stays outside AA edge") && ok;
+    ok = Check(HasIntermediatePixel(raster, circle_x0, circle_y0, RoundDevice(174.0f * scale),
+                                    RoundDevice(56.0f * scale), kBackground, kCurve),
+               "scaled curve keeps antialiasing") &&
+         ok;
+    const uint8_t* center = Pixel(raster, RoundDevice(160.0f * scale), RoundDevice(60.0f * scale));
+    ok = Check(PixelNear(center, kCurve, 4), "scaled curve center is solid") && ok;
+  }
+  return ok;
+}
+
+bool ContainsNonAsciiByte(const char* text) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != 0; ++p) {
+    if (*p >= 0x80) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ContainsCodepoint(const char* text, uint32_t codepoint) {
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
+  while (*p != 0) {
+    uint32_t decoded = 0;
+    size_t extra = 0;
+    if (*p < 0x80) {
+      decoded = *p;
+    } else if ((*p & 0xE0) == 0xC0) {
+      decoded = *p & 0x1F;
+      extra = 1;
+    } else if ((*p & 0xF0) == 0xE0) {
+      decoded = *p & 0x0F;
+      extra = 2;
+    } else if ((*p & 0xF8) == 0xF0) {
+      decoded = *p & 0x07;
+      extra = 3;
+    } else {
+      ++p;
+      continue;
+    }
+    ++p;
+    bool valid = true;
+    for (size_t index = 0; index < extra; ++index) {
+      if ((*p & 0xC0) != 0x80) {
+        valid = false;
+        break;
+      }
+      decoded = (decoded << 6) | (*p & 0x3F);
+      ++p;
+    }
+    if (valid && decoded == codepoint) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool TestMultiScaleMixedScriptText() {
+  constexpr wy_color kBackground = {8, 12, 24, 255};
+  const char* const lines[] = {
+      "wenyi multi-DPI", "中文 العربية עברית café", "العربية עברית 中文 Latin",
+      "☺ ✓ ♥ 😀 🚀",     "中文 日本語 한국어",      "العربية עברית",
+  };
+  const float sizes[] = {20.0f, 18.0f, 18.0f, 22.0f, 20.0f, 20.0f};
+  const float baselines[] = {28.0f, 68.0f, 108.0f, 152.0f, 192.0f, 232.0f};
+  const int bands[6][2] = {{0, 44}, {44, 84}, {84, 124}, {124, 172}, {172, 212}, {212, 260}};
+  const float scales[] = {1.0f, 1.25f, 1.5f, 2.0f};
+  bool ok = true;
+  ok = Check(ContainsNonAsciiByte(lines[1]) && ContainsNonAsciiByte(lines[2]) &&
+                 ContainsNonAsciiByte(lines[3]) && ContainsNonAsciiByte(lines[4]) &&
+                 ContainsNonAsciiByte(lines[5]),
+             "mixed-script lines contain real UTF-8") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[1], 0x4E2D) && ContainsCodepoint(lines[1], 0x0627) &&
+                 ContainsCodepoint(lines[1], 0x05E2) && ContainsCodepoint(lines[1], 0x00E9),
+             "mixed LTR line has CJK/Arabic/Hebrew/Latin codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[2], 0x0627) && ContainsCodepoint(lines[2], 0x05E2) &&
+                 ContainsCodepoint(lines[2], 0x4E2D) && ContainsCodepoint(lines[2], 'L'),
+             "mixed RTL line has Arabic/Hebrew/CJK/Latin codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[3], 0x263A) && ContainsCodepoint(lines[3], 0x1F600) &&
+                 ContainsCodepoint(lines[3], 0x1F680),
+             "emoji-only line has symbol/emoji codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[4], 0x4E2D) && ContainsCodepoint(lines[4], 0x65E5) &&
+                 ContainsCodepoint(lines[4], 0xD55C),
+             "CJK-only line has Chinese/Japanese/Korean codepoints") &&
+       ok;
+  ok = Check(ContainsCodepoint(lines[5], 0x0627) && ContainsCodepoint(lines[5], 0x05E2),
+             "RTL-only line has Arabic/Hebrew codepoints") &&
+       ok;
+  for (float scale : scales) {
+    wy_context* ctx = CreateScaledContext(360, 260, scale, kBackground);
+    ok = Check(ctx != nullptr, "mixed-script context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_canvas_desc desc = {};
+    wy_canvas_desc_init(&desc, sizeof(desc));
+    desc.style.width.kind = WY_LENGTH_PX;
+    desc.style.width.value = 360.0f;
+    desc.style.height.kind = WY_LENGTH_PX;
+    desc.style.height.value = 260.0f;
+    wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+    ok = Check(canvas != nullptr, "mixed-script canvas begins") && ok;
+    if (canvas != nullptr) {
+      for (int index = 0; index < 6; ++index) {
+        wy_text_style style = {};
+        wy_text_style_init(&style);
+        style.size = sizes[index];
+        style.color = wy_color{245, 245, 250, 255};
+        wy_canvas_draw_text(canvas, lines[index], static_cast<uint32_t>(std::strlen(lines[index])),
+                            wy_point{12.0f, baselines[index]}, &style);
+      }
+      wy_canvas_end(canvas);
+    }
+    Raster raster;
+    const bool captured = canvas != nullptr && Capture(ctx, &raster);
+    wy_context_destroy(ctx);
+    ok = Check(captured, "mixed-script capture succeeds") && ok;
+    if (!captured) {
+      continue;
+    }
+    for (int index = 0; index < 6; ++index) {
+      const int y0 = static_cast<int>(std::floor(bands[index][0] * scale));
+      const int y1 = std::min(static_cast<int>(raster.height),
+                              static_cast<int>(std::ceil(bands[index][1] * scale)));
+      int ink_count = 0;
+      int min_x = static_cast<int>(raster.width);
+      int max_x = -1;
+      for (int y = y0; y < y1; ++y) {
+        for (int x = 0; x < static_cast<int>(raster.width); ++x) {
+          const uint8_t* pixel = Pixel(raster, x, y);
+          if (!PixelNear(pixel, kBackground, 6)) {
+            ++ink_count;
+            min_x = std::min(min_x, x);
+            max_x = std::max(max_x, x);
+          }
+        }
+      }
+      ok = Check(ink_count > 20, "scaled mixed-script line renders ink") && ok;
+      ok = Check(min_x >= static_cast<int>(std::floor(8.0f * scale)) &&
+                     max_x <= static_cast<int>(std::ceil(350.0f * scale)),
+                 "scaled mixed-script line stays unclipped") &&
+           ok;
+    }
+  }
+  return ok;
+}
+
+double LinearChannel(uint8_t value) {
+  const double srgb = static_cast<double>(value) / 255.0;
+  return srgb <= 0.04045 ? srgb / 12.92 : std::pow((srgb + 0.055) / 1.055, 2.4);
+}
+
+double RelativeLuminance(wy_color color) {
+  return 0.2126 * LinearChannel(color.r) + 0.7152 * LinearChannel(color.g) +
+         0.0722 * LinearChannel(color.b);
+}
+
+double ContrastRatio(wy_color a, wy_color b) {
+  const double la = RelativeLuminance(a);
+  const double lb = RelativeLuminance(b);
+  const double lighter = std::max(la, lb);
+  const double darker = std::min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+bool TestExplicitPalettesContrastAndDensity() {
+  struct PaletteCase {
+    wy_color background;
+    wy_color surface;
+    wy_color border;
+    wy_color text;
+    wy_color focus;
+    const char* label;
+  };
+  const PaletteCase palettes[] = {
+      {{245, 245, 245, 255},
+       {255, 255, 255, 255},
+       {203, 213, 225, 255},
+       {15, 23, 42, 255},
+       {37, 99, 235, 255},
+       "light"},
+      {{15, 23, 42, 255},
+       {30, 41, 59, 255},
+       {71, 85, 105, 255},
+       {241, 245, 249, 255},
+       {96, 165, 250, 255},
+       "dark"},
+      {{0, 0, 0, 255},
+       {0, 0, 0, 255},
+       {255, 255, 255, 255},
+       {255, 255, 255, 255},
+       {255, 255, 0, 255},
+       "high-contrast"},
+  };
+  bool ok = true;
+  for (const PaletteCase& palette : palettes) {
+    ok = Check(ContrastRatio(palette.text, palette.surface) >= 7.0,
+               "explicit palette text contrast meets AAA") &&
+         ok;
+    ok = Check(ContrastRatio(palette.focus, palette.background) >= 3.0,
+               "explicit palette focus contrast is readable") &&
+         ok;
+    wy_context* ctx = CreateContext(120, 80, palette.background);
+    ok = Check(ctx != nullptr, "explicit palette context creates") && ok;
+    if (ctx == nullptr) {
+      continue;
+    }
+    wy_style panel = {};
+    wy_style_init(&panel, sizeof(panel));
+    SetAbsoluteStyle(&panel, 8.0f, 8.0f, 104.0f, 64.0f);
+    panel.background = palette.surface;
+    panel.border_color = palette.border;
+    for (int index = 0; index < 4; ++index) {
+      panel.border_width[index] = 2.0f;
+      panel.border_radius[index] = 8.0f;
+    }
+    ok = Check(wy_box_create(ctx, wy_context_root(ctx), &panel) != 0,
+               "explicit palette panel creates") &&
+         ok;
+    wy_style focus = {};
+    wy_style_init(&focus, sizeof(focus));
+    SetAbsoluteStyle(&focus, 14.0f, 58.0f, 32.0f, 6.0f);
+    focus.background = palette.focus;
+    focus.border_radius[0] = 3.0f;
+    focus.border_radius[1] = 3.0f;
+    focus.border_radius[2] = 3.0f;
+    focus.border_radius[3] = 3.0f;
+    ok = Check(wy_box_create(ctx, wy_context_root(ctx), &focus) != 0,
+               "explicit palette focus marker creates") &&
+         ok;
+    wy_canvas_desc desc = {};
+    wy_canvas_desc_init(&desc, sizeof(desc));
+    desc.style.position = WY_POSITION_ABSOLUTE;
+    desc.style.left.kind = WY_LENGTH_PX;
+    desc.style.left.value = 0.0f;
+    desc.style.top.kind = WY_LENGTH_PX;
+    desc.style.top.value = 0.0f;
+    desc.style.width.kind = WY_LENGTH_PX;
+    desc.style.width.value = 120.0f;
+    desc.style.height.kind = WY_LENGTH_PX;
+    desc.style.height.value = 80.0f;
+    wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+    if (canvas != nullptr) {
+      wy_text_style text_style = {};
+      wy_text_style_init(&text_style);
+      text_style.size = 18.0f;
+      text_style.color = palette.text;
+      wy_canvas_draw_text(canvas, "Aa", 2, wy_point{20.0f, 38.0f}, &text_style);
+      wy_canvas_end(canvas);
+    }
+    Raster raster;
+    const bool captured = Capture(ctx, &raster);
+    wy_context_destroy(ctx);
+    ok = Check(captured, "explicit palette capture succeeds") && ok;
+    if (!captured) {
+      continue;
+    }
+    const uint8_t* bg = Pixel(raster, 2, 2);
+    const uint8_t* surface = Pixel(raster, 60, 50);
+    const uint8_t* focus_px = Pixel(raster, 20, 61);
+    ok = Check(NearColor(bg, palette.background), "palette background unchanged") && ok;
+    ok = Check(NearColor(surface, palette.surface), "palette surface unchanged") && ok;
+    ok = Check(NearColor(focus_px, palette.focus), "palette focus color exact") && ok;
+    double max_contrast = 0.0;
+    bool found_ink = false;
+    for (int y = 20; y < 45; ++y) {
+      for (int x = 16; x < 80; ++x) {
+        const uint8_t* pixel = Pixel(raster, x, y);
+        const wy_color sample{pixel[0], pixel[1], pixel[2], 255};
+        if (!PixelNear(pixel, palette.surface, 6)) {
+          found_ink = true;
+          max_contrast = std::max(max_contrast, ContrastRatio(sample, palette.surface));
+        }
+      }
+    }
+    ok = Check(found_ink && max_contrast >= 4.5, "palette text renders readable ink") && ok;
+  }
+
+  struct DensityCase {
+    float height;
+    float padding;
+    float gap;
+  };
+  const DensityCase densities[] = {{44.0f, 8.0f, 8.0f}, {32.0f, 4.0f, 4.0f}};
+  wy_rect child_rects[2][2] = {};
+  for (int density = 0; density < 2; ++density) {
+    wy_context* ctx = CreateContext(140, 80, wy_color{8, 12, 24, 255});
+    ok = Check(ctx != nullptr, "density context creates") && ok;
+    if (ctx == nullptr) {
+      return false;
+    }
+    wy_style row = {};
+    wy_style_init(&row, sizeof(row));
+    SetAbsoluteStyle(&row, 10.0f, 10.0f, 100.0f, densities[density].height);
+    row.display = WY_DISPLAY_ROW;
+    row.gap = densities[density].gap;
+    row.background = wy_color{30, 41, 59, 255};
+    row.border_color = wy_color{203, 213, 225, 255};
+    for (int index = 0; index < 4; ++index) {
+      row.padding[index] = densities[density].padding;
+      row.border_width[index] = 1.0f;
+    }
+    const wy_node row_node = wy_box_create(ctx, wy_context_root(ctx), &row);
+    wy_node cells[2] = {};
+    const wy_color colors[2] = {wy_color{239, 68, 68, 255}, wy_color{34, 197, 94, 255}};
+    for (int index = 0; index < 2; ++index) {
+      wy_style cell = {};
+      wy_style_init(&cell, sizeof(cell));
+      cell.flex_grow = 1.0f;
+      cell.flex_shrink = 1.0f;
+      cell.flex_basis.kind = WY_LENGTH_PX;
+      cell.flex_basis.value = 0.0f;
+      cell.background = colors[index];
+      cells[index] = wy_box_create(ctx, row_node, &cell);
+      ok = Check(cells[index] != 0, "density cell creates") && ok;
+    }
+    Raster raster;
+    const bool captured = Capture(ctx, &raster);
+    for (int index = 0; index < 2; ++index) {
+      child_rects[density][index] =
+          cells[index] != 0 ? wy_node_get_layout(ctx, cells[index]) : wy_rect{};
+    }
+    wy_context_destroy(ctx);
+    ok = Check(captured, "density capture succeeds") && ok;
+    if (captured) {
+      for (int index = 0; index < 2; ++index) {
+        const wy_rect& r = child_rects[density][index];
+        const int cx = static_cast<int>(std::floor(r.x + r.w * 0.5f));
+        const int cy = static_cast<int>(std::floor(r.y + r.h * 0.5f));
+        ok = CheckPixel(raster, cx, cy, colors[index], "density cell paints", 1.0f, 3) && ok;
+      }
+    }
+  }
+  const wy_rect& comfy_a = child_rects[0][0];
+  const wy_rect& comfy_b = child_rects[0][1];
+  const wy_rect& compact_a = child_rects[1][0];
+  const wy_rect& compact_b = child_rects[1][1];
+  const float comfy_gap = comfy_b.x - (comfy_a.x + comfy_a.w);
+  const float compact_gap = compact_b.x - (compact_a.x + compact_a.w);
+  ok = Check(compact_a.h < comfy_a.h && compact_gap < comfy_gap,
+             "compact density reduces height and gap") &&
+       ok;
+  ok = Check(comfy_gap > 0.0f && compact_gap > 0.0f && comfy_b.x >= comfy_a.x + comfy_a.w &&
+                 compact_b.x >= compact_a.x + compact_a.w,
+             "density cells do not overlap or clip") &&
+       ok;
+  return ok;
+}
+
+bool TestRtlVisualMirroring() {
+  constexpr wy_color kBackground = {15, 23, 42, 255};
+  constexpr wy_color kAnchor = {59, 130, 246, 255};
+  constexpr wy_color kPopup = {34, 197, 94, 255};
+  wy_rect content_rects[2] = {};
+  bool ok = true;
+  for (int rtl = 0; rtl < 2; ++rtl) {
+    wy_context* ctx = CreateContext(240, 180, kBackground);
+    ok = Check(ctx != nullptr, "rtl context creates") && ok;
+    if (ctx == nullptr) {
+      return false;
+    }
+    wy_style anchor_style = {};
+    wy_style_init(&anchor_style, sizeof(anchor_style));
+    SetAbsoluteStyle(&anchor_style, 80.0f, 20.0f, 80.0f, 30.0f);
+    anchor_style.background = kAnchor;
+    wy_component_desc anchor_desc = wy_component_desc_zero();
+    anchor_desc.type_id = WY_TYPE_CONTAINER;
+    anchor_desc.parent = wy_context_root(ctx);
+    anchor_desc.style = &anchor_style;
+    wy_component anchor = 0;
+    ok = Check(wy_component_create(ctx, &anchor_desc, &anchor) == WY_OK && anchor != 0,
+               "rtl anchor creates") &&
+         ok;
+    wy_component_desc popup_desc = wy_component_desc_zero();
+    popup_desc.type_id = WY_TYPE_POPUP;
+    popup_desc.parent = wy_context_root(ctx);
+    wy_component popup = 0;
+    ok = Check(wy_component_create(ctx, &popup_desc, &popup) == WY_OK && popup != 0,
+               "rtl popup creates") &&
+         ok;
+    wy_style content_style = {};
+    wy_style_init(&content_style, sizeof(content_style));
+    content_style.width.kind = WY_LENGTH_PX;
+    content_style.width.value = 60.0f;
+    content_style.height.kind = WY_LENGTH_PX;
+    content_style.height.value = 30.0f;
+    content_style.background = kPopup;
+    wy_component_desc content_desc = wy_component_desc_zero();
+    content_desc.type_id = WY_TYPE_CONTAINER;
+    content_desc.parent = popup;
+    content_desc.style = &content_style;
+    wy_component content = 0;
+    ok = Check(wy_component_create(ctx, &content_desc, &content) == WY_OK && content != 0,
+               "rtl popup content creates") &&
+         ok;
+    if (anchor != 0 && popup != 0 && content != 0) {
+      ok = Check(wy_component_set_handle(ctx, popup, WY_PROP_ANCHOR, anchor) == WY_OK,
+                 "rtl anchor assignment") &&
+           ok;
+      ok = Check(wy_component_set_i64(ctx, popup, WY_PROP_PLACEMENT,
+                                      WY_POPUP_PLACEMENT_BOTTOM_START) == WY_OK,
+                 "rtl placement assignment") &&
+           ok;
+      ok = Check(wy_component_set_bool(ctx, popup, WY_PROP_OVERLAY_RTL, rtl) == WY_OK,
+                 "rtl flag assignment") &&
+           ok;
+      ok = Check(wy_component_invoke(ctx, popup, WY_ACTION_SHOW, nullptr, 0, nullptr) == WY_OK,
+                 "rtl popup show") &&
+           ok;
+      Raster raster;
+      const bool captured = Capture(ctx, &raster);
+      content_rects[rtl] = wy_node_get_layout(ctx, content);
+      ok = Check(captured, "rtl popup capture succeeds") && ok;
+      if (captured) {
+        const wy_rect& r = content_rects[rtl];
+        const int cx = static_cast<int>(std::floor(r.x + r.w * 0.5f));
+        const int cy = static_cast<int>(std::floor(r.y + r.h * 0.5f));
+        ok = CheckPixel(raster, cx, cy, kPopup, "rtl popup content paints", 1.0f, 3) && ok;
+        ok = Check(r.x >= 0.0f && r.y >= 0.0f && r.x + r.w <= 240.0f && r.y + r.h <= 180.0f,
+                   "rtl popup remains inside viewport without clipping") &&
+             ok;
+      }
+    }
+    wy_context_destroy(ctx);
+  }
+  ok = Check(content_rects[1].w == content_rects[0].w && content_rects[1].h == content_rects[0].h,
+             "rtl popup keeps content size") &&
+       ok;
+  ok = Check(content_rects[1].x > content_rects[0].x &&
+                 std::fabs(content_rects[1].x - content_rects[0].x - 20.0f) <= 1.0f,
+             "rtl popup mirrors bottom-start placement") &&
+       ok;
+  return ok;
+}
+
+bool TestBlendQuantizationRounding() {
+  wy_context* ctx = CreateContext(64, 48, wy_color{8, 12, 24, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_canvas_desc desc = {};
+  wy_canvas_desc_init(&desc, sizeof(desc));
+  desc.style.width.kind = WY_LENGTH_PX;
+  desc.style.width.value = 64.0f;
+  desc.style.height.kind = WY_LENGTH_PX;
+  desc.style.height.value = 48.0f;
+  wy_canvas* canvas = wy_canvas_begin(ctx, wy_canvas_create(ctx, wy_context_root(ctx), &desc));
+  if (canvas == nullptr) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{0.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{192, 132, 252, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_MULTIPLY);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{0.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{74, 222, 128, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SRC_OVER);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{32.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{249, 115, 22, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SCREEN);
+  wy_canvas_begin_path(canvas);
+  wy_canvas_rect(canvas, wy_rect{32.0f, 0.0f, 32.0f, 48.0f}, 0.0f, 0.0f);
+  wy_canvas_fill(canvas, wy_color{56, 189, 248, 255}, WY_FILL_NONZERO);
+  wy_canvas_set_blend(canvas, WY_BLEND_SRC_OVER);
+  wy_canvas_end(canvas);
+  Raster raster;
+  const bool captured = Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  bool ok = CheckPixel(raster, 16, 24, wy_color{56, 115, 126, 255},
+                       "multiply blend rounds to nearest byte", 1.0f, 0) &&
+            CheckPixel(raster, 48, 24, wy_color{250, 219, 249, 255},
+                       "screen blend rounds to nearest byte", 1.0f, 0);
+  return ok;
+}
+
+bool TestPremultipliedLayerBlur() {
+  wy_context* ctx = CreateContext(96, 96, wy_color{8, 12, 24, 255});
+  if (ctx == nullptr) {
+    return false;
+  }
+  wy_style group = {};
+  wy_style_init(&group, sizeof(group));
+  SetAbsoluteStyle(&group, 8.0f, 8.0f, 64.0f, 64.0f);
+  group.background = wy_color{0, 0, 0, 0};
+  group.blur_radius = 3.0f;
+  const wy_node group_node = wy_box_create(ctx, wy_context_root(ctx), &group);
+  if (group_node == 0) {
+    wy_context_destroy(ctx);
+    return false;
+  }
+  wy_style orange = {};
+  wy_style_init(&orange, sizeof(orange));
+  SetAbsoluteStyle(&orange, 6.0f, 10.0f, 26.0f, 30.0f);
+  orange.background = wy_color{251, 146, 60, 255};
+  for (float& radius : orange.border_radius) {
+    radius = 8.0f;
+  }
+  wy_style blue = {};
+  wy_style_init(&blue, sizeof(blue));
+  SetAbsoluteStyle(&blue, 24.0f, 22.0f, 28.0f, 26.0f);
+  blue.background = wy_color{56, 189, 248, 255};
+  for (float& radius : blue.border_radius) {
+    radius = 8.0f;
+  }
+  const bool created =
+      wy_box_create(ctx, group_node, &orange) != 0 && wy_box_create(ctx, group_node, &blue) != 0;
+  Raster raster;
+  const bool captured = created && Capture(ctx, &raster);
+  wy_context_destroy(ctx);
+  if (!captured) {
+    return false;
+  }
+  // Straight-alpha blurring of transparent-black neighbors darkens this edge
+  // to nearly background black; premultiplied blur keeps the orange halo.
+  const uint8_t* halo = Pixel(raster, 13, 20);
+  bool ok = Check(halo[0] >= 30 && halo[0] > halo[2] && halo[1] >= 20,
+                  "blurred shape edge keeps unpremultiplied color halo");
+  const uint8_t* core = Pixel(raster, 44, 40);
+  ok = Check(core[2] >= 200 && core[0] <= 90, "blurred blue shape core stays blue") && ok;
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -2060,12 +3049,25 @@ int main() {
   ok = Check(TestScrollbarTheming(), "scrollbar theming") && ok;
   ok = Check(TestChoiceIndicatorThemingColors(), "choice indicator theming") && ok;
   ok = Check(TestAmbientShadowLayers(), "ambient shadow layers") && ok;
+  ok = Check(TestOpaqueRoundedBorderClip(), "opaque rounded border background clip") && ok;
+  ok = Check(TestOpaqueRoundedBorderSharedGeometry(),
+             "opaque rounded border shared padding geometry") &&
+       ok;
+  ok = Check(TestBlendQuantizationRounding(), "blend quantization rounding") && ok;
+  ok = Check(TestScaledLayerEffects(), "scaled layer effects") && ok;
+  ok = Check(TestMultiScaleGradientTextAndCurves(), "multi-scale gradient text and curves") && ok;
+  ok = Check(TestMultiScaleMixedScriptText(), "multi-scale mixed-script text") && ok;
+  ok = Check(TestExplicitPalettesContrastAndDensity(), "explicit palettes contrast density") && ok;
+  ok = Check(TestRtlVisualMirroring(), "rtl visual mirroring") && ok;
+  ok = Check(TestPremultipliedLayerBlur(), "premultiplied layer blur") && ok;
   ok = Check(TestScrollbarTrackColorReset(), "scrollbar track color reset") && ok;
   ok = Check(TestListRowRecipeRendering(), "list row recipe rendering") && ok;
   if (ok) {
     std::printf(
         "render regressions: elliptical corners, rounded borders, positioned/rotated gradients, "
-        "native icon textures, device-pixel snapping, transformed paint ok\n");
+        "native icon textures, device-pixel snapping, transformed paint, premultiplied blur, "
+        "rounded blend quantization, scaled effects, multi-scale gradients/text/mixed "
+        "scripts/curves, explicit palettes/density and RTL mirroring ok\n");
     return 0;
   }
   return 1;

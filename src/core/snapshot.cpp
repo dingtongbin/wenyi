@@ -8,8 +8,10 @@
 #include "wenyi/wenyi_diagnostics.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -86,6 +88,10 @@ const char* CoreCategoryName(uint32_t category) {
       return "errors";
     case WY_DIAG_CORE_AUTOMATION:
       return "automation";
+    case WY_DIAG_CORE_OVERLAY:
+      return "overlay";
+    case WY_DIAG_CORE_MOTION:
+      return "motion";
     default:
       return "unknown";
   }
@@ -1635,6 +1641,17 @@ std::string SnapshotA11y(const wy_context* ctx) {
     out.String(A11yRoleName(node->a11y_role));
     out.Key("flags");
     out.UInt(node->a11y_flags);
+    const NodeA11yRelations& relations = node->A11yRelations();
+    out.Key("labelled_by");
+    out.UInt(relations.labelled_by);
+    out.Key("described_by");
+    out.UInt(relations.described_by);
+    out.Key("controls");
+    out.UInt(relations.controls);
+    out.Key("owns");
+    out.UInt(relations.owns);
+    out.Key("active_descendant");
+    out.UInt(relations.active_descendant);
     out.Key("input_scope");
     out.Int(node->a11y_input_scope);
     out.Key("name");
@@ -1949,6 +1966,89 @@ std::string SnapshotPresent(const wy_context* ctx) {
   return out.Take();
 }
 
+struct PercentileSummary {
+  uint32_t count = 0;
+  uint32_t p50 = 0;
+  uint32_t p95 = 0;
+  uint32_t p99 = 0;
+  uint32_t max = 0;
+  double mean = 0.0;
+};
+
+template <typename Sample, size_t N, typename Eligible, typename Value>
+PercentileSummary SummarizeHistory(const Sample (&samples)[N], uint32_t count, uint32_t write_index,
+                                   Eligible&& eligible, Value&& value) {
+  std::array<uint32_t, N> values{};
+  size_t used = 0;
+  const uint32_t limit = std::min<uint32_t>(count, static_cast<uint32_t>(N));
+  if (limit == 0) {
+    return PercentileSummary{};
+  }
+  // Walk the ring from the oldest retained slot to the newest so logical
+  // sample order matches the emitted oldest-to-newest history metadata.
+  const uint32_t start =
+      (write_index + static_cast<uint32_t>(N) - limit) % static_cast<uint32_t>(N);
+  for (uint32_t step = 0; step < limit; ++step) {
+    const uint32_t index = (start + step) % static_cast<uint32_t>(N);
+    if (!eligible(samples[index])) {
+      continue;
+    }
+    values[used++] = value(samples[index]);
+  }
+  PercentileSummary summary;
+  summary.count = static_cast<uint32_t>(used);
+  if (used == 0) {
+    return summary;
+  }
+  std::sort(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(used));
+  auto pick = [&](uint32_t percent) -> uint32_t {
+    uint64_t rank = (static_cast<uint64_t>(percent) * used + 99u) / 100u;
+    rank = std::max<uint64_t>(rank, 1u);
+    rank = std::min<uint64_t>(rank, used);
+    return values[static_cast<size_t>(rank - 1)];
+  };
+  summary.p50 = pick(50);
+  summary.p95 = pick(95);
+  summary.p99 = pick(99);
+  summary.max = values[used - 1];
+  uint64_t sum = 0;
+  for (size_t index = 0; index < used; ++index) {
+    sum += values[index];
+  }
+  summary.mean = static_cast<double>(sum) / static_cast<double>(used);
+  return summary;
+}
+
+void EmitPercentileFields(JsonWriter& out, const PercentileSummary& summary) {
+  out.Key("p50_us");
+  out.UInt(summary.p50);
+  out.Key("p95_us");
+  out.UInt(summary.p95);
+  out.Key("p99_us");
+  out.UInt(summary.p99);
+  out.Key("max_us");
+  out.UInt(summary.max);
+  out.Key("mean_us");
+  out.Double(summary.mean);
+}
+
+void EmitPercentileSummary(JsonWriter& out, const PercentileSummary& summary,
+                           const char* empty_reason) {
+  out.BeginObject();
+  out.Key("available");
+  out.Bool(summary.count > 0);
+  if (summary.count == 0) {
+    out.Key("reason");
+    out.String(empty_reason);
+  }
+  out.Key("sample_count");
+  out.UInt(summary.count);
+  if (summary.count > 0) {
+    EmitPercentileFields(out, summary);
+  }
+  out.EndObject();
+}
+
 std::string SnapshotPerformance(const wy_context* ctx) {
   JsonWriter out;
   BeginCoreDocument(out, ctx, WY_DIAG_CORE_PERFORMANCE, true, nullptr);
@@ -1989,6 +2089,10 @@ std::string SnapshotPerformance(const wy_context* ctx) {
   out.Bool(stats.gpu_timing_valid != 0);
   out.Key("us");
   out.UInt(stats.gpu_us);
+  if (stats.gpu_timing_valid == 0) {
+    out.Key("reason");
+    out.String("capability-clear");
+  }
   out.EndObject();
   out.EndObject();
   out.Key("counters");
@@ -2023,11 +2127,207 @@ std::string SnapshotPerformance(const wy_context* ctx) {
   out.Bool(stats.skipped != 0);
   out.EndObject();
   out.Key("percentiles");
+  const FrameHistory& frame_history = ctx->frame_history;
+  const PresentHistory& present_history = ctx->present_history;
+  if (frame_history.count == 0) {
+    out.BeginObject();
+    out.Key("available");
+    out.Bool(false);
+    out.Key("reason");
+    out.String("no-frame-history");
+    out.EndObject();
+    out.EndObject();
+    EndDocument(out);
+    return out.Take();
+  }
+
+  const uint64_t dropped_frames = frame_history.total_samples > kFrameHistoryCapacity
+                                      ? frame_history.total_samples - kFrameHistoryCapacity
+                                      : 0;
+  const uint64_t dropped_presents = present_history.total_samples > kPresentHistoryCapacity
+                                        ? present_history.total_samples - kPresentHistoryCapacity
+                                        : 0;
+  const bool truncated_frames = frame_history.total_samples > kFrameHistoryCapacity;
+  const bool truncated_presents = present_history.total_samples > kPresentHistoryCapacity;
+  auto any = [](const auto&) { return true; };
+  const PercentileSummary frame_summary =
+      SummarizeHistory(frame_history.samples, frame_history.count, frame_history.write_index, any,
+                       [](const FrameHistorySample& sample) { return sample.frame_us; });
+  const PercentileSummary layout_summary = SummarizeHistory(
+      frame_history.samples, frame_history.count, frame_history.write_index,
+      [](const FrameHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_LAYOUT)) != 0;
+      },
+      [](const FrameHistorySample& sample) { return sample.layout_us; });
+  const PercentileSummary paint_summary = SummarizeHistory(
+      frame_history.samples, frame_history.count, frame_history.write_index,
+      [](const FrameHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PAINT)) != 0;
+      },
+      [](const FrameHistorySample& sample) { return sample.paint_us; });
+  const PercentileSummary present_summary =
+      SummarizeHistory(present_history.samples, present_history.count, present_history.write_index,
+                       any, [](const PresentHistorySample& sample) { return sample.present_us; });
+  const PercentileSummary present_cpu_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        constexpr uint32_t kCpuCaps = static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER) |
+                                      static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE) |
+                                      static_cast<uint32_t>(WY_TIMING_CAP_CPU_SUBMIT);
+        return (sample.timing_capabilities & kCpuCaps) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.present_cpu_us; });
+  const PercentileSummary raster_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_RASTER)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.raster_us; });
+  const PercentileSummary encode_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.encode_us; });
+  const PercentileSummary submit_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_SUBMIT)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.submit_us; });
+  const PercentileSummary present_wait_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_PRESENT_WAIT)) !=
+               0;
+      },
+      [](const PresentHistorySample& sample) { return sample.present_wait_us; });
+  const PercentileSummary gpu_wait_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_GPU_WAIT)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.gpu_wait_us; });
+  const PercentileSummary acquire_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) {
+        return (sample.timing_capabilities & static_cast<uint32_t>(WY_TIMING_CAP_CPU_ENCODE)) != 0;
+      },
+      [](const PresentHistorySample& sample) { return sample.command_acquire_us; });
+  const PercentileSummary gpu_summary = SummarizeHistory(
+      present_history.samples, present_history.count, present_history.write_index,
+      [](const PresentHistorySample& sample) { return sample.gpu_timing_valid != 0; },
+      [](const PresentHistorySample& sample) { return sample.gpu_us; });
+  const char* present_stage_reason =
+      present_history.count == 0 ? "no-present-history" : "capability-clear";
+
   out.BeginObject();
   out.Key("available");
-  out.Bool(false);
-  out.Key("reason");
-  out.String("no-frame-history");
+  out.Bool(true);
+  out.Key("bounded");
+  out.Bool(true);
+  out.Key("ordering");
+  out.String("oldest-to-newest");
+  out.Key("sample_count");
+  out.UInt(frame_history.count);
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_frames);
+  out.Key("truncated");
+  out.Bool(truncated_frames);
+  EmitPercentileFields(out, frame_summary);
+
+  out.Key("frame");
+  out.BeginObject();
+  out.Key("sample_count");
+  out.UInt(frame_history.count);
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_frames);
+  out.Key("truncated");
+  out.Bool(truncated_frames);
+  EmitPercentileFields(out, frame_summary);
+  out.EndObject();
+
+  out.Key("present");
+  out.BeginObject();
+  out.Key("available");
+  out.Bool(present_summary.count > 0);
+  if (present_summary.count == 0) {
+    out.Key("reason");
+    out.String("no-present-history");
+  }
+  out.Key("sample_count");
+  out.UInt(present_history.count);
+  out.Key("capacity");
+  out.UInt(kPresentHistoryCapacity);
+  out.Key("dropped");
+  out.UInt(dropped_presents);
+  out.Key("truncated");
+  out.Bool(truncated_presents);
+  if (present_summary.count > 0) {
+    EmitPercentileFields(out, present_summary);
+  }
+  out.Key("cpu");
+  EmitPercentileSummary(out, present_cpu_summary, present_stage_reason);
+  out.EndObject();
+
+  out.Key("stages");
+  out.BeginObject();
+  out.Key("layout");
+  EmitPercentileSummary(out, layout_summary, "capability-clear");
+  out.Key("paint");
+  EmitPercentileSummary(out, paint_summary, "capability-clear");
+  out.Key("raster");
+  EmitPercentileSummary(out, raster_summary, present_stage_reason);
+  out.Key("encode");
+  EmitPercentileSummary(out, encode_summary, present_stage_reason);
+  out.Key("submit");
+  EmitPercentileSummary(out, submit_summary, present_stage_reason);
+  out.Key("present_wait");
+  EmitPercentileSummary(out, present_wait_summary, present_stage_reason);
+  out.Key("gpu_wait");
+  EmitPercentileSummary(out, gpu_wait_summary, present_stage_reason);
+  out.Key("command_acquire");
+  EmitPercentileSummary(out, acquire_summary, present_stage_reason);
+  out.Key("gpu");
+  EmitPercentileSummary(out, gpu_summary, "capability-clear");
+  out.EndObject();
+
+  out.Key("unavailable");
+  out.BeginArray();
+  const struct {
+    const char* field;
+    uint32_t count;
+    const char* reason;
+  } unavailable_metrics[] = {
+      {"frame", frame_summary.count, "no-frame-history"},
+      {"layout", layout_summary.count, "capability-clear"},
+      {"paint", paint_summary.count, "capability-clear"},
+      {"present", present_summary.count, "no-present-history"},
+      {"present_cpu", present_cpu_summary.count, present_stage_reason},
+      {"raster", raster_summary.count, present_stage_reason},
+      {"encode", encode_summary.count, present_stage_reason},
+      {"submit", submit_summary.count, present_stage_reason},
+      {"present_wait", present_wait_summary.count, present_stage_reason},
+      {"gpu_wait", gpu_wait_summary.count, present_stage_reason},
+      {"command_acquire", acquire_summary.count, present_stage_reason},
+      {"gpu_timestamp", gpu_summary.count, "capability-clear"},
+  };
+  for (const auto& metric : unavailable_metrics) {
+    if (metric.count != 0) {
+      continue;
+    }
+    out.BeginObject();
+    out.Key("field");
+    out.String(metric.field);
+    out.Key("reason");
+    out.String(metric.reason);
+    out.EndObject();
+  }
+  out.EndArray();
   out.EndObject();
   out.EndObject();
   EndDocument(out);
@@ -2082,6 +2382,23 @@ std::string SnapshotMemory(const wy_context* ctx) {
   out.EndObject();
   out.Key("gpu_memory_bytes");
   out.UInt(ctx->present_stats.gpu_memory_bytes);
+  out.Key("frame_history");
+  out.BeginObject();
+  out.Key("capacity");
+  out.UInt(kFrameHistoryCapacity);
+  out.Key("frame_samples");
+  out.UInt(ctx->frame_history.count);
+  out.Key("frame_dropped");
+  out.UInt(ctx->frame_history.total_samples > kFrameHistoryCapacity
+               ? ctx->frame_history.total_samples - kFrameHistoryCapacity
+               : 0);
+  out.Key("present_samples");
+  out.UInt(ctx->present_history.count);
+  out.Key("present_dropped");
+  out.UInt(ctx->present_history.total_samples > kPresentHistoryCapacity
+               ? ctx->present_history.total_samples - kPresentHistoryCapacity
+               : 0);
+  out.EndObject();
   out.Key("unavailable");
   out.BeginArray();
   out.BeginObject();
@@ -2188,6 +2505,307 @@ std::string SnapshotAutomation(const wy_context* ctx) {
     AppendAutomationNode(out, ctx, *node, entry.second, true);
   }
   out.EndArray();
+  out.EndObject();
+  EndDocument(out);
+  return out.Take();
+}
+
+std::string SnapshotOverlay(const wy_context* ctx) {
+  JsonWriter out;
+  BeginCoreDocument(out, ctx, WY_DIAG_CORE_OVERLAY, true, nullptr);
+  wy_context* mutable_ctx = const_cast<wy_context*>(ctx);
+  const ComponentRuntime* runtime = ctx->app.components.get();
+  std::vector<wy_overlay_layer> layers;
+  if (runtime != nullptr) {
+    try {
+      layers.reserve(std::min<size_t>(runtime->overlay_layers.size(), kSnapshotItemLimit));
+    } catch (...) {
+      layers.clear();
+    }
+    for (const ComponentOverlayLayer& entry : runtime->overlay_layers) {
+      const Node* node = FindNode(ctx, entry.id);
+      const ComponentData* data = DataFor(ctx, entry.id);
+      if (node == nullptr || data == nullptr || !data->open) {
+        continue;
+      }
+      wy_overlay_layer layer = {};
+      if (!OverlayLayerInfo(mutable_ctx, entry.id, &layer)) {
+        continue;
+      }
+      layers.push_back(layer);
+      if (layers.size() >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+    }
+  }
+  std::sort(layers.begin(), layers.end(), [](const wy_overlay_layer& a, const wy_overlay_layer& b) {
+    if (a.z_index != b.z_index) {
+      return a.z_index < b.z_index;
+    }
+    return a.order < b.order;
+  });
+  const wy_node topmost = layers.empty() ? 0 : layers.back().component;
+  const wy_node top_interactive = TopInteractiveOverlayLayer(mutable_ctx);
+  const wy_node top_trapping = TopTrappingOverlayLayer(mutable_ctx);
+  const wy_node top_scroll_lock = TopScrollLockOverlayLayer(mutable_ctx);
+  out.BeginObject();
+  out.Key("layer_count");
+  out.UInt(layers.size());
+  out.Key("scroll_lock_depth");
+  out.UInt(runtime == nullptr ? 0u : runtime->overlay_scroll_lock_depth);
+  out.Key("topmost");
+  out.UInt(topmost);
+  out.Key("top_interactive");
+  out.UInt(top_interactive);
+  out.Key("top_trapping");
+  out.UInt(top_trapping);
+  out.Key("top_scroll_lock");
+  out.UInt(top_scroll_lock);
+  out.Key("layers");
+  out.BeginArray();
+  for (const wy_overlay_layer& layer : layers) {
+    const Node* node = FindNode(ctx, layer.component);
+    out.BeginObject();
+    out.Key("component");
+    out.UInt(layer.component);
+    out.Key("type_id");
+    out.UInt(layer.type_id);
+    out.Key("debug_name");
+    if (node == nullptr || CoreTextRedacted(false)) {
+      out.String("[redacted]");
+    } else {
+      out.String(node->DebugName());
+    }
+    out.Key("flags");
+    out.UInt(layer.flags);
+    out.Key("order");
+    out.UInt(layer.order);
+    out.Key("z_index");
+    out.Int(layer.z_index);
+    out.Key("rank");
+    out.Int(layer.rank);
+    out.Key("last_dismiss_reason");
+    out.UInt(layer.last_dismiss_reason);
+    out.Key("dismiss_policy");
+    out.UInt(layer.dismiss_policy);
+    out.Key("scroll_lock_depth");
+    out.UInt(layer.scroll_lock_depth);
+    out.Key("anchor");
+    out.UInt(layer.anchor);
+    out.Key("return_focus");
+    out.UInt(layer.return_focus);
+    out.Key("return_focus_fallback");
+    out.UInt(layer.return_focus_fallback);
+    out.Key("focused_inside");
+    out.Bool(ctx->focused != 0 &&
+             (ctx->focused == layer.component || IsDescendant(ctx, layer.component, ctx->focused)));
+    if (layer.type_id == WY_TYPE_POPUP) {
+      wy_overlay_placement placement = {};
+      if (OverlayPlacementForPopup(mutable_ctx, layer.component, &placement)) {
+        out.Key("placement");
+        out.BeginObject();
+        out.Key("flags");
+        out.UInt(placement.flags);
+        out.Key("requested_placement");
+        out.Int(placement.requested_placement);
+        out.Key("resolved_placement");
+        out.Int(placement.resolved_placement);
+        out.Key("anchor");
+        out.UInt(placement.anchor);
+        out.Key("generation");
+        out.UInt(placement.generation);
+        out.Key("viewport");
+        AppendRectJson(out, placement.viewport);
+        out.Key("anchor_rect");
+        AppendRectJson(out, placement.anchor_rect);
+        out.Key("rect");
+        AppendRectJson(out, placement.rect);
+        out.Key("arrow_rect");
+        AppendRectJson(out, placement.arrow_rect);
+        out.Key("collision_padding");
+        out.Double(placement.collision_padding);
+        out.Key("arrow_size");
+        out.Double(placement.arrow_size);
+        out.Key("gap");
+        out.Double(placement.gap);
+        out.EndObject();
+      }
+    }
+    out.EndObject();
+  }
+  out.EndArray();
+  out.EndObject();
+  EndDocument(out);
+  return out.Take();
+}
+
+std::string SnapshotMotion(const wy_context* ctx) {
+  JsonWriter out;
+  BeginCoreDocument(out, ctx, WY_DIAG_CORE_MOTION, true, nullptr);
+  wy_context* mutable_ctx = const_cast<wy_context*>(ctx);
+  const MotionFrameReasons reasons = ComputeMotionFrameReasons(mutable_ctx);
+  const ComponentRuntime* runtime = ctx->app.components.get();
+  out.BeginObject();
+  out.Key("needs_frame");
+  out.Bool(reasons.NeedsFrame());
+  out.Key("frame_reasons");
+  out.BeginObject();
+  out.Key("dirty");
+  out.Bool(reasons.dirty);
+  out.Key("frame_requested");
+  out.Bool(reasons.frame_requested);
+  out.Key("animations");
+  out.Bool(reasons.animations);
+  out.Key("style_transitions");
+  out.Bool(reasons.style_transitions);
+  out.Key("presence");
+  out.Bool(reasons.presence);
+  out.Key("caret");
+  out.Bool(reasons.caret);
+  out.Key("scroll_fling");
+  out.Bool(reasons.scroll_fling);
+  out.Key("extension_motion");
+  out.Bool(reasons.extension_motion);
+  out.Key("other");
+  out.Bool(reasons.other);
+  const uint32_t reason_bits =
+      (reasons.dirty ? 1u << 0 : 0u) | (reasons.frame_requested ? 1u << 1 : 0u) |
+      (reasons.animations ? 1u << 2 : 0u) | (reasons.style_transitions ? 1u << 3 : 0u) |
+      (reasons.presence ? 1u << 4 : 0u) | (reasons.caret ? 1u << 5 : 0u) |
+      (reasons.scroll_fling ? 1u << 6 : 0u) | (reasons.extension_motion ? 1u << 7 : 0u) |
+      (reasons.other ? 1u << 8 : 0u);
+  out.Key("bits");
+  out.UInt(reason_bits);
+  out.EndObject();
+
+  const auto animation_live = [&](const ComponentAnimation& animation) {
+    return animation.active && FindNode(ctx, animation.target) != nullptr;
+  };
+  size_t animation_count = 0;
+  if (runtime != nullptr) {
+    for (const ComponentAnimation& animation : runtime->animations) {
+      if (animation_live(animation)) {
+        ++animation_count;
+      }
+    }
+  }
+  out.Key("animations");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(animation_count));
+  out.Key("items");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    size_t emitted = 0;
+    for (const ComponentAnimation& animation : runtime->animations) {
+      if (!animation_live(animation)) {
+        continue;
+      }
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      out.BeginObject();
+      out.Key("id");
+      out.UInt(animation.id);
+      out.Key("target");
+      out.UInt(animation.target);
+      out.Key("state");
+      out.UInt(animation.state);
+      out.Key("current_time_ms");
+      out.UInt(animation.current_time_ms);
+      out.Key("duration_ms");
+      out.UInt(animation.duration_ms);
+      out.Key("iteration");
+      out.UInt(animation.iteration);
+      out.EndObject();
+      ++emitted;
+    }
+  }
+  out.EndArray();
+  out.EndObject();
+
+  const auto transition_live = [&](wy_node id) {
+    if (FindNode(ctx, id) == nullptr) {
+      return false;
+    }
+    const ComponentData* data = DataFor(ctx, id);
+    return data != nullptr && data->style_transition && data->style_transition->active;
+  };
+  size_t transition_count = 0;
+  if (runtime != nullptr) {
+    for (wy_node id : runtime->style_transitions) {
+      if (transition_live(id)) {
+        ++transition_count;
+      }
+    }
+  }
+  out.Key("style_transitions");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(transition_count));
+  out.Key("targets");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    size_t emitted = 0;
+    for (wy_node id : runtime->style_transitions) {
+      if (!transition_live(id)) {
+        continue;
+      }
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      out.UInt(id);
+      ++emitted;
+    }
+  }
+  out.EndArray();
+  out.EndObject();
+
+  const size_t presence_count = runtime == nullptr ? 0 : runtime->presence_active.size();
+  out.Key("presence");
+  out.BeginObject();
+  out.Key("count");
+  out.UInt(static_cast<uint64_t>(presence_count));
+  out.Key("items");
+  out.BeginArray();
+  if (runtime != nullptr) {
+    size_t emitted = 0;
+    for (wy_node id : runtime->presence_active) {
+      const ComponentData* data = DataFor(ctx, id);
+      if (data == nullptr) {
+        continue;
+      }
+      if (emitted >= kSnapshotItemLimit) {
+        out.MarkTruncated();
+        break;
+      }
+      const uint32_t phase = PresencePhaseFor(ctx, id, data);
+      out.BeginObject();
+      out.Key("component");
+      out.UInt(id);
+      out.Key("phase");
+      out.UInt(phase);
+      out.Key("elapsed_ms");
+      out.Double(data->presence_elapsed_ms);
+      out.Key("enter_ms");
+      out.UInt(data->presence_enter_ms);
+      out.Key("exit_ms");
+      out.UInt(data->presence_exit_ms);
+      out.Key("hide_on_exit");
+      out.Bool(data->presence_hide_on_exit);
+      out.Key("reduced_motion");
+      out.Bool(
+          (ctx->system_theme_valid &&
+           (ctx->system_theme.flags & static_cast<uint32_t>(WY_SYSTEM_THEME_REDUCED_MOTION)) != 0));
+      out.EndObject();
+      ++emitted;
+    }
+  }
+  out.EndArray();
+  out.EndObject();
   out.EndObject();
   EndDocument(out);
   return out.Take();
@@ -2326,7 +2944,7 @@ std::string DiagnosticsInfoJson() {
   out.EndObject();
   out.Key("core_categories");
   out.BeginArray();
-  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_AUTOMATION; ++category) {
+  for (uint32_t category = WY_DIAG_CORE_SCENE; category <= WY_DIAG_CORE_MOTION; ++category) {
     out.BeginObject();
     out.Key("id");
     out.UInt(category);
@@ -2397,7 +3015,7 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
   if (wy_context_is_owner_thread(ctx) == 0) {
     return WY_ERR_WRONG_THREAD;
   }
-  if (category > WY_DIAG_CORE_AUTOMATION) {
+  if (category > WY_DIAG_CORE_MOTION) {
     return WY_ERR_INVALID_ARGUMENT;
   }
   const bool strict = (flags & WY_DIAG_SNAPSHOT_STRICT_REDACTION) != 0 ||
@@ -2458,6 +3076,12 @@ wy_status wy_context_snapshot_json(wy_context* ctx, uint32_t category, uint32_t 
         break;
       case WY_DIAG_CORE_AUTOMATION:
         document = wenyi::SnapshotAutomation(ctx);
+        break;
+      case WY_DIAG_CORE_OVERLAY:
+        document = wenyi::SnapshotOverlay(ctx);
+        break;
+      case WY_DIAG_CORE_MOTION:
+        document = wenyi::SnapshotMotion(ctx);
         break;
       default:
         return WY_ERR_INVALID_ARGUMENT;

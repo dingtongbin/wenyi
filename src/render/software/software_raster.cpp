@@ -282,18 +282,27 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
   if (!AffineInvert(state.transform, &inverse)) {
     return;
   }
-  ClipRowEvaluator clip_eval(clips, surface);
-  if (!clip_eval.valid()) {
-    return;
-  }
-  const bool shape_clips = clip_eval.has_shape_clips();
   // Analytic shapes do not need flattened segments; try the SDF path before
   // paying for curve flattening. Axis-aligned rect clips run the same analytic
   // path with scissor bounds; shape clips fall back to the clipped scanline
-  // fill so boundary coverage stays exact.
-  if (!path.stroke && path.shape != PaintShapeKind::kNone &&
-      RasterizeShapeSdf(surface, path, state, clips)) {
-    return;
+  // fill unless every active clip provably covers the shape bounds.
+  const std::vector<Clip> no_clips;
+  if (!path.stroke && path.shape != PaintShapeKind::kNone) {
+    bool shape_covered = false;
+    if (!clips.empty()) {
+      const Bounds shape_local{path.shape_rect.x, path.shape_rect.y,
+                               path.shape_rect.x + path.shape_rect.w,
+                               path.shape_rect.y + path.shape_rect.h};
+      Bounds shape_world;
+      TransformBounds(AffineMultiply(state.transform, path.shape_transform), shape_local,
+                      &shape_world);
+      shape_covered = ClipSetCoversBounds(clips, shape_world.min_x, shape_world.min_y,
+                                          shape_world.max_x, shape_world.max_y);
+    }
+    const std::vector<Clip>& shape_clips = shape_covered ? no_clips : clips;
+    if (RasterizeShapeSdf(surface, path, state, shape_clips)) {
+      return;
+    }
   }
   SoftwareScratch* scratch = CurrentSoftwareScratch();
   std::optional<SoftwareScratch> local_scratch;
@@ -317,6 +326,15 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
   }
   Bounds world;
   TransformBounds(state.transform, local, &world);
+  const bool clips_cover_path =
+      !path.stroke && !clips.empty() &&
+      ClipSetCoversBounds(clips, world.min_x, world.min_y, world.max_x, world.max_y);
+  const std::vector<Clip>& path_clips = clips_cover_path ? no_clips : clips;
+  ClipRowEvaluator clip_eval(path_clips, surface);
+  if (!clip_eval.valid()) {
+    return;
+  }
+  const bool shape_clips = clip_eval.has_shape_clips();
   if (!path.stroke) {
     std::vector<Segment>& world_segments = scratch->world_segments;
     world_segments.clear();
@@ -327,7 +345,7 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
       AffineApply(state.transform, segment.bx, segment.by, &transformed.bx, &transformed.by);
       world_segments.push_back(transformed);
     }
-    if (RasterizeFillScanline(surface, path, state, world_segments, inverse, clips)) {
+    if (RasterizeFillScanline(surface, path, state, world_segments, inverse, path_clips)) {
       return;
     }
   }
@@ -339,7 +357,7 @@ void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& s
     return;
   }
   const StrokeGeometry stroke = path.stroke ? BuildStroke(path, flatten) : StrokeGeometry{};
-  if (path.stroke && RasterizeStrokeMask(surface, path, state, stroke, inverse, clips)) {
+  if (path.stroke && RasterizeStrokeMask(surface, path, state, stroke, inverse, path_clips)) {
     return;
   }
   const float half = std::max(0.25f, path.stroke_width * 0.5f);

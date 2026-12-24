@@ -25,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TARGETS = ("text", "path", "events", "image", "api", "term")
+TARGETS = ("text", "path", "events", "image", "api", "term", "overlay")
 SUFFIX = ".exe" if os.name == "nt" else ""
 
 COVERAGE_RE = re.compile(r"cov:\s*(\d+)\s+ft:\s*(\d+)")
@@ -77,6 +77,11 @@ def seed_corpus(name: str) -> list[bytes]:
             b"\x1b]2;title\x07\x1b[?1049h\x1b[?2004h\x1b[38;2;1;2;3mX",
             b"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\",
             b"\xff\xfe\xc3\xa9\xe4\xbd\xa0",
+        ]
+    if name == "overlay":
+        return [
+            bytes([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
+            bytes([255, 0, 255, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),
         ]
     return [b"seed"]
 

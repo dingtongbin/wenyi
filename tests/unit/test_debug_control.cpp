@@ -86,6 +86,23 @@ bool Has(const std::string& text, const char* needle) {
   return text.find(needle) != std::string::npos;
 }
 
+std::string FieldAfter(const std::string& text, const char* quoted_key) {
+  const size_t key = text.find(quoted_key);
+  if (key == std::string::npos) {
+    return {};
+  }
+  const size_t colon = text.find(':', key + std::strlen(quoted_key));
+  if (colon == std::string::npos) {
+    return {};
+  }
+  const size_t begin = text.find_first_not_of(" \t", colon + 1);
+  if (begin == std::string::npos) {
+    return {};
+  }
+  const size_t end = text.find_first_of(",}", begin);
+  return end == std::string::npos ? text.substr(begin) : text.substr(begin, end - begin);
+}
+
 bool SnapshotsEqual(const std::string& before, const std::string& after) {
   wy_diff_desc desc = {};
   desc.struct_size = WY_DIFF_DESC_MIN_SIZE;
@@ -353,6 +370,71 @@ void TestIdentityAndProtocol() {
       runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"scene\"}");
   WY_TEST_CHECK(Has(scene, "\"schema\":\"wenyi.core.snapshot\""));
   WY_TEST_CHECK(Has(scene, "\"debug_name\":\"greeting.text\""));
+  const std::string performance =
+      Command(runtime.ctx,
+              "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"performance\"}");
+  WY_TEST_CHECK(Has(performance, "\"schema\":\"wenyi.core.snapshot\""));
+  WY_TEST_CHECK(Has(performance, "\"category\":\"performance\""));
+  WY_TEST_CHECK(Has(performance, "\"available\":true"));
+  WY_TEST_CHECK(!Has(performance, "no-frame-history"));
+  WY_TEST_CHECK(Has(performance, "\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"p50_us\":"));
+  WY_TEST_CHECK(Has(performance, "\"layout\":{\"available\":true,\"sample_count\":1"));
+  WY_TEST_CHECK(Has(performance, "\"paint\":{\"available\":true,\"sample_count\":1"));
+  const wenyi_test::JsonSummary performance_response_json =
+      wenyi_test::ParseJsonSummary(performance);
+  WY_TEST_CHECK(performance_response_json.valid && performance_response_json.root_object);
+  const std::string performance_result = ExtractResult(performance);
+  const wenyi_test::JsonSummary performance_result_json =
+      wenyi_test::ParseJsonSummary(performance_result);
+  WY_TEST_CHECK(performance_result_json.valid && performance_result_json.root_object &&
+                performance_result_json.has_data_object && performance_result_json.has_truncated &&
+                !performance_result_json.truncated);
+  {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_CONTAINER;
+    desc.parent = wy_context_root(runtime.ctx);
+    wy_component a11y_owner = 0;
+    wy_component a11y_target = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &a11y_owner), WY_OK);
+    desc.type_id = WY_TYPE_BUTTON;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &a11y_target), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_handle(runtime.ctx, a11y_owner, WY_PROP_A11Y_LABELLED_BY, a11y_target),
+        WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_set_bool(runtime.ctx, a11y_owner, WY_PROP_INVALID, 1), WY_OK);
+    const std::string a11y = Command(
+        runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"a11y\"}");
+    WY_TEST_CHECK(Has(a11y, "\"schema\":\"wenyi.core.snapshot\""));
+    WY_TEST_CHECK(Has(a11y, "\"category\":\"a11y\""));
+    WY_TEST_CHECK(Has(a11y, ("\"labelled_by\":" + std::to_string(a11y_target)).c_str()));
+    WY_TEST_CHECK(Has(a11y, "\"active_descendant\":0"));
+  }
+  const std::string motion = Command(
+      runtime.ctx, "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"motion\"}");
+  WY_TEST_CHECK(Has(motion, "\"schema\":\"wenyi.core.snapshot\""));
+  WY_TEST_CHECK(Has(motion, "\"category\":\"motion\""));
+  WY_TEST_CHECK(Has(motion, "\"frame_reasons\":"));
+  WY_TEST_CHECK(Has(motion, "\"presence\":{\"count\":0"));
+  {
+    wy_component_desc desc = wy_component_desc_zero();
+    desc.type_id = WY_TYPE_CONTAINER;
+    desc.parent = wy_context_root(runtime.ctx);
+    wy_component active_presence = 0;
+    WY_TEST_CHECK_EQ(wy_component_create(runtime.ctx, &desc, &active_presence), WY_OK);
+    WY_TEST_CHECK_EQ(
+        wy_component_set_i64(runtime.ctx, active_presence, WY_PROP_PRESENCE_EXIT_MS, 50), WY_OK);
+    WY_TEST_CHECK_EQ(wy_component_invoke(runtime.ctx, active_presence, WY_ACTION_PRESENCE_HIDE,
+                                         nullptr, 0, nullptr),
+                     WY_OK);
+    const std::string active_motion =
+        Command(runtime.ctx,
+                "{\"id\":3,\"command\":\"snapshot\",\"kind\":\"core\",\"category\":\"motion\"}");
+    WY_TEST_CHECK(Has(active_motion, "\"category\":\"motion\""));
+    WY_TEST_CHECK(Has(active_motion, "\"presence\":{\"count\":1"));
+    WY_TEST_CHECK(Has(active_motion, "\"phase\":3"));
+    WY_TEST_CHECK_EQ(wy_component_destroy(runtime.ctx, active_presence), WY_OK);
+  }
   const std::string stores =
       Command(runtime.ctx,
               "{\"id\":4,\"command\":\"snapshot\",\"kind\":\"runtime\",\"category\":\"stores\"}");
@@ -642,6 +724,27 @@ void TestReplayDeterminism() {
                                ContextJson(second.ctx, WY_DIAG_CORE_DISPLAY)));
   WY_TEST_CHECK(SnapshotsEqual(ContextJson(first.ctx, WY_DIAG_CORE_INPUT),
                                ContextJson(second.ctx, WY_DIAG_CORE_INPUT)));
+  const std::string first_performance = ContextJson(first.ctx, WY_DIAG_CORE_PERFORMANCE);
+  const std::string second_performance = ContextJson(second.ctx, WY_DIAG_CORE_PERFORMANCE);
+  WY_TEST_CHECK(Has(first_performance, "\"available\":true"));
+  WY_TEST_CHECK(Has(second_performance, "\"available\":true"));
+  WY_TEST_CHECK(!Has(first_performance, "no-frame-history"));
+  WY_TEST_CHECK(!Has(second_performance, "no-frame-history"));
+  const char* history_keys[] = {"\"sample_count\"", "\"capacity\"", "\"dropped\"", "\"truncated\"",
+                                "\"ordering\""};
+  for (const char* key : history_keys) {
+    WY_TEST_CHECK_EQ(FieldAfter(first_performance, key), FieldAfter(second_performance, key));
+  }
+  const wenyi_test::JsonSummary first_perf_json = wenyi_test::ParseJsonSummary(first_performance);
+  const wenyi_test::JsonSummary second_perf_json = wenyi_test::ParseJsonSummary(second_performance);
+  WY_TEST_CHECK(first_perf_json.valid && first_perf_json.root_object &&
+                first_perf_json.has_data_object && first_perf_json.has_truncated &&
+                !first_perf_json.truncated);
+  WY_TEST_CHECK(second_perf_json.valid && second_perf_json.root_object &&
+                second_perf_json.has_data_object && second_perf_json.has_truncated &&
+                !second_perf_json.truncated);
+  WY_TEST_CHECK_EQ(ContextJson(first.ctx, WY_DIAG_CORE_PERFORMANCE), first_performance);
+  WY_TEST_CHECK_EQ(ContextJson(second.ctx, WY_DIAG_CORE_PERFORMANCE), second_performance);
   wy_buffer* first_events = nullptr;
   wy_buffer* second_events = nullptr;
   WY_TEST_CHECK_EQ(wy_context_dump_events(first.ctx, &first_events), WY_OK);
@@ -1057,9 +1160,10 @@ void TestExpandedCheckpointRestore() {
 
 std::string CheckpointFingerprint(Runtime* runtime) {
   std::string text;
-  const uint32_t core_categories[] = {WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT,
-                                      WY_DIAG_CORE_DISPLAY, WY_DIAG_CORE_FOCUS, WY_DIAG_CORE_HOVER,
-                                      WY_DIAG_CORE_SCROLL,  WY_DIAG_CORE_INPUT};
+  const uint32_t core_categories[] = {
+      WY_DIAG_CORE_SCENE,   WY_DIAG_CORE_STYLE, WY_DIAG_CORE_LAYOUT, WY_DIAG_CORE_DISPLAY,
+      WY_DIAG_CORE_FOCUS,   WY_DIAG_CORE_HOVER, WY_DIAG_CORE_SCROLL, WY_DIAG_CORE_INPUT,
+      WY_DIAG_CORE_OVERLAY, WY_DIAG_CORE_MOTION};
   for (uint32_t category : core_categories) {
     text += ContextJson(runtime->ctx, category);
     text += "\n";

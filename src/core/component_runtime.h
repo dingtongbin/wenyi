@@ -38,6 +38,14 @@ struct ComponentSubscription {
   bool active = false;
 };
 
+struct ComponentOverlayLayer {
+  wy_node id = 0;
+  uint32_t type_id = 0;
+  uint64_t order = 0;
+  int64_t z_index = 0;
+  bool scroll_locked = false;
+};
+
 struct ComponentAnimationKey {
   uint32_t prop = 0;
   uint32_t easing = 0;
@@ -81,6 +89,25 @@ struct ComponentRuntime {
   bool has_components = false;
   uint32_t dispatch_depth = 0;
   wy_node dispatching_target = 0;
+  // Per-context, per-dispatch-depth event target snapshots. Stored in the
+  // runtime rather than thread-local so nested dispatch on another context
+  // cannot overwrite an active outer snapshot.
+  std::vector<std::vector<uint64_t>> event_snapshot_levels;
+  /* Nodes currently in ENTERING/EXITING with a positive duration. */
+  std::vector<wy_node> presence_active;
+  std::vector<wy_node> presence_scratch;
+  /* Guards shared motion scratch vectors (presence/timed-2D) against nested
+   * wy_context_frame calls across contexts sharing this app runtime. */
+  uint32_t motion_frame_depth = 0;
+  /* Tooltip/Notification components with time-based TICK work; avoids a
+   * full-tree scan on idle frames and is pruned on subtree destruction. */
+  std::vector<wy_node> timed_2d_nodes;
+  std::vector<wy_node> timed_2d_scratch;
+  bool has_view3d_motion_candidates = false;
+  bool has_media_view_motion_candidates = false;
+  /* Set once any node stores nonzero a11y relations; avoids tree scans for
+   * cleanup when the feature is unused. */
+  bool has_a11y_relations = false;
   /* Pointer interaction state owned by the core input path. */
   wy_node pressed_component = 0;
   wy_node pressed_node = 0;
@@ -118,6 +145,17 @@ struct ComponentRuntime {
   double scroll_last_time = 0.0;
   wy_node scroll_fling_component = 0;
   double scroll_fling_velocity = 0.0;
+  /* Scene-level overlay layer stack in open order. Entries are ordered by
+   * (effective z, open order) when determining topmost routing; the stack also
+   * owns the reference-counted background scroll lock. */
+  std::vector<ComponentOverlayLayer> overlay_layers;
+  uint64_t next_overlay_order = 1;
+  uint32_t overlay_scroll_lock_depth = 0;
+  uint32_t overlay_placement_generation = 0;
+  bool overlay_relayout_requested = false;
+  bool overlay_relayout_frozen = false;
+  bool overlay_pointer_consumed = false;
+  int32_t overlay_consumed_pointer_id = -1;
   /* Core-owned Range pointer drag state. Kept separate from the pressed
    * activation state so a press on the value-text child or a sibling child
    * outside the internal track never starts slider tracking. */
@@ -157,12 +195,12 @@ ComponentData* DataFor(wy_context* ctx, wy_node id);
 const ComponentData* DataFor(const wy_context* ctx, wy_node id);
 uint32_t TypeFor(const wy_context* ctx, wy_node id);
 
-// Collects a live subtree in pre-order. Used before NodeStore::Destroy so
-// subscriptions and animations can be invalidated for every handle.
-std::vector<wy_node> CollectSubtree(wy_context* ctx, wy_node root);
+// True when `node` is `root` or one of its descendants in the current tree.
+// Allocation-free membership used by pre-removal subtree cleanup.
+bool IsNodeInSubtree(wy_context* ctx, wy_node node, wy_node root);
 
-void InvalidateSubtreeSubscriptions(wy_context* ctx, const std::vector<wy_node>& nodes);
-void InvalidateSubtreeAnimations(wy_context* ctx, const std::vector<wy_node>& nodes);
+void InvalidateSubtreeSubscriptions(wy_context* ctx, wy_node root);
+void InvalidateSubtreeAnimations(wy_context* ctx, wy_node root);
 
 // Looks up the registry event class for an event ID. Returns false when the ID
 // is not in the current catalog.
@@ -171,11 +209,15 @@ const char* EventNameFor(uint32_t event_id);
 
 // Dispatches one target-phase event synchronously on the owner thread. The
 // payload/text/string pointers are callback-scoped; subscriptions added during
-// dispatch start with the next event.
-void DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
+// dispatch start with the next event. Returns true when a subscriber stopped
+// propagation (used as veto for dismiss requests).
+bool DispatchComponentEvent(wy_context* ctx, wy_node target, uint32_t event_id,
                             const wy_value* payload, const std::string* text,
                             const std::vector<std::string>* strings, int32_t index,
                             uint64_t modifiers, uint32_t flags = 0);
+// Reserves the per-context dispatch snapshot capacity needed for the current
+// subscription list so composite transactions can fail before mutating state.
+wy_status PrepareComponentEventDispatch(wy_context* ctx);
 
 // Maps a raw wy_event_type index (WY_EVENT_POINTER_DOWN, ...) to the matching
 // component contract event ID (WY_COMPONENT_EVENT_POINTER_DOWN, ...). Returns
@@ -225,6 +267,96 @@ void SyncOverlayPlacements(wy_context* ctx);
 wy_node TopOpenPopup(wy_context* ctx);
 wy_node TopTrappingPopup(wy_context* ctx);
 
+// Generic overlay layer mechanism. These helpers are the single owner of the
+// scene layer stack, open/z ordering, dismissal policy, focus trap/restore,
+// modal inert barriers and reference-counted scroll locking.
+enum OverlayCloseEvent : uint32_t {
+  kOverlayCloseEventNone = 0,
+  kOverlayCloseEventDismissed = 1,
+  kOverlayCloseEventCanceled = 2
+};
+void OpenOverlayComponent(wy_context* ctx, wy_node id, uint32_t type_id);
+bool OverlayRequestClose(wy_context* ctx, wy_node id, uint32_t reason, OverlayCloseEvent event,
+                         bool allow_veto, bool restore_focus);
+bool OverlayLayerOpened(wy_context* ctx, wy_node id, uint32_t type_id);
+void OverlayLayerClosed(wy_context* ctx, wy_node id);
+void SyncOverlayLayerState(wy_context* ctx, wy_node id);
+// Handles open layers inside a subtree about to be destroyed or anchored to a
+// destroyed node. Called before the node store removes the subtree.
+void OverlayHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+/* Trigger attachment lifecycle shared by Popup/Modal/Notification. */
+void SyncTriggerA11y(wy_context* ctx, wy_node overlay, wy_node trigger);
+wy_status SetOverlayTrigger(wy_context* ctx, wy_node overlay, wy_node trigger);
+void ClearOverlayTrigger(wy_context* ctx, wy_node overlay, bool emit_event);
+void ToggleTriggeredOverlay(wy_context* ctx, wy_node trigger);
+bool OverlayTriggerActivationAllowed(wy_context* ctx, wy_node target);
+wy_node TopInteractiveOverlayLayer(wy_context* ctx);
+wy_node TopTrappingOverlayLayer(wy_context* ctx);
+wy_node TopScrollLockOverlayLayer(wy_context* ctx);
+bool OverlayLayerIsTrapping(const wy_context* ctx, wy_node id);
+void OverlayEnsureTrapFocus(wy_context* ctx, wy_node id);
+bool OverlayLayerIsModal(const wy_context* ctx, wy_node id);
+uint32_t OverlayScrollLockDepth(const wy_context* ctx);
+bool OverlayComponentIsInert(const wy_context* ctx, wy_node id);
+void OverlayNotifyFocusChanged(wy_context* ctx, wy_node focus);
+wy_node OverlayFilterHoverTarget(wy_context* ctx, wy_node hit);
+bool OverlayConsumePointerEvent(wy_context* ctx, DebugEvent& event);
+bool OverlayBlocksTarget(wy_context* ctx, wy_node target);
+bool OverlayLayerInfo(wy_context* ctx, wy_node id, wy_overlay_layer* out);
+bool OverlayPlacementForPopup(wy_context* ctx, wy_node id, wy_overlay_placement* out);
+
+// FocusScope composite/roving-focus/selection mechanism.
+wy_status CompositeSetItemSelectedProperty(wy_context* ctx, wy_node item, bool selected);
+wy_status CompositeSetProperty(wy_context* ctx, wy_node scope, uint32_t prop,
+                               const wy_value& value);
+wy_status CompositeSetItemKeyProperty(wy_context* ctx, wy_node item, const wy_value& value);
+int64_t CompositeActiveIndex(wy_context* ctx, wy_node scope);
+int64_t CompositeFocusIndex(wy_context* ctx, wy_node scope);
+wy_status CompositeActiveIndexChecked(wy_context* ctx, wy_node scope, int64_t* out);
+wy_status CompositeFocusIndexChecked(wy_context* ctx, wy_node scope, int64_t* out);
+wy_status CompositeFillState(wy_context* ctx, wy_node scope, wy_composite_state* out);
+wy_status CompositeFillItem(wy_context* ctx, wy_node scope, int64_t index, wy_composite_item* out);
+wy_status CompositeInvokeAction(wy_context* ctx, wy_node scope, uint32_t action,
+                                const wy_value* args, uint32_t argc);
+wy_status CompositePrepareCandidateChange(wy_context* ctx, wy_node scope);
+wy_status CompositeReconcileCandidates(wy_context* ctx, wy_node scope);
+wy_status CompositePrepareItemCandidateChange(wy_context* ctx, wy_node item);
+wy_status CompositeReconcileItemCandidates(wy_context* ctx, wy_node item);
+void CompositeHandleFocusChanged(wy_context* ctx, wy_node focus);
+bool CompositeHandleKeyEvent(wy_context* ctx, const DebugEvent& event, wy_node focused);
+void CompositeHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void CompositeDispatchPendingEvents(wy_context* ctx);
+
+// Generic component presence lifecycle (hidden/entering/visible/exiting).
+uint32_t PresencePhaseFor(const wy_context* ctx, wy_node id, const ComponentData* data);
+bool PresenceStableVisibilityChanges(const ComponentData& data, bool visible);
+wy_status PresencePrepareStableVisibility(wy_context* ctx, const ComponentData& data, bool visible);
+void PresenceApplyStableVisibility(ComponentData& data, bool visible);
+void PresenceDispatchStableVisibility(wy_context* ctx, wy_node id, uint64_t generation,
+                                      uint32_t phase);
+wy_status PresenceInvokeAction(wy_context* ctx, wy_node id, ComponentData& data, uint32_t action);
+void PresenceFillState(wy_context* ctx, wy_node id, const ComponentData* data,
+                       wy_presence_state* out);
+wy_status AdvancePresence(wy_context* ctx, double dt);
+void PresenceHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void PresenceResetState(wy_context* ctx, wy_node id, ComponentData& data);
+bool PresenceNodeInteractive(const wy_context* ctx, wy_node id);
+bool PresenceHasActiveMotion(const wy_context* ctx);
+
+// Generic a11y relations, validation state, and auto-sync helpers.
+wy_status SetA11yRelationProperty(wy_context* ctx, wy_node id, uint32_t prop, const wy_value& value,
+                                  std::string_view operation);
+wy_status SetInvalidProperty(wy_context* ctx, wy_node id, ComponentData& data,
+                             const wy_value& value, std::string_view operation);
+wy_status SetRequiredProperty(wy_context* ctx, wy_node id, ComponentData& data,
+                              const wy_value& value, std::string_view operation);
+void FillA11yRelations(const wy_context* ctx, wy_node id, const ComponentData* data,
+                       wy_a11y_relations* out);
+void A11yHandleSubtreeDestroyed(wy_context* ctx, wy_node root);
+void A11yHandleReparent(wy_context* ctx, wy_node moved);
+void SyncCompositeActiveDescendantHandle(wy_context* ctx, wy_node scope, wy_node active);
+void SyncOverlayModalA11y(wy_context* ctx, wy_node id, const ComponentData& data);
+
 // Materializes the rows of every List for the viewport produced by the last
 // layout pass. Returns true when a list changed its retained row nodes and the
 // caller must run LayoutTree once more before painting. This is what makes a
@@ -262,8 +394,32 @@ void SyncScrollIndicators(wy_context* ctx);
 // immediate offset/drag change.
 void SyncScrollIndicatorComponent(wy_context* ctx, wy_node component);
 
+// Reasons a context/window needs another frame. Reasons are independent so
+// diagnostics can expose them and the idle frame fast path can skip all motion
+// work when every bit is false.
+struct MotionFrameReasons {
+  bool dirty = false;
+  bool frame_requested = false;
+  bool animations = false;
+  bool style_transitions = false;
+  bool presence = false;
+  bool caret = false;
+  bool scroll_fling = false;
+  bool extension_motion = false;
+  bool other = false;
+
+  bool Motion() const {
+    return animations || style_transitions || presence || caret || scroll_fling ||
+           extension_motion || other;
+  }
+  bool NeedsFrame() const { return dirty || frame_requested || Motion(); }
+};
+
+MotionFrameReasons ComputeMotionFrameReasons(wy_context* ctx);
+
 // True while a touch fling, focused input caret blink, playing component
-// animation or active style transition needs frame ticks.
+// animation, active style transition, presence, timed 2D work or extension
+// motion needs frame ticks.
 bool HasActiveTimeBasedMotion(wy_context* ctx);
 
 // Routes a wheel event to the nearest native scrollable component under the
@@ -312,7 +468,8 @@ void SyncContextMenuSelectionVisuals(wy_context* ctx, wy_node menu);
 int32_t ContextMenuItemAtPoint(wy_context* ctx, wy_node menu, float x, float y);
 void SetContextMenuSelection(wy_context* ctx, wy_node menu, int32_t index);
 bool OpenContextMenuAt(wy_context* ctx, wy_node menu, float x, float y, wy_node return_focus);
-void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed);
+void CloseContextMenu(wy_context* ctx, wy_node menu, bool restore_focus, bool dismissed,
+                      uint32_t reason = WY_OVERLAY_DISMISS_REASON_PROGRAMMATIC);
 bool ActivateContextMenuItem(wy_context* ctx, wy_node menu, uint32_t index);
 bool ActivateContextMenuSelection(wy_context* ctx, wy_node menu);
 void PlaceContextMenu(wy_context* ctx, Node& node, const ComponentData& data,

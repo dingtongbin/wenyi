@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -106,9 +107,14 @@ class ClipRowEvaluator {
     Initialize(clips, surface);
   }
 
-  bool Initialize(const std::vector<Clip>& clips, const Surface& surface);
+  // Optional cover_bounds = {x0, y0, x1, y1} omits shape clips that provably
+  // cover the whole primitive and therefore cannot change its coverage.
+  bool Initialize(const std::vector<Clip>& clips, const Surface& surface,
+                  const float* cover_bounds = nullptr);
   bool valid() const { return valid_; }
   bool has_shape_clips() const { return has_shape_clips_; }
+  // Renderer regression diagnostic for per-row scratch accumulation.
+  size_t current_span_scratch_size() const { return current_spans_.size(); }
   int scissor_x0() const { return scissor_x0_; }
   int scissor_y0() const { return scissor_y0_; }
   int scissor_x1() const { return scissor_x1_; }
@@ -130,6 +136,10 @@ class ClipRowEvaluator {
 
   const std::vector<Clip>* clips_ = nullptr;
   std::vector<const Clip*> shape_clips_;
+  // Fast interior-row path when the only shape clip is one rounded rect.
+  const Clip* rounded_only_clip_ = nullptr;
+  float rounded_top_limit_ = 0.0f;
+  float rounded_bottom_limit_ = 0.0f;
   bool valid_ = true;
   bool has_shape_clips_ = false;
   int scissor_x0_ = 0;
@@ -244,6 +254,15 @@ void RefreshTileCache(wy_context* ctx, const FrameSnapshot& frame,
 
 Color FromWyColor(wy_color color);
 float Clamp01(float value);
+// Converts a normalized color channel value to an 8-bit sRGB byte with the
+// round-to-nearest quantization used by GPU UNORM render targets and
+// Chromium's software compositor instead of truncating fractional values.
+inline uint8_t QuantizeByte(float value) {
+  // std::clamp preserves NaN; normalize it to zero before conversion so the
+  // float-to-byte cast is always defined. Infinities clamp normally.
+  const float safe = value == value ? value : 0.0f;
+  return static_cast<uint8_t>(std::clamp(safe, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
 float BlendChannel(float dst, float src, int32_t mode);
 inline const float* ByteToFloatTable() {
   static const std::array<float, 256> table = [] {
@@ -336,6 +355,10 @@ Clip BuildClip(const PaintClip& source, const Affine2D& transform);
 bool ClipContainsPoint(const Clip& clip, float x, float y);
 bool InsideClips(const std::vector<Clip>& clips, float x, float y);
 bool HasShapeClips(const std::vector<Clip>& clips);
+// True when every clip provably covers the whole world/device-space rectangle,
+// letting a primitive skip per-row shape-clip evaluation without changing
+// coverage. Rect clips and interior bands of rounded clips are supported.
+bool ClipSetCoversBounds(const std::vector<Clip>& clips, float x0, float y0, float x1, float y1);
 bool ComputeClipPixelScissor(const std::vector<Clip>& clips, const Surface& surface, int* x0,
                              int* y0, int* x1, int* y1);
 void DrawPathDirect(Surface& surface, const PaintPath& path, const PaintState& state,
@@ -357,6 +380,9 @@ bool PointInRoundedRect(float x, float y, wy_rect rect, const float radius[4]);
 float RoundedRectDistance(float x, float y, const wy_rect& rect, const float radius[4]);
 
 void BlurImage(Image* image, float radius);
+// Blurs only the alpha channel for a constant-color shadow layer, preserving
+// the shadow color without straight-alpha color bleeding.
+void BlurShadowAlpha(Image* image, float radius);
 void CompositeImage(Surface& target, const Image& source, int offset_x, int offset_y, float opacity,
                     int32_t blend, const std::vector<Clip>& clips);
 bool PaintHasShadow(const PaintState& state);

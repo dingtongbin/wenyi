@@ -19,6 +19,28 @@ struct Size {
   int height;
 };
 
+bool CaptureExpectedPixel(wy_context* ctx, int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+  wy_image* image = nullptr;
+  if (wy_context_capture(ctx, &image) != WY_OK || image == nullptr) {
+    std::fprintf(stderr, "capture failed: %s\n", wy_context_last_error(ctx));
+    return false;
+  }
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t stride = 0;
+  const uint8_t* pixels = wy_image_data(image, &width, &height, &stride);
+  bool ok = pixels != nullptr && x >= 0 && y >= 0 && static_cast<uint32_t>(x) < width &&
+            static_cast<uint32_t>(y) < height;
+  if (ok) {
+    const uint8_t* pixel = pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+    ok = std::abs(static_cast<int>(pixel[0]) - static_cast<int>(r)) <= 2 &&
+         std::abs(static_cast<int>(pixel[1]) - static_cast<int>(g)) <= 2 &&
+         std::abs(static_cast<int>(pixel[2]) - static_cast<int>(b)) <= 2;
+  }
+  wy_image_release(image);
+  return ok;
+}
+
 bool CaptureBoxPixel(wy_context* ctx, int width, int height) {
   wy_image* image = nullptr;
   if (wy_context_capture(ctx, &image) != WY_OK || image == nullptr) {
@@ -180,19 +202,23 @@ int main(int argc, char** argv) {
   wy_context_get_present_stats(ctx, &present_only);
   constexpr uint32_t kTotalPresents = static_cast<uint32_t>(kPresentWarmup + kPresentFrames);
   const uint32_t present_frames = present_only.present_frames - before.present_frames;
+  const uint32_t present_configures = present_only.present_configures - before.present_configures;
+  const uint32_t frame_cache_hits = present_only.frame_cache_hits - before.frame_cache_hits;
   const uint32_t present_readbacks = present_only.present_readbacks - before.present_readbacks;
   const uint32_t present_downloads = present_only.present_downloads - before.present_downloads;
   const uint32_t gpu_readbacks = present_only.gpu_readbacks - before.gpu_readbacks;
-  if (present_frames != kTotalPresents ||
+  if (present_frames != kTotalPresents || present_configures != 0 ||
+      frame_cache_hits < kPresentFrames ||
       present_only.present_attempts - before.present_attempts != kTotalPresents ||
       present_only.present_acquires - before.present_acquires != kTotalPresents ||
       present_only.present_waits - before.present_waits != kTotalPresents ||
       present_only.present_submits - before.present_submits != kTotalPresents ||
       present_readbacks != 0 || present_downloads != 0 || gpu_readbacks != 0) {
     std::fprintf(stderr,
-                 "present counters invalid: frames=%u attempts=%u acquires=%u "
-                 "waits=%u submits=%u readbacks=%u downloads=%u gpu_readbacks=%u\n",
-                 present_frames, present_only.present_attempts - before.present_attempts,
+                 "present counters invalid: frames=%u configures=%u cache_hits=%u attempts=%u "
+                 "acquires=%u waits=%u submits=%u readbacks=%u downloads=%u gpu_readbacks=%u\n",
+                 present_frames, present_configures, frame_cache_hits,
+                 present_only.present_attempts - before.present_attempts,
                  present_only.present_acquires - before.present_acquires,
                  present_only.present_waits - before.present_waits,
                  present_only.present_submits - before.present_submits, present_readbacks,
@@ -229,6 +255,21 @@ int main(int argc, char** argv) {
                  static_cast<unsigned long long>(before_retained.damage_pixels),
                  static_cast<unsigned long long>(after_retained.damage_pixels),
                  before_retained.frame_cache_hits, after_retained.frame_cache_hits);
+  }
+
+  // The retained present fast path must invalidate when the scene changes.
+  root_style.background = wy_color{18, 70, 190, 255};
+  wy_node_set_style(ctx, wy_context_root(ctx), &root_style);
+  wy_context_commit(ctx, WY_COMMIT_FORCE);
+  status = wy_present(ctx, surface);
+  if (status != WY_OK || !CaptureExpectedPixel(ctx, 4, 4, 18, 70, 190)) {
+    std::fprintf(stderr, "retained present fast-path invalidation failed: %s\n",
+                 wy_context_last_error(ctx));
+    wy_surface_destroy(surface);
+    wy_context_destroy(ctx);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 1;
   }
 
   const Size sizes[] = {{320, 200}, {480, 320}, {640, 360}};

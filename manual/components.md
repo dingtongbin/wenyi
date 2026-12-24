@@ -56,23 +56,352 @@ Remaining reserved 3D metadata IDs in the schema stay additive and unused.
 arbitrary child content (Dropdown, Combobox, Menu, Popover, Flyout kits compose
 their own content and keyboard semantics on it; it is not a Menu/Dropdown
 widget). It opens via `WY_PROP_OPEN` or `WY_ACTION_SHOW`/`OPEN`/`OPEN_AT`/
-`CLOSE`/`HIDE`/`DISMISS`. `WY_PROP_ANCHOR` positions it relative to a target
-node with `WY_PROP_PLACEMENT` (`WY_POPUP_PLACEMENT_BOTTOM_START` default,
-end/top/right/left/center variants) and `WY_PROP_OFFSET_X/Y` offsets; when no
-anchor is set, `WY_PROP_OFFSET_X/Y` (or `WY_ACTION_OPEN_AT`) place it at a
-screen point in scene layout coordinates. Placement flips to the opposite side
-when the preferred side overflows the window work area and clamps on both axes
-within each window scene's logical viewport (so DPI-scaled and multi-window
-scenes stay inside their own work area). `WY_PROP_CLOSE_ON_ESCAPE` and
-`WY_PROP_CLOSE_ON_BACKDROP` configure Escape and outside-click dismissal;
-`WY_PROP_MODAL` blocks outside pointer/focus interaction; `WY_PROP_FOCUS_TRAP`
-cycles Tab/Shift+Tab within the popup and focuses the first focusable child on
-open; `WY_PROP_RETURN_FOCUS` (defaulting to the component focused before open)
-receives focus on close. Popup defaults to the `WY_A11Y_ROLE_GROUP` role and is
-focusable, and the common `WY_PROP_A11Y_ROLE`/a11y properties override its role
-and metadata. Open/close emit `opened`/`closed` and `shown`/`hidden`; dismissal
-emits `dismissed`. Existing Tooltip/Modal/Notification/ContextMenu behavior is
-unchanged.
+`CLOSE`/`HIDE`/`DISMISS`/`DISMISS_REASON`. `WY_PROP_ANCHOR` positions it
+relative to a target node with `WY_PROP_PLACEMENT` (`WY_POPUP_PLACEMENT_BOTTOM_START`
+default, end/top/right/left/center variants), `WY_PROP_OFFSET_X/Y` offsets and
+`WY_PROP_COLLISION_PADDING`; when no anchor is set, `WY_PROP_OFFSET_X/Y` (or
+`WY_ACTION_OPEN_AT`) place it at a screen point in scene layout coordinates.
+Placement flips to the opposite side when the preferred side overflows the
+padded viewport, shifts/clamps on both axes, supports `WY_PROP_OVERLAY_RTL`
+mirroring, `WY_PROP_MATCH_ANCHOR_WIDTH` and optional `WY_PROP_ARROW_SIZE` arrow
+geometry. `WY_QUERY_OVERLAY_PLACEMENT` returns a `wy_overlay_placement` record
+with the requested/resolved placement, final rects, arrow rect, flags, cache
+generation and viewport/anchor rects; unchanged inputs reuse the cached solve.
+
+Popup, Modal (20), ContextMenu (28), Notification (21) and Tooltip (19)
+participate in one scene-level layer stack ordered by effective z
+(`WY_PROP_OVERLAY_Z` is available on every overlay type and overrides its type
+z-index; ContextMenu defaults above Popup) and open order. Escape and
+outside-pointer routing target the topmost interactive layer only; outside
+presses that dismiss or hit a modal/trapping layer are consumed through the
+matching pointer-up so clicks do not leak to the background. `WY_PROP_MODAL`
+(Popup/Modal) marks a trapping modal layer; ContextMenu always handles Escape
+and outside-pointer dismissal; Modal and Popup expose `WY_PROP_CLOSE_ON_ESCAPE`
+and `WY_PROP_CLOSE_ON_BACKDROP`. Every overlay type exposes
+`WY_PROP_CLOSE_ON_FOCUS_LOSS`, `WY_PROP_SCROLL_LOCK`,
+`WY_PROP_RETURN_FOCUS_FALLBACK`, `WY_PROP_LAST_DISMISS_REASON` and read-only
+`WY_PROP_OVERLAY_INERT` under its contract, plus the shared
+`WY_EVENT_DISMISS_REQUESTED`, `WY_ACTION_DISMISS_REASON` and
+`WY_QUERY_OVERLAY_LAYER` operations. Closing an ancestor layer closes nested
+layers with the ancestor-close reason.
+
+A close request routed through the vetoable path emits
+`WY_EVENT_DISMISS_REQUESTED` with an `i64` `WY_OVERLAY_DISMISS_REASON_*`
+payload; returning `WY_EVENT_STOP` vetoes it. Allowed closes store
+`WY_PROP_LAST_DISMISS_REASON`. `WY_ACTION_DISMISS_REASON` accepts the public
+reasons 1..5 (programmatic, escape, outside pointer, trigger toggle, focus loss);
+internal lifecycle reasons (ancestor close, destroy, anchor destroyed, trigger
+destroyed) are not accepted from the public action. The close event contract remains type-specific:
+Popup/ContextMenu dismissals emit `WY_EVENT_DISMISSED` with the reason payload
+then `closed`/`hidden`; Modal Escape/outside dismissal preserves the Modal
+cancel contract by emitting `canceled` then `closed`/`hidden` (explicit Modal
+dismiss/confirm/cancel actions emit their matching events); Notification and
+Tooltip emit `dismissed` for explicit/timeout dismiss paths and `hidden` on
+close, with `shown` on open. `WY_QUERY_OVERLAY_LAYER` returns a
+`wy_overlay_layer` record for every overlay type with open/z/rank, flags,
+dismissal policy, scroll-lock depth and effective focus-restore targets;
+`WY_PROP_OVERLAY_INERT` reports whether a layer is inert under a higher modal
+layer.
+
+Popup, Modal and Notification accept a wrapper-free trigger attachment through
+`WY_PROP_TRIGGER` (handle, `0` detaches), `WY_ACTION_ATTACH_TRIGGER` (one handle
+argument) and `WY_ACTION_DETACH_TRIGGER`; other component types return
+`WY_ERR_UNSUPPORTED`. Attaching an existing component (normally a Button,
+IconButton or other focusable component) never reparents or wraps it. One
+trigger drives one overlay at a time (last attach wins: reattaching a trigger
+detaches it from its previous overlay without closing that overlay);
+invalid or stale handles return `WY_ERR_INVALID_HANDLE`, and using the overlay
+itself or one of its descendants as trigger returns `WY_ERR_INVALID_ARGUMENT`.
+`WY_EVENT_TRIGGER_CHANGED` is dispatched on the overlay with the new trigger
+handle in `payload.i64` (`0` when detached or when the trigger is destroyed).
+Primary pointer activation, Enter/Space and accessibility activation toggle the
+overlay through the normal dismissal request/veto path with
+`WY_OVERLAY_DISMISS_REASON_TRIGGER_TOGGLE`; disabled triggers ignore activation.
+When `WY_PROP_ANCHOR` is `0`, Popup placement uses the trigger as the effective
+anchor (an explicit anchor always wins). An explicit `WY_ACTION_OPEN_AT`
+selects scene-point placement that takes precedence over trigger anchor
+fallback until `WY_PROP_ANCHOR` or the trigger binding changes. Opening through
+a trigger uses it as fallback return focus when no explicit or captured target
+exists, without persisting the explicit `WY_PROP_RETURN_FOCUS` property. The trigger's
+`WY_A11Y_EXPANDED` flag mirrors overlay open state while its role, name and
+description remain untouched. Destroying a trigger detaches it and, when the
+overlay is open, requests close with
+`WY_OVERLAY_DISMISS_REASON_TRIGGER_DESTROYED` (vetoable; the handle is cleared
+even when vetoed). Destroying an overlay clears the trigger binding and
+expanded flag.
+
+`WY_PROP_MODAL` blocks background pointer, keyboard, focus and wheel
+interaction; `WY_PROP_FOCUS_TRAP` cycles Tab/Shift+Tab within the topmost
+trapping layer and focuses its first focusable child on open. Nested focus traps
+push/pop through the layer order and restore `WY_PROP_RETURN_FOCUS` (defaulting
+to the component focused before open), then `WY_PROP_RETURN_FOCUS_FALLBACK`, and
+clear safely if both targets are disabled, hidden or destroyed. Modal Popups and
+Modal type 20 acquire a reference-counted background scroll lock when open;
+`WY_PROP_SCROLL_LOCK` opts any overlay type into the same lock while internal
+scroll areas inside the topmost layer remain scrollable. Anchor or subtree
+destruction closes affected overlays and releases their locks. Popup defaults
+to the `WY_A11Y_ROLE_GROUP` role and is focusable, and the common
+`WY_PROP_A11Y_ROLE`/a11y properties override its role and metadata.
+
+Popup-specific generic placement controls (`WY_PROP_ANCHOR`,
+`WY_PROP_PLACEMENT`, `WY_PROP_OFFSET_X/Y`, `WY_PROP_COLLISION_PADDING`,
+`WY_PROP_ARROW_SIZE`, `WY_PROP_MATCH_ANCHOR_WIDTH`, `WY_PROP_OVERLAY_RTL` and
+`WY_QUERY_OVERLAY_PLACEMENT`) are scoped to the Popup type contract. Modal keeps
+its existing `WY_PROP_FOCUS_TRAP`/`WY_PROP_RETURN_FOCUS` properties alongside
+the shared layer/dismissal surface; ContextMenu, Notification and Tooltip retain
+their existing type-specific controls while sharing the layer, dismissal,
+focus-loss, scroll-lock, fallback, reason, veto and layer-query surface above
+(Popup also exposes `WY_PROP_FOCUS_TRAP`/`WY_PROP_RETURN_FOCUS`).
+
+## FocusScope composite, roving focus and selection
+
+`FocusScope` (type 22) is the core composite/roving-focus/selection mechanism for
+menus, toolbars, tabs, list/grid/tree rows and pickers; it adds no
+component-specific widgets. Its configuration properties are
+`WY_PROP_COMPOSITE_ORIENTATION` (`0=BOTH`, `1=HORIZONTAL`, `2=VERTICAL`, default
+`0`), `WY_PROP_COMPOSITE_LOOP` (default `true`), `WY_PROP_COMPOSITE_SELECTION_MODE`
+(`0=NONE`, `1=SINGLE`, `2=MULTIPLE`, `3=RANGE`, default `0`),
+`WY_PROP_COMPOSITE_FOLLOW_FOCUS`, `WY_PROP_COMPOSITE_FOLLOW_SELECTION`,
+`WY_PROP_COMPOSITE_RTL`, `WY_PROP_COMPOSITE_TYPEAHEAD` (default `true`),
+`WY_PROP_COMPOSITE_PAGE_STRIDE` (`>=1`, default `1`) and read/write
+`WY_PROP_COMPOSITE_ACTIVE_INDEX` (`-1` none or a live item index). Invalid
+values return `WY_ERR_INVALID_ARGUMENT`; `WY_PROP_COMPOSITE_ACTIVE_INDEX` for a
+disabled or hidden item returns `WY_ERR_INVALID_STATE`.
+
+Composite candidate items are the registered `focusables` when non-empty or the
+focusable descendants otherwise. Disabled, invisible, `display:none`, a11y-hidden
+and effectively hidden descendants remain queryable through
+`WY_QUERY_COMPOSITE_ITEM` with `WY_COMPOSITE_ITEM_DISABLED`/`HIDDEN` flags, but
+navigation, typeahead, active changes and selection skip them. Thus item indices
+are stable relative to the candidate order and disabled items cannot be selected
+(`WY_ERR_INVALID_STATE`). Every item has an explicit
+`WY_PROP_COMPOSITE_ITEM_KEY` (`u64`, `0` falls back to
+`ComponentData::stable_id`); active and selected state are stored by key, so a
+rebound/recycled item with the same key inherits active/selection state.
+Duplicate keys resolve to the first item in focusable order. When an active item
+is destroyed and no live item shares its key, active moves to the next enabled
+item at the same index or the previous enabled item, otherwise `-1`.
+
+While focus is inside the scope, key-down handling consumes arrows along the
+configured orientation (`BOTH` accepts all four; perpendicular arrows fall
+through), `Home`/`End`, `PageUp`/`PageDown` and printable typeahead keys.
+`RTL` swaps Left/Right for horizontal/`BOTH`; loop rotates and non-loop clamps.
+Typeahead matches item text/a11y name/debug name with locale-independent
+case-insensitive UTF-8 prefix matching from `active+1` wrapping; repeated
+same-character presses cycle matches, and the buffer resets after 500 ms when
+event timestamps are positive, on non-printable keys, external active changes
+and explicit typeahead actions. Case folding covers Unicode simple mappings for
+ASCII, Latin-1 Supplement, paired Latin Extended-A letters, Greek, Cyrillic,
+Armenian, Georgian and Fullwidth Latin; other scalar values compare by value
+(multi-codepoint expansions such as sharp-s to `ss` are not applied). Editable
+text inputs retain standard text handling. Focus entering any item or its
+descendant subtree maps to the nearest candidate item and updates active
+index/key; moving focus outside keeps the last active item (roving focus).
+`WY_PROP_FOCUS_INDEX` remains read-only and reports the live composite active
+index, falling back to the focused descendant's index in the legacy focusable
+order when no active item is set. `WY_ACTION_COMPOSITE_SET_ACTIVE(index[, focus])`,
+`WY_ACTION_COMPOSITE_HOME`/`END`/`PAGE_UP`/`PAGE_DOWN` and
+`WY_ACTION_COMPOSITE_TYPEAHEAD(text)` move active (and focus the item unless
+`focus=false`), applying `follow_focus` when enabled.
+
+Selection follows the mode: `NONE` returns `WY_ERR_UNSUPPORTED` for select and
+select-all while `WY_ACTION_CLEAR_SELECTION` is a no-op; `SINGLE` replaces the
+selection; `MULTIPLE` supports `REPLACE`, `TOGGLE`, anchored contiguous
+`EXTEND_RANGE` (adds the interval between the current anchor and target) plus
+`SELECT_ALL`; `RANGE` keeps an anchored contiguous interval with `EXTEND_RANGE`
+and resets on non-extend selection. `WY_ACTION_COMPOSITE_SELECT(index[, mode])`
+uses `0=REPLACE`, `1=TOGGLE`, `2=EXTEND_RANGE`. Selection state mirrors on each
+selected item's `WY_PROP_SELECTED`, `WY_COMPONENT_STATE_SELECTED` state bit and
+`WY_A11Y_SELECTED` accessibility flag (no relation fields yet). Direct
+`WY_PROP_SELECTED` writes on a composite candidate route through the owning
+FocusScope's selection mode (`NONE` rejects true with `WY_ERR_UNSUPPORTED`;
+`SINGLE`, `MULTIPLE` and `RANGE` update keys/anchor/mirrored flags/events and
+apply `follow_selection`; setting `false` on an unselected candidate preserves
+the live anchor. Standalone items retain plain selected state.
+`ADD_FOCUSABLE`/`REMOVE_FOCUSABLE`/`CLEAR_FOCUSABLES` and candidate
+`WY_PROP_FOCUSABLE` changes reconcile the candidate universe immediately
+(clearing removed selection visuals, anchors and active state with fallback and
+events); destroyed registered handles are pruned from `focusables`. Selection
+mode transitions clear anchors for `NONE`/`SINGLE`, retain a live anchor in
+`MULTIPLE` for anchored range extension, and normalize `RANGE` selection to one
+anchored item. `follow_focus` selects as active moves (SINGLE replaces,
+MULTIPLE adds and anchors the added item, RANGE uses `anchor=active` and extends
+with Shift+navigation; Shift+Home/End/Page also extend in RANGE);
+`follow_selection` moves and focuses the selected item for programmatic
+select/range updates. `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS
+class) carries the new index in `payload.i64` and the previous index in
+`event.index`; `WY_EVENT_COMPOSITE_SELECTION_CHANGED` (SELECTION class) carries
+the selected count in `payload.i64` and the changed item index or `-1` for
+bulk/clear changes. `WY_QUERY_COMPOSITE_STATE` returns a `wy_composite_state`
+record and `WY_QUERY_COMPOSITE_ITEM(index)` returns a `wy_composite_item` record
+(borrowed for callback lifetime; out of range returns `WY_ERR_NOT_FOUND`, invalid
+argument shape returns `WY_ERR_INVALID_ARGUMENT`). Composite actions, properties
+and queries on other component types return `WY_ERR_UNSUPPORTED`. Selecting
+disabled/hidden items returns `WY_ERR_INVALID_STATE`; item removal cleans
+selection, anchor, active fallback and pending events without dangling handles.
+
+## Generic component presence lifecycle
+
+Every public component owns a generic presence phase state machine:
+`HIDDEN(0) -> ENTERING(1) -> VISIBLE(2) -> EXITING(3) -> HIDDEN(0)`. The initial
+phase is `VISIBLE` when the node is visible and `HIDDEN` otherwise. Presence is
+configured with `WY_PROP_PRESENCE_ENTER_MS` and `WY_PROP_PRESENCE_EXIT_MS`
+(`i64 >= 0`, default `0`, immediate), `WY_PROP_PRESENCE_HIDE_ON_EXIT` (bool,
+default `true`), and the read-only `WY_PROP_PRESENCE_PHASE`. Invalid, negative
+or out-of-range durations and wrong value kinds return
+`WY_ERR_INVALID_ARGUMENT`; setting the phase property returns `WY_ERR_READ_ONLY`.
+
+`WY_ACTION_PRESENCE_SHOW` transitions `HIDDEN` or `EXITING` to `ENTERING`
+(resetting `elapsed_ms` to `0`) when `enter_ms > 0`, otherwise directly to
+`VISIBLE`; a node that was hidden becomes visible. `WY_ACTION_PRESENCE_HIDE`
+transitions `VISIBLE` or `ENTERING` to `EXITING` (resetting `elapsed_ms`) when
+`exit_ms > 0`, otherwise directly to `HIDDEN`; on direct or completed exit,
+`WY_PROP_PRESENCE_HIDE_ON_EXIT=true` sets the node invisible. Repeated actions
+in the same or target phase are no-ops with no events and no allocation. `SHOW`
+during `EXITING` cancels the exit and removes any pending exit completion;
+`HIDE` during `ENTERING` reverses to `EXITING` without firing enter completion.
+After presence has been initialized in a stable phase (`VISIBLE`/`HIDDEN`), a
+direct `WY_PROP_VISIBLE` write that changes the stable phase updates the stored
+phase, emits `WY_EVENT_PRESENCE_PHASE_CHANGED` followed by the matching
+`ENTER_COMPLETED`/`EXIT_COMPLETED` event after state commit, and also emits the
+ordinary visibility event. Direct visibility writes while the phase is
+`ENTERING` or `EXITING` change node visibility without overriding the active
+phase; before any presence action, direct visibility determines only the
+derived initial phase and emits no presence events.
+
+Presence advances through `wy_context_frame(ctx, dt)`; zero, negative or
+non-finite `dt` values are ignored, and a `dt` larger than the remaining
+duration completes the phase. `wy_context_frame` is not reentrant: a nested
+call from a presence/time-based callback returns `WY_ERR_REENTRANT` without
+advancing or committing the inner frame. Action/advance event-snapshot and
+active/scratch allocations are preflighted before state mutation; allocation
+failure returns `WY_ERR_OUT_OF_MEMORY` with a structured memory error and leaves
+the failing transition uncommitted. While `ENTERING` or `EXITING`, presence keeps
+`wy_window_needs_frame` true; progress is paint-only and does not invalidate
+layout. Only final hide visibility (`WY_PROP_PRESENCE_HIDE_ON_EXIT`) marks
+layout dirty like an ordinary visibility change. When the context's
+`WY_SYSTEM_THEME_REDUCED_MOTION` appearance flag is active, non-zero durations
+complete immediately in the action call and leave no active frame motion.
+
+Each actual phase change emits `WY_EVENT_PRESENCE_PHASE_CHANGED` (LIFECYCLE
+class, `payload.i64` = new phase). Completion emits phase-changed followed by
+`WY_EVENT_PRESENCE_ENTER_COMPLETED` (payload `VISIBLE`) or
+`WY_EVENT_PRESENCE_EXIT_COMPLETED` (payload `HIDDEN`) after state is committed;
+immediate and reduced-motion transitions emit both events in the action call.
+`WY_QUERY_PRESENCE` returns a `wy_presence_state` record (component, phase,
+elapsed/enter/exit milliseconds, hide-on-exit, reduced motion, flags and
+`struct_size = WY_PRESENCE_STATE_MIN_SIZE`). While `EXITING`, the node remains
+visible for its exit duration but is non-interactive: pointer hit tests, new
+focus and pointer/key/a11y activation are rejected until completion hides it or
+`SHOW` cancels the exit. Destroying a component or subtree removes its active
+presence tracking and pending completion events without dangling handles.
+Presence applies to generic component types; raw scene nodes do not add
+presence state. Exiting subtrees are also non-interactive for programmatic
+activation actions (`ACTIVATE`, `TOGGLE`, `ACTIVATE_SCOPE`) and report a
+blocked action with a normalized `VALUE_NONE` result when a result pointer is
+provided.
+
+## Dynamic slots and a11y relations / validation state
+
+Every public component supports dynamic slot records in addition to
+creation-time `wy_component_desc.slots`:
+`WY_ACTION_SLOT_ATTACH(slot_id, child[, name])`,
+`WY_ACTION_SLOT_DETACH(slot_id)` and `WY_ACTION_SLOT_CLEAR`. `slot_id` must be a
+positive 32-bit integer; `child` may be 0 for an empty slot or a live handle.
+Attaching reparents the child under the host as its last child, removes any
+mapping of that child from a previous parent/slot, replaces an existing record
+for the same `slot_id` in place (old child remains a normal host child, not
+destroyed), and prevents a child from occupying two slots of the host by
+removing its old mapping. Invalid child kinds/cycles/self/ancestor return
+`WY_ERR_INVALID_ARGUMENT`; stale handles return `WY_ERR_INVALID_HANDLE`;
+missing detach slots return `WY_ERR_NOT_FOUND`. Re-attaching the same
+slot/child/name is a no-op with no event. Each real change emits
+`WY_EVENT_SLOT_CHANGED` (LIFECYCLE class) on the host with `payload.i64 =
+slot_id` (0 for clear-all) and `event.index` = resulting slot index or `-1`
+when removed; clear on an empty host is a no-op. Detach/clear never destroy
+children; child/host destruction removes dangling records, and reentrant
+destroy follows the existing dispatch rule (destroying the dispatching host
+returns `WY_ERR_REENTRANT`, while descendant destruction is applied with slot
+cleanup). `WY_QUERY_SLOTS` returns records in host vector order.
+
+Generic component a11y relations are six common properties:
+`WY_PROP_A11Y_LABELLED_BY`, `DESCRIBED_BY`, `CONTROLS`, `OWNS` and
+`ACTIVE_DESCENDANT` take `WY_VALUE_HANDLE` (`0` clears; self is
+`WY_ERR_INVALID_ARGUMENT`; stale or raw-scene-node targets are
+`WY_ERR_INVALID_HANDLE`; live component targets include the scene root even
+while its component state is lazy; `active_descendant` must be a live component
+descendant). `WY_QUERY_A11Y_RELATIONS` returns a `wy_a11y_relations` record
+with `flags` and mirrored `required`/`invalid` fields, and
+`wy_context_dump_a11y` / `WY_DIAG_CORE_A11Y` include the relation handles.
+Setting relations notifies structure. Reparenting a target (including slot
+attach) revalidates `active_descendant` and clears it when the target leaves
+the owner subtree. Destroying a relation target automatically clears all
+surviving relations pointing to it and notifies the surviving owners, without
+emitting relation events.
+
+Auto-sync hooks: attaching a Popup/Modal/Notification trigger sets the trigger's
+`WY_A11Y_HAS_POPUP` flag and an auto `controls` relation to the overlay unless
+the application explicitly set `controls`; opening/closing syncs
+`WY_A11Y_EXPANDED`; detach/destroy clears the auto relation and flags without
+clobbering explicit `controls`. Modal overlays (`Modal` type or Popup with
+`WY_PROP_MODAL=true`) set `WY_A11Y_MODAL`, including a `Modal` created with an
+explicit a11y role; creating a component with `WY_A11Y_INVALID` /
+`WY_A11Y_REQUIRED` in `wy_component_desc.a11y_flags` initializes the matching
+validation state and error style selection. A FocusScope writes its live active
+item handle to `WY_PROP_A11Y_ACTIVE_DESCENDANT` on active changes and clears it
+when no active item exists; explicit `active_descendant` writes from the
+application may be overwritten on the next composite active change.
+
+`WY_PROP_INVALID` and `WY_PROP_REQUIRED` are generic boolean component state
+(default `false`), not core form validation: they toggle `WY_A11Y_INVALID` /
+`WY_A11Y_REQUIRED`, `WY_PROP_INVALID` applies/clears the
+`WY_STYLE_STATE_ERROR` state style via the ordinary state-style pipeline and
+emits `WY_EVENT_INVALID_CHANGED` (VALUE class, payload bool new state) only on
+an actual change; `WY_PROP_REQUIRED` emits no event. No validation rules or
+submit blocking exist in core. Generic component reset-all also clears
+validation state, description, explicit a11y name/description ownership and
+saved relation handles. `WY_PROP_DESCRIPTION` is also a common string
+property mirrored into the a11y description until the application explicitly
+sets `WY_PROP_A11Y_DESCRIPTION`; kits may use `WY_PROP_DESCRIPTION` for
+validation help text while explicit `WY_PROP_A11Y_DESCRIPTION` remains
+authoritative. Controlled/uncontrolled conventions: transient interaction state
+may live in components, while application state lives in `wenyi_app.h`
+slices/selectors/bindings; component events notify and the application updates
+the store/property.
+
+## Controlled and uncontrolled state conventions
+
+Application state belongs in the `wenyi_app.h` runtime: store slices,
+selectors, bindings, pages, effects and tasks. Core components own only
+transient interaction state when used uncontrolled (`open`, `checked`,
+`expanded`, composite active index, selection, presence phase). Events are
+notifications about those transitions, not a second state store.
+
+A controlled component observes an event or query and writes the authoritative
+value back to the application store or component property. A binding may then
+project the store value into the component property. Example shape:
+
+```c
+/* Controlled checked: application store is authoritative. */
+wy_store_bind(store, &slice_to_checked_binding, &binding);
+/* on WY_EVENT_CHECKED_CHANGED: wy_store_set(store, slice, key, &new_bool); */
+
+/* Controlled open: observe OPENED/CLOSED (or query WY_PROP_OPEN), update the
+ * store key, and bind that key to WY_PROP_OPEN. */
+
+/* Controlled composite active index: observe COMPOSITE_ACTIVE_CHANGED, map
+ * payload.i64 to a store key/target, and bind/apply WY_PROP_COMPOSITE_ACTIVE_INDEX. */
+```
+
+Uncontrolled examples simply call the documented action (`WY_ACTION_TOGGLE`,
+`WY_ACTION_SHOW`/`HIDE`, composite actions) and query the component state. Kits
+may wrap these patterns with helpers but must not introduce a second runtime or
+hidden state store; keep formal validation and application workflows in
+application code/`wenyi_app.h`. The controlled/uncontrolled conventions in brief:
+application state lives in `wenyi_app.h` slices/selectors/bindings, core
+components own transient interaction state when uncontrolled, and events are
+notifications rather than a second store. See `manual/cpp-client.md` for typed
+wrappers.
 
 ## Generic component contract
 

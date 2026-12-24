@@ -171,6 +171,7 @@ void InspectorInitialize(wy_context* ctx) {
   }
   ctx->inspector_pipe = pipe;
   ctx->inspector_name = name;
+  ctx->app.inspector_active = true;
 #else
   (void)ctx;
 #endif
@@ -262,6 +263,7 @@ void InspectorShutdown(wy_context* ctx) {
   CloseHandle(pipe);
   ctx->inspector_pipe = nullptr;
   ctx->inspector_connected = false;
+  ctx->app.inspector_active = false;
 #else
   (void)ctx;
 #endif

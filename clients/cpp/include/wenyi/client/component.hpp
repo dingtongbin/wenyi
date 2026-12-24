@@ -306,6 +306,9 @@ class Component {
   Result<void> set_i64(uint32_t property, int64_t value) {
     return set(property, wy_value_i64(value));
   }
+  Result<void> set_u64(uint32_t property, uint64_t value) {
+    return set(property, wy_value_u64(value));
+  }
   Result<void> set_bool(uint32_t property, bool value) {
     return set(property, wy_value_bool(value ? 1 : 0));
   }
@@ -486,6 +489,49 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
+  Result<wy_a11y_relations> a11y_relations() {
+    wy_a11y_relations relations{};
+    bool captured = false;
+    std::pair<wy_a11y_relations*, bool*> capture{&relations, &captured};
+    const Result<void> result = query(
+        WY_QUERY_A11Y_RELATIONS, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_a11y_relations)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_a11y_relations*, bool*>*>(user);
+          *output->first = *static_cast<const wy_a11y_relations*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_a11y_relations>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_a11y_relations>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_a11y_relations>(relations);
+  }
+
+  Result<void> set_a11y_labelled_by(wy_component target) {
+    return set_handle(WY_PROP_A11Y_LABELLED_BY, target);
+  }
+  Result<void> set_a11y_described_by(wy_component target) {
+    return set_handle(WY_PROP_A11Y_DESCRIBED_BY, target);
+  }
+  Result<void> set_a11y_controls(wy_component target) {
+    return set_handle(WY_PROP_A11Y_CONTROLS, target);
+  }
+  Result<void> set_a11y_owns(wy_component target) { return set_handle(WY_PROP_A11Y_OWNS, target); }
+  Result<void> set_a11y_active_descendant(wy_component target) {
+    return set_handle(WY_PROP_A11Y_ACTIVE_DESCENDANT, target);
+  }
+  Result<void> set_description(std::string_view text) { return set_str(WY_PROP_DESCRIPTION, text); }
+  Result<void> set_invalid(bool value) { return set_bool(WY_PROP_INVALID, value); }
+  Result<void> set_required(bool value) { return set_bool(WY_PROP_REQUIRED, value); }
+
   Result<void> set_visible(bool value) { return set_bool(WY_PROP_VISIBLE, value); }
   Result<void> set_enabled(bool value) { return set_bool(WY_PROP_ENABLED, value); }
   // FocusNode dispatches focus-in/out to public node hooks. WY_PROP_FOCUSED is
@@ -535,6 +581,28 @@ class Component {
         return Result<int64_t>(static_cast<int64_t>(raw.f64));
       default:
         return Result<int64_t>(Status(WY_ERR_INVALID_ARGUMENT));
+    }
+  }
+
+  Result<uint64_t> get_u64(uint32_t property) {
+    Result<wy_value> value = get(property);
+    if (!value.ok()) {
+      return Result<uint64_t>(value.status(), value.error());
+    }
+    const wy_value& raw = value.value();
+    switch (raw.kind) {
+      case WY_VALUE_U64:
+      case WY_VALUE_BOOL:
+        return Result<uint64_t>(raw.u64);
+      case WY_VALUE_I64:
+      case WY_VALUE_INDEX:
+      case WY_VALUE_DURATION_MS:
+        if (raw.i64 < 0) {
+          return Result<uint64_t>(Status(WY_ERR_INVALID_ARGUMENT));
+        }
+        return Result<uint64_t>(static_cast<uint64_t>(raw.i64));
+      default:
+        return Result<uint64_t>(Status(WY_ERR_INVALID_ARGUMENT));
     }
   }
 
@@ -664,6 +732,37 @@ class Component {
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
 
+  Result<void> slot_attach(int64_t slot_id, wy_component child = 0, std::string_view name = {}) {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    const char* name_data = name.empty() ? "" : name.data();
+    wy_value args[3] = {wy_value_i64(slot_id), wy_value_handle(child),
+                        wy_value_str(name_data, static_cast<uint32_t>(name.size()))};
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_ATTACH, args, 3, nullptr);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
+  Result<void> slot_detach(int64_t slot_id) {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    wy_value arg = wy_value_i64(slot_id);
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_DETACH, &arg, 1, nullptr);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
+  Result<void> slot_clear() {
+    if (!valid()) {
+      return failure(Status(WY_ERR_INVALID_HANDLE));
+    }
+    const wy_status status = wy_component_invoke(context_->native_handle(), handle_,
+                                                 WY_ACTION_SLOT_CLEAR, nullptr, 0, nullptr);
+    return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
+  }
+
   Result<wy_value> invoke(uint32_t action, const wy_value* args = nullptr, uint32_t argc = 0) {
     if (!valid()) {
       return Result<wy_value>(Status(WY_ERR_INVALID_HANDLE));
@@ -684,6 +783,115 @@ class Component {
     const wy_status status = wy_component_invoke_activate(context_->native_handle(), handle_);
     return status == WY_OK ? success() : Result<void>(Status(status), context_->error());
   }
+
+  Result<void> attach_trigger(wy_component trigger) {
+    return as_void(invoke_handle(WY_ACTION_ATTACH_TRIGGER, trigger));
+  }
+
+  Result<void> detach_trigger() { return as_void(invoke(WY_ACTION_DETACH_TRIGGER)); }
+
+  Result<wy_component> trigger() { return get_handle(WY_PROP_TRIGGER); }
+
+  // FocusScope composite/roving-focus/selection helpers.
+  Result<wy_composite_state> composite_state() {
+    wy_composite_state state{};
+    bool captured = false;
+    std::pair<wy_composite_state*, bool*> capture{&state, &captured};
+    const Result<void> result = query(
+        WY_QUERY_COMPOSITE_STATE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_composite_state)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_composite_state*, bool*>*>(user);
+          *output->first = *static_cast<const wy_composite_state*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_composite_state>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_composite_state>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_composite_state>(state);
+  }
+
+  Result<wy_composite_item> composite_item(int64_t index) {
+    wy_composite_item record{};
+    bool captured = false;
+    std::pair<wy_composite_item*, bool*> capture{&record, &captured};
+    const wy_value arg = wy_value_i64(index);
+    const Result<void> result = query(
+        WY_QUERY_COMPOSITE_ITEM, &arg, 1,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_composite_item)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_composite_item*, bool*>*>(user);
+          *output->first = *static_cast<const wy_composite_item*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_composite_item>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_composite_item>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_composite_item>(record);
+  }
+
+  Result<void> composite_set_active(int64_t index, bool focus = true) {
+    wy_value args[2] = {wy_value_i64(index), wy_value_bool(focus ? 1 : 0)};
+    return as_void(invoke(WY_ACTION_COMPOSITE_SET_ACTIVE, args, 2));
+  }
+  Result<void> composite_home() { return as_void(invoke(WY_ACTION_COMPOSITE_HOME)); }
+  Result<void> composite_end() { return as_void(invoke(WY_ACTION_COMPOSITE_END)); }
+  Result<void> composite_page_up() { return as_void(invoke(WY_ACTION_COMPOSITE_PAGE_UP)); }
+  Result<void> composite_page_down() { return as_void(invoke(WY_ACTION_COMPOSITE_PAGE_DOWN)); }
+  Result<void> composite_typeahead(std::string_view text) {
+    return as_void(invoke_str(WY_ACTION_COMPOSITE_TYPEAHEAD, text));
+  }
+  Result<void> composite_select(int64_t index, int64_t mode = 0) {
+    wy_value args[2] = {wy_value_i64(index), wy_value_i64(mode)};
+    return as_void(invoke(WY_ACTION_COMPOSITE_SELECT, args, 2));
+  }
+  Result<void> composite_select_all() { return as_void(invoke(WY_ACTION_COMPOSITE_SELECT_ALL)); }
+  Result<void> composite_clear_selection() { return as_void(invoke(WY_ACTION_CLEAR_SELECTION)); }
+
+  // Generic component presence lifecycle helpers.
+  Result<wy_presence_state> presence_state() {
+    wy_presence_state state{};
+    bool captured = false;
+    std::pair<wy_presence_state*, bool*> capture{&state, &captured};
+    const Result<void> result = query(
+        WY_QUERY_PRESENCE, nullptr, 0,
+        [](void* user, const wy_query_item* item) -> wy_status {
+          if (item == nullptr || item->data == nullptr ||
+              item->data_size < sizeof(wy_presence_state)) {
+            return WY_QUERY_STOP;
+          }
+          auto* output = static_cast<std::pair<wy_presence_state*, bool*>*>(user);
+          *output->first = *static_cast<const wy_presence_state*>(item->data);
+          *output->second = true;
+          return WY_QUERY_STOP;
+        },
+        &capture);
+    if (!result.ok()) {
+      return Result<wy_presence_state>(result.status(), result.error());
+    }
+    if (!captured) {
+      return Result<wy_presence_state>(Status(WY_ERR_INVALID_STATE));
+    }
+    return Result<wy_presence_state>(state);
+  }
+  Result<void> presence_show() { return as_void(invoke(WY_ACTION_PRESENCE_SHOW)); }
+  Result<void> presence_hide() { return as_void(invoke(WY_ACTION_PRESENCE_HIDE)); }
 
   Result<wy_value> invoke_i64(uint32_t action, int64_t value) {
     const wy_value argument = wy_value_i64(value);
@@ -800,6 +1008,53 @@ class Component {
     return subscribe_typed<AnimationCompletedEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
                                                     WY_COMPONENT_EVENT_ANIMATION_COMPLETED,
                                                     std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_composite_active_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_FOCUS),
+                                           WY_EVENT_COMPOSITE_ACTIVE_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_composite_selection_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_SELECTION),
+                                           WY_EVENT_COMPOSITE_SELECTION_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_phase_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_PHASE_CHANGED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_enter_completed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_ENTER_COMPLETED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_presence_exit_completed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_PRESENCE_EXIT_COMPLETED,
+                                           std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_slot_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_LIFECYCLE),
+                                           WY_EVENT_SLOT_CHANGED, std::forward<F>(callback));
+  }
+
+  template <typename F>
+  Result<Subscription> on_invalid_changed(F&& callback) {
+    return subscribe_typed<ComponentEvent>(WY_EVENT_CLASS_MASK(WY_EVENT_CLASS_VALUE),
+                                           WY_EVENT_INVALID_CHANGED, std::forward<F>(callback));
   }
 
   // Compatibility alias for the committed text-input event. The callback now

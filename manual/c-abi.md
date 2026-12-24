@@ -163,6 +163,8 @@ Descriptors and outputs start with `uint32_t struct_size`.
 
 - Do not destroy the currently executing context, component, window, page or
   runtime object from inside its own callback.
+- `wy_context_frame` is not reentrant: a nested frame call from a callback
+  returns `WY_ERR_REENTRANT` without advancing or committing the inner frame.
 - Do not hold pointers to internal node data across any call that can mutate
   layout, the scene tree or runtime state.
 - Use public queries and handles instead of caching private structures.
@@ -259,7 +261,44 @@ Component communication uses four operations:
 - **Event**: typed callbacks delivered to subscribers, with capture/target/bubble
   phase metadata for raw input events.
 - **Action**: invoke a named semantic operation such as activate, toggle,
-  increment, scroll, select, confirm or dismiss.
+  increment, scroll, select, confirm or dismiss. The shared overlay contract
+  (Popup 30, Modal 20, ContextMenu 28, Notification 21 and Tooltip 19) adds
+  `WY_ACTION_DISMISS_REASON`, shared layer/dismissal properties
+  (`WY_PROP_OVERLAY_Z`, `WY_PROP_CLOSE_ON_FOCUS_LOSS`, `WY_PROP_SCROLL_LOCK`,
+  `WY_PROP_RETURN_FOCUS_FALLBACK`, read-only `WY_PROP_LAST_DISMISS_REASON`/
+  `WY_PROP_OVERLAY_INERT`), `WY_EVENT_DISMISS_REQUESTED` and record query
+  `WY_QUERY_OVERLAY_LAYER`; Popup additionally owns placement configuration and
+  the `WY_QUERY_OVERLAY_PLACEMENT` record. Popup/Modal/Notification also expose
+  the trigger contract: `WY_PROP_TRIGGER`, `WY_ACTION_ATTACH_TRIGGER`,
+  `WY_ACTION_DETACH_TRIGGER` and `WY_EVENT_TRIGGER_CHANGED`. Both record structs
+  (`wy_overlay_placement`, `wy_overlay_layer`) are appended with `struct_size`
+  and frozen in the ABI lock. FocusScope composite/roving-focus/selection adds
+  `WY_PROP_COMPOSITE_*` (`0x0904..0x090D`), `WY_ACTION_COMPOSITE_*`
+  (`0x003C..0x0043`), `WY_EVENT_COMPOSITE_ACTIVE_CHANGED` (FOCUS),
+  `WY_EVENT_COMPOSITE_SELECTION_CHANGED` (SELECTION),
+  `WY_QUERY_COMPOSITE_STATE`/`WY_QUERY_COMPOSITE_ITEM` and the frozen
+  `wy_composite_state`/`wy_composite_item` records; `WY_PROP_SELECTED` and
+  `WY_PROP_COMPOSITE_ITEM_KEY` are generic item properties on all component
+  types. The additive contract changes no exported C functions (201 app exports
+  unchanged) and requires the matching lock/layout-probe update. Generic
+  component presence adds `WY_PROP_PRESENCE_*` (`0x0F01..0x0F04`, common to all
+  component types), `WY_ACTION_PRESENCE_SHOW`/`HIDE` (`0x0044..0x0045`),
+  lifecycle events `WY_EVENT_PRESENCE_PHASE_CHANGED`/`ENTER_COMPLETED`/
+  `EXIT_COMPLETED` (`0x0120..0x0122`), `WY_QUERY_PRESENCE` (`0x0A05`) and the
+  frozen `wy_presence_state` record (`WY_PRESENCE_STATE_MIN_SIZE`); exported C
+  functions remain unchanged and the matching lock/layout-probe update records
+  the added struct and constants. Dynamic slots and a11y relations add
+  `WY_ACTION_SLOT_ATTACH`/`DETACH`/`CLEAR` (`0x0046..0x0048`),
+  `WY_EVENT_SLOT_CHANGED` (`0x0123`, LIFECYCLE) and `WY_EVENT_INVALID_CHANGED`
+  (`0x0124`, VALUE), `WY_PROP_A11Y_LABELLED_BY`/`DESCRIBED_BY`/`CONTROLS`/`OWNS`/
+  `ACTIVE_DESCENDANT`/`INVALID`/`REQUIRED` (`0x0B06..0x0B0C`), `WY_QUERY_A11Y_RELATIONS`
+  (`0x0A06`) with `wy_a11y_relations` (`WY_A11Y_RELATIONS_MIN_SIZE`), and the
+  appended `wy_a11y_flags` bits `WY_A11Y_HAS_POPUP`/`MODAL`/`REQUIRED`/`INVALID`
+  (`1u<<7..1u<<10`). `wy_a11y_info` and `wy_slot` layouts are unchanged; the
+  exported C function count remains 201 and the lock/layout probe record the
+  additive struct/header updates. `WY_PROP_DESCRIPTION` is now common to all
+  component types and mirrors to the a11y description until an explicit
+  `WY_PROP_A11Y_DESCRIPTION` is set.
 Text selection/copy uses the existing `WY_ACTION_COPY`/`CUT`/`PASTE`/
 `SET_SELECTION` actions and `WY_PROP_CARET`/`SELECTION_START`/`SELECTION_END`
 state; `WY_PROP_SELECTABLE` enables read-only selection on `Text`. The

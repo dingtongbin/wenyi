@@ -13,10 +13,10 @@
       "enum": [
         "scene", "style", "layout", "display", "focus", "hover", "scroll",
         "hit_test", "input", "a11y", "window", "dpi", "present",
-        "performance", "memory", "threads", "errors", "automation"
+        "performance", "memory", "threads", "errors", "automation", "overlay", "motion"
       ]
     },
-    "category_id": { "type": "integer", "minimum": 0, "maximum": 17 },
+    "category_id": { "type": "integer", "minimum": 0, "maximum": 19 },
     "available": { "type": "boolean" },
     "unavailable_reason": { "type": "string" },
     "limits": {
@@ -112,6 +112,28 @@
     {
       "if": { "properties": { "category": { "const": "automation" } }, "required": ["category"] },
       "then": { "properties": { "data": { "required": ["node_count", "nodes"] } } }
+    },
+    {
+      "if": { "properties": { "category": { "const": "overlay" } }, "required": ["category"] },
+      "then": {
+        "properties": {
+          "data": {
+            "required": ["layer_count", "scroll_lock_depth", "topmost", "top_interactive",
+                         "top_trapping", "top_scroll_lock", "layers"]
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "category": { "const": "motion" } }, "required": ["category"] },
+      "then": {
+        "properties": {
+          "data": {
+            "required": ["needs_frame", "frame_reasons", "animations", "style_transitions",
+                         "presence"]
+          }
+        }
+      }
     }
   ],
   "$defs": {

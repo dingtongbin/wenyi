@@ -5,7 +5,13 @@
 #include "core/internal.h"
 #include "paint/frame_snapshot.h"
 
+namespace wenyi::gpu {
+struct GpuState;
+}
+
 namespace wenyi {
+bool GpuPreparePresentLocked(wy_context* ctx, gpu::GpuState& state, void* native_window,
+                             int32_t present_mode, uint32_t max_frames_in_flight);
 
 bool GpuAvailable();
 // Checks whether the requested driver can be used by the process-wide GPU

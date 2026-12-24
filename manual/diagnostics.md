@@ -15,7 +15,7 @@ The diagnostics tier uses the unified wenyi ABI version and exposes:
 - ABI/schema version and capability queries;
 - core snapshots: scene, style, layout, display list, focus, hover, scroll,
   hit-test, input, accessibility, window, DPI, present, performance, memory,
-  threads, errors and automation;
+  threads, errors, automation, overlay and motion;
 - application-runtime snapshots: stores, selectors, bindings, components,
   pages, router, windows, messages and tasks;
 - semantic automation query/invoke over the normal component action path;
@@ -29,7 +29,74 @@ The diagnostics tier uses the unified wenyi ABI version and exposes:
 
 All queries are non-mutating and owner-thread serviced. Snapshot documents carry
 schema and kind identifiers, bounded sizes, unavailable markers where data is
-not measured, and redaction metadata.
+not measured, and redaction metadata. The `overlay` core category
+(`WY_DIAG_CORE_OVERLAY = 18`) projects the live layer stack: `layer_count`,
+`scroll_lock_depth`, `topmost`/`top_interactive`/`top_trapping`/`top_scroll_lock`
+handles and a bounded `layers` array with component/type, flags, open order,
+z-index, rank, dismissal policy/reason, focus-restore targets, strict-redacted
+debug names and Popup placement records. Debug control accepts `"category":
+"overlay"` through the same snapshot command path; there is no second debug
+store.
+
+The `a11y` core snapshot (`WY_DIAG_CORE_A11Y`) includes each node's relation
+handles (`labelled_by`, `described_by`, `controls`, `owns`,
+`active_descendant`) in addition to numeric `flags` (including the new
+`HAS_POPUP`/`MODAL`/`REQUIRED`/`INVALID` bits), role, name, description,
+value, bounds and focus state; `wy_context_dump_a11y` emits the same relation
+fields. Relation handles are numeric component handles only (no pointers or
+platform objects).
+
+The `motion` core category (`WY_DIAG_CORE_MOTION = 19`) exposes frame-need and
+active motion state: `needs_frame`, `frame_reasons` (`dirty`, `frame_requested`,
+`animations`, `style_transitions`, `presence`, `caret`, `scroll_fling`,
+`extension_motion`, `other` and aggregate `bits`), bounded `animations`
+(`count` plus `id`, `target`, `state`, `current_time_ms`, `duration_ms`,
+`iteration` items for live active animation handles whose target node still
+exists; `frame_reasons.animations` is true only while such a handle is playing),
+bounded `style_transitions` (`count` and live active `targets`), and bounded
+`presence` (`count` plus component, phase, `elapsed_ms`, `enter_ms`, `exit_ms`,
+`hide_on_exit`, `reduced_motion` items for active entering/exiting components).
+Lists are capped at the shared snapshot item limit and set
+`truncated` when more entries exist; motion records contain no text and remain
+safe under strict redaction. Identical `wy_context_frame` delta sequences
+produce identical presence state and motion data, enabling deterministic
+replay. Debug control accepts `"category":"motion"` through the same snapshot
+command path.
+
+The `performance` core snapshot (`WY_DIAG_CORE_PERFORMANCE`) reports the last
+frame's capability-gated stages/counters plus bounded retained-window
+percentiles. Frame history has capacity 256 samples recorded once per committed
+frame; present history has capacity 256 samples recorded on successful presents
+(including window presents through the shared scene context). The `percentiles`
+object reports `available`, `bounded`, `ordering: "oldest-to-newest"`,
+`sample_count`, `capacity`, `dropped`, `truncated`, and nearest-rank
+p50/p95/p99/max/mean values (`p50_us`, `p95_us`, `p99_us`, `max_us`,
+`mean_us`) for frame commit time, with matching `frame`, `present`, and
+`stages` summaries (`layout`, `paint`, `raster`, `encode`, `submit`,
+`present_wait`, `gpu_wait`, `command_acquire`, `gpu`). Stage summaries are
+available only when at least one retained sample carries the corresponding
+`WY_TIMING_CAP_*` (or `gpu_timing_valid`) bit; otherwise they carry an explicit
+unavailable reason (`capability-clear`, `no-present-history`, or
+`no-frame-history` before the first commit). Idle frames do not record samples.
+The snapshot is a read-only projection: querying it does not mutate history.
+The `memory` category adds bounded `frame_history` sample counters
+(`capacity`, `frame_samples`, `frame_dropped`, `present_samples`,
+`present_dropped`) while retaining explicit `heap_allocations` and
+`leak_tracking` unavailable markers. `wenyi_bench_idle` measures fixed-time
+clean idle windows and reports per-window-average call latency
+(`phases.window_avg_call`, `latency_metric: "window-average-call-latency"`:
+each sample is `elapsed_us / calls` for one fixed window, not an individual
+call latency), sample CPU percentiles, allocations, committed-frame delta and
+an explicit wakeup unavailable marker for the headless fast-path loop.
+`wy_context_wait_idle` blocks on native events or wake hints and bounds sleeps
+to pending timed-task deadlines (and a 50 ms inspector polling bound only while
+an inspector pipe is attached). A clean idle application with no timers or
+inspector performs no periodic 60 Hz frame or wake loop; active motion frames
+pace through the negotiated present mode/max_fps path instead. The `wait_path`
+object in `idle.json` separately records a deterministic blocking-fake-adapter
+wait (`context_frame_calls`, `wait_calls`, `wait_timeouts`, `wake_hints`,
+`last_wait_timeout_ms`, committed-frame delta and allocations); it does not
+claim an OS-native wakeup counter.
 
 ## 2. Schemas
 

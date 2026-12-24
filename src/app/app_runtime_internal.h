@@ -807,3 +807,14 @@ struct wy_app {
   wy_store store;
   wenyi::app::Runtime runtime;
 };
+
+namespace wenyi::app {
+
+// Declared here for the core idle wait; implemented in app_runtime.cpp beside
+// the runtime clock and task lock. Returns remaining wall time until the
+// earliest runnable task/message wake, or 0 for immediately runnable work.
+// Injected test clocks skip wall-clock timed deadlines but still report
+// queued immediate tasks.
+bool NextRuntimeWakeRemainingNs(wy_app* app, uint64_t* remaining_ns);
+
+}  // namespace wenyi::app

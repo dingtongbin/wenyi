@@ -681,6 +681,237 @@ bool TestPathClipSpansAndEvenOdd() {
   return ok;
 }
 
+bool TestCoveredPrimitiveClipFastPaths() {
+  const float scales[] = {1.0f, 1.25f, 1.5f};
+  bool ok = true;
+  for (float scale : scales) {
+    auto build = [](wy_context* ctx, bool clipped) {
+      wy_style parent_style = {};
+      wy_style_init(&parent_style, sizeof(parent_style));
+      SetAbsoluteBoxStyle(&parent_style, 20.25f, 16.5f, 190.75f, 142.25f);
+      parent_style.background = kParentFace;
+      for (float& radius : parent_style.border_radius) {
+        radius = 18.0f;
+      }
+      if (clipped) {
+        parent_style.overflow_x = WY_OVERFLOW_HIDDEN;
+        parent_style.overflow_y = WY_OVERFLOW_HIDDEN;
+      }
+      const wy_node parent = wy_box_create(ctx, wy_context_root(ctx), &parent_style);
+      if (parent == 0) {
+        return false;
+      }
+      wy_style inner_style = {};
+      wy_style_init(&inner_style, sizeof(inner_style));
+      SetAbsoluteBoxStyle(&inner_style, 27.5f, 23.5f, 136.0f, 95.0f);
+      inner_style.background = kInnerFace;
+      for (float& radius : inner_style.border_radius) {
+        radius = 10.0f;
+      }
+      if (clipped) {
+        inner_style.overflow_x = WY_OVERFLOW_HIDDEN;
+        inner_style.overflow_y = WY_OVERFLOW_HIDDEN;
+      }
+      const wy_node inner = wy_box_create(ctx, parent, &inner_style);
+      if (inner == 0) {
+        return false;
+      }
+      wy_style box_style = {};
+      wy_style_init(&box_style, sizeof(box_style));
+      SetAbsoluteBoxStyle(&box_style, 14.0f, 12.0f, 90.0f, 20.0f);
+      box_style.background = kChildFill;
+      for (float& radius : box_style.border_radius) {
+        radius = 6.0f;
+      }
+      if (wy_box_create(ctx, inner, &box_style) == 0) {
+        return false;
+      }
+      wy_text_style text_style = {};
+      wy_text_style_init(&text_style);
+      text_style.size = 11.5f;
+      text_style.line_height = 15.0f;
+      text_style.color = wy_color{24, 32, 48, 255};
+      static constexpr char kLabel[] = "Covered text";
+      const wy_node text = wy_text_create(ctx, inner, kLabel,
+                                          static_cast<uint32_t>(std::strlen(kLabel)), &text_style);
+      if (text == 0) {
+        return false;
+      }
+      wy_style text_box = {};
+      wy_style_init(&text_box, sizeof(text_box));
+      SetAbsoluteBoxStyle(&text_box, 14.0f, 37.0f, 100.0f, 16.0f);
+      if (wy_node_set_style(ctx, text, &text_box) != WY_OK) {
+        return false;
+      }
+      wy_canvas_desc desc = {};
+      wy_canvas_desc_init(&desc, sizeof(desc));
+      SetAbsoluteBoxStyle(&desc.style, 14.0f, 58.0f, 100.0f, 22.0f);
+      const wy_node canvas_node = wy_canvas_create(ctx, inner, &desc);
+      if (canvas_node == 0) {
+        return false;
+      }
+      wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+      if (canvas == nullptr) {
+        return false;
+      }
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{1.0f, 2.0f, 24.0f, 12.0f}, 3.0f, 3.0f);
+      wy_canvas_fill(canvas, wy_color{232, 228, 214, 255}, WY_FILL_NONZERO);
+      const wy_gradient_stop stops[2] = {
+          {0.0f, wy_color{255, 80, 60, 255}},
+          {1.0f, wy_color{40, 110, 240, 255}},
+      };
+      wy_gradient gradient = {};
+      gradient.struct_size = sizeof(gradient);
+      gradient.type = WY_GRADIENT_LINEAR;
+      gradient.spread = WY_GRADIENT_PAD;
+      gradient.start = wy_point{29.0f, 2.0f};
+      gradient.end = wy_point{55.0f, 2.0f};
+      gradient.stops = stops;
+      gradient.stop_count = 2;
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{29.0f, 2.0f, 26.0f, 12.0f}, 0.0f, 0.0f);
+      wy_canvas_fill_gradient(canvas, &gradient, WY_FILL_NONZERO);
+      wy_canvas_save(canvas);
+      wy_canvas_translate(canvas, 80.0f, 8.0f);
+      wy_canvas_rotate(canvas, 0.2f);
+      wy_canvas_begin_path(canvas);
+      wy_canvas_rect(canvas, wy_rect{-5.0f, -4.0f, 10.0f, 8.0f}, 0.0f, 0.0f);
+      wy_canvas_fill(canvas, wy_color{206, 62, 74, 255}, WY_FILL_NONZERO);
+      wy_canvas_restore(canvas);
+      return wy_canvas_end(canvas) == WY_OK;
+    };
+
+    wy_context* unclipped_ctx = CreateContext(240, 190, scale, kRootBackground);
+    wy_context* clipped_ctx = CreateContext(240, 190, scale, kRootBackground);
+    if (unclipped_ctx == nullptr || clipped_ctx == nullptr) {
+      if (unclipped_ctx != nullptr) {
+        wy_context_destroy(unclipped_ctx);
+      }
+      if (clipped_ctx != nullptr) {
+        wy_context_destroy(clipped_ctx);
+      }
+      ok = Check(false, "covered clip contexts create") && ok;
+      continue;
+    }
+    Raster unclipped;
+    Raster clipped;
+    const bool rendered = build(unclipped_ctx, false) && Capture(unclipped_ctx, &unclipped) &&
+                          build(clipped_ctx, true) && Capture(clipped_ctx, &clipped);
+    wy_context_destroy(unclipped_ctx);
+    wy_context_destroy(clipped_ctx);
+    ok = Check(rendered, "covered clip scenes render") && ok;
+    if (!rendered) {
+      continue;
+    }
+    char label[96] = {};
+    std::snprintf(label, sizeof(label),
+                  "covered nested clips match unclipped byte-for-byte (scale %.2f)",
+                  static_cast<double>(scale));
+    ok = CheckRegionEqual(clipped, unclipped, 0, 0, static_cast<int>(clipped.width),
+                          static_cast<int>(clipped.height), label) &&
+         ok;
+  }
+  return ok;
+}
+
+bool TestStrokePreservedInsideRoundedClip() {
+  const float scales[] = {1.0f, 1.5f};
+  bool ok = true;
+  for (float scale : scales) {
+    auto build = [](wy_context* ctx, bool clipped) {
+      wy_style parent_style = {};
+      wy_style_init(&parent_style, sizeof(parent_style));
+      SetAbsoluteBoxStyle(&parent_style, 28.25f, 22.5f, 140.5f, 95.25f);
+      parent_style.background = kParentFace;
+      for (float& radius : parent_style.border_radius) {
+        radius = 20.0f;
+      }
+      if (clipped) {
+        parent_style.overflow_x = WY_OVERFLOW_HIDDEN;
+        parent_style.overflow_y = WY_OVERFLOW_HIDDEN;
+      }
+      const wy_node parent = wy_box_create(ctx, wy_context_root(ctx), &parent_style);
+      if (parent == 0) {
+        return false;
+      }
+      wy_canvas_desc desc = {};
+      wy_canvas_desc_init(&desc, sizeof(desc));
+      SetAbsoluteBoxStyle(&desc.style, -25.0f, -18.0f, 190.0f, 130.0f);
+      const wy_node canvas_node = wy_canvas_create(ctx, parent, &desc);
+      if (canvas_node == 0) {
+        return false;
+      }
+      wy_canvas* canvas = wy_canvas_begin(ctx, canvas_node);
+      if (canvas == nullptr) {
+        return false;
+      }
+      wy_stroke stroke = {};
+      stroke.struct_size = sizeof(stroke);
+      stroke.width = 10.0f;
+      stroke.color = wy_color{40, 220, 120, 255};
+      stroke.cap = WY_CAP_ROUND;
+      stroke.join = WY_JOIN_ROUND;
+      wy_canvas_begin_path(canvas);
+      wy_canvas_move_to(canvas, 0.0f, 55.0f);
+      wy_canvas_line_to(canvas, 170.0f, 55.0f);
+      wy_canvas_stroke(canvas, &stroke);
+      return wy_canvas_end(canvas) == WY_OK;
+    };
+
+    wy_context* unclipped_ctx = CreateContext(220, 170, scale, kRootBackground);
+    wy_context* clipped_ctx = CreateContext(220, 170, scale, kRootBackground);
+    if (unclipped_ctx == nullptr || clipped_ctx == nullptr) {
+      if (unclipped_ctx != nullptr) {
+        wy_context_destroy(unclipped_ctx);
+      }
+      if (clipped_ctx != nullptr) {
+        wy_context_destroy(clipped_ctx);
+      }
+      ok = Check(false, "stroke clip contexts create") && ok;
+      continue;
+    }
+    Raster unclipped;
+    Raster clipped;
+    const bool rendered = build(unclipped_ctx, false) && Capture(unclipped_ctx, &unclipped) &&
+                          build(clipped_ctx, true) && Capture(clipped_ctx, &clipped);
+    wy_context_destroy(unclipped_ctx);
+    wy_context_destroy(clipped_ctx);
+    ok = Check(rendered, "stroke clip scenes render") && ok;
+    if (!rendered) {
+      continue;
+    }
+    const float line_y = 22.5f - 18.0f + 55.0f;
+    const int inside_x = RoundDevice((28.25f + 70.25f) * scale);
+    const int line_px = RoundDevice(line_y * scale);
+    ok = CheckColor(clipped, inside_x, line_px, wy_color{40, 220, 120, 255},
+                    "stroke stays visible inside rounded clip") &&
+         ok;
+    const int left_outside_x = RoundDevice((28.25f - 8.0f) * scale);
+    ok = CheckColor(clipped, left_outside_x, line_px, kRootBackground,
+                    "stroke is clipped at left rounded edge") &&
+         ok;
+    const int right_outside_x = RoundDevice((28.25f + 140.5f + 2.0f) * scale);
+    ok = CheckColor(clipped, right_outside_x, line_px, kRootBackground,
+                    "stroke is clipped at right rounded edge") &&
+         ok;
+    const int left_unclipped_x = left_outside_x;
+    const uint8_t* outside_reference = Pixel(unclipped, left_unclipped_x, line_px);
+    ok = Check(outside_reference[1] > outside_reference[0] + 60 &&
+                   outside_reference[1] > outside_reference[2] + 40,
+               "unclipped stroke extends beyond clip") &&
+         ok;
+    const int x0 = RoundDevice((28.25f + 24.0f) * scale);
+    const int y0 = RoundDevice((22.5f + 24.0f) * scale);
+    const int x1 = RoundDevice((28.25f + 116.5f) * scale);
+    const int y1 = RoundDevice((22.5f + 71.25f) * scale);
+    ok = CheckRegionEqual(clipped, unclipped, x0, y0, x1, y1,
+                          "clipped stroke interior matches unclipped") &&
+         ok;
+  }
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -689,6 +920,8 @@ int main() {
   ok = TestEffectsInsideClipMatchUnclipped() && ok;
   ok = TestClippedGradientMatchesUnclipped() && ok;
   ok = TestPathClipSpansAndEvenOdd() && ok;
+  ok = TestCoveredPrimitiveClipFastPaths() && ok;
+  ok = TestStrokePreservedInsideRoundedClip() && ok;
   if (ok) {
     std::printf("software clip regressions ok\n");
     return 0;

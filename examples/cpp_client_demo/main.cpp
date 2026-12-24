@@ -6366,6 +6366,11 @@ int main(int argc, char** argv) {
       ++multi_window_probe_frame;
       if (multi_window_probe_done) {
         (void)window->request_close();
+      } else {
+        // Keep the frame-indexed probe sequence advancing through iterations
+        // that do not dirty the scene; ordinary public frame requests wake the
+        // idle-driven client loop without a periodic timer.
+        window->request_frame();
       }
     }
     browser.tick(dt);
@@ -6377,6 +6382,8 @@ int main(int argc, char** argv) {
       if (scroll_probe_frames >= 2) {
         scroll_probe_done = true;
         scroll_probe_failed = !browser.scroll_probe();
+      } else if (!headless) {
+        window->request_frame();
       }
     }
   };

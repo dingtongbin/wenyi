@@ -602,8 +602,14 @@ std::string DumpA11y(const wy_context* ctx) {
       }
       first = false;
       out << "{\"node\":" << node.id << ",\"role\":" << static_cast<int32_t>(node.a11y_role)
-          << ",\"flags\":" << node.a11y_flags << ",\"input_scope\":" << node.a11y_input_scope
-          << ",\"name\":\"" << EscapeJson(node.A11yName()) << "\",\"description\":\""
+          << ",\"flags\":" << node.a11y_flags;
+      const NodeA11yRelations& relations = node.A11yRelations();
+      out << ",\"labelled_by\":" << relations.labelled_by
+          << ",\"described_by\":" << relations.described_by
+          << ",\"controls\":" << relations.controls << ",\"owns\":" << relations.owns
+          << ",\"active_descendant\":" << relations.active_descendant
+          << ",\"input_scope\":" << node.a11y_input_scope << ",\"name\":\""
+          << EscapeJson(node.A11yName()) << "\",\"description\":\""
           << EscapeJson(node.A11yDescription()) << "\",\"value\":[" << node.a11y_value_now << ","
           << node.a11y_value_min << "," << node.a11y_value_max << "]"
           << ",\"layout\":[" << node.layout.x << "," << node.layout.y << "," << node.layout.w << ","

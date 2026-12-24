@@ -512,14 +512,16 @@ class PlatformAdapter {
   // Blocks the owner thread until a native event for `window` (or any window
   // when window is null) may be available, or timeout_ms expires. Returns true
   // when an event is queued or false on timeout/unsupported. Adapters without
-  // a native wait route fall back to a bounded timeout sleep so callers do not
-  // busy-spin.
+  // a native wakeable wait route use a bounded timeout slice so callers do not
+  // busy-spin or sleep for an unbounded caller timeout.
   virtual bool wait_events(void* window, uint32_t timeout_ms) {
     (void)window;
     if (timeout_ms == 0) {
       return false;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
+    constexpr uint32_t kFallbackWaitSliceMs = 50;
+    const uint32_t slice = timeout_ms < kFallbackWaitSliceMs ? timeout_ms : kFallbackWaitSliceMs;
+    std::this_thread::sleep_for(std::chrono::milliseconds(slice));
     return false;
   }
 

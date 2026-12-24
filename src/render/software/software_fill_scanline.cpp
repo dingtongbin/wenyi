@@ -302,10 +302,9 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
                                     state.blend == WY_BLEND_SRC_OVER && surface.overdraw == nullptr;
   uint32_t packed = 0;
   if (opaque_flat_src_over) {
-    packed = static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.r) * 255.0f)) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.g) * 255.0f)) << 8) |
-             (static_cast<uint32_t>(static_cast<uint8_t>(Clamp01(flat_color.b) * 255.0f)) << 16) |
-             (255u << 24);
+    packed = static_cast<uint32_t>(QuantizeByte(flat_color.r)) |
+             (static_cast<uint32_t>(QuantizeByte(flat_color.g)) << 8) |
+             (static_cast<uint32_t>(QuantizeByte(flat_color.b)) << 16) | (255u << 24);
   }
   // Scratch buffers persist on pooled worker threads across tiles/frames so
   // scanline fills do not allocate per tile.
@@ -543,12 +542,12 @@ bool RasterizeFillScanline(Surface& surface, const PaintPath& path, const PaintS
         if (pixel[3] == 255) {
           const float dst_weight = 1.0f - source_alpha;
           const float* byte_to_float = ByteToFloatTable();
-          pixel[0] = static_cast<uint8_t>(
-              Clamp01(flat_color.r * source_alpha + byte_to_float[pixel[0]] * dst_weight) * 255.0f);
-          pixel[1] = static_cast<uint8_t>(
-              Clamp01(flat_color.g * source_alpha + byte_to_float[pixel[1]] * dst_weight) * 255.0f);
-          pixel[2] = static_cast<uint8_t>(
-              Clamp01(flat_color.b * source_alpha + byte_to_float[pixel[2]] * dst_weight) * 255.0f);
+          pixel[0] =
+              QuantizeByte(flat_color.r * source_alpha + byte_to_float[pixel[0]] * dst_weight);
+          pixel[1] =
+              QuantizeByte(flat_color.g * source_alpha + byte_to_float[pixel[1]] * dst_weight);
+          pixel[2] =
+              QuantizeByte(flat_color.b * source_alpha + byte_to_float[pixel[2]] * dst_weight);
           continue;
         }
         BlendCoverage(surface, x, y, Color{flat_color.r, flat_color.g, flat_color.b, color_alpha},

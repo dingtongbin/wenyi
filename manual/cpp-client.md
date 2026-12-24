@@ -35,7 +35,7 @@ wenyi/ui/display.hpp             Badge, ProgressBar, Spinner, IconButton
 wenyi/ui/scroll.hpp              ScrollArea and ScrollBar wrappers
 wenyi/ui/term.hpp                Term wrapper over native terminal type 27
 wenyi/ui/data.hpp                List and ListModel adapter
-wenyi/ui/overlays.hpp            Tooltip, Modal, Notification, ContextMenu
+wenyi/ui/overlays.hpp            Popup, Tooltip, Modal, Notification, ContextMenu
 wenyi/ui/reactive.hpp            State<T> and bind_* helpers
 ```
 
@@ -76,14 +76,50 @@ Badge / ProgressBar / Spinner
 ScrollArea / ScrollBar / ScrollView
 Term
 List / ListModel
-Tooltip / Modal / Notification / ContextMenu
+Tooltip / Modal / Notification / ContextMenu / Popup
 State<T> / Subscription / bind_*, bind_text, bind_value, ...
 ```
 
 `ScrollArea` and `ScrollBar` expose vertical/horizontal orientation through
 their public wrappers. `ScrollView` accepts an optional `horizontal` constructor
 flag for a horizontal viewport; both orientations share the same plain
-scrollbar defaults.
+scrollbar defaults. `Popup` is a thin wrapper over `WY_TYPE_POPUP` exposing the
+overlay placement, layer, dismissal/reason, focus-restore, trigger attachment
+and query surface; content is ordinary child elements. `Popup`, `Modal` and
+`Notification` expose `trigger(element)`, `detach_trigger()` and
+`on_trigger_changed(...)`; the generic `Component` surface also offers
+`attach_trigger`, `detach_trigger` and `trigger()` over the same C ABI.
+
+`FocusScope` exposes the composite/roving-focus/selection contract through
+`composite_orientation(...)`, `composite_loop(...)`,
+`composite_selection_mode(...)`, `composite_follow_focus(...)`,
+`composite_follow_selection(...)`, `composite_rtl(...)`,
+`composite_typeahead(...)`, `composite_page_stride(...)`,
+`composite_active_index(...)`, action wrappers (`composite_set_active`,
+`composite_home`, `composite_end`, `composite_page_up`, `composite_page_down`,
+`composite_typeahead`, `composite_select`, `composite_select_all`,
+`composite_clear_selection`) and record queries `composite_state()` /
+`composite_item(index)`. The generic `Component` surface offers the same
+helpers plus `set_u64`/`get_u64` for item keys and subscriptions
+`on_composite_active_changed(...)` / `on_composite_selection_changed(...)`.
+Item keys are set on child components with `WY_PROP_COMPOSITE_ITEM_KEY`.
+
+The generic `Component` surface offers `slot_attach(slot_id, child, name)`,
+`slot_detach(slot_id)`, `slot_clear()` and `on_slot_changed(...)`; `slots()`
+continues to query ordered records. Relation/validation helpers are
+`set_a11y_labelled_by`, `set_a11y_described_by`, `set_a11y_controls`,
+`set_a11y_owns`, `set_a11y_active_descendant`, `a11y_relations()`,
+`set_description`, `set_invalid`, `set_required` and `on_invalid_changed(...)`.
+`generate_component_registry`/schema/registry/lock updates keep these typed
+wrappers aligned with the C header.
+
+Every generic `Component` exposes presence lifecycle helpers
+`presence_state()` (returns `wy_presence_state`), `presence_show()`,
+`presence_hide()` and event subscriptions `on_presence_phase_changed(...)`,
+`on_presence_enter_completed(...)` and `on_presence_exit_completed(...)`.
+Presence durations and `hide_on_exit` are configured with the generic
+`set_i64`/`set_bool` property helpers (`WY_PROP_PRESENCE_*`); components are
+advanced by the context/window frame path (`frame(dt)`).
 
 Style primitives are set locally on an element or subtree. Use explicit style
 values instead of a global theme. A design system should be a separate
@@ -122,6 +158,19 @@ ContextMenu type 28 and MediaView type 29). View3D type 26 is available
 through the generic C component ABI and the separate `wenyi_3d.h` resource
 tier rather than a dedicated `wenyi::ui` wrapper. It is a plain API browser,
 not a theme or product UI.
+
+`wenyi::ui::Application::run` advances motion through `wy_context_frame` or
+`wy_window_frame`, presents produced frames, and blocks in
+`wy_context_wait_idle` only when a turn produced no frame and no queued work
+remains. Owner-thread client posts from `on_frame` or frame callbacks are
+re-sampled before the wait gate; queued runtime tasks and messages are reported
+as immediately runnable by the core idle wait, so they run on the next turn
+without waiting for an external event. The wait has no fixed
+60 Hz timer: input events, foreign-thread wake hints, inspector polling bounds
+and timed tasks wake it, while active frames pace through the negotiated
+present mode and `max_fps` deadline path. While debug control pauses the
+session, queued runtime work does not spin the loop; resume processing remains
+reachable through the inspector/wake paths.
 
 ## Reactive state and runtime backing
 

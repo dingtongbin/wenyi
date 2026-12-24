@@ -56,7 +56,7 @@ endif()
 # Fuzz builds instrument the framework itself, not only the harness; otherwise
 # libFuzzer would explore just the thin entry point. The whole build therefore
 # carries SanitizerCoverage counters and the matching runtime.
-set(WY_FUZZ_TARGETS text path events image api term)
+set(WY_FUZZ_TARGETS text path events image api term overlay)
 set(WY_FUZZ_RUNTIME "")
 set(WY_FUZZ_EXTRA_LINK_FLAGS "")
 if(WY_BUILD_FUZZERS)
@@ -359,6 +359,9 @@ add_library(wenyi_core OBJECT
   src/core/font_resources.cpp
   src/core/text_metrics.cpp
   src/core/component_runtime.cpp
+  src/core/presence.cpp
+  src/core/a11y_relations.cpp
+  src/core/composite.cpp
   src/core/component_menu.cpp
   src/core/component_registry.cpp
   src/core/component_abi.cpp
@@ -396,6 +399,7 @@ add_library(wenyi_render_software OBJECT
   src/render/stroke_geometry.cpp
   src/render/software/software_backend.cpp
   src/render/software/software_blend.cpp
+  src/render/software/software_blur.cpp
   src/render/software/software_damage.cpp
   src/render/software/software_clip.cpp
   src/render/software/software_effects.cpp
@@ -1106,6 +1110,18 @@ if(WY_BUILD_TESTS)
   endif()
   add_test(NAME wenyi_debug_control COMMAND wenyi_debug_control_tests)
 
+  add_executable(wenyi_performance_history_tests tests/unit/test_performance_history.cpp)
+  target_link_libraries(wenyi_performance_history_tests PRIVATE wenyi::wenyi wenyi::client)
+  target_include_directories(wenyi_performance_history_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_performance_history_tests PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_performance_history_tests PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_performance_history COMMAND wenyi_performance_history_tests)
+
   add_executable(wenyi_app_window_tests tests/app/app_window_message_test.cpp)
   target_link_libraries(wenyi_app_window_tests PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_app_window_tests PRIVATE
@@ -1216,6 +1232,36 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_cabi_types PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_cabi_types COMMAND wenyi_cabi_types)
+
+  add_executable(wenyi_cabi_composite_oom tests/cabi/test_composite_oom.cpp)
+  target_link_libraries(wenyi_cabi_composite_oom PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_cabi_composite_oom PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  if(MSVC)
+    target_compile_options(wenyi_cabi_composite_oom PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_cabi_composite_oom PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  # This test supplies global fault-injecting operator new/delete. Clang's
+  # static TSan C++ runtime whole-archives its own strong new/delete
+  # interceptors, so link this one TSan target against the shared runtime
+  # instead; the executable's replacement operators remain active and the
+  # fault-injection assertions run unchanged under TSan.
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+     (CMAKE_CXX_FLAGS MATCHES "sanitize=thread" OR CMAKE_EXE_LINKER_FLAGS MATCHES "sanitize=thread"))
+    execute_process(
+      COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libclang_rt.tsan-${CMAKE_SYSTEM_PROCESSOR}.so
+      OUTPUT_VARIABLE WY_TSAN_SHARED_RUNTIME
+      OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT EXISTS "${WY_TSAN_SHARED_RUNTIME}")
+      message(FATAL_ERROR "shared Clang TSan runtime not found for wenyi_cabi_composite_oom: ${WY_TSAN_SHARED_RUNTIME}")
+    endif()
+    get_filename_component(WY_TSAN_RUNTIME_DIR "${WY_TSAN_SHARED_RUNTIME}" DIRECTORY)
+    target_link_options(wenyi_cabi_composite_oom PRIVATE
+      -shared-libsan "-Wl,-rpath,${WY_TSAN_RUNTIME_DIR}")
+  endif()
+  add_test(NAME wenyi_cabi_composite_oom COMMAND wenyi_cabi_composite_oom)
 
   add_executable(wenyi_cabi_selection tests/cabi/test_cabi_selection.cpp)
   target_link_libraries(wenyi_cabi_selection PRIVATE wenyi::wenyi)
@@ -1350,7 +1396,7 @@ if(WY_BUILD_TESTS)
     COMMAND wenyi_golden_tests "${WY_GOLDEN_BASELINE}")
   set_tests_properties(wenyi_golden PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-  add_executable(wenyi_fuzz_smoke tests/fuzz/fuzz_smoke.cpp)
+  add_executable(wenyi_fuzz_smoke tests/fuzz/fuzz_smoke.cpp tests/fuzz/fuzz_events.cpp)
   target_link_libraries(wenyi_fuzz_smoke PRIVATE wenyi::wenyi)
   if(MSVC)
     target_compile_options(wenyi_fuzz_smoke PRIVATE /W4 /permissive-)
@@ -1358,6 +1404,16 @@ if(WY_BUILD_TESTS)
     target_compile_options(wenyi_fuzz_smoke PRIVATE -Wall -Wextra -Wpedantic)
   endif()
   add_test(NAME wenyi_fuzz_smoke COMMAND wenyi_fuzz_smoke)
+
+  add_executable(wenyi_overlay_fuzz_smoke tests/fuzz/fuzz_overlay.cpp)
+  target_link_libraries(wenyi_overlay_fuzz_smoke PRIVATE wenyi::wenyi)
+  target_compile_definitions(wenyi_overlay_fuzz_smoke PRIVATE WY_FUZZ_STANDALONE_MAIN=1)
+  if(MSVC)
+    target_compile_options(wenyi_overlay_fuzz_smoke PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_overlay_fuzz_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME wenyi_overlay_fuzz_smoke COMMAND wenyi_overlay_fuzz_smoke)
 
   # Thin C++ client lane: wrapper/framework tests and the static boundary gate
   # run in the root build without changing the client project.
@@ -1919,6 +1975,110 @@ if(WY_BUILD_BENCH)
       COMMAND wenyi_bench_layout --out "${CMAKE_BINARY_DIR}/perf/layout.json")
   endif()
 
+  add_executable(wenyi_bench_overlay tests/bench/overlay_bench.cpp)
+  target_link_libraries(wenyi_bench_overlay PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_overlay PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_overlay PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_overlay PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_overlay PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_overlay
+      COMMAND wenyi_bench_overlay --out "${CMAKE_BINARY_DIR}/perf/overlay.json")
+    set_tests_properties(wenyi_bench_overlay PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_trigger tests/bench/trigger_bench.cpp)
+  target_link_libraries(wenyi_bench_trigger PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_trigger PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_trigger PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_trigger PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_trigger PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_trigger
+      COMMAND wenyi_bench_trigger --out "${CMAKE_BINARY_DIR}/perf/trigger.json")
+    set_tests_properties(wenyi_bench_trigger PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_composite tests/bench/composite_bench.cpp)
+  target_link_libraries(wenyi_bench_composite PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_composite PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_composite PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_composite PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_composite PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_composite
+      COMMAND wenyi_bench_composite --out "${CMAKE_BINARY_DIR}/perf/composite.json")
+    set_tests_properties(wenyi_bench_composite PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_presence tests/bench/presence_bench.cpp)
+  target_link_libraries(wenyi_bench_presence PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_presence PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_presence PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_presence PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_presence PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_presence
+      COMMAND wenyi_bench_presence --out "${CMAKE_BINARY_DIR}/perf/presence.json")
+    set_tests_properties(wenyi_bench_presence PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_slot_a11y tests/bench/slot_a11y_bench.cpp)
+  target_link_libraries(wenyi_bench_slot_a11y PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_slot_a11y PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench")
+  target_compile_definitions(wenyi_bench_slot_a11y PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_slot_a11y PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_slot_a11y PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_slot_a11y
+      COMMAND wenyi_bench_slot_a11y --out "${CMAKE_BINARY_DIR}/perf/slot_a11y.json")
+    set_tests_properties(wenyi_bench_slot_a11y PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
+  add_executable(wenyi_bench_idle tests/bench/idle_bench.cpp)
+  target_link_libraries(wenyi_bench_idle PRIVATE wenyi::wenyi)
+  target_include_directories(wenyi_bench_idle PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_compile_definitions(wenyi_bench_idle PRIVATE
+    WY_PERF_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+  if(MSVC)
+    target_compile_options(wenyi_bench_idle PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(wenyi_bench_idle PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  if(WY_BUILD_TESTS)
+    add_test(NAME wenyi_bench_idle
+      COMMAND wenyi_bench_idle --out "${CMAKE_BINARY_DIR}/perf/idle.json")
+    set_tests_properties(wenyi_bench_idle PROPERTIES RUN_SERIAL TRUE)
+  endif()
+
   add_executable(wenyi_term_bench term/tests/term_bench.cpp)
   target_link_libraries(wenyi_term_bench PRIVATE wenyi::wenyi)
   target_include_directories(wenyi_term_bench PRIVATE
@@ -2041,7 +2201,7 @@ if(WY_BUILD_TESTS)
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_fuzz_gate.py"
         --build-dir "${CMAKE_BINARY_DIR}"
         --out-dir "${CMAKE_BINARY_DIR}/fuzz-gate"
-        --targets text,path,events,image,api,term
+        --targets text,path,events,image,api,term,overlay
         --compiler "${CMAKE_CXX_COMPILER}"
         --runs 1200
         --seed 1)

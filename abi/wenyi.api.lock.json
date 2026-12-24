@@ -621,13 +621,13 @@
   },
   "format": 2,
   "headers": {
-    "include/wenyi/wenyi.h": "74356257c3901081d4a45216e239027246d3896cc2cb270c293ec8111a035ec6",
+    "include/wenyi/wenyi.h": "b86ad88f03021aebd4aadbe284b79458cf099c76a71d0ca642a6f16e162c6878",
     "include/wenyi/wenyi.hpp": "7755703dd4ad48e67727e360a9dffcff3229536104ebb99810014aebccf03637",
     "include/wenyi/wenyi_3d.h": "692b0015f1b1bb68471b2895f982ac8097209335c93b2c51b99c654cdcd867d3",
     "include/wenyi/wenyi_app.h": "4002463243bd8a09c013ba4410df36506c0a87b4b04b344f45f65b70415b9ea3",
     "include/wenyi/wenyi_backend.h": "a584a5281e17fe5f2b2d43a6004ea99ccf6c89cd42f00c775724b192b318e659",
-    "include/wenyi/wenyi_components.h": "82df0cb7c49531116d865b8cbfeb3a3ebb81df702e011e35fe14b43adfe6452f",
-    "include/wenyi/wenyi_diagnostics.h": "67e3486865d9dbc831653ad8b4e125a9768c6361d225dc80d539a19e46b85d08",
+    "include/wenyi/wenyi_components.h": "9bdb4d12104fe3d4e985f89c423ecf93df4b37aeb5d03b7bf377907d56e4395e",
+    "include/wenyi/wenyi_diagnostics.h": "16ab68008df0dbeb398a24335e1fd486ed9f5759aa09b5acc32b68d31092cf05",
     "include/wenyi/wenyi_media_core.h": "ae766719ce16f308f72df5a6687a1bb1ca16cc5b4facc7b9b8742577e30fe523",
     "include/wenyi/wenyi_platform.h": "d0d285eb565a2dde170dcbe1d2b2fb2b967967e6b21a6d5f0933ed5606e944bb"
   },
@@ -1456,6 +1456,118 @@
         "value_kind": 20
       },
       "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_overlay_placement",
+      "offsets": {
+        "anchor": 16,
+        "anchor_rect": 48,
+        "arrow_rect": 80,
+        "arrow_size": 100,
+        "collision_padding": 96,
+        "flags": 4,
+        "gap": 104,
+        "generation": 24,
+        "rect": 64,
+        "requested_placement": 8,
+        "reserved": 112,
+        "reserved0": 28,
+        "reserved1": 108,
+        "resolved_placement": 12,
+        "struct_size": 0,
+        "viewport": 32
+      },
+      "size": 144
+    },
+    {
+      "align": 8,
+      "name": "wy_overlay_layer",
+      "offsets": {
+        "anchor": 32,
+        "component": 24,
+        "dismiss_policy": 16,
+        "flags": 4,
+        "last_dismiss_reason": 12,
+        "order": 56,
+        "rank": 72,
+        "reserved": 80,
+        "reserved0": 76,
+        "return_focus": 40,
+        "return_focus_fallback": 48,
+        "scroll_lock_depth": 20,
+        "struct_size": 0,
+        "type_id": 8,
+        "z_index": 64
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_composite_state",
+      "offsets": {
+        "active_component": 56,
+        "active_index": 16,
+        "active_key": 64,
+        "anchor_index": 48,
+        "flags": 4,
+        "focus_index": 24,
+        "item_count": 32,
+        "orientation": 8,
+        "reserved": 72,
+        "selected_count": 40,
+        "selection_mode": 12,
+        "struct_size": 0
+      },
+      "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_composite_item",
+      "offsets": {
+        "component": 16,
+        "flags": 4,
+        "index": 8,
+        "key": 24,
+        "reserved": 32,
+        "reserved0": 12,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_presence_state",
+      "offsets": {
+        "component": 40,
+        "elapsed_ms": 16,
+        "enter_ms": 24,
+        "exit_ms": 28,
+        "flags": 4,
+        "hide_on_exit": 32,
+        "phase": 8,
+        "reduced_motion": 12,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_a11y_relations",
+      "offsets": {
+        "active_descendant": 40,
+        "controls": 24,
+        "described_by": 16,
+        "flags": 4,
+        "invalid": 52,
+        "labelled_by": 8,
+        "owns": 32,
+        "required": 48,
+        "reserved": 56,
+        "struct_size": 0
+      },
+      "size": 88
     },
     {
       "align": 8,
@@ -3778,6 +3890,118 @@
         "value_kind": 20
       },
       "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_overlay_placement",
+      "offsets": {
+        "anchor": 16,
+        "anchor_rect": 48,
+        "arrow_rect": 80,
+        "arrow_size": 100,
+        "collision_padding": 96,
+        "flags": 4,
+        "gap": 104,
+        "generation": 24,
+        "rect": 64,
+        "requested_placement": 8,
+        "reserved": 112,
+        "reserved0": 28,
+        "reserved1": 108,
+        "resolved_placement": 12,
+        "struct_size": 0,
+        "viewport": 32
+      },
+      "size": 144
+    },
+    {
+      "align": 8,
+      "name": "wy_overlay_layer",
+      "offsets": {
+        "anchor": 32,
+        "component": 24,
+        "dismiss_policy": 16,
+        "flags": 4,
+        "last_dismiss_reason": 12,
+        "order": 56,
+        "rank": 72,
+        "reserved": 80,
+        "reserved0": 76,
+        "return_focus": 40,
+        "return_focus_fallback": 48,
+        "scroll_lock_depth": 20,
+        "struct_size": 0,
+        "type_id": 8,
+        "z_index": 64
+      },
+      "size": 112
+    },
+    {
+      "align": 8,
+      "name": "wy_composite_state",
+      "offsets": {
+        "active_component": 56,
+        "active_index": 16,
+        "active_key": 64,
+        "anchor_index": 48,
+        "flags": 4,
+        "focus_index": 24,
+        "item_count": 32,
+        "orientation": 8,
+        "reserved": 72,
+        "selected_count": 40,
+        "selection_mode": 12,
+        "struct_size": 0
+      },
+      "size": 104
+    },
+    {
+      "align": 8,
+      "name": "wy_composite_item",
+      "offsets": {
+        "component": 16,
+        "flags": 4,
+        "index": 8,
+        "key": 24,
+        "reserved": 32,
+        "reserved0": 12,
+        "struct_size": 0
+      },
+      "size": 64
+    },
+    {
+      "align": 8,
+      "name": "wy_presence_state",
+      "offsets": {
+        "component": 40,
+        "elapsed_ms": 16,
+        "enter_ms": 24,
+        "exit_ms": 28,
+        "flags": 4,
+        "hide_on_exit": 32,
+        "phase": 8,
+        "reduced_motion": 12,
+        "reserved": 48,
+        "struct_size": 0
+      },
+      "size": 80
+    },
+    {
+      "align": 8,
+      "name": "wy_a11y_relations",
+      "offsets": {
+        "active_descendant": 40,
+        "controls": 24,
+        "described_by": 16,
+        "flags": 4,
+        "invalid": 52,
+        "labelled_by": 8,
+        "owns": 32,
+        "required": 48,
+        "reserved": 56,
+        "struct_size": 0
+      },
+      "size": 88
     },
     {
       "align": 8,

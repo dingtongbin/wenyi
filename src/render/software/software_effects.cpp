@@ -10,82 +10,6 @@
 
 namespace wenyi::software {
 
-void BlurImage(Image* image, float radius) {
-  if (image == nullptr || radius <= 0.0f || image->width == 0 || image->height == 0) {
-    return;
-  }
-  const int r = std::min(64, std::max(1, static_cast<int>(std::ceil(radius))));
-  const int width = static_cast<int>(image->width);
-  const int height = static_cast<int>(image->height);
-  const size_t temp_bytes = static_cast<size_t>(image->stride) * static_cast<size_t>(height);
-  std::vector<uint8_t> local_temp;
-  SoftwareScratch* scratch = CurrentSoftwareScratch();
-  std::vector<uint8_t>& temp = scratch != nullptr ? scratch->effect_temp : local_temp;
-  temp.resize(temp_bytes);
-  const float divisor = static_cast<float>(2 * r + 1);
-  for (int y = 0; y < height; ++y) {
-    const uint8_t* row = image->rgba.data() + static_cast<size_t>(y) * image->stride;
-    uint8_t* out = temp.data() + static_cast<size_t>(y) * image->stride;
-    float s0 = 0.0f;
-    float s1 = 0.0f;
-    float s2 = 0.0f;
-    float s3 = 0.0f;
-    for (int x = -r; x <= r; ++x) {
-      const int sx = std::clamp(x, 0, width - 1);
-      const uint8_t* pixel = row + sx * 4;
-      s0 += pixel[0];
-      s1 += pixel[1];
-      s2 += pixel[2];
-      s3 += pixel[3];
-    }
-    for (int x = 0; x < width; ++x) {
-      out[0] = static_cast<uint8_t>(std::clamp(s0 / divisor, 0.0f, 255.0f));
-      out[1] = static_cast<uint8_t>(std::clamp(s1 / divisor, 0.0f, 255.0f));
-      out[2] = static_cast<uint8_t>(std::clamp(s2 / divisor, 0.0f, 255.0f));
-      out[3] = static_cast<uint8_t>(std::clamp(s3 / divisor, 0.0f, 255.0f));
-      const int remove = std::clamp(x - r, 0, width - 1);
-      const int add = std::clamp(x + r + 1, 0, width - 1);
-      const uint8_t* add_pixel = row + add * 4;
-      const uint8_t* remove_pixel = row + remove * 4;
-      s0 += static_cast<float>(add_pixel[0]) - static_cast<float>(remove_pixel[0]);
-      s1 += static_cast<float>(add_pixel[1]) - static_cast<float>(remove_pixel[1]);
-      s2 += static_cast<float>(add_pixel[2]) - static_cast<float>(remove_pixel[2]);
-      s3 += static_cast<float>(add_pixel[3]) - static_cast<float>(remove_pixel[3]);
-      out += 4;
-    }
-  }
-  constexpr int kColumnBlock = 16;
-  float sums[kColumnBlock * 4];
-  for (int base_x = 0; base_x < width; base_x += kColumnBlock) {
-    const int columns = std::min(kColumnBlock, width - base_x);
-    const size_t values = static_cast<size_t>(columns) * 4;
-    for (size_t index = 0; index < values; ++index) {
-      sums[index] = 0.0f;
-    }
-    for (int y = -r; y <= r; ++y) {
-      const int sy = std::clamp(y, 0, height - 1);
-      const uint8_t* pixel = temp.data() + static_cast<size_t>(sy) * image->stride + base_x * 4;
-      for (size_t index = 0; index < values; ++index) {
-        sums[index] += pixel[index];
-      }
-    }
-    for (int y = 0; y < height; ++y) {
-      uint8_t* out = image->rgba.data() + static_cast<size_t>(y) * image->stride + base_x * 4;
-      for (size_t index = 0; index < values; ++index) {
-        out[index] = static_cast<uint8_t>(std::clamp(sums[index] / divisor, 0.0f, 255.0f));
-      }
-      const int remove = std::clamp(y - r, 0, height - 1);
-      const int add = std::clamp(y + r + 1, 0, height - 1);
-      const uint8_t* remove_row =
-          temp.data() + static_cast<size_t>(remove) * image->stride + base_x * 4;
-      const uint8_t* add_row = temp.data() + static_cast<size_t>(add) * image->stride + base_x * 4;
-      for (size_t index = 0; index < values; ++index) {
-        sums[index] += static_cast<float>(add_row[index]) - static_cast<float>(remove_row[index]);
-      }
-    }
-  }
-}
-
 bool PaintHasShadow(const PaintState& state) {
   return state.shadow_color.a != 0 || state.shadow_ambient_color.a != 0;
 }
@@ -118,7 +42,7 @@ void CompositeShadowLayer(Surface& surface, const Image& layer, const wy_color& 
     shadow.rgba[index + 3] =
         static_cast<uint8_t>(static_cast<uint32_t>(shadow.rgba[index + 3]) * color.a / 255u);
   }
-  BlurImage(&shadow, blur);
+  BlurShadowAlpha(&shadow, blur);
   CompositeImage(surface, shadow, origin_x + static_cast<int>(std::lround(offset_x)),
                  origin_y + static_cast<int>(std::lround(offset_y)), opacity, blend, clips);
 }

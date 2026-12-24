@@ -542,6 +542,14 @@ void TestScrollbackAlternateAndReflow() {
   WY_TEST_CHECK_EQ(events.last_resize_packed, (uint64_t{20} << 32u) | 4u);
   WY_TEST_CHECK(QueryRowText(ctx, term, 0).rfind("0123456789abcdefghij", 0) == 0);
 
+  /* Shrinking a wrapped line below its needed rows keeps the cursor valid. */
+  Write(ctx, term, "\x1b[2J\x1b[H0123456789abcdefghijkl");
+  wy_value shrink_args[2] = {wy_value_i64(8), wy_value_i64(2)};
+  WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_RESIZE, shrink_args, 2, nullptr),
+                   WY_OK);
+  WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_COLS), 8);
+  WY_TEST_CHECK_EQ(GetI64(ctx, term, WY_PROP_TERM_ROWS), 2);
+
   wy_value fit_result = wy_value_none();
   WY_TEST_CHECK_EQ(wy_component_invoke(ctx, term, WY_ACTION_TERM_FIT, nullptr, 0, &fit_result),
                    WY_OK);

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "adapters/platform_registry.h"
+#include "app/app_runtime_internal.h"
 #include "core/backend_selection.h"
 #include "core/events_internal.h"
 #include "layout/box_layout.h"
@@ -31,11 +32,11 @@ constexpr int32_t kMaxSurfaceDimension = 8192;
 bool SameCaptureMeta(const wenyi::CaptureBufferMeta& a, const wenyi::CaptureBufferMeta& b) {
   return a.valid && b.valid && a.frame == b.frame && a.frame_id == b.frame_id &&
          a.content_generation == b.content_generation && a.scale_epoch == b.scale_epoch &&
-         a.width == b.width && a.height == b.height && a.debug_flags == b.debug_flags &&
-         a.render_scale == b.render_scale && a.content_offset_x == b.content_offset_x &&
-         a.content_offset_y == b.content_offset_y && a.clear_color.r == b.clear_color.r &&
-         a.clear_color.g == b.clear_color.g && a.clear_color.b == b.clear_color.b &&
-         a.clear_color.a == b.clear_color.a;
+         a.software_serial == b.software_serial && a.width == b.width && a.height == b.height &&
+         a.debug_flags == b.debug_flags && a.render_scale == b.render_scale &&
+         a.content_offset_x == b.content_offset_x && a.content_offset_y == b.content_offset_y &&
+         a.clear_color.r == b.clear_color.r && a.clear_color.g == b.clear_color.g &&
+         a.clear_color.b == b.clear_color.b && a.clear_color.a == b.clear_color.a;
 }
 
 wenyi::CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnapshot& frame,
@@ -48,6 +49,7 @@ wenyi::CaptureBufferMeta MakeCaptureMeta(wy_context* ctx, const wenyi::FrameSnap
   meta.frame_id = frame.frame_id;
   meta.content_generation = ctx->content_generation;
   meta.scale_epoch = frame.scale_epoch;
+  meta.software_serial = ctx->software_frame.serial;
   meta.width = frame.width;
   meta.height = frame.height;
   meta.debug_flags = ctx->debug_flags;
@@ -118,6 +120,40 @@ void RefreshScaleState(wy_context* ctx) {
   }
 }
 
+uint32_t SnapshotWidth(const wy_context* ctx) {
+  return static_cast<uint32_t>(
+      ctx->pixel_width > 0
+          ? ctx->pixel_width
+          : std::lround(static_cast<float>(ctx->config.width) * ctx->device_scale));
+}
+
+uint32_t SnapshotHeight(const wy_context* ctx) {
+  return static_cast<uint32_t>(
+      ctx->pixel_height > 0
+          ? ctx->pixel_height
+          : std::lround(static_cast<float>(ctx->config.height) * ctx->device_scale));
+}
+
+wy_color SnapshotClearColor(const wy_context* ctx) {
+  return ctx->window_backdrop_fallback_active ? ctx->window_backdrop_fallback_color
+                                              : wy_color{0, 0, 0, 255};
+}
+
+bool SnapshotMatchesContext(const wy_context* ctx, const wenyi::FrameSnapshot& snapshot) {
+  if (ctx == nullptr) {
+    return false;
+  }
+  const wy_color clear = SnapshotClearColor(ctx);
+  return snapshot.width == SnapshotWidth(ctx) && snapshot.height == SnapshotHeight(ctx) &&
+         snapshot.content_offset_x == ctx->content_offset_x &&
+         snapshot.content_offset_y == ctx->content_offset_y &&
+         snapshot.device_scale == ctx->device_scale && snapshot.page_zoom == ctx->page_zoom &&
+         snapshot.pinch_zoom == ctx->pinch_zoom && snapshot.render_scale == ctx->render_scale &&
+         snapshot.scale_epoch == ctx->scale_epoch && snapshot.clear_color.r == clear.r &&
+         snapshot.clear_color.g == clear.g && snapshot.clear_color.b == clear.b &&
+         snapshot.clear_color.a == clear.a;
+}
+
 bool ValidZoom(float zoom) { return std::isfinite(zoom) && zoom >= kMinZoom && zoom <= kMaxZoom; }
 
 // Runs one retained layout pass, including the follow-up pass a List needs
@@ -127,29 +163,55 @@ bool ValidZoom(float zoom) { return std::isfinite(zoom) && zoom >= kMinZoom && z
 // nested in an auto-sized ancestor settle without risking an unbounded loop.
 uint32_t RunLayoutPass(wy_context* ctx) {
   const auto begin = std::chrono::steady_clock::now();
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    wenyi::LayoutTree(ctx, static_cast<float>(ctx->layout_width),
-                      static_cast<float>(ctx->layout_height));
-    if (!wenyi::SyncListMaterializations(ctx)) {
-      break;
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_requested = false;
     }
-  }
-  ctx->layout_valid = true;
-  ++ctx->layout_passes;
-  wenyi::SyncScrollViewports(ctx);
-  wenyi::SyncTextEditorViewports(ctx);
-  wenyi::SyncComponentExtensions(ctx);
-  wenyi::SyncInputCaretMetrics(ctx);
-  wenyi::SyncScrollIndicators(ctx);
-  wenyi::SyncOverlayPlacements(ctx);
-  if (ctx->reveal_focused_editor) {
-    ctx->reveal_focused_editor = false;
-    if (wenyi::RevealFocusedEditorInScroll(ctx)) {
-      wenyi::SyncInputCaretMetrics(ctx);
-      wenyi::SyncScrollIndicators(ctx);
+    for (int inner = 0; inner < 3; ++inner) {
+      wenyi::LayoutTree(ctx, static_cast<float>(ctx->layout_width),
+                        static_cast<float>(ctx->layout_height));
+      if (!wenyi::SyncListMaterializations(ctx)) {
+        break;
+      }
     }
+    ctx->layout_valid = true;
+    ++ctx->layout_passes;
+    wenyi::SyncScrollViewports(ctx);
+    wenyi::SyncTextEditorViewports(ctx);
+    wenyi::SyncComponentExtensions(ctx);
+    wenyi::SyncInputCaretMetrics(ctx);
+    wenyi::SyncScrollIndicators(ctx);
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_frozen = (attempt == 3);
+    }
+    wenyi::SyncOverlayPlacements(ctx);
+    if (ctx->app.components != nullptr) {
+      ctx->app.components->overlay_relayout_frozen = false;
+    }
+    if (ctx->reveal_focused_editor) {
+      ctx->reveal_focused_editor = false;
+      if (wenyi::RevealFocusedEditorInScroll(ctx)) {
+        wenyi::SyncInputCaretMetrics(ctx);
+        wenyi::SyncScrollIndicators(ctx);
+      }
+    }
+    const bool wants_relayout =
+        ctx->app.components != nullptr && ctx->app.components->overlay_relayout_requested;
+    if (wants_relayout && attempt + 1 < 4) {
+      // Match-anchor-width changed the overlay extent; reflow once more with
+      // the new width before reporting layout complete.
+      ctx->layout_valid = false;
+      continue;
+    }
+    if (wants_relayout && ctx->app.components != nullptr) {
+      // Bounded retry exhausted: finalize the last completed layout
+      // consistently and stop requesting another pass.
+      ctx->app.components->overlay_relayout_requested = false;
+    }
+    ctx->layout_valid = true;
+    wenyi::SyncComponentLayoutEvents(ctx);
+    break;
   }
-  wenyi::SyncComponentLayoutEvents(ctx);
   return wenyi::TimingMicros(std::chrono::steady_clock::now() - begin);
 }
 
@@ -303,6 +365,9 @@ wy_node HitTestNode(wy_context* ctx, const Node* node, float x, float y) {
   const ComponentData* data = node->extras != nullptr && node->extras->component != nullptr
                                   ? node->extras->component.get()
                                   : nullptr;
+  if (data != nullptr && !wenyi::PresenceNodeInteractive(ctx, node->id)) {
+    return 0;
+  }
   const bool editor_node =
       data != nullptr && (data->type_id == WY_TYPE_INPUT || data->type_id == WY_TYPE_TEXT_AREA);
   const float border_left = style.border_width[3];
@@ -466,6 +531,66 @@ wy_context::~wy_context() {
 
 namespace wenyi {
 
+void RecordFrameHistory(wy_context* ctx, uint32_t frame_us) {
+  if (ctx == nullptr) {
+    return;
+  }
+  FrameHistory& history = ctx->frame_history;
+  FrameHistorySample& sample = history.samples[history.write_index];
+  sample = FrameHistorySample{};
+  sample.frame_index = ctx->frame_index;
+  sample.frame_us = frame_us;
+  sample.layout_us = ctx->stats.layout_us;
+  sample.paint_us = ctx->stats.paint_us;
+  sample.timing_capabilities = ctx->stats.timing_capabilities;
+  sample.draw_calls = ctx->stats.draw_calls;
+  sample.dirty_rects = ctx->stats.dirty_rects;
+  sample.tile_count = ctx->stats.tile_count;
+  sample.tile_rasterized = ctx->stats.tile_rasterized;
+  sample.tile_cache_hits = ctx->stats.tile_cache_hits;
+  sample.tile_cache_misses = ctx->stats.tile_cache_misses;
+  sample.tile_draw_calls = ctx->stats.tile_draw_calls;
+  sample.layer_cache_hits = ctx->stats.layer_cache_hits;
+  sample.layer_cache_misses = ctx->stats.layer_cache_misses;
+  sample.layer_cache_entries = ctx->stats.layer_cache_entries;
+  sample.layer_cache_bytes = ctx->stats.layer_cache_bytes;
+  sample.skipped = ctx->stats.skipped;
+  history.write_index = (history.write_index + 1) % kFrameHistoryCapacity;
+  if (history.count < kFrameHistoryCapacity) {
+    ++history.count;
+  }
+  ++history.total_samples;
+}
+
+void RecordPresentHistory(wy_context* ctx, uint32_t present_us) {
+  if (ctx == nullptr) {
+    return;
+  }
+  PresentHistory& history = ctx->present_history;
+  PresentHistorySample& sample = history.samples[history.write_index];
+  sample = PresentHistorySample{};
+  sample.frame_index = ctx->frame_index;
+  sample.present_us = present_us;
+  sample.raster_us = ctx->stats.raster_us;
+  sample.encode_us = ctx->stats.encode_us;
+  sample.submit_us = ctx->stats.submit_us;
+  sample.present_wait_us = ctx->stats.present_wait_us;
+  sample.gpu_wait_us = ctx->stats.gpu_wait_us;
+  sample.command_acquire_us = ctx->stats.command_acquire_us;
+  sample.gpu_us = ctx->stats.gpu_us;
+  sample.timing_capabilities = ctx->stats.timing_capabilities;
+  sample.present_mode = ctx->present_stats.present_mode;
+  sample.gpu_timing_valid = ctx->stats.gpu_timing_valid;
+  const uint64_t cpu_us = static_cast<uint64_t>(sample.raster_us) + sample.encode_us +
+                          sample.submit_us + sample.command_acquire_us;
+  sample.present_cpu_us = static_cast<uint32_t>(std::min<uint64_t>(cpu_us, 0xffffffffu));
+  history.write_index = (history.write_index + 1) % kPresentHistoryCapacity;
+  if (history.count < kPresentHistoryCapacity) {
+    ++history.count;
+  }
+  ++history.total_samples;
+}
+
 wy_context* CreateWindowScene(wy_context* app, int32_t logical_width, int32_t logical_height,
                               int32_t pixel_width, int32_t pixel_height, float device_scale) {
   if (app == nullptr || logical_width <= 0 || logical_height <= 0 || pixel_width <= 0 ||
@@ -522,7 +647,10 @@ void DestroyWindowScene(wy_context* scene) {
     return;
   }
   if (scene->scene_root != 0) {
-    wenyi::InvalidateComponentSubtree(scene, scene->scene_root);
+    try {
+      wenyi::InvalidateComponentSubtree(scene, scene->scene_root);
+    } catch (...) {
+    }
     scene->nodes.Destroy(scene->scene_root);
     scene->scene_root = 0;
   }
@@ -688,15 +816,47 @@ wy_status wy_context_frame(wy_context* ctx, double dt) {
   if (ctx == nullptr) {
     return WY_ERR_INVALID_HANDLE;
   }
+  wenyi::ComponentRuntime* motion_runtime = ctx->app.components.get();
+  if (ctx->frame_depth != 0 ||
+      (motion_runtime != nullptr && motion_runtime->motion_frame_depth != 0)) {
+    wenyi::SetStructuredError(ctx, WY_ERR_REENTRANT, "context frame is already in progress",
+                              WY_DOMAIN_STATE, 9, 2, "context.frame");
+    return WY_ERR_REENTRANT;
+  }
+  struct FrameDepthGuard {
+    wy_context* ctx;
+    wenyi::ComponentRuntime* runtime;
+    ~FrameDepthGuard() {
+      --ctx->frame_depth;
+      if (runtime != nullptr) {
+        --runtime->motion_frame_depth;
+      }
+    }
+  } frame_depth_guard{ctx, motion_runtime};
+  ++ctx->frame_depth;
+  if (motion_runtime != nullptr) {
+    ++motion_runtime->motion_frame_depth;
+  }
   if (!wenyi::DebugStepAllowed(ctx, WY_DEBUG_STEP_FRAME)) {
     // A paused session does not advance animations or time. The frame stays
     // dirty/requested so resume or a frame step can produce it normally.
     wenyi::InspectorTick(ctx);
     return WY_OK;
   }
+  const wenyi::MotionFrameReasons motion = wenyi::ComputeMotionFrameReasons(ctx);
+  if (!ctx->dirty && !ctx->frame_requested && !motion.Motion()) {
+    // Clean idle contexts skip every motion loop and commit allocation. The
+    // inspector transport poll is a bounded no-op when no pipe is attached.
+    wenyi::InspectorTick(ctx);
+    return WY_OK;
+  }
   wenyi::AdvanceTimeBased2D(ctx, dt);
   wenyi::AdvanceAnimations(ctx, dt);
   wenyi::AdvanceStyleTransitions(ctx, dt);
+  const wy_status presence_status = wenyi::AdvancePresence(ctx, dt);
+  if (presence_status != WY_OK) {
+    return presence_status;
+  }
   const bool needed = ctx->dirty || ctx->frame_requested;
   const uint32_t flags = ctx->frame_requested ? WY_COMMIT_FORCE : WY_COMMIT_NONE;
   ctx->debug_frame_dt = dt;
@@ -732,6 +892,11 @@ wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logi
     wenyi::SetError(ctx, WY_ERR_INVALID_ARGUMENT, "context layout viewport is too large");
     return WY_ERR_INVALID_ARGUMENT;
   }
+  const int32_t previous_width = ctx->config.width;
+  const int32_t previous_height = ctx->config.height;
+  const int32_t previous_pixel_width = ctx->pixel_width;
+  const int32_t previous_pixel_height = ctx->pixel_height;
+  const float previous_scale = ctx->device_scale;
   ctx->config.width = logical_width;
   ctx->config.height = logical_height;
   ctx->config.content_scale = scale;
@@ -742,6 +907,15 @@ wy_status wy_context_resize(wy_context* ctx, int32_t logical_width, int32_t logi
   // size changes. A DPI-only change (same logical layout) keeps the retained
   // layout and only advances the raster cache key.
   RefreshScaleState(ctx);
+  if (logical_width != previous_width || logical_height != previous_height ||
+      pixel_width != previous_pixel_width || pixel_height != previous_pixel_height ||
+      scale != previous_scale) {
+    // Any frame-metric change, including a pure physical-pixel resize whose
+    // rounded letterbox offset and scale epoch stay identical, must rebuild the
+    // snapshot before presentation.
+    ctx->dirty = true;
+    ctx->frame_requested = true;
+  }
   // The cached IME geometry is in layout coordinates; reapply it through the
   // new transform immediately so candidate windows follow resize/DPI changes.
   wenyi::ApplyPlatformImeArea(ctx);
@@ -842,6 +1016,7 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
   }
 
   try {
+    const auto commit_begin = std::chrono::steady_clock::now();
     uint32_t layout_us = 0;
     if (!ctx->layout_valid) {
       layout_us = RunLayoutPass(ctx);
@@ -850,28 +1025,57 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     }
 
     const uint64_t next_frame = ctx->frame_index + 1;
+    const bool reuse_clean_frame = ctx->frame != nullptr && ctx->layout_valid && !ctx->dirty &&
+                                   SnapshotMatchesContext(ctx, *ctx->frame);
+    const wy_frame_stats previous_stats = ctx->stats;
     const auto paint_begin = std::chrono::steady_clock::now();
     std::unique_ptr<wenyi::FrameSnapshot> snapshot;
-    if (ctx->frame_spare != nullptr) {
-      snapshot = std::move(ctx->frame_spare);
-      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+    if (reuse_clean_frame) {
+      // A forced/requested commit on a clean scene is a new presentable frame
+      // with identical commands. Reuse the retained snapshot and its analysis
+      // caches instead of traversing the entire tree again.
+      ctx->frame->frame_id = next_frame;
+      ctx->frame_index = next_frame;
     } else {
-      snapshot = std::make_unique<wenyi::FrameSnapshot>();
-      wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      if (ctx->frame_spare != nullptr) {
+        snapshot = std::move(ctx->frame_spare);
+        wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      } else {
+        snapshot = std::make_unique<wenyi::FrameSnapshot>();
+        wenyi::BuildFrameSnapshotInto(ctx, *snapshot);
+      }
+      snapshot->frame_id = next_frame;
+      ctx->frame_spare = std::move(ctx->frame);
+      ctx->frame = std::move(snapshot);
+      ctx->frame_index = next_frame;
     }
     const auto paint_end = std::chrono::steady_clock::now();
-    snapshot->frame_id = next_frame;
-    ctx->frame_spare = std::move(ctx->frame);
-    ctx->frame = std::move(snapshot);
-    ctx->frame_index = next_frame;
 
     ctx->stats = {};
     ctx->stats.struct_size = sizeof(ctx->stats);
     ctx->stats.frame_index = ctx->frame_index;
     ctx->stats.layout_us = layout_us;
-    ctx->stats.paint_us = wenyi::TimingMicros(paint_end - paint_begin);
+    ctx->stats.paint_us = reuse_clean_frame ? 0 : wenyi::TimingMicros(paint_end - paint_begin);
     ctx->stats.timing_capabilities = WY_TIMING_CAP_LAYOUT | WY_TIMING_CAP_PAINT;
     ctx->stats.skipped = 0;
+    if (reuse_clean_frame) {
+      ctx->stats.draw_calls = previous_stats.draw_calls;
+      ctx->stats.instances = previous_stats.instances;
+      ctx->stats.triangles = previous_stats.triangles;
+      ctx->stats.tile_count = previous_stats.tile_count;
+      ctx->stats.tile_rasterized = previous_stats.tile_rasterized;
+      ctx->stats.tile_cache_hits = previous_stats.tile_cache_hits;
+      ctx->stats.tile_cache_misses = previous_stats.tile_cache_misses;
+      ctx->stats.tile_draw_calls = previous_stats.tile_draw_calls;
+      ctx->stats.gpu_draw_calls = previous_stats.gpu_draw_calls;
+      ctx->stats.glyph_atlas_draws = previous_stats.glyph_atlas_draws;
+      ctx->stats.glyph_atlas_glyphs = previous_stats.glyph_atlas_glyphs;
+      ctx->stats.glyph_path_draws = previous_stats.glyph_path_draws;
+      ctx->stats.layer_cache_hits = previous_stats.layer_cache_hits;
+      ctx->stats.layer_cache_misses = previous_stats.layer_cache_misses;
+      ctx->stats.layer_cache_entries = previous_stats.layer_cache_entries;
+      ctx->stats.layer_cache_bytes = previous_stats.layer_cache_bytes;
+    }
     ctx->dirty = false;
     ctx->frame_requested = false;
     if (ctx->dirty_tracking_fallback) {
@@ -888,6 +1092,8 @@ wy_frame_id wy_context_commit(wy_context* ctx, uint32_t flags) {
     ctx->dirty_nodes.clear();
     wenyi::A11ySync(ctx);
     wenyi::DebugAfterFrame(ctx, ctx->debug_frame_dt);
+    const auto commit_end = std::chrono::steady_clock::now();
+    wenyi::RecordFrameHistory(ctx, wenyi::TimingMicros(commit_end - commit_begin));
     return ctx->frame_index;
   } catch (...) {
     wenyi::SetError(ctx, WY_ERR_OUT_OF_MEMORY, "failed to commit frame");
@@ -917,7 +1123,32 @@ wy_status wy_context_wait_idle(wy_context* ctx, uint32_t timeout_ms) {
     return WY_ERR_INVALID_HANDLE;
   }
   if (ctx->platform != nullptr && ctx->native_window != nullptr && wenyi::IsOwnerThread(ctx)) {
-    (void)ctx->platform->wait_events(ctx->native_window, timeout_ms);
+    constexpr uint32_t kInspectorIdlePollMs = 50;
+    uint32_t wait_ms = timeout_ms;
+    // A connected/configured inspector pipe is serviced by non-blocking ticks;
+    // bound idle sleeps while it is present so diagnostics stay responsive.
+    // Ordinary application contexts have no inspector pipe and keep full
+    // event/deadline-driven sleeps.
+    if ((ctx->inspector_pipe != nullptr || ctx->app.inspector_active) &&
+        wait_ms > kInspectorIdlePollMs) {
+      wait_ms = kInspectorIdlePollMs;
+    }
+    const bool paused = wenyi::DebugIsPaused(ctx);
+    if (ctx->app.application_handle != nullptr && wait_ms > 0 && !paused) {
+      uint64_t remaining_ns = 0;
+      if (wenyi::app::NextRuntimeWakeRemainingNs(static_cast<wy_app*>(ctx->app.application_handle),
+                                                 &remaining_ns)) {
+        if (remaining_ns == 0) {
+          wait_ms = 0;
+        } else {
+          const uint64_t remaining_ms = (remaining_ns - 1) / 1000000ull + 1ull;
+          if (remaining_ms < wait_ms) {
+            wait_ms = static_cast<uint32_t>(remaining_ms);
+          }
+        }
+      }
+    }
+    (void)ctx->platform->wait_events(ctx->native_window, wait_ms);
   }
   return WY_OK;
 }
@@ -1167,24 +1398,52 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     image->capture_pool = pool;
     const bool software_primary =
         ctx->backend != nullptr && ctx->backend->kind() == wenyi::RenderBackendKind::kSoftware;
-    const wenyi::CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
+    wenyi::CaptureBufferMeta desired = MakeCaptureMeta(ctx, *frame, software_primary);
     {
       std::lock_guard<std::mutex> lock(pool->mutex);
       if (!pool->buffer.empty()) {
         image->impl.rgba = std::move(pool->buffer);
         image->capture_meta = pool->meta;
         pool->meta = wenyi::CaptureBufferMeta{};
-        if (SameCaptureMeta(image->capture_meta, desired)) {
-          // The buffer already holds exactly this frame. Keeping the geometry
-          // lets the software tile renderer treat cache hits as reusable
-          // in-place instead of copying every cached tile back into it.
+        const bool overlays_clear = software_primary && ctx->debug_flags == 0 &&
+                                    image->capture_meta.debug_flags == 0 &&
+                                    ctx->software_frame.debug_flags == 0;
+        const bool reusable_cache = overlays_clear && ctx->software_frame.frame_id != 0;
+        bool buffer_matches_cache = false;
+        if (reusable_cache && image->capture_meta.valid &&
+            image->impl.rgba.size() == static_cast<size_t>(frame->width) * frame->height * 4) {
+          const wenyi::SoftwareFrameState& cached = ctx->software_frame;
+          buffer_matches_cache =
+              image->capture_meta.software_serial == cached.serial &&
+              image->capture_meta.frame_id == cached.frame_id &&
+              image->capture_meta.width == cached.width &&
+              image->capture_meta.height == cached.height &&
+              image->capture_meta.clear_color.r == cached.clear_color.r &&
+              image->capture_meta.clear_color.g == cached.clear_color.g &&
+              image->capture_meta.clear_color.b == cached.clear_color.b &&
+              image->capture_meta.clear_color.a == cached.clear_color.a &&
+              image->capture_meta.scale_epoch == cached.scale_epoch &&
+              image->capture_meta.render_scale == frame->render_scale &&
+              image->capture_meta.content_generation == cached.content_generation &&
+              image->capture_meta.content_offset_x == cached.content_offset_x &&
+              image->capture_meta.content_offset_y == cached.content_offset_y &&
+              image->capture_meta.debug_flags == cached.debug_flags;
+        }
+        const bool same_frame = reusable_cache && SameCaptureMeta(image->capture_meta, desired);
+        if (same_frame || buffer_matches_cache) {
+          // The buffer already holds exactly this frame, or the previous frame
+          // represented by the retained tile cache. Keeping the geometry lets
+          // the software tile renderer treat unchanged tile hits as already
+          // present instead of copying every cached tile back into it.
           image->impl.width = frame->width;
           image->impl.height = frame->height;
           image->impl.stride = frame->width * 4;
+          image->impl.tiles_reusable = true;
         } else {
           image->impl.width = 0;
           image->impl.height = 0;
           image->impl.stride = 0;
+          image->impl.tiles_reusable = false;
         }
       }
     }
@@ -1238,8 +1497,12 @@ wy_status wy_context_capture(wy_context* ctx, wy_image** out) {
     }
     ctx->software_fallback_active = ctx->gpu && !ctx->gpu_frame;
     if (!image->impl.rgba.empty()) {
-      image->capture_meta =
-          (software_primary && primary_rendered) ? desired : wenyi::CaptureBufferMeta{};
+      if (software_primary && primary_rendered) {
+        desired.software_serial = ctx->software_frame.serial;
+        image->capture_meta = desired;
+      } else {
+        image->capture_meta = wenyi::CaptureBufferMeta{};
+      }
     }
     ctx->last_error.clear();
     ctx->last_error_status = WY_OK;
